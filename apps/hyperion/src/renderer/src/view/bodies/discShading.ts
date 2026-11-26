@@ -246,6 +246,63 @@ export function isLeanRecord(record: DiscRecord): boolean {
 }
 
 /**
+ * Whether a record's classes' edges are never shaped (perf-bodies-pass-3): fewer than two of its
+ * classes carry an edge key, so that no two keyed classes ever meet at a point, or its shaping is
+ * held wholly out near the hand-over (`edgeWeight` 0), or it is uniform; so that `edge_shape_disc`
+ * leaves its shares as they are everywhere, and the forms that compile it out (`draw.ts`'
+ * `leanSource`, `bodyDisc.wgsl`'s `UNKEYED_FORM`) draw its bytes. The record as its rows pack it:
+ * its keys past its classes, which no point reads, do not count.
+ */
+export function isUnkeyedRecord(record: DiscRecord): boolean {
+  if (record.surface.kind !== "class-map" || record.edgeWeight === 0) {
+    return true;
+  }
+  const keys = record.surface.edgeKeys ?? [];
+  const classes = Math.min(record.surface.laws.length, MAX_DISC_CLASSES);
+  let keyed = 0;
+  for (let k = 0; k < classes; k += 1) {
+    keyed += (keys[k] ?? 0) === 0 ? 0 : 1;
+  }
+  return keyed < 2;
+}
+
+/**
+ * Whether a record carries no texels' maturity (perf-bodies-pass-3; R10.T1.c): uniform, or its
+ * class map without one, so that its row 25 says none and the forms that compile the maturity out
+ * (`bodyDisc.wgsl`'s `UNMATURED_FORM`) draw its bytes.
+ */
+export function isUnmaturedRecord(record: DiscRecord): boolean {
+  return record.surface.kind !== "class-map" || record.surface.texels.maturity === undefined;
+}
+
+/**
+ * The bits of what a lean form of the lit bodies compiles out (`draw.ts`' `leanSource`): the
+ * planetshine and eclipse loops and the ring's shadow (perf-bodies-pass-2; {@link isLeanRecord}),
+ * the classes' edges' shaping and the texels' maturity (perf-bodies-pass-3; {@link isUnkeyedRecord},
+ * {@link isUnmaturedRecord}).
+ */
+export const LEAN_CUT = { loops: 1, edges: 2, maturity: 4 } as const;
+
+/** A lean form's cuts: a non-empty set of {@link LEAN_CUT}'s bits. */
+export type LeanCuts = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** Every lean form's cuts, in order. */
+export const LEAN_CUTS: ReadonlyArray<LeanCuts> = [1, 2, 3, 4, 5, 6, 7];
+
+/**
+ * The cuts a record can be drawn under ({@link LEAN_CUT}), each a term it never takes, or `null`
+ * for none; its edges' shaping cut too wherever the view shapes no edges (`edgesShaped` false,
+ * `GeometrySettings.classEdges` `off`, which draws every record unkeyed).
+ */
+export function leanCutsOf(record: DiscRecord, edgesShaped: boolean): LeanCuts | null {
+  const cuts =
+    (isLeanRecord(record) ? LEAN_CUT.loops : 0) +
+    (!edgesShaped || isUnkeyedRecord(record) ? LEAN_CUT.edges : 0) +
+    (isUnmaturedRecord(record) ? LEAN_CUT.maturity : 0);
+  return cuts === 0 ? null : (LEAN_CUTS[cuts - 1] ?? null);
+}
+
+/**
  * Whether every pixel of a record can take its sums from the `disc cells` pass (R07.T8.d–e): every
  * pixel of it takes the same cells, at most {@link FINE_DISC_SAMPLES} per axis, as
  * {@link discSamples} gives every disc under {@link SMALL_DISC_PX}.
@@ -355,10 +412,10 @@ export interface DiscCellSet {
    */
   readonly air: boolean;
   /**
-   * Whether its records are lean (perf-bodies-pass-2; {@link isLeanRecord}) and shaded by the
-   * kernel's lean form: a set's records all are, or none.
+   * The cuts of the kernel's lean form its records are shaded by (perf-bodies-pass-2 and -3;
+   * {@link leanCutsOf}), or `null` for its full form: a set's records all take the same.
    */
-  readonly lean: boolean;
+  readonly cuts: LeanCuts | null;
 }
 
 /**
@@ -883,19 +940,19 @@ function plannedCellsOf(record: DiscRecord, frame: DiscLimbFrame | null): Planne
  * The records that may share a dispatch (R07.T8.e), each set's by index, in the order of its first
  * record, each record's textures taken once: those that bind the same textures, either all carry
  * their ground's emission or none do (R08.T18.a), either all carry their air or none do
- * (R08.T16.b), and either all are shaded lean or none are (perf-bodies-pass-2; `leanOf`), which the
- * kernel's forms shade.
+ * (R08.T16.b), and all are shaded by the kernel's lean form of the same cuts or none by a lean one
+ * (perf-bodies-pass-2 and -3; `cutsOf`), which the kernel's forms shade.
  */
 function boundSets(
   records: ReadonlyArray<DiscRecord>,
   planned: ReadonlyArray<PlannedCells | null>,
-  leanOf: (record: DiscRecord) => boolean,
+  cutsOf: (record: DiscRecord) => LeanCuts | null,
 ): number[][] {
   const sets: Array<{
     readonly textures: ReadonlyArray<TextureHandle | null>;
     readonly emissive: boolean;
     readonly air: boolean;
-    readonly lean: boolean;
+    readonly cuts: LeanCuts | null;
     readonly indices: number[];
   }> = [];
   records.forEach((record, index) => {
@@ -905,16 +962,16 @@ function boundSets(
     const textures = boundTexturesOf(record);
     const emissive = record.emission !== undefined;
     const air = record.air !== undefined;
-    const lean = leanOf(record);
+    const cuts = cutsOf(record);
     const set = sets.find(
       (each) =>
         each.emissive === emissive &&
         each.air === air &&
-        each.lean === lean &&
+        each.cuts === cuts &&
         sameTextures(each.textures, textures),
     );
     if (set === undefined) {
-      sets.push({ textures, emissive, air, lean, indices: [index] });
+      sets.push({ textures, emissive, air, cuts, indices: [index] });
     } else {
       set.indices.push(index);
     }
@@ -1002,10 +1059,9 @@ function runsOf(
  *   sums of (R07.T8.h): a body handed over to its terrain under a coverage mask of every cell
  *   surveyed, whose figure and limb leave all its ground to the terrain. They take no jobs; a pixel
  *   their draws shade after all sums its own cells.
- * @param leanCells - Whether the kernel's lean form is there to shade the lean records of the plain
- *   form (perf-bodies-pass-2; {@link isLeanRecord}); without it they are shaded by the plain kernel,
- *   the same bits.
- * @param emissiveLeanCells - Whether the emissive form's lean form is there, as `leanCells`.
+ * @param cutsOf - The cuts of the kernel's lean form that shades a record of the plain or the
+ *   emissive form (perf-bodies-pass-2 and -3; {@link leanCutsOf}), where it is there, or `null`
+ *   for its full form; a record of no lean kernel is shaded by its full one, the same bits.
  */
 export function discCellJobs(
   records: ReadonlyArray<DiscRecord>,
@@ -1015,8 +1071,7 @@ export function discCellJobs(
   airCells = false,
   emissiveAirCells = false,
   discarded: ReadonlySet<number> = new Set(),
-  leanCells = false,
-  emissiveLeanCells = false,
+  cutsOf: (record: DiscRecord) => LeanCuts | null = () => null,
 ): DiscCellJobs {
   const most = Math.min(maxJobs, MAX_CELL_JOBS);
   // A record takes cells where the kernel of its form is made: its emission's, its air's, or both's
@@ -1029,17 +1084,15 @@ export function discCellJobs(
   const planned = records.map((record, index) =>
     formMade(record) && !discarded.has(index) ? plannedCellsOf(record, frame) : null,
   );
-  // A lean record of the plain or the emissive form is shaded by its lean form where it is made.
-  const leanOf = (record: DiscRecord): boolean =>
-    record.air === undefined &&
-    isLeanRecord(record) &&
-    (record.emission === undefined ? leanCells : emissiveLeanCells);
+  // A record of the plain or the emissive form is shaded by its cuts' lean form where it is made.
+  const leanCutsFor = (record: DiscRecord): LeanCuts | null =>
+    record.air === undefined ? cutsOf(record) : null;
   let count = 0;
   let spanRows = 0;
   const ranges: Array<DiscCellRange | null> = records.map(() => null);
   const sets: DiscCellSet[] = [];
   const groups: number[] = [];
-  for (const indices of boundSets(records, planned, leanOf)) {
+  for (const indices of boundSets(records, planned, leanCutsFor)) {
     const first = count;
     const firstGroup = groups.length / 4;
     let head: number | null = null;
@@ -1095,7 +1148,7 @@ export function discCellJobs(
         groups: groupCount - firstGroup,
         emissive: headRecord.emission !== undefined,
         air: headRecord.air !== undefined,
-        lean: leanOf(headRecord),
+        cuts: leanCutsFor(headRecord),
       });
     }
   }

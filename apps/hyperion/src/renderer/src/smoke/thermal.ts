@@ -37,16 +37,26 @@ import {
   discCellSums,
   type DiscRecord,
   isLeanRecord,
+  LEAN_CUTS,
+  type LeanCuts,
+  leanCutsOf,
   rasteriseDisc,
 } from "../view/bodies/discShading";
-import { type ClassMapTexels, classMapSurface, packClassMap } from "../view/bodies/discSurface";
+import {
+  type ClassMapTexel,
+  type ClassMapTexels,
+  classMapSurface,
+  packClassMap,
+} from "../view/bodies/discSurface";
+import { MATURITY_NODES } from "../view/terrain/maturityNodes";
 import {
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_KERNEL,
   type BodyFramePlan,
   DISC_CELLS_PASS,
   type LitBodyEngine,
+  leanCellKernel,
+  leanFormSpecs,
   type LitBodyInput,
   LitBodyRenderer,
   planLitBodies,
@@ -242,7 +252,7 @@ async function drawPlan(
   plan: BodyFramePlan,
   viewport: Viewport,
   kernels: { readonly plain: ComputeHandle; readonly emissive: ComputeHandle },
-  emissiveLean: ComputeHandle | null = null,
+  emissiveLeans: (cuts: LeanCuts) => ComputeHandle | null = () => null,
 ): Promise<Drawn> {
   const target = createSceneTarget(engine, "smoke thermal emission", viewport);
   try {
@@ -259,7 +269,7 @@ async function drawPlan(
       kernels.emissive,
       null,
       null,
-      { plain: null, emissive: emissiveLean },
+      (base, cuts) => (base === "emissive" ? emissiveLeans(cuts) : null),
     );
     target.render({
       label: PHOTOREAL_PASS_LABELS.bodies,
@@ -541,6 +551,11 @@ export async function checkThermalDiscs(engine: RenderEngine, checks: Checks): P
   }
 }
 
+/** The lean check's maps' weights: texels of i + j odd unsurveyed, the rest of two mixes. */
+function halfSurveyedWeights({ i, j }: ClassMapTexel): ReadonlyArray<number> | null {
+  return (i + j) % 2 !== 0 ? null : i % 2 === 0 ? [1, 0] : [0.25, 0.75];
+}
+
 /**
  * Perf-bodies-pass-2's lean forms of the emissive forms (`draw.ts`' `leanSource`): the check's
  * cases, each a lone body of no planetshine source, no occluder and no ring's shadow, drawn and
@@ -570,49 +585,118 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
     leanForms: false,
   });
   const leanRenderer = new LitBodyRenderer(recording, WIREFRAME_MATERIALS.starSprite);
-  const twoClass = packClassMap(4, 2, ({ i, j }) =>
-    (i + j) % 2 !== 0 ? null : i % 2 === 0 ? [1, 0] : [0.25, 0.75],
-  );
-  const melt: MeltMap = {
-    surface: {
-      ...classMapSurface(
-        engine,
-        "smoke thermal lean class map",
-        twoClass,
-        [
-          lawFor([0.12, 0.12, 0.12], [0.6, 0.6, 0.6], "moon"),
-          lawFor([0.05, 0.05, 0.05], [0.6, 0.6, 0.6], "moon"),
-        ],
-        PROVISIONAL_PHOTOMETRY.law,
-      ),
-      meltClasses: [false, true],
-    },
-    texels: twoClass,
+  const laws = [
+    lawFor([0.12, 0.12, 0.12], [0.6, 0.6, 0.6], "moon"),
+    lawFor([0.05, 0.05, 0.05], [0.6, 0.6, 0.6], "moon"),
+  ];
+  // Each map made, released after however far the check went.
+  const maps: MeltMap[] = [];
+  const meltOf = (label: string, texels: ClassMapTexels): MeltMap => {
+    const map = {
+      surface: {
+        ...classMapSurface(engine, label, texels, laws, PROVISIONAL_PHOTOMETRY.law),
+        meltClasses: [false, true],
+      },
+      texels,
+    };
+    maps.push(map);
+    return map;
   };
   const made: ComputeHandle[] = [];
   try {
+    const melt = meltOf("smoke thermal lean class map", packClassMap(4, 2, halfSurveyedWeights));
+    // Its classes' edges keyed and its texels' maturity carried (perf-bodies-pass-3), so that a lone
+    // body under it keeps both terms and takes the loops' cut alone.
+    const maturedMelt = meltOf(
+      "smoke thermal lean maturity",
+      packClassMap(4, 2, halfSurveyedWeights, {
+        codeOf: ({ i, j }: ClassMapTexel): number => 5_000 + 7_000 * i + 3_000 * j,
+        nodes: Float32Array.from(
+          { length: 3 * MATURITY_NODES * 2 },
+          (_, at) => 0.04 + 0.03 * (Math.floor(at / 3) % MATURITY_NODES) + 0.01 * (at % 3),
+        ),
+        drawn: [true, true],
+      }),
+    );
+    const keyedMelt: MeltMap = {
+      ...maturedMelt,
+      surface: { ...maturedMelt.surface, edgeKeys: [0x51f00d, 0x2c0ffe] },
+    };
+    const cases = [
+      ...casesOf(melt),
+      {
+        name: "a 13 px locked lava world's night side under a keyed two-class map with a maturity, its second class Melt",
+        viewport: { widthPx: 48, heightPx: 48 },
+        field: groundFieldOf(lavaWorldSurface()),
+        mapped: keyedMelt,
+        diameterPx: 13,
+        distanceAu: 0.048,
+        phaseDeg: 180,
+        mesh: false,
+      },
+      {
+        name: "a 96 px locked lava world's night side under a keyed two-class map with a maturity in the mesh regime",
+        viewport: { widthPx: 128, heightPx: 112 },
+        field: groundFieldOf(lavaWorldSurface()),
+        mapped: keyedMelt,
+        diameterPx: 96,
+        distanceAu: 0.048,
+        phaseDeg: 150,
+        mesh: true,
+      },
+    ] satisfies ReadonlyArray<ThermalCase>;
+    // Each case's record's cuts (perf-bodies-pass-3), each a lone emitting body's.
+    const cutsOf = (item: ThermalCase): LeanCuts | null => {
+      const [record] = planOf(item).discs;
+      return record === undefined ? null : leanCutsOf(record, true);
+    };
+    const cuts = LEAN_CUTS.filter((each) => cases.some((item) => cutsOf(item) === each));
     const kernels = await Promise.all([
       engine.createComputeAsync(BODY_DISC_CELLS_KERNEL),
       engine.createComputeAsync(BODY_DISC_CELLS_EMISSIVE_KERNEL),
-      engine.createComputeAsync(BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL),
     ]);
     made.push(...kernels);
-    const [plain, emissive, emissiveLean] = kernels;
-    await Promise.all([fullRenderer.prepareEmissive(), leanRenderer.prepareEmissive()]);
+    const [plain, emissive] = kernels;
+    const leanKernels = new Map(
+      await Promise.all(
+        cuts.map(
+          async (each) =>
+            [
+              each,
+              await engine.createComputeAsync(leanCellKernel("per-cell", "emissive", each)),
+            ] as const,
+        ),
+      ),
+    );
+    made.push(...leanKernels.values());
+    const emissiveLeans = (each: LeanCuts): ComputeHandle | null => leanKernels.get(each) ?? null;
+    await Promise.all([
+      fullRenderer.prepareEmissive(),
+      leanRenderer.prepareEmissive(),
+      leanRenderer.prepareLean(cuts, ["emissive"]),
+    ]);
     let pixels = 0;
     let differing = 0;
     let everyLean = true;
     let screens = 0;
     const results: string[] = [];
-    for (const item of casesOf(melt)) {
+    for (const item of cases) {
       const probe = planOf(item);
       const names = [...leanRenderer.meshDraws(probe), ...leanRenderer.draws(probe)].map(
         (draw) => draw.material.name,
       );
+      const itemCuts = cutsOf(item);
+      const specs = itemCuts === null ? null : leanFormSpecs("emissive", itemCuts);
+      const forward = new Set(
+        specs === null
+          ? []
+          : [specs.interior, specs.limb, specs.mesh, specs.meshCluster].map((spec) => spec.name),
+      );
+      const caseLean = itemCuts;
       const drawnLean =
         probe.discs.every(isLeanRecord) &&
         names.length > 0 &&
-        names.every((each) => each.includes("Lean"));
+        names.every((each) => forward.has(each));
       // The harness reads its targets back in order, each before the next is drawn.
       // oxlint-disable-next-line no-await-in-loop
       const asFull = await drawPlan(engine, fullRenderer, full.sums, planOf(item), item.viewport, {
@@ -629,10 +713,13 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
         planOf(item),
         item.viewport,
         { plain, emissive },
-        emissiveLean,
+        emissiveLeans,
       );
+      const caseKernel = caseLean === null ? null : emissiveLeans(caseLean);
       const shadedLean =
-        asLean.dispatched && dispatched.slice(before).every((kernel) => kernel === emissiveLean);
+        asLean.dispatched &&
+        caseKernel !== null &&
+        dispatched.slice(before).every((kernel) => kernel === caseKernel);
       everyLean &&= drawnLean && shadedLean;
       if (!drawnLean || !shadedLean) {
         results.push(
@@ -652,7 +739,8 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
       }
       if (item.mesh) {
         // Shaded once a pixel too (perf-bodies-pass-3; `figureShading` `screen`): by the emissive
-        // resolve and by its lean form, byte for byte in colour and depth.
+        // resolve and by its lean form, byte for byte in colour and depth. Each frame reads its
+        // target back before the next is drawn.
         // oxlint-disable-next-line no-await-in-loop
         const screenFull = await drawScreenFrame(
           engine,
@@ -660,8 +748,9 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
           planOf(item),
           CAMERA,
           item.viewport,
-          false,
+          null,
         );
+        // Each frame reads its target back before the next is drawn.
         // oxlint-disable-next-line no-await-in-loop
         const screenLean = await drawScreenFrame(
           engine,
@@ -669,12 +758,13 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
           planOf(item),
           CAMERA,
           item.viewport,
-          true,
+          new Set(specs === null ? [] : [specs.resolve.name]),
         );
         const resolvedLean =
+          specs !== null &&
           screenLean.prepared &&
           screenLean.resolves.length > 0 &&
-          screenLean.resolves.every((each) => each === "bodies:figureResolveEmissiveLean") &&
+          screenLean.resolves.every((each) => each === specs.resolve.name) &&
           screenFull.resolves.every((each) => each === "bodies:figureResolveEmissive");
         const screenApart =
           (bytesDigest(screenFull.colour) === bytesDigest(screenLean.colour) ? 0 : 1) +
@@ -692,7 +782,7 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
     checks.check(
       name,
       differing === 0 && everyLean && screens > 0,
-      `${String(pixels)} pixels, ${String(differing)} channels differing${results.length > 0 ? `: ${results.join("; ")}` : ""}; every draw and emitting dispatch the lean forms' ${String(everyLean)}, and ${String(screens)} frames on the screen path by the emissive resolve's lean form`,
+      `${String(pixels)} pixels, ${String(differing)} channels differing${results.length > 0 ? `: ${results.join("; ")}` : ""}; every draw and emitting dispatch its case's cuts' lean forms' (${cases.map((item) => String(cutsOf(item))).join(", ")}) ${String(everyLean)}, and ${String(screens)} frames on the screen path by the emissive resolve's lean form`,
     );
   } finally {
     fullRenderer.dispose();
@@ -700,6 +790,8 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
     for (const kernel of made) {
       engine.releaseCompute(kernel);
     }
-    engine.releaseTexture(melt.surface.weights);
+    for (const map of maps) {
+      engine.releaseTexture(map.surface.weights);
+    }
   }
 }

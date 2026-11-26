@@ -101,6 +101,8 @@ import {
   BODY_DISC_MATERIALS,
   FIGURE_RESOLVE_LEAN_MATERIALS,
   FIGURE_RESOLVE_MATERIALS,
+  leanCellKernel,
+  leanFormSpecs,
   SMOOTH_MESH_AIR_CLUSTER_MATERIAL,
   SMOOTH_MESH_AIR_MATERIAL,
   SMOOTH_MESH_CLUSTER_MATERIAL,
@@ -116,6 +118,7 @@ import {
   SMOOTH_MESH_LEAN_MATERIAL,
   SMOOTH_MESH_MATERIAL,
 } from "../bodies/draw";
+import { LEAN_CUT, LEAN_CUTS } from "../bodies/discShading";
 import {
   IRRADIANCE_KERNEL,
   IRRADIANCE_THICK_KERNEL,
@@ -616,6 +619,64 @@ export const LEAN_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 ];
 
 /**
+ * Perf-bodies-pass-3's lean forms of the lit bodies under every cut but the loops' alone
+ * (`draw.ts`' `leanFormSpecs` and `leanCellKernel`): the classes' edges' shaping, the texels'
+ * maturity, or both, compiled out, with or without the loops, each form's seven modules as
+ * {@link LEAN_BODY_ENTRIES}' are, of the plain and the emissive forms. The smoke page compiles them
+ * in part 26, alone, and their twins ({@link LEANER_TWIN_ENTRIES}) in parts 25 and 33, so that
+ * parts 16, 29 and `twins` keep their watchdogs.
+ */
+export const LEANER_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = LEAN_CUTS.filter(
+  (cuts) => cuts !== LEAN_CUT.loops,
+).flatMap((cuts) =>
+  (["plain", "emissive"] as const).flatMap((base): ReadonlyArray<CatalogueEntry> => {
+    const specs = leanFormSpecs(base, cuts);
+    return [
+      { kind: "material", spec: specs.interior },
+      { kind: "material", spec: specs.limb },
+      { kind: "material", spec: specs.mesh },
+      { kind: "material", spec: specs.meshCluster },
+      { kind: "material", spec: specs.resolve },
+      { kind: "compute", spec: leanCellKernel("per-cell", base, cuts) },
+      { kind: "compute", spec: leanCellKernel("packed", base, cuts) },
+    ];
+  }),
+);
+
+/**
+ * {@link LEANER_BODY_ENTRIES}' twins (perf-bodies-pass-3; `sourceTableEngine.ts`): their airless
+ * twins, which an airless record of their cuts is drawn by, and their table-only twins, a body of
+ * one band's. Apart from {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES}, whose parts
+ * (`twins` and 16) stand near their watchdogs.
+ */
+export const LEANER_TWIN_ENTRIES: Readonly<
+  Record<"airless" | "tableOnly", ReadonlyArray<CatalogueEntry>>
+> = {
+  airless: LEANER_BODY_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind === "material") {
+      const spec = airlessMaterial(entry.spec);
+      return spec === null ? [] : [{ ...entry, spec }];
+    }
+    if (entry.kind === "compute") {
+      const spec = airlessKernel(entry.spec);
+      return spec === null ? [] : [{ kind: "compute", spec }];
+    }
+    return [];
+  }),
+  tableOnly: LEANER_BODY_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind === "material") {
+      const spec = tableOnlyMaterial(entry.spec);
+      return spec === null ? [] : [{ ...entry, spec }];
+    }
+    if (entry.kind === "compute") {
+      const spec = tableOnlyKernel(entry.spec);
+      return spec === null ? [] : [{ kind: "compute", spec }];
+    }
+    return [];
+  }),
+};
+
+/**
  * Plan R07's packed `disc cells` kernels (`GeometrySettings.discCells` `packed`), the plain one and
  * R08.T18.a's emissive, R08.T16.b's air and R08.T18.b's emissive-with-air forms, each with its
  * table-only twin (R08.T9.b's lever, `sourceTableEngine.ts`). The smoke page compiles them in part
@@ -833,9 +894,12 @@ export const WGSL_CATALOGUE: ReadonlyArray<CatalogueEntry> = [
   ...DISC_EMISSIVE_AIR_ENTRIES,
   ...PACKED_CELL_ENTRIES,
   ...LEAN_BODY_ENTRIES,
+  ...LEANER_BODY_ENTRIES,
   ...SKY_ENTRIES,
   ...TABLE_ONLY_ENTRIES,
   ...AIRLESS_ENTRIES,
+  ...LEANER_TWIN_ENTRIES.airless,
+  ...LEANER_TWIN_ENTRIES.tableOnly,
   ...MARCH_TABLE_ONLY_ENTRIES,
   ...CLOUD_ENTRIES,
   ...RING_ENTRIES,

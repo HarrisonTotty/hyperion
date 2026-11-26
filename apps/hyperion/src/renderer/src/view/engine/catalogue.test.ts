@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   AIRLESS_ENTRIES,
   LEAN_BODY_ENTRIES,
+  LEANER_BODY_ENTRIES,
+  LEANER_TWIN_ENTRIES,
   type CatalogueEntry,
   TABLE_ONLY_ENTRIES,
   WGSL_CATALOGUE,
@@ -50,7 +52,10 @@ const DISPLAY_NAMES: ReadonlyArray<string> = WGSL_CATALOGUE.flatMap((entry) => {
   const name =
     TABLE_ONLY_ENTRIES.includes(entry) ||
     AIRLESS_ENTRIES.includes(entry) ||
-    LEAN_BODY_ENTRIES.includes(entry)
+    LEAN_BODY_ENTRIES.includes(entry) ||
+    LEANER_BODY_ENTRIES.includes(entry) ||
+    LEANER_TWIN_ENTRIES.airless.includes(entry) ||
+    LEANER_TWIN_ENTRIES.tableOnly.includes(entry)
       ? null
       : displayNameOf(entry);
   return name === null ? [] : [name];
@@ -211,14 +216,18 @@ describe("the airless twins (plan R07, perf-bodies-pass)", () => {
     // Every material the engine would draw by its airless twin where a body's airless tables are
     // bound: all but the air forms, whose records carry their air, and the table-only twins, bound
     // to a body of one band's sources' table, wherever the catalogue holds them (the decorative
-    // scatter's beside its pebbles): the engine twins a material as written, never a twin.
-    const twinned = new Set(AIRLESS_ENTRIES.map((entry) => entry.spec.name));
+    // scatter's beside its pebbles): the engine twins a material as written, never a twin; and
+    // perf-bodies-pass-3's other cuts' twins apart (`LEANER_TWIN_ENTRIES`).
+    const twinned = new Set(
+      [...AIRLESS_ENTRIES, ...LEANER_TWIN_ENTRIES.airless].map((entry) => entry.spec.name),
+    );
     const missing = WGSL_CATALOGUE.flatMap((entry) => {
       if (
         entry.kind !== "material" ||
         AIRLESS_ENTRIES.includes(entry) ||
         TABLE_ONLY_ENTRIES.includes(entry) ||
         entry.spec.name.endsWith(" (table only)") ||
+        LEANER_TWIN_ENTRIES.airless.includes(entry) ||
         entry.spec.name.includes("Air")
       ) {
         return [];
@@ -252,5 +261,39 @@ describe("the lit bodies' lean forms (perf-bodies-pass-2)", () => {
         return name === null || displayed.has(name) ? [] : [name];
       }),
     ).toEqual([]);
+  });
+});
+
+describe("the lit bodies' lean forms of the other cuts (perf-bodies-pass-3)", () => {
+  it("catalogues each base's forms under every cut but the loops' alone, with their airless and table-only twins apart", () => {
+    const names = LEANER_BODY_ENTRIES.map((entry) => entry.spec.name);
+    // Six cuts, two bases, seven modules each.
+    expect(names).toHaveLength(84);
+    expect(new Set(names).size).toBe(84);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "bodies:discUnkeyed",
+        "bodies:smoothMeshEmissiveLeanUnkeyedUnmaturedCluster",
+        "bodies:figureResolveUnmatured",
+        "BODY DISC CELLS, packed, emissive, lean, unkeyed, unmatured",
+      ]),
+    );
+    const airless = new Set(LEANER_TWIN_ENTRIES.airless.map((entry) => entry.spec.name));
+    const tableOnly = new Set(LEANER_TWIN_ENTRIES.tableOnly.map((entry) => entry.spec.name));
+    expect(names.filter((name) => !airless.has(`${name} (airless)`))).toEqual([]);
+    expect(names.filter((name) => !tableOnly.has(`${name} (table only)`))).toEqual([]);
+    // In the catalogue, and none in the lists whose parts stand near their watchdogs.
+    expect(
+      [
+        ...LEANER_BODY_ENTRIES,
+        ...LEANER_TWIN_ENTRIES.airless,
+        ...LEANER_TWIN_ENTRIES.tableOnly,
+      ].every(
+        (entry) =>
+          WGSL_CATALOGUE.includes(entry) &&
+          !AIRLESS_ENTRIES.includes(entry) &&
+          !TABLE_ONLY_ENTRIES.includes(entry),
+      ),
+    ).toBe(true);
   });
 });

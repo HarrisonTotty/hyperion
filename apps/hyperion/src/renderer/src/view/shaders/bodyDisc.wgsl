@@ -249,7 +249,7 @@ fn body_of() -> Body {
   body.axis_y = to_view(y_row.xyz);
   body.axis_z = cross(body.axis_x, body.axis_y);
   body.normals = axes_row.w > 0.5;
-  body.maturity = y_row.w > 0.5;
+  body.maturity = !UNMATURED_FORM && y_row.w > 0.5;
   return body;
 }
 
@@ -296,12 +296,16 @@ fn class_drawn(k : u32) -> bool {
   return class_node(k, 0u).w > 0.5;
 }
 
+// The laws whose A `SurfaceAt` holds: every one, or one never written in a form with the texels'
+// maturity compiled out (`UNMATURED_FORM`, perf-bodies-pass-3), so that a sample zero-fills none.
+const MATURED_LAWS : u32 = SURFACE_LAWS;
+
 // The disc's laws at a point: each one's share, and where the record carries its texels' maturity
 // (`matured`, R10.T1.c) each one's A there, its law's own but for a class drawn from its maturity
 // nodes. Without it `albedo` is left unwritten, and each law's A is its own (`surface_law`).
 struct SurfaceAt {
   shares : array<f32, SURFACE_LAWS>,
-  albedo : array<vec3f, SURFACE_LAWS>,
+  albedo : array<vec3f, MATURED_LAWS>,
   matured : bool,
 }
 
@@ -359,12 +363,16 @@ fn fine_tile(texel : vec2u, face : u32, map_layout : ClassMapLayout) -> FineTile
 // terms (four corners, each a refined texel's four cells); and the purity of each term's classes by
 // its weight, over the terms that hold a class, with those terms' weights' sum (`edge_shape_disc`'s
 // gate, lane fix-jagged-biome-edges).
+// The terms a maturity's sums hold: 16, or one never written in a form with the texels' maturity
+// compiled out (`UNMATURED_FORM`, perf-bodies-pass-3).
+const MATURITY_TERMS : u32 = 16u;
+
 struct SurfaceSums {
   sum : array<f32, SURFACE_LAWS>,
   norm : f32,
   terms : u32,
-  b : array<f32, 16>,
-  segment : array<MaturitySegment, 16>,
+  b : array<f32, MATURITY_TERMS>,
+  segment : array<MaturitySegment, MATURITY_TERMS>,
   purity : f32,
   purity_norm : f32,
 }
@@ -396,16 +404,18 @@ fn add_term(
       }
       let m = group * 4u + c + 1u;
       (*sums).sum[m] = (*sums).sum[m] + b * share;
-      classes = classes + share;
-      squares = squares + share * share;
+      if (!UNKEYED_FORM) {
+        classes = classes + share;
+        squares = squares + share * share;
+      }
     }
   }
   (*sums).norm = (*sums).norm + b;
-  if (classes > 0.0) {
+  if (!UNKEYED_FORM && classes > 0.0) {
     (*sums).purity = (*sums).purity + b * squares / (classes * classes);
     (*sums).purity_norm = (*sums).purity_norm + b;
   }
-  if (map_layout.maturity) {
+  if (!UNMATURED_FORM && map_layout.maturity) {
     (*sums).b[(*sums).terms] = b;
     (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer));
   }
@@ -585,7 +595,7 @@ fn surface_at(body : Body, q : vec3f, classes : u32, footprint : f32) -> Surface
   var out : SurfaceAt;
   let count = min(classes, MAX_DISC_CLASSES);
   out.matured = body.maturity;
-  if (body.maturity) {
+  if (!UNMATURED_FORM && body.maturity) {
     for (var m = 0u; m <= count; m = m + 1u) {
       out.albedo[m] = surface_law(m).a;
     }
@@ -677,11 +687,13 @@ fn surface_at(body : Body, q : vec3f, classes : u32, footprint : f32) -> Surface
   }
   // The share of the edges' shaping held out near the hand-over (row 46's w; lane
   // fix-jagged-biome-edges, part 2), so that there the disc draws what the terrain does.
-  let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;
-  if (sums.purity_norm > 0.0 && edge_weight > 0.0) {
-    edge_shape_disc(&out, count, p, footprint, edge_lattice_rad(lattice_st), sums.purity / sums.purity_norm, edge_weight);
+  if (!UNKEYED_FORM) {
+    let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;
+    if (sums.purity_norm > 0.0 && edge_weight > 0.0) {
+      edge_shape_disc(&out, count, p, footprint, edge_lattice_rad(lattice_st), sums.purity / sums.purity_norm, edge_weight);
+    }
   }
-  if (!body.maturity) {
+  if (UNMATURED_FORM || !body.maturity) {
     return out;
   }
   for (var k = 0u; k < count; k = k + 1u) {
@@ -857,7 +869,7 @@ fn surface_reflectance(
     let law = surface_law(m);
     // The law's own A, or the point's under the record's maturity.
     var albedo = law.a;
-    if ((*surface).matured) {
+    if (!UNMATURED_FORM && (*surface).matured) {
       albedo = (*surface).albedo[m];
     }
     // f and L(α) from the law's row (plan R10, R10.T10.b; decision-r07-t8b).
@@ -881,6 +893,20 @@ struct Shaded {
 // adapter, runs a loop's first pass and every branch whether or not a lane needs them, so that only
 // code compiled out costs nothing there (lane perf-bodies-pass's measure: the figure 13% less).
 const LEAN_FORM : bool = false;
+
+// Whether this module compiles the classes' edges' shaping out (perf-bodies-pass-3; `leanSource`),
+// drawn only for a record of which fewer than two classes carry an edge key, or whose shaping is
+// held wholly out (`isUnkeyedRecord`): `edge_shape_disc` leaves such a record's shares as they are
+// at every point, so that its call, the purity sums its gate reads and the pixel's footprint
+// compiled out draw the full form's bytes. On TEST MOON at 250 s, one class, lane perf-bodies-pass-2
+// measured them a sixth of the figure on SwiftShader.
+const UNKEYED_FORM : bool = false;
+
+// Whether this module compiles the texels' maturity out (perf-bodies-pass-3; `leanSource`), drawn
+// only for a record whose class map carries none (`isUnmaturedRecord`): its `body.maturity` false,
+// as such a record's row 25 says, and its sums' and albedos' arrays one long and never written
+// (`MATURITY_TERMS`, `MATURED_LAWS`), the full form's bytes.
+const UNMATURED_FORM : bool = false;
 
 // The radiance of the point `q` (from the body's centre ÷ a) seen along `ray`, pre-exposed: lit on
 // its shading normal n′ (`shading_normal`, R10.T10.g) and its datum's ν, as the header says.
@@ -913,15 +939,19 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
   // A pixel's footprint on the unit sphere, rad (lane fix-jagged-biome-edges): its angle at the
   // camera, 2 ÷ (H P₁₁) at the view's centre, times the point's distance in units of a, over the
   // datum's μ held at EDGE_GRAZING_MU.
-  let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]);
-  let footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum);
+  // None where the edges' shaping is compiled out (`UNKEYED_FORM`), which alone reads it.
+  var footprint = 0.0;
+  if (!UNKEYED_FORM) {
+    let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]);
+    footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum);
+  }
   var surface = surface_at(body, q, laws - 1u, footprint);
   // The surface's mean A, for R08's sky light on the Lambert share's flat term.
   var mean_a = vec3f(0.0);
   for (var m = 0u; m < laws; m = m + 1u) {
     if (surface.shares[m] > 0.0) {
       var albedo = surface_law(m).a;
-      if (surface.matured) {
+      if (!UNMATURED_FORM && surface.matured) {
         albedo = surface.albedo[m];
       }
       mean_a = mean_a + surface.shares[m] * albedo;

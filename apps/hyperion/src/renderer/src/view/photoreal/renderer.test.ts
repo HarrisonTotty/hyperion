@@ -49,20 +49,18 @@ import {
   BODY_DISC_CELLS_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_KERNEL,
-  BODY_DISC_CELLS_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_KERNEL,
-  BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
   type BodyFramePlan,
   DISC_CELLS_PASS,
+  leanCellKernel,
+  leanFormSpecs,
   type LitBodyInput,
 } from "../bodies/draw";
-import { LIMB_SAMPLES } from "../bodies/discShading";
+import { LEAN_CUTS, leanCutsOf, LIMB_SAMPLES } from "../bodies/discShading";
 import { packClassMap } from "../bodies/discSurface";
 import { rotationColumns } from "../bodies/smoothMesh";
 import { IDENTITY_QUATERNION } from "../camera/quaternion";
@@ -681,18 +679,24 @@ describe("the photorealistic renderer", () => {
       throw new Error("the frame has its planet");
     }
     const glowing = { ...frame, bodies: [{ ...planet, thermal: field }], geometry: SCREEN_FIGURES };
+    const plan = renderer.render(new RecordingView(), glowing);
+    // The planet's lean form of its cuts (perf-bodies-pass-3), asked at its first frame and made in
+    // the task after, its resolve asked at the next frame and prepared off it.
+    await untilNextTask();
+    await microtasks();
     renderer.render(new RecordingView(), glowing);
     await microtasks();
     const from = engine.targetFrames.length;
     renderer.render(new RecordingView(), glowing);
-    expect(
+    const [record] = plan?.discs ?? [];
+    const cuts = record === undefined ? null : leanCutsOf(record, true);
+    expect([
+      cuts,
       engine.targetFrames
         .slice(from)
         .find((f) => f.label === PHOTOREAL_PASS_LABELS.figureResolve)
         ?.draws.map((draw) => draw.material.name),
-      // The planet lit by no planetshine source and no occluder is lean, and `prepareEmissive`
-      // prepares the emissive forms' lean forms too.
-    ).toEqual(["bodies:figureResolveEmissiveLean"]);
+    ]).toEqual([7, [leanFormSpecs("emissive", 7).resolve.name]]);
     renderer.dispose();
   });
 
@@ -1958,6 +1962,17 @@ async function overlayDatums(
 }
 
 /**
+ * The `disc cells` kernels' lean forms (perf-bodies-pass-2 and -3): each way's, of the plain and the
+ * emissive forms, under each cut.
+ */
+const LEAN_CELL_KERNELS: ReadonlyArray<KernelPair> = (["per-cell", "packed"] as const).flatMap(
+  (way) =>
+    (["plain", "emissive"] as const).flatMap((base) =>
+      LEAN_CUTS.map((cuts) => leanCellKernel(way, base, cuts)),
+    ),
+);
+
+/**
  * Every kernel VIEW makes on a device (plan R01, R01.T15): the photorealistic renderer's histogram
  * and disc cells, and since R08.T18.a the disc cells' emissive form, for a body above the thermal
  * emission's visibility cut (`withDiscEmission`), and since R08.T16.b their air form, for a body
@@ -1989,11 +2004,14 @@ async function overlayDatums(
  * the depth pyramid's, made with the renderer; since perf-body-shading the `disc cells` kernel's
  * four packed forms (`GeometrySettings.discCells`), its plain one made at the first frame with a
  * disc; since R11.T9.d the rings' particles' placement and R14's instance cull, made with the
- * renderer on a setting that draws particles; and the sky bake's four. Each is a module constant,
+ * renderer on a setting that draws particles; since perf-bodies-pass-2 and -3 the `disc cells`
+ * kernels' lean forms, each way's of both forms under each cut ({@link LEAN_CELL_KERNELS}), and their
+ * table-only twins, each made at the first frame with a record of its cuts; and the sky bake's four.
+ * Each is a module constant,
  * its WGSL fixed text with no value of a medium, a body or a
  * setting in it (term counts, slices, bands and light slots are uniforms; the specialised and
  * one-band marches, the thick read and the deck read are variants of fixed text, chosen from the
- * tables), so the records a device's cache holds for VIEW are bounded by this list's length, 125,
+ * tables), so the records a device's cache holds for VIEW are bounded by this list's length,
  * however many bodies a session visits. The smoke's kernel
  * arm (`withKernelArmFormat`, twenty more) and its probes are the smoke's alone.
  */
@@ -2008,10 +2026,7 @@ const VIEW_KERNELS: ReadonlyArray<KernelPair> = [
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
   BODY_DISC_CELLS_PACKED_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
-  BODY_DISC_CELLS_LEAN_KERNEL,
-  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
-  BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
-  BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
+  ...LEAN_CELL_KERNELS,
   SKY_VIEW_KERNEL,
   AERIAL_PERSPECTIVE_KERNEL,
   RAY_MARCH_CENTRE_KERNEL,
@@ -2070,10 +2085,7 @@ const VIEW_KERNELS: ReadonlyArray<KernelPair> = [
     BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
     BODY_DISC_CELLS_PACKED_AIR_KERNEL,
     BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
-    BODY_DISC_CELLS_LEAN_KERNEL,
-    BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
-    BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
-    BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
+    ...LEAN_CELL_KERNELS,
   ].flatMap((pair) => tableOnlyKernel(pair) ?? []),
   ...MARCH_TABLE_ONLY_KERNELS,
   RAY_MARCH_THICK_TABLE_KERNEL,
@@ -2287,16 +2299,19 @@ describe("the device's kernels over a session's bodies (R01.T15)", () => {
     // rest stay unmade. Since perf-thick-march the thick read's two marches from the sources' table
     // are made ahead too where a setting takes the table, and the thick pass makes the thick read's
     // packed pairs its kinds of air meet, per step or from the table, as the thin pass the thin
-    // read's. The `disc cells` kernels' lean forms (perf-bodies-pass-2) add eight: the plain one's of
-    // the way the frames take, which their lean records make, and seven unmade, its other way's, the
-    // emissive's two and the four lean kernels' twins.
+    // read's. The `disc cells` kernels' lean forms (perf-bodies-pass-2 and -3) add each way's of
+    // both forms under each cut, and their twins: those of the way the frames take and their lean
+    // records' cuts are made, the rest unmade.
     const made = new Set(engine.kernelPairs.map((pair) => pair.name));
+    const leanMade = LEAN_CELL_KERNELS.filter((pair) => made.has(pair.name)).length;
     const limbMade = LIMB_KERNELS.filter((pair) => made.has(pair.name)).length;
     expect(limbMade > 0).toBe(!leverOff((levers) => levers.limbRays === "packed"));
     const thickLimbMade = THICK_LIMB_KERNELS.filter((pair) => made.has(pair.name)).length;
     expect(thickLimbMade > 0).toBe(!leverOff((levers) => levers.limbRays === "packed"));
     const unmade =
-      64 +
+      57 +
+      2 * LEAN_CELL_KERNELS.length -
+      leanMade +
       (leverOff((levers) => levers.marchCover === "tiles") ? 4 : -2) +
       (LIMB_KERNELS.length - limbMade) +
       (leverOff((levers) => levers.marchSourceTransmittance === "table") ? 2 : 0) +
@@ -3010,6 +3025,8 @@ describe("the photorealistic renderer's emissive cells (R08.T18.a)", () => {
         .slice(second)
         .filter((d) => d.pass === DISC_CELLS_PASS)
         .map((d) => d.kernel),
+      // Each small disc's lean kernel (perf-bodies-pass-3) asked, and made in the task after: the
+      // full kernels until then.
     ).toEqual([BODY_DISC_CELLS_PACKED_KERNEL.name, BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL.name]);
     renderer.dispose();
   });
@@ -3084,17 +3101,25 @@ describe("the photorealistic renderer's packed cells (plan R07, the owner's Mac)
     };
     const first = kernels(packed);
     await microtasks();
+    const second = kernels(packed);
+    const third = kernels(perCell);
+    // The packed kernel's lean form of the small discs' cuts (perf-bodies-pass-3), each lit by the
+    // other and uniform, asked at the first frame and made in the task after.
+    await untilNextTask();
+    await microtasks();
     expect([
       SETTINGS.high.geometry.discCells,
       first,
+      second,
+      third,
       kernels(packed),
-      kernels(perCell),
       engine.kernelPairs.filter((pair) => pair.name === BODY_DISC_CELLS_PACKED_KERNEL.name).length,
     ]).toEqual([
       "packed",
       [BODY_DISC_CELLS_KERNEL.name],
       [BODY_DISC_CELLS_PACKED_KERNEL.name],
       [BODY_DISC_CELLS_KERNEL.name],
+      [leanCellKernel("packed", "plain", 6).name],
       1,
     ]);
     renderer.dispose();

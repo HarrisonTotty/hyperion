@@ -175,7 +175,10 @@ import {
   type DiscSecondary,
   discSamples,
   type DrawnDiscSurface,
-  isLeanRecord,
+  LEAN_CUT,
+  LEAN_CUTS,
+  type LeanCuts,
+  leanCutsOf,
   MAX_DISC_LIGHTS,
   MAX_DISC_OCCLUDERS,
   packDiscRecords,
@@ -1353,51 +1356,113 @@ const LIT_SOURCE =
 
 const DISC_SOURCE = LIT_SOURCE + bodyDiscDrawWgsl;
 
-/** `bodyDisc.wgsl`'s lean flag as the full forms have it (perf-bodies-pass-2). */
-const LEAN_FORM_LINE = "const LEAN_FORM : bool = false;";
+/**
+ * `bodyDisc.wgsl`'s lines each cut of a lean form sets ({@link leanSource}), by its bit of
+ * `LEAN_CUT`, as the full forms have them and as the cut has them: the planetshine and eclipse
+ * loops' and the ring's shadow's flag (perf-bodies-pass-2), the edges' shaping's, and the maturity's
+ * with its arrays' lengths (perf-bodies-pass-3).
+ */
+const LEAN_CUT_LINES: ReadonlyArray<
+  readonly [number, string, ReadonlyArray<readonly [string, string]>]
+> = [
+  [
+    LEAN_CUT.loops,
+    "LEAN_FORM",
+    [["const LEAN_FORM : bool = false;", "const LEAN_FORM : bool = true;"]],
+  ],
+  [
+    LEAN_CUT.edges,
+    "UNKEYED_FORM",
+    [["const UNKEYED_FORM : bool = false;", "const UNKEYED_FORM : bool = true;"]],
+  ],
+  [
+    LEAN_CUT.maturity,
+    "UNMATURED_FORM",
+    [
+      ["const UNMATURED_FORM : bool = false;", "const UNMATURED_FORM : bool = true;"],
+      ["const MATURITY_TERMS : u32 = 16u;", "const MATURITY_TERMS : u32 = 1u;"],
+      ["const MATURED_LAWS : u32 = SURFACE_LAWS;", "const MATURED_LAWS : u32 = 1u;"],
+    ],
+  ],
+];
 
 /**
- * A lit-body module's lean form (perf-bodies-pass-2; `bodyDisc.wgsl`'s `LEAN_FORM`): `source` with
- * its flag set, so that the planetshine and eclipse loops and the ring's shadow are compiled out of
- * it, drawn only for a record {@link isLeanRecord} holds, for which it draws the full form's bytes.
+ * A lit-body module's lean form (perf-bodies-pass-2 and -3; `bodyDisc.wgsl`'s `LEAN_FORM`,
+ * `UNKEYED_FORM` and `UNMATURED_FORM`): `source` with the flag of each of `cuts`' bits set, so that
+ * the planetshine and eclipse loops and the ring's shadow (`LEAN_CUT.loops`), the classes' edges'
+ * shaping (`edges`) or the texels' maturity (`maturity`) are compiled out of it, drawn only for a
+ * record that never takes them ({@link leanCutsOf}), for which it draws the full form's bytes.
  *
  * @remarks
  * SwiftShader, the checks' adapter, runs a loop's first pass and both sides of every branch whether
  * or not a lane needs them, so that code which never runs for a record still costs it; only code
  * compiled out costs nothing (lane perf-bodies-pass's measure: the figure 13% less on the pod).
  *
- * @throws Error unless the flag's line occurs once in `source`.
+ * @throws Error unless each line a cut sets occurs once in `source`.
  */
-export function leanSource(source: string): string {
-  const parts = source.split(LEAN_FORM_LINE);
-  if (parts.length !== 2) {
-    throw new Error(
-      `a lean form needs bodyDisc.wgsl's LEAN_FORM once, found ${String(parts.length - 1)}`,
-    );
+export function leanSource(source: string, cuts: LeanCuts = LEAN_CUT.loops): string {
+  let out = source;
+  for (const [bit, flag, lines] of LEAN_CUT_LINES) {
+    if ((cuts & bit) === 0) {
+      continue;
+    }
+    for (const [full, lean] of lines) {
+      const parts = out.split(full);
+      if (parts.length !== 2) {
+        throw new Error(
+          `a lean form needs bodyDisc.wgsl's ${flag} once, found ${String(parts.length - 1)}`,
+        );
+      }
+      out = parts.join(lean);
+    }
   }
-  return parts.join("const LEAN_FORM : bool = true;");
+  return out;
 }
 
 /**
- * `spec`'s lean form ({@link leanSource}) by `name`, its display name its full form's: the same
- * effect on the console, as a twin's.
+ * The suffix of a lean form's material names by its cuts: `Lean` for the loops' (perf-bodies-pass-2's
+ * names), `Unkeyed` for the edges' and `Unmatured` for the maturity's, in that order.
  */
-function leanMaterial(spec: WgslMaterialSpec, name: string): WgslMaterialSpec {
+function leanSuffix(cuts: LeanCuts): string {
+  return [
+    (cuts & LEAN_CUT.loops) === 0 ? "" : "Lean",
+    (cuts & LEAN_CUT.edges) === 0 ? "" : "Unkeyed",
+    (cuts & LEAN_CUT.maturity) === 0 ? "" : "Unmatured",
+  ].join("");
+}
+
+/**
+ * `spec`'s lean form under `cuts` ({@link leanSource}), named its full form's name and the cuts'
+ * suffix ({@link leanSuffix}), its display name its full form's: the same effect on the console, as
+ * a twin's.
+ */
+function leanMaterial(spec: WgslMaterialSpec, cuts: LeanCuts = LEAN_CUT.loops): WgslMaterialSpec {
+  const vertexWgsl = leanSource(spec.vertexWgsl, cuts);
   return {
     ...spec,
-    name,
-    vertexWgsl: leanSource(spec.vertexWgsl),
-    fragmentWgsl: leanSource(spec.fragmentWgsl),
+    name: `${spec.name}${leanSuffix(cuts)}`,
+    vertexWgsl,
+    // One module's source for both stages where the full form's is, held once.
+    fragmentWgsl:
+      spec.fragmentWgsl === spec.vertexWgsl ? vertexWgsl : leanSource(spec.fragmentWgsl, cuts),
   };
 }
 
-/** `pair`'s lean form ({@link leanSource}) by `name`. */
-function leanKernel(pair: KernelPair, name: string): KernelPair {
+/**
+ * `pair`'s lean form under `cuts` ({@link leanSource}), named its full form's name and the cuts' words:
+ * `, lean`, `, unkeyed` and `, unmatured`.
+ */
+function leanKernel(pair: KernelPair, cuts: LeanCuts = LEAN_CUT.loops): KernelPair {
+  const words = [
+    (cuts & LEAN_CUT.loops) === 0 ? "" : ", lean",
+    (cuts & LEAN_CUT.edges) === 0 ? "" : ", unkeyed",
+    (cuts & LEAN_CUT.maturity) === 0 ? "" : ", unmatured",
+  ].join("");
   return {
     ...pair,
-    name,
-    reference: leanSource(pair.reference),
-    subgroup: pair.subgroup === null ? null : leanSource(pair.subgroup),
+    name: `${pair.name}${words}`,
+    reference: leanSource(pair.reference, cuts),
+    subgroup: pair.subgroup === null ? null : leanSource(pair.subgroup, cuts),
   };
 }
 
@@ -1624,8 +1689,8 @@ export const BODY_DISC_EMISSIVE_AIR_MATERIALS: Readonly<
  * records the plain forms would draw; the same bindings, uniforms and states.
  */
 export const BODY_DISC_LEAN_MATERIALS: Readonly<Record<"interior" | "limb", WgslMaterialSpec>> = {
-  interior: leanMaterial(BODY_DISC_MATERIALS.interior, "bodies:discLean"),
-  limb: leanMaterial(BODY_DISC_MATERIALS.limb, "bodies:discLimbLean"),
+  interior: leanMaterial(BODY_DISC_MATERIALS.interior),
+  limb: leanMaterial(BODY_DISC_MATERIALS.limb),
 };
 
 /**
@@ -1635,8 +1700,8 @@ export const BODY_DISC_LEAN_MATERIALS: Readonly<Record<"interior" | "limb", Wgsl
 export const BODY_DISC_EMISSIVE_LEAN_MATERIALS: Readonly<
   Record<"interior" | "limb", WgslMaterialSpec>
 > = {
-  interior: leanMaterial(BODY_DISC_EMISSIVE_MATERIALS.interior, "bodies:discEmissiveLean"),
-  limb: leanMaterial(BODY_DISC_EMISSIVE_MATERIALS.limb, "bodies:discLimbEmissiveLean"),
+  interior: leanMaterial(BODY_DISC_EMISSIVE_MATERIALS.interior),
+  limb: leanMaterial(BODY_DISC_EMISSIVE_MATERIALS.limb),
 };
 
 const SMOOTH_MESH_SOURCE = LIT_SOURCE + patchVertexWgsl + smoothMeshWgsl;
@@ -1720,15 +1785,11 @@ export const SMOOTH_MESH_EMISSIVE_AIR_MATERIAL: WgslMaterialSpec = (() => {
 })();
 
 /** The mesh regime's material's lean form (perf-bodies-pass-2; {@link leanSource}). */
-export const SMOOTH_MESH_LEAN_MATERIAL: WgslMaterialSpec = leanMaterial(
-  SMOOTH_MESH_MATERIAL,
-  "bodies:smoothMeshLean",
-);
+export const SMOOTH_MESH_LEAN_MATERIAL: WgslMaterialSpec = leanMaterial(SMOOTH_MESH_MATERIAL);
 
 /** The mesh regime's emissive material's lean form (perf-bodies-pass-2). */
 export const SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL: WgslMaterialSpec = leanMaterial(
   SMOOTH_MESH_EMISSIVE_MATERIAL,
-  "bodies:smoothMeshEmissiveLean",
 );
 
 /** smoothMesh.wgsl's vertex stage's head, which the figure's cluster path calls as `smooth_vertex`. */
@@ -1935,8 +1996,8 @@ export const FIGURE_RESOLVE_MATERIALS: Readonly<
 export const FIGURE_RESOLVE_LEAN_MATERIALS: Readonly<
   Record<"plain" | "emissive", WgslMaterialSpec>
 > = {
-  plain: leanMaterial(FIGURE_RESOLVE_MATERIALS.plain, "bodies:figureResolveLean"),
-  emissive: leanMaterial(FIGURE_RESOLVE_MATERIALS.emissive, "bodies:figureResolveEmissiveLean"),
+  plain: leanMaterial(FIGURE_RESOLVE_MATERIALS.plain),
+  emissive: leanMaterial(FIGURE_RESOLVE_MATERIALS.emissive),
 };
 
 /**
@@ -2087,32 +2148,152 @@ export const BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL: KernelPair = {
 
 /**
  * The `disc cells` kernel's lean form (perf-bodies-pass-2; {@link leanSource}), one dispatch a set of
- * lean records (`DiscCellSet.lean`), made at the first frame that has such a record; and its
+ * lean records (`DiscCellSet.cuts`), made at the first frame that has such a record; and its
  * emissive form's, and the packed kernel's two, alike. Each shades a lean record's cells to the
- * bit as its full form does.
+ * bit as its full form does. Their forms under the other cuts are {@link leanCellKernel}'s.
  */
-export const BODY_DISC_CELLS_LEAN_KERNEL: KernelPair = leanKernel(
-  BODY_DISC_CELLS_KERNEL,
-  "BODY DISC CELLS, lean",
-);
+export const BODY_DISC_CELLS_LEAN_KERNEL: KernelPair = leanKernel(BODY_DISC_CELLS_KERNEL);
 
 /** {@link BODY_DISC_CELLS_EMISSIVE_KERNEL}'s lean form (perf-bodies-pass-2). */
 export const BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL: KernelPair = leanKernel(
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
-  "BODY DISC CELLS, emissive, lean",
 );
 
 /** {@link BODY_DISC_CELLS_PACKED_KERNEL}'s lean form (perf-bodies-pass-2). */
 export const BODY_DISC_CELLS_PACKED_LEAN_KERNEL: KernelPair = leanKernel(
   BODY_DISC_CELLS_PACKED_KERNEL,
-  "BODY DISC CELLS, packed, lean",
 );
 
 /** {@link BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL}'s lean form (perf-bodies-pass-2). */
 export const BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL: KernelPair = leanKernel(
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
-  "BODY DISC CELLS, packed, emissive, lean",
 );
+
+/** The full form a lean form is made from (perf-bodies-pass-2 and -3): the plain or the emissive. */
+export type LeanBase = "plain" | "emissive";
+
+/** A lean form's materials: the disc's interior and limb, the figure's on both paths, its resolve. */
+export interface LeanFormSpecs {
+  readonly interior: WgslMaterialSpec;
+  readonly limb: WgslMaterialSpec;
+  readonly mesh: WgslMaterialSpec;
+  readonly meshCluster: WgslMaterialSpec;
+  readonly resolve: WgslMaterialSpec;
+}
+
+/** Each base's full materials, and its figure's display name on the cluster path. */
+const LEAN_BASE_SPECS: Readonly<
+  Record<LeanBase, { readonly full: LeanFormSpecs; readonly clusterName: string }>
+> = {
+  plain: {
+    full: {
+      ...BODY_DISC_MATERIALS,
+      mesh: SMOOTH_MESH_MATERIAL,
+      meshCluster: SMOOTH_MESH_CLUSTER_MATERIAL,
+      resolve: FIGURE_RESOLVE_MATERIALS.plain,
+    },
+    clusterName: SMOOTH_MESH_CLUSTER_MATERIAL.displayName,
+  },
+  emissive: {
+    full: {
+      ...BODY_DISC_EMISSIVE_MATERIALS,
+      mesh: SMOOTH_MESH_EMISSIVE_MATERIAL,
+      meshCluster: SMOOTH_MESH_EMISSIVE_CLUSTER_MATERIAL,
+      resolve: FIGURE_RESOLVE_MATERIALS.emissive,
+    },
+    clusterName: SMOOTH_MESH_EMISSIVE_CLUSTER_MATERIAL.displayName,
+  },
+};
+
+/**
+ * The lean forms' materials made so far, by base and cuts: each made at its first ask, since a
+ * module of the lit bodies' is some 300 kB of source; perf-bodies-pass-2's (the loops' cut) at once.
+ */
+const LEAN_FORM_SPECS = new Map<LeanKey, LeanFormSpecs>([
+  [
+    leanKeyOf("plain", LEAN_CUT.loops),
+    {
+      ...BODY_DISC_LEAN_MATERIALS,
+      mesh: SMOOTH_MESH_LEAN_MATERIAL,
+      meshCluster: SMOOTH_MESH_LEAN_CLUSTER_MATERIAL,
+      resolve: FIGURE_RESOLVE_LEAN_MATERIALS.plain,
+    },
+  ],
+  [
+    leanKeyOf("emissive", LEAN_CUT.loops),
+    {
+      ...BODY_DISC_EMISSIVE_LEAN_MATERIALS,
+      mesh: SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL,
+      meshCluster: SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL,
+      resolve: FIGURE_RESOLVE_LEAN_MATERIALS.emissive,
+    },
+  ],
+]);
+
+/**
+ * The lit bodies' lean form of `base` under `cuts` (perf-bodies-pass-2 and -3; {@link leanSource}):
+ * each of its full form's materials with the cuts' terms compiled out, named by its full form's
+ * name and the cuts' suffix (`Lean`, `Unkeyed`, `Unmatured`), drawn for a record that never takes
+ * those terms ({@link leanCutsOf}), whose bytes it draws.
+ */
+export function leanFormSpecs(base: LeanBase, cuts: LeanCuts): LeanFormSpecs {
+  const key = leanKeyOf(base, cuts);
+  const held = LEAN_FORM_SPECS.get(key);
+  if (held !== undefined) {
+    return held;
+  }
+  const { full, clusterName } = LEAN_BASE_SPECS[base];
+  const mesh = leanMaterial(full.mesh, cuts);
+  const made: LeanFormSpecs = {
+    interior: leanMaterial(full.interior, cuts),
+    limb: leanMaterial(full.limb, cuts),
+    mesh,
+    meshCluster: figureClusterMaterial(mesh, clusterName),
+    resolve: leanMaterial(full.resolve, cuts),
+  };
+  LEAN_FORM_SPECS.set(key, made);
+  return made;
+}
+
+/** Each way's full `disc cells` kernel of each base. */
+const LEAN_BASE_KERNELS: Readonly<
+  Record<GeometrySettings["discCells"], Readonly<Record<LeanBase, KernelPair>>>
+> = {
+  "per-cell": { plain: BODY_DISC_CELLS_KERNEL, emissive: BODY_DISC_CELLS_EMISSIVE_KERNEL },
+  packed: {
+    plain: BODY_DISC_CELLS_PACKED_KERNEL,
+    emissive: BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
+  },
+};
+
+/** The lean forms' `disc cells` kernels made so far, by way, base and cuts; the loops' at once. */
+const LEAN_CELL_KERNELS = new Map<`${GeometrySettings["discCells"]}:${LeanKey}`, KernelPair>([
+  [`per-cell:${leanKeyOf("plain", LEAN_CUT.loops)}`, BODY_DISC_CELLS_LEAN_KERNEL],
+  [`per-cell:${leanKeyOf("emissive", LEAN_CUT.loops)}`, BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL],
+  [`packed:${leanKeyOf("plain", LEAN_CUT.loops)}`, BODY_DISC_CELLS_PACKED_LEAN_KERNEL],
+  [`packed:${leanKeyOf("emissive", LEAN_CUT.loops)}`, BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL],
+]);
+
+/**
+ * The `disc cells` kernel's lean form of `base` under `cuts`, per cell or packed (perf-bodies-pass-2
+ * and -3; {@link leanSource}), one dispatch a set of records of those cuts (`DiscCellSet.cuts`),
+ * named by its full form's name and the cuts' words (`, lean`, `, unkeyed`, `, unmatured`); it
+ * shades their cells to the bit as its full form does.
+ */
+export function leanCellKernel(
+  way: GeometrySettings["discCells"],
+  base: LeanBase,
+  cuts: LeanCuts,
+): KernelPair {
+  const key = `${way}:${leanKeyOf(base, cuts)}` as const;
+  const held = LEAN_CELL_KERNELS.get(key);
+  if (held !== undefined) {
+    return held;
+  }
+  const made = leanKernel(LEAN_BASE_KERNELS[way][base], cuts);
+  LEAN_CELL_KERNELS.set(key, made);
+  return made;
+}
 
 /** The workgroups a dispatch lays along x at most, the kernel's `GROUPS_PER_ROW`. */
 const CELL_GROUPS_PER_ROW = 65_535;
@@ -2264,13 +2445,13 @@ interface DeviceResources {
    */
   emissiveAir: FormMaterials | null;
   /**
-   * The plain and the emissive forms' lean forms (perf-bodies-pass-2; {@link leanSource}), made and
-   * prepared at the first lean record either would draw, and drawn once prepared; `null` until then.
+   * The plain and the emissive forms' lean forms by their cuts (perf-bodies-pass-2 and -3;
+   * {@link leanFormSpecs}), each made and prepared at the first record it would draw, and drawn once
+   * prepared; absent until then.
    */
-  lean: FormMaterials | null;
-  emissiveLean: FormMaterials | null;
+  readonly leans: Map<LeanKey, FormMaterials>;
   /** The lean forms asked for on this device, each made in a task after its asking plan's. */
-  readonly leanAsked: Set<"lean" | "emissiveLean">;
+  readonly leanAsked: Set<LeanKey>;
 }
 
 /**
@@ -2295,27 +2476,56 @@ interface FormMaterials {
 }
 
 /**
- * The kernels' forms beside the plain ones: R08.T18.a's emissive, R08.T16.b's air, R08.T18.b's
- * emissive with air, and the plain and the emissive forms' lean forms (perf-bodies-pass-2), keyed by
- * a record's counts of planetshine sources, occluders and ring bands, all 0 ({@link isLeanRecord}).
+ * The kernels' full forms beside the plain ones: R08.T18.a's emissive, R08.T16.b's air and
+ * R08.T18.b's emissive with air. The plain and the emissive forms' lean forms are keyed by
+ * {@link LeanKey}.
  */
-type FormKind = "emissive" | "air" | "emissiveAir" | "lean" | "emissiveLean";
+type FormKind = "emissive" | "air" | "emissiveAir";
+
+/**
+ * A lean form's key (perf-bodies-pass-2 and -3): its base and its cuts, the terms a record of it
+ * never takes ({@link leanCutsOf}).
+ */
+export type LeanKey = `${LeanBase}:${LeanCuts}`;
+
+/** The key of `base`'s lean form under `cuts`. */
+export function leanKeyOf(base: LeanBase, cuts: LeanCuts): LeanKey {
+  return `${base}:${cuts}`;
+}
+
+/**
+ * The lean form a record as drawn may be drawn by (perf-bodies-pass-2 and -3): of its plain or
+ * emissive form, under the terms it never takes ({@link leanCutsOf}), its edges' shaping among them
+ * where its plan shapes no edges (`classEdges` `off`, whose upload draws its keys as none); `null`
+ * for a record with air, whose forms have no lean ones, or of no cuts.
+ */
+function leanKeyOfRecord(record: DiscRecord, edgesShaped: boolean): LeanKey | null {
+  if (record.air !== undefined) {
+    return null;
+  }
+  const cuts = leanCutsOf(record, edgesShaped);
+  return cuts === null
+    ? null
+    : leanKeyOf(record.emission === undefined ? "plain" : "emissive", cuts);
+}
+
+/** A lean form's base and cuts from its key. */
+export function leanKeyParts(key: LeanKey): readonly [LeanBase, LeanCuts] {
+  const [base, cuts] = key.split(":");
+  const found = LEAN_CUTS.find((each) => String(each) === cuts);
+  if ((base !== "plain" && base !== "emissive") || found === undefined) {
+    throw new Error(`a lean form's key is a base and its cuts, got ${key}`);
+  }
+  return [base, found];
+}
+
+/** A form's materials and what its failure to prepare is reported as. */
+interface FormSpecs extends LeanFormSpecs {
+  readonly what: string;
+}
 
 /** Each form's materials and what its failure to prepare is reported as. */
-const FORM_SPECS: Readonly<
-  Record<
-    FormKind,
-    {
-      readonly interior: WgslMaterialSpec;
-      readonly limb: WgslMaterialSpec;
-      readonly mesh: WgslMaterialSpec;
-      readonly meshCluster: WgslMaterialSpec;
-      /** The figure's resolve (`figureShading` `screen`). */
-      readonly resolve: WgslMaterialSpec;
-      readonly what: string;
-    }
-  >
-> = {
+const FORM_SPECS: Readonly<Record<FormKind, FormSpecs>> = {
   emissive: {
     interior: BODY_DISC_EMISSIVE_MATERIALS.interior,
     limb: BODY_DISC_EMISSIVE_MATERIALS.limb,
@@ -2340,22 +2550,6 @@ const FORM_SPECS: Readonly<
     resolve: FIGURE_RESOLVE_MATERIALS.emissiveAir,
     what: "the emissive forms with air of the lit bodies",
   },
-  lean: {
-    interior: BODY_DISC_LEAN_MATERIALS.interior,
-    limb: BODY_DISC_LEAN_MATERIALS.limb,
-    mesh: SMOOTH_MESH_LEAN_MATERIAL,
-    meshCluster: SMOOTH_MESH_LEAN_CLUSTER_MATERIAL,
-    resolve: FIGURE_RESOLVE_LEAN_MATERIALS.plain,
-    what: "the lean forms of the lit bodies",
-  },
-  emissiveLean: {
-    interior: BODY_DISC_EMISSIVE_LEAN_MATERIALS.interior,
-    limb: BODY_DISC_EMISSIVE_LEAN_MATERIALS.limb,
-    mesh: SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL,
-    meshCluster: SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL,
-    resolve: FIGURE_RESOLVE_LEAN_MATERIALS.emissive,
-    what: "the lean emissive forms of the lit bodies",
-  },
 };
 
 /**
@@ -2376,12 +2570,16 @@ interface DrawnPlan {
    */
   readonly emissiveAir: FormMaterials | null;
   /**
-   * The prepared lean forms its lean records of the plain and the emissive forms are drawn by
-   * (perf-bodies-pass-2); `null` where none is lean or they are not prepared, when such a record is
-   * drawn by its full form, the same bytes.
+   * The prepared lean form each record of the plain and the emissive forms is drawn by under its
+   * cuts (perf-bodies-pass-2 and -3; {@link leanCutsOf}); absent for a record of none, or while its
+   * form is not prepared, when it is drawn by its full form, the same bytes.
    */
-  readonly lean: FormMaterials | null;
-  readonly emissiveLean: FormMaterials | null;
+  readonly leans: ReadonlyMap<DiscRecord, FormMaterials>;
+  /**
+   * Whether its records' edges are shaped (`GeometrySettings.classEdges` as it stood when it was
+   * decided): its upload keeps their keys only then, as its lean forms were chosen (perf-bodies-pass-3).
+   */
+  readonly edgesShaped: boolean;
 }
 
 /** Whether a record carries its ground's emission and its air together (R08.T18.b). */
@@ -2422,7 +2620,8 @@ type ForwardForms = Pick<FormMaterials, "interior" | "limb" | "mesh" | "meshClus
 
 /**
  * The forms a record is drawn by: its air's, its emission's, or the plain ones; the emissive and the
- * plain ones' lean forms where it is lean and they are prepared (perf-bodies-pass-2).
+ * plain ones' lean form of its cuts where it has some and that form is prepared (perf-bodies-pass-2
+ * and -3).
  */
 function formsOf(record: DiscRecord, drawn: DrawnPlan, plain: ForwardForms): ForwardForms {
   if (record.air !== undefined && record.emission !== undefined && drawn.emissiveAir !== null) {
@@ -2431,11 +2630,11 @@ function formsOf(record: DiscRecord, drawn: DrawnPlan, plain: ForwardForms): For
   if (record.air !== undefined && drawn.air !== null) {
     return drawn.air;
   }
-  const leans = isLeanRecord(record);
+  const lean = drawn.leans.get(record);
   if (record.emission !== undefined && drawn.emissive !== null) {
-    return leans && drawn.emissiveLean !== null ? drawn.emissiveLean : drawn.emissive;
+    return lean ?? drawn.emissive;
   }
-  return leans && drawn.lean !== null ? drawn.lean : plain;
+  return lean ?? plain;
 }
 
 /**
@@ -2455,14 +2654,11 @@ function resolvesOf(
   if (record.air !== undefined && drawn.air !== null) {
     return { full: drawn.air.resolve, lean: null };
   }
-  const leans = isLeanRecord(record);
+  const lean = drawn.leans.get(record)?.resolve ?? null;
   if (record.emission !== undefined && drawn.emissive !== null) {
-    return {
-      full: drawn.emissive.resolve,
-      lean: leans ? (drawn.emissiveLean?.resolve ?? null) : null,
-    };
+    return { full: drawn.emissive.resolve, lean };
   }
-  return { full: plain, lean: leans ? (drawn.lean?.resolve ?? null) : null };
+  return { full: plain, lean };
 }
 
 /**
@@ -2609,7 +2805,7 @@ export class LitBodyRenderer {
       this.#cullReady,
       this.#preparedOrReported(resources.sprite, scene, resources.quad),
       // The lean forms (perf-bodies-pass-2), which a lean record is drawn by once prepared.
-      ...(this.#leanForms ? [this.#formMade("lean").prepared] : []),
+      ...(this.#leanForms ? [this.#leanMade(leanKeyOf("plain", LEAN_CUT.loops)).prepared] : []),
     ]);
   }
 
@@ -2702,8 +2898,7 @@ export class LitBodyRenderer {
       emissive: null,
       air: null,
       emissiveAir: null,
-      lean: null,
-      emissiveLean: null,
+      leans: new Map(),
       leanAsked: new Set(),
     };
   }
@@ -2721,23 +2916,23 @@ export class LitBodyRenderer {
   }
 
   /**
-   * A lean form, prepared, or `null` (perf-bodies-pass-2): asked at a plan, it is made in a task after
-   * that plan's (`untilNextTask`), as the airless twins are (lane perf-long-tasks-4: their shaders'
-   * making held the frame that asked for them), and its pipelines prepared off the frame; until then
-   * its records are drawn by their full forms, the same bytes.
+   * A lean form, prepared, or `null` (perf-bodies-pass-2 and -3): asked at a plan, it is made in a
+   * task after that plan's (`untilNextTask`), as the airless twins are (lane perf-long-tasks-4: their
+   * shaders' making held the frame that asked for them), and its pipelines prepared off the frame;
+   * until then its records are drawn by their full forms, the same bytes.
    */
-  #leanMaterials(kind: "lean" | "emissiveLean"): FormMaterials | null {
+  #leanMaterials(key: LeanKey): FormMaterials | null {
     const resources = this.#resources;
-    const held = resources[kind];
-    if (held !== null) {
+    const held = resources.leans.get(key);
+    if (held !== undefined) {
       return held.ready ? held : null;
     }
-    if (!resources.leanAsked.has(kind)) {
-      resources.leanAsked.add(kind);
-      void this.#leanLater(kind, resources).catch((error: unknown) => {
+    if (!resources.leanAsked.has(key)) {
+      resources.leanAsked.add(key);
+      void this.#leanLater(key, resources).catch((error: unknown) => {
         // A loss meanwhile is no failure: the restore asks for them again at their next record.
         if (!(error instanceof EngineUnavailable)) {
-          console.error(`the ${kind} forms of the lit bodies could not be made:`, error);
+          console.error(`the lean forms ${key} of the lit bodies could not be made:`, error);
         }
       });
     }
@@ -2745,22 +2940,45 @@ export class LitBodyRenderer {
   }
 
   /** Makes a lean form in a task after this one, unless its device's resources are gone. */
-  async #leanLater(kind: "lean" | "emissiveLean", resources: DeviceResources): Promise<void> {
+  async #leanLater(key: LeanKey, resources: DeviceResources): Promise<void> {
     await untilNextTask();
     if (!this.#disposed && this.#resources === resources) {
-      this.#formMade(kind);
+      this.#leanMade(key);
     }
   }
 
-  /** A form, made at the first call on a device with its pipelines' preparing begun. */
+  /** A full form, made at the first call on a device with its pipelines' preparing begun. */
   #formMade(kind: FormKind): FormMaterials {
     const resources = this.#resources;
     const held = resources[kind];
     if (held !== null) {
       return held;
     }
+    const made = this.#madeForm(FORM_SPECS[kind]);
+    resources[kind] = made;
+    return made;
+  }
+
+  /** A lean form, made at the first call on a device with its pipelines' preparing begun. */
+  #leanMade(key: LeanKey): FormMaterials {
+    const resources = this.#resources;
+    const held = resources.leans.get(key);
+    if (held !== undefined) {
+      return held;
+    }
+    const [base, cuts] = leanKeyParts(key);
+    const made = this.#madeForm({
+      ...leanFormSpecs(base, cuts),
+      what: `the ${base} lean forms of cuts ${String(cuts)} of the lit bodies`,
+    });
+    resources.leans.set(key, made);
+    return made;
+  }
+
+  /** A form's materials, made, with their pipelines' preparing begun. */
+  #madeForm(specs: FormSpecs): FormMaterials {
+    const resources = this.#resources;
     const engine = this.#engine;
-    const specs = FORM_SPECS[kind];
     const interior = engine.createMaterial(specs.interior);
     const limb = engine.createMaterial(specs.limb);
     const mesh = engine.createMaterial(specs.mesh);
@@ -2783,7 +3001,6 @@ export class LitBodyRenderer {
       prepared: Promise.resolve(),
     };
     made.prepared = this.#readyForm(made, prepared, scene, specs.what);
-    resources[kind] = made;
     return made;
   }
 
@@ -2817,8 +3034,9 @@ export class LitBodyRenderer {
   async prepareEmissive(): Promise<void> {
     await Promise.all([
       this.#formMade("emissive").prepared,
-      // Their lean forms (perf-bodies-pass-2), which a lean emitting record is drawn by.
-      ...(this.#leanForms ? [this.#formMade("emissiveLean").prepared] : []),
+      // Their lean form of the loops' cut (perf-bodies-pass-2), which a lean emitting record is
+      // drawn by; the other cuts' are made at their first record.
+      ...(this.#leanForms ? [this.#leanMade(leanKeyOf("emissive", LEAN_CUT.loops)).prepared] : []),
     ]);
   }
 
@@ -2840,12 +3058,21 @@ export class LitBodyRenderer {
   }
 
   /**
-   * Makes the lean forms of the plain and the emissive forms and prepares their pipelines
-   * (perf-bodies-pass-2), ahead of a lean record's first frame, which until they are prepared draws
-   * by the full forms, the same bytes; resolves once they are, or could not be.
+   * Makes the lean forms of the plain and the emissive forms under each of `cuts` and prepares their
+   * pipelines (perf-bodies-pass-2 and -3), ahead of their records' first frame, which until they are
+   * prepared draws by the full forms, the same bytes; resolves once they are, or could not be.
+   *
+   * @param cuts - The cuts whose forms to make: the loops' alone (perf-bodies-pass-2's) unless
+   *   given.
+   * @param bases - The full forms whose lean forms to make: the plain and the emissive unless given.
    */
-  async prepareLean(): Promise<void> {
-    await Promise.all([this.#formMade("lean").prepared, this.#formMade("emissiveLean").prepared]);
+  async prepareLean(
+    cuts: ReadonlyArray<LeanCuts> = [LEAN_CUT.loops],
+    bases: ReadonlyArray<LeanBase> = ["plain", "emissive"],
+  ): Promise<void> {
+    await Promise.all(
+      cuts.flatMap((each) => bases.map((base) => this.#leanMade(leanKeyOf(base, each)).prepared)),
+    );
   }
 
   /**
@@ -2889,19 +3116,21 @@ export class LitBodyRenderer {
       return out;
     };
     const records = emits || aired ? plan.discs.map(drawnOf) : plan.discs;
-    // The lean forms (perf-bodies-pass-2), asked at the first lean record the plain or the emissive
-    // forms would draw, as drawn; until they are prepared it is drawn by its full form, the same bytes.
-    const leanOf = (emitting: boolean): boolean =>
-      records.some(
-        (record) =>
-          record.air === undefined &&
-          (record.emission !== undefined) === emitting &&
-          isLeanRecord(record),
-      );
-    const lean = this.#leanForms && leanOf(false) ? this.#leanMaterials("lean") : null;
-    const emissiveLean =
-      this.#leanForms && leanOf(true) ? this.#leanMaterials("emissiveLean") : null;
-    this.#drawn = { plan, records, emissive, air, emissiveAir, lean, emissiveLean };
+    // The lean forms (perf-bodies-pass-2 and -3), each asked at the first record of its cuts the
+    // plain or the emissive forms would draw, as drawn; until it is prepared such a record is drawn
+    // by its full form, the same bytes.
+    const leans = new Map<DiscRecord, FormMaterials>();
+    const edgesShaped = this.#geometry.classEdges !== "off";
+    if (this.#leanForms) {
+      for (const record of records) {
+        const key = leanKeyOfRecord(record, edgesShaped);
+        const lean = key === null ? null : this.#leanMaterials(key);
+        if (lean !== null) {
+          leans.set(record, lean);
+        }
+      }
+    }
+    this.#drawn = { plan, records, emissive, air, emissiveAir, leans, edgesShaped };
     return this.#drawn;
   }
 
@@ -3093,8 +3322,8 @@ export class LitBodyRenderer {
     const resources = this.#resources;
     this.#writeTable(plan.laws);
     const drawn = this.#drawnPlan(plan);
-    const discRecords =
-      this.#geometry.classEdges === "off" ? drawn.records.map(unkeyedEdges) : drawn.records;
+    // Its keys as its lean forms were chosen (perf-bodies-pass-3), none where its edges are unshaped.
+    const discRecords = drawn.edgesShaped ? drawn.records : drawn.records.map(unkeyedEdges);
     resources.discs = this.#write(resources.discs, packDiscRecords(discRecords, cells));
     const records = packSmoothMeshes(plan.meshes.map(({ mesh }) => mesh));
     resources.slots = this.#write(resources.slots, records.slots);
@@ -3130,9 +3359,10 @@ export class LitBodyRenderer {
    *   is found in.
    * @param emissiveKernel - The kernel's emissive form, or `null` where it is not made yet.
    * @param airKernel - The kernel's air form, or `null` where it is not made yet.
-   * @param leanKernels - The plain and the emissive kernels' lean forms (perf-bodies-pass-2), each
-   *   `null` where it is not made yet, when the lean records are shaded by the full kernel, the same
-   *   bits; none where the renderer was made without its lean forms.
+   * @param leanKernels - The plain or the emissive kernel's lean form under a record's cuts
+   *   (perf-bodies-pass-2 and -3; {@link leanCellKernel}), asked once a record of them with the
+   *   caller's way, or `null` where it is not made yet, when those records are shaded by the full
+   *   kernel, the same bits; never asked where the renderer was made without its lean forms.
    * @returns Whether it dispatched.
    */
   dispatchCells(
@@ -3142,23 +3372,30 @@ export class LitBodyRenderer {
     emissiveKernel: ComputeHandle | null = null,
     airKernel: ComputeHandle | null = null,
     emissiveAirKernel: ComputeHandle | null = null,
-    leanKernels: {
-      readonly plain: ComputeHandle | null;
-      readonly emissive: ComputeHandle | null;
-    } = { plain: null, emissive: null },
+    leanKernels: (base: LeanBase, cuts: LeanCuts) => ComputeHandle | null = () => null,
   ): boolean {
     if (this.#written?.plan === plan) {
       return false;
     }
     // As many pixels' sums as one storage binding holds; a disc past them sums its own cells.
     const fits = Math.floor(this.#engine.capabilities.maxStorageBufferBindingSize / CELL_SUM_BYTES);
-    const { records } = this.#drawnPlan(plan);
+    const { records, edgesShaped } = this.#drawnPlan(plan);
     // A body handed over under a mask of every cell surveyed reads none of its sums (R07.T8.h).
     const discarded = new Set(
       plan.meshes.filter(({ role }) => coverageOf(role)?.whole === true).map(({ index }) => index),
     );
-    const leanCells = this.#leanForms ? leanKernels.plain : null;
-    const emissiveLeanCells = this.#leanForms ? leanKernels.emissive : null;
+    // Each record's lean kernel, by its base and cuts, where one is made (perf-bodies-pass-2 and -3).
+    const leanCells = new Map<LeanKey, ComputeHandle | null>();
+    const leanKernelOf = (key: LeanKey): ComputeHandle | null => {
+      if (!leanCells.has(key)) {
+        leanCells.set(key, leanKernels(...leanKeyParts(key)));
+      }
+      return leanCells.get(key) ?? null;
+    };
+    const cellCutsOf = (record: DiscRecord): LeanCuts | null => {
+      const key = this.#leanForms ? leanKeyOfRecord(record, edgesShaped) : null;
+      return key === null || leanKernelOf(key) === null ? null : leanKeyParts(key)[1];
+    };
     const cells = discCellJobs(
       records,
       fits,
@@ -3167,8 +3404,7 @@ export class LitBodyRenderer {
       airKernel !== null,
       emissiveAirKernel !== null,
       discarded,
-      leanCells !== null,
-      emissiveLeanCells !== null,
+      cellCutsOf,
     );
     if (cells.count === 0) {
       this.#upload(plan);
@@ -3185,17 +3421,16 @@ export class LitBodyRenderer {
       if (record === undefined) {
         throw new Error(`the cell pass's set from job ${set.first} has no record ${set.record}`);
       }
+      const base: LeanBase = set.emissive ? "emissive" : "plain";
       const setKernel =
         set.air && set.emissive
           ? emissiveAirKernel
           : set.air
             ? airKernel
-            : set.emissive
-              ? set.lean
-                ? emissiveLeanCells
-                : emissiveKernel
-              : set.lean
-                ? leanCells
+            : set.cuts !== null
+              ? leanKernelOf(leanKeyOf(base, set.cuts))
+              : set.emissive
+                ? emissiveKernel
                 : kernel;
       if (setKernel === null) {
         const form =
@@ -3203,11 +3438,9 @@ export class LitBodyRenderer {
             ? "emissive with air"
             : set.air
               ? "air"
-              : set.emissive
-                ? set.lean
-                  ? "lean emissive"
-                  : "emissive"
-                : "lean";
+              : set.cuts !== null
+                ? `lean ${base} of cuts ${String(set.cuts)}`
+                : "emissive";
         throw new Error(`the cell pass's ${form} set from job ${set.first} has no kernel`);
       }
       this.#engine.dispatch(
@@ -3620,8 +3853,7 @@ export class LitBodyRenderer {
       resources.emissive,
       resources.air,
       resources.emissiveAir,
-      resources.lean,
-      resources.emissiveLean,
+      ...resources.leans.values(),
     ].flatMap((form) =>
       form === null ? [] : [form.interior, form.limb, form.mesh, form.meshCluster, form.resolve],
     );

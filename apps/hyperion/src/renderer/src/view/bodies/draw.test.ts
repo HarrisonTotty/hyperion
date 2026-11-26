@@ -42,6 +42,8 @@ import {
   type DiscRecord,
   drawnThroughCells,
   isLeanRecord,
+  LEAN_CUTS,
+  leanCutsOf,
   packDiscRecords,
   rasteriseDisc,
   viewRay,
@@ -57,6 +59,8 @@ import {
   bodyLightSources,
   type DiscCellFrame,
   insideFigure,
+  leanCellKernel,
+  leanFormSpecs,
   leanSource,
   LitBodyRenderer,
   type LitBodyInput,
@@ -77,6 +81,7 @@ import { countingRenderEngine } from "../../test/countingRenderEngine";
 import { microtasks } from "../../test/opticsFakes";
 import { untilNextTask } from "../../lib/nextTask";
 import { TEXTURE_USAGE } from "../engine/gpuFlags";
+import { SETTINGS } from "../quality/qualitySetting";
 import { WIREFRAME_MATERIALS } from "../wireframe/submit";
 import type { DrawItem, TextureHandle } from "../engine/types";
 import bodyDiscWgsl from "../shaders/bodyDisc.wgsl?raw";
@@ -2327,6 +2332,109 @@ describe("the lean forms (perf-bodies-pass-2)", () => {
     );
   });
 
+  it("sets each cut's lines alone, and refuses a module without them (perf-bodies-pass-3)", () => {
+    const full = BODY_DISC_MATERIALS.interior.fragmentWgsl;
+    const lines = [
+      ["const UNKEYED_FORM : bool = false;", "const UNKEYED_FORM : bool = true;"],
+      ["const UNMATURED_FORM : bool = false;", "const UNMATURED_FORM : bool = true;"],
+      ["const MATURITY_TERMS : u32 = 16u;", "const MATURITY_TERMS : u32 = 1u;"],
+      ["const MATURED_LAWS : u32 = SURFACE_LAWS;", "const MATURED_LAWS : u32 = 1u;"],
+    ] as const;
+    for (const [line] of [[FULL], ...lines]) {
+      expect(bodyDiscWgsl.split(line)).toHaveLength(2);
+    }
+    const leanest = leanSource(full, 7);
+    // Every line set, and nothing else: setting them back gives the full form.
+    let restored = leanest.split(LEAN).join(FULL);
+    for (const [fullLine, leanLine] of lines) {
+      expect(leanest.split(leanLine)).toHaveLength(2);
+      restored = restored.split(leanLine).join(fullLine);
+    }
+    expect(restored).toBe(full);
+    // The edges' cut alone sets its flag alone.
+    expect(leanSource(full, 2).split(LEAN)).toHaveLength(1);
+    expect(leanSource(full, 2).split(lines[1][0])).toHaveLength(2);
+    expect(() => leanSource("fn main() {}", 2)).toThrow(/UNKEYED_FORM once, found 0/u);
+    expect(() => leanSource("fn main() {}", 4)).toThrow(/UNMATURED_FORM once, found 0/u);
+  });
+
+  it("compiles the edges' shaping and the maturity out by their flags alone (perf-bodies-pass-3)", () => {
+    const surfaceAt = bodyDiscWgsl.slice(
+      bodyDiscWgsl.indexOf("fn surface_at("),
+      bodyDiscWgsl.indexOf("// A normal-map texel holds no normal"),
+    );
+    expect(surfaceAt).toContain(
+      "if (!UNKEYED_FORM) {\n    let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;",
+    );
+    expect(surfaceAt).toContain("if (UNMATURED_FORM || !body.maturity) {\n    return out;\n  }");
+    expect(bodyDiscWgsl.match(/edge_shape_disc\(&out/gu)).toHaveLength(1);
+    expect(bodyDiscWgsl).toContain("body.maturity = !UNMATURED_FORM && y_row.w > 0.5;");
+    expect(bodyDiscWgsl).toContain("if (!UNKEYED_FORM && classes > 0.0) {");
+    expect(bodyDiscWgsl).toContain("b : array<f32, MATURITY_TERMS>,");
+    expect(bodyDiscWgsl).toContain("albedo : array<vec3f, MATURED_LAWS>,");
+    const shade = bodyDiscWgsl.slice(bodyDiscWgsl.indexOf("fn shade("));
+    expect(shade).toContain("var footprint = 0.0;\n  if (!UNKEYED_FORM) {");
+  });
+
+  it("names each lean form by its full form and its cuts, and makes it once (perf-bodies-pass-3)", () => {
+    expect(
+      LEAN_CUTS.map((cuts) => [
+        leanFormSpecs("plain", cuts).mesh.name,
+        leanFormSpecs("emissive", cuts).resolve.name,
+        leanCellKernel("packed", "plain", cuts).name,
+      ]),
+    ).toEqual([
+      [
+        "bodies:smoothMeshLean",
+        "bodies:figureResolveEmissiveLean",
+        "BODY DISC CELLS, packed, lean",
+      ],
+      [
+        "bodies:smoothMeshUnkeyed",
+        "bodies:figureResolveEmissiveUnkeyed",
+        "BODY DISC CELLS, packed, unkeyed",
+      ],
+      [
+        "bodies:smoothMeshLeanUnkeyed",
+        "bodies:figureResolveEmissiveLeanUnkeyed",
+        "BODY DISC CELLS, packed, lean, unkeyed",
+      ],
+      [
+        "bodies:smoothMeshUnmatured",
+        "bodies:figureResolveEmissiveUnmatured",
+        "BODY DISC CELLS, packed, unmatured",
+      ],
+      [
+        "bodies:smoothMeshLeanUnmatured",
+        "bodies:figureResolveEmissiveLeanUnmatured",
+        "BODY DISC CELLS, packed, lean, unmatured",
+      ],
+      [
+        "bodies:smoothMeshUnkeyedUnmatured",
+        "bodies:figureResolveEmissiveUnkeyedUnmatured",
+        "BODY DISC CELLS, packed, unkeyed, unmatured",
+      ],
+      [
+        "bodies:smoothMeshLeanUnkeyedUnmatured",
+        "bodies:figureResolveEmissiveLeanUnkeyedUnmatured",
+        "BODY DISC CELLS, packed, lean, unkeyed, unmatured",
+      ],
+    ]);
+    // perf-bodies-pass-2's forms are the loops' cut's, and each form is made once.
+    expect(leanFormSpecs("plain", 1).mesh).toBe(SMOOTH_MESH_LEAN_MATERIAL);
+    expect(leanCellKernel("per-cell", "plain", 1)).toBe(BODY_DISC_CELLS_LEAN_KERNEL);
+    expect(leanFormSpecs("emissive", 6)).toBe(leanFormSpecs("emissive", 6));
+    const { name: _n, vertexWgsl, fragmentWgsl, ...rest } = leanFormSpecs("plain", 6).meshCluster;
+    const {
+      name: _f,
+      vertexWgsl: fv,
+      fragmentWgsl: ff,
+      ...fullRest
+    } = SMOOTH_MESH_CLUSTER_MATERIAL;
+    expect(rest).toEqual(fullRest);
+    expect([vertexWgsl, fragmentWgsl]).toEqual([leanSource(fv, 6), leanSource(ff, 6)]);
+  });
+
   /** A plan of two 20 px discs, the second given an occluder, so that only the first is lean. */
   function planOfTwo(): BodyFramePlan {
     const { body, hosts } = scene(6.371e6 / Math.sin(20 / PX_PER_RAD), 30);
@@ -2365,15 +2473,24 @@ describe("the lean forms (perf-bodies-pass-2)", () => {
     expect(first.discs.map(isLeanRecord)).toEqual([true, false]);
     // Its first plan asks for them, drawn by the full forms meanwhile: the same bytes.
     expect(names(first).some((name) => name.includes("Lean"))).toBe(false);
-    await renderer.prepareLean();
+    // Both uniform, so unkeyed and unmatured (perf-bodies-pass-3): the lone one's all three cuts,
+    // the occluded one's the edges' and the maturity's, each drawn by its full forms until its own
+    // cuts' are prepared.
+    expect(first.discs.map((record) => leanCutsOf(record, true))).toEqual([7, 6]);
+    await renderer.prepareLean([7]);
     const drawn = names(planOfTwo());
     expect(drawn.filter((name) => name.endsWith(" 0"))).toEqual([
-      "bodies:discLean 0",
-      "bodies:discLimbLean 0",
+      "bodies:discLeanUnkeyedUnmatured 0",
+      "bodies:discLimbLeanUnkeyedUnmatured 0",
     ]);
     expect(drawn.filter((name) => name.endsWith(" 1"))).toEqual([
       "bodies:disc 1",
       "bodies:discLimb 1",
+    ]);
+    await renderer.prepareLean([6]);
+    expect(names(planOfTwo()).filter((name) => name.endsWith(" 1"))).toEqual([
+      "bodies:discUnkeyedUnmatured 1",
+      "bodies:discLimbUnkeyedUnmatured 1",
     ]);
     renderer.dispose();
   });
@@ -2386,9 +2503,60 @@ describe("the lean forms (perf-bodies-pass-2)", () => {
     renderer.draws(planOfTwo());
     expect(engine.counts.materials).toBe(before);
     await untilNextTask();
-    // The disc's interior and limb, the figure's two and its resolve (perf-bodies-pass-3), once.
-    expect(engine.counts.materials).toBe(before + 5);
+    // The disc's interior and limb, the figure's two and its resolve (perf-bodies-pass-3), once for
+    // each record's cuts' form: the lone one's and the occluded one's.
+    expect(engine.counts.materials).toBe(before + 10);
     renderer.dispose();
+  });
+
+  it("draws a keyed record by a form keeping its edges' shaping where the geometry shapes them, and by the edges' cut's where it shapes none (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const law = PROVISIONAL_PHOTOMETRY.law;
+    const map = classMapSurface(
+      engine,
+      "test keyed map",
+      packClassMap(1, 2, () => [0.5, 0.5]),
+      [law, law],
+      law,
+    );
+    const keyedPlan = (): BodyFramePlan => {
+      const plan = planOfTwo();
+      const [alone, ...rest] = plan.discs;
+      if (alone === undefined) {
+        throw new Error("the plan has its lone disc");
+      }
+      // Its classes on the uniform law's row of the phase table.
+      const row = alone.tableRows[0] ?? 0;
+      const keyed: DiscRecord = {
+        ...alone,
+        surface: { ...map, edgeKeys: [0x51f00d, 0x2c0ffe], rotation: IDENTITY_ROTATION },
+        tableRows: [row, row, row],
+      };
+      return { ...plan, discs: [keyed, ...rest] };
+    };
+    const [keyed] = keyedPlan().discs;
+    if (keyed === undefined) {
+      throw new Error("the plan has its keyed disc");
+    }
+    await renderer.prepareLean([5, 7]);
+    // The keyed record's draws, the first disc's.
+    const namesOf = (plan: BodyFramePlan): string[] =>
+      renderer
+        .draws(plan)
+        .filter((draw) => draw.uniforms["disc"]?.[0] === 0)
+        .map((draw) => draw.material.name);
+    const shaped = namesOf(keyedPlan());
+    renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges: "off" });
+    const off = namesOf(keyedPlan());
+    expect([leanCutsOf(keyed, true), leanCutsOf(keyed, false), shaped, off]).toEqual([
+      5,
+      7,
+      ["bodies:discLeanUnmatured", "bodies:discLimbLeanUnmatured"],
+      ["bodies:discLeanUnkeyedUnmatured", "bodies:discLimbLeanUnkeyedUnmatured"],
+    ]);
+    renderer.dispose();
+    engine.releaseTexture(map.weights);
   });
 
   it("draws every record by the full forms where made without its lean forms", async () => {
@@ -2508,18 +2676,19 @@ describe("mesh bodies (T9)", () => {
         : [];
     };
     expect(leanPlan().discs.every(isLeanRecord)).toBe(true);
-    // The full form's resolve first, the lean forms not yet made.
+    // The full form's resolve first, the lean forms not yet made; the records uniform, so that they
+    // take all three cuts (perf-bodies-pass-3).
     resolves();
     await microtasks();
     const full = resolves();
-    await renderer.prepareLean();
+    await renderer.prepareLean([7]);
     // The lean form's resolve asked at the next plan, and drawn once prepared.
     const meanwhile = resolves();
     await microtasks();
     expect([full, meanwhile, resolves()]).toEqual([
       ["bodies:figureResolve", "bodies:figureResolve"],
       ["bodies:figureResolve", "bodies:figureResolve"],
-      ["bodies:figureResolveLean", "bodies:figureResolveLean"],
+      ["bodies:figureResolveLeanUnkeyedUnmatured", "bodies:figureResolveLeanUnkeyedUnmatured"],
     ]);
     renderer.dispose();
   });

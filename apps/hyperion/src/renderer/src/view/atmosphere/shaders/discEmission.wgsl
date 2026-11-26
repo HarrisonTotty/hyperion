@@ -47,7 +47,7 @@ fn disc_emission(
     }
     // The law's own A, or the point's under the record's maturity (`SurfaceAt`).
     var albedo = surface_law(m).a;
-    if ((*surface).matured) {
+    if (!UNMATURED_FORM && (*surface).matured) {
       albedo = (*surface).albedo[m];
     }
     if (m > 0u && ((melt_mask >> (m - 1u)) & 1u) == 1u) {

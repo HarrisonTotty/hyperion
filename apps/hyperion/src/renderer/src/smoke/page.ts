@@ -95,6 +95,8 @@ import {
   DECORATION_ENTRIES,
   INSTANCE_ENTRIES,
   LEAN_BODY_ENTRIES,
+  LEANER_BODY_ENTRIES,
+  LEANER_TWIN_ENTRIES,
   ROCK_ENTRIES,
   SCATTER_ENTRIES,
   WGSL_CATALOGUE,
@@ -164,6 +166,7 @@ import { checkAtmosphereFrame } from "./atmosphereFrame";
 import {
   checkAirlessTwins,
   checkCellPassEveryRecord,
+  checkLeanCuts,
   checkLeanForms,
   checkLeanScreen,
   checkSourceTableFrames,
@@ -698,6 +701,9 @@ async function run(
       !DECORATION_ENTRIES.includes(entry) &&
       !INSTANCE_ENTRIES.includes(entry) &&
       !LEAN_BODY_ENTRIES.includes(entry) &&
+      !LEANER_BODY_ENTRIES.includes(entry) &&
+      !LEANER_TWIN_ENTRIES.airless.includes(entry) &&
+      !LEANER_TWIN_ENTRIES.tableOnly.includes(entry) &&
       !ROCK_ENTRIES.includes(entry) &&
       !SCATTER_ENTRIES.includes(entry) &&
       !ATMOSPHERE_THICK_LEVER_ENTRIES.includes(entry) &&
@@ -751,15 +757,15 @@ async function run(
   );
   await group(27, "R11.T8.c the near sea against its twin", () => checkOceanNear(engine, checks));
   await group(27, "R11.T8.d the shoreline against its twin", () => checkOceanShore(engine, checks));
-  // The emissive lean forms' check and perf-bodies-pass-3's lean resolves on the screen path
-  // (`figureShading` `screen`) in part 27 after the ocean's (3 s at perf-bodies-pass-2's gate): part
-  // 29, with the lean forms' catalogue and their check, took 331 s of its 360 s with them on a
-  // loaded pod (2026-11-26).
+  // The emissive lean forms' check and perf-bodies-pass-3's lone bodies of the other cuts in part 27
+  // after the ocean's (3 s at perf-bodies-pass-2's gate): part 29, with the lean forms' catalogue
+  // and their checks, took 331 s of its 360 s with them on a loaded pod (2026-11-26), and the lean
+  // forms' checks are spread over parts 25 to 33.
   await group(27, "perf-bodies-pass-2: lean emitting bodies drawn by the emissive lean forms", () =>
     checkThermalLeanForms(engine, checks),
   );
-  await group(27, "perf-bodies-pass-3: lean mesh bodies resolved by the lean resolves", () =>
-    checkLeanScreen(engine, checks),
+  await group(27, "perf-bodies-pass-3: lone bodies drawn by the lean forms of their cuts", () =>
+    checkLeanCuts(engine, checks, "lone"),
   );
   // R08.T15.a.2's deck's marches, in part 14 with its twins, first.
   await group(14, "T9.b catalogue: the deck's marches", () =>
@@ -983,6 +989,15 @@ async function run(
   );
   await group(26, "R11.T7.b the cloud layer drawn", () => checkCloudLayerDraw(engine, checks));
   await group(26, "R11.T7.c the cloud volume drawn", () => checkCloudVolumeDraw(engine, checks));
+  // Perf-bodies-pass-3's lean forms of the cuts but the loops' alone, in part 26 after the clouds'
+  // (12 s at perf-bodies-pass-2's gate): 84 modules, their twins in parts 25 and 33.
+  await group(26, "T9.b catalogue: the lean forms of the other cuts", () =>
+    checkCatalogue(engine, status, LEANER_BODY_ENTRIES, checks),
+  );
+  // Perf-bodies-pass-3's lean resolves on the screen path (`figureShading` `screen`), after them.
+  await group(26, "perf-bodies-pass-3: lean mesh bodies resolved by the lean resolves", () =>
+    checkLeanScreen(engine, checks),
+  );
   // R11.T7.d's clouds by hand, both settings, for the zonal check against ISCCP's pattern.
   if (captures) {
     await group(26, "R11.T7.d the clouds' captures", async () => {
@@ -1027,8 +1042,9 @@ async function run(
   await group(29, "T9.b catalogue: the lit bodies' lean forms", () =>
     checkCatalogue(engine, status, LEAN_BODY_ENTRIES, checks),
   );
+  // Their bytes with the Sun 80° off the line of sight here, and at 120° in part 33.
   await group(29, "perf-bodies-pass-2: lean bodies drawn by the lean forms and their twins", () =>
-    checkLeanForms(engine, checks),
+    checkLeanForms(engine, checks, 80),
   );
   // Plan R11's authoritative rocks (R11.T4; plan R14, R14.T5.c) in part 33, alone: their
   // materials' catalogue, the height worker's bake of finest patches with their rocks and its cost,
@@ -1042,6 +1058,17 @@ async function run(
   );
   await group(33, "R11.T4.b placed rocks drawn through the cluster path", () =>
     checkPlacedRocks(engine, checks),
+  );
+  // Perf-bodies-pass-3's lean forms of the other cuts' airless twins in part 33 after the rocks'
+  // (8 s at perf-bodies-pass-2's gate), their table-only twins in part 25 and the forms in part 26,
+  // apart from parts 16, 29 and `twins`, which stand near their watchdogs.
+  await group(33, "T9.b catalogue: the lean forms of the other cuts' airless twins", () =>
+    checkCatalogue(engine, status, LEANER_TWIN_ENTRIES.airless, checks),
+  );
+  await group(
+    33,
+    "perf-bodies-pass-2: lean bodies at 120° drawn by the lean forms and their twins",
+    () => checkLeanForms(engine, checks, 120),
   );
   // In part 34, alone: the rocks of a grounded craft's region by the visibility buffer against
   // their forward frame (plan R14, R14.T5.e), its own pass streamed about the craft.
@@ -1214,6 +1241,12 @@ async function run(
   );
   await group(25, "R11.T2.c the world's generated detail sets", () =>
     checkDetailSets(engine, checks),
+  );
+  await group(25, "T9.b catalogue: the lean forms of the other cuts' table-only twins", () =>
+    checkCatalogue(engine, status, LEANER_TWIN_ENTRIES.tableOnly, checks),
+  );
+  await group(25, "perf-bodies-pass-3: ringed bodies drawn by the lean forms of their cuts", () =>
+    checkLeanCuts(engine, checks, "ringed"),
   );
   // In part 13, last: in part 6 it took the part to its watchdog (180 s), and beside the thin one
   // in part 12 to 166 to 172 s under load.

@@ -16,18 +16,21 @@ import {
   DISC_ROWS,
   discCellJobs,
   isLeanRecord,
+  type LeanCuts,
+  leanCutsOf,
   packDiscRecords,
   shadeDiscPoint,
 } from "../bodies/discShading";
 import {
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_KERNEL,
   BODY_DISC_EMISSIVE_MATERIALS,
   BODY_DISC_MATERIALS,
   type BodyFramePlan,
   type DiscCellFrame,
   type LitBodyEngine,
+  type LeanBase,
+  leanCellKernel,
   type LitBodyInput,
   LitBodyRenderer,
   planLitBodies,
@@ -42,6 +45,7 @@ import {
   type Viewport,
   viewRotation4,
 } from "../camera/projection";
+import type { ComputeHandle } from "../engine/types";
 import { kernelBindings } from "../engine/webgpu/compute";
 import type { PlacedLight } from "../lighting/hostLights";
 import { PLANETSHINE_SOURCES_HIGH } from "../lighting/planetshine";
@@ -209,12 +213,15 @@ function digestOf(source: string): string {
  * before. Every one re-pinned again by R11.T10.e.2's tiled stills: each composes `frame.wgsl`, whose
  * Frame gains the tile's origin, 0 for every view's frame, and the disc's and the figure's pixels and
  * rays take M's off-axis terms, 0 for a frame's on-axis projection, so every value is as before.
+ * The disc's three and the figure re-pinned by the lean forms' flags (perf-bodies-pass-2 and -3):
+ * `LEAN_FORM`, `UNKEYED_FORM` and `UNMATURED_FORM`, false as written, and `MATURITY_TERMS` and
+ * `MATURED_LAWS` at the lengths they replace, which only a lean form changes: every value as before.
  */
 const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
-  ["the disc's interior", BODY_DISC_MATERIALS.interior.fragmentWgsl, "bbac9eb924bad920"],
-  ["the disc's limb", BODY_DISC_MATERIALS.limb.fragmentWgsl, "bbac9eb924bad920"],
-  ["the mesh regime's figure", SMOOTH_MESH_MATERIAL.fragmentWgsl, "e5ed85077c8e350c"],
-  ["the disc cells", BODY_DISC_CELLS_KERNEL.reference, "f59a0b1bb57450c7"],
+  ["the disc's interior", BODY_DISC_MATERIALS.interior.fragmentWgsl, "55ac5833befc9fed"],
+  ["the disc's limb", BODY_DISC_MATERIALS.limb.fragmentWgsl, "55ac5833befc9fed"],
+  ["the mesh regime's figure", SMOOTH_MESH_MATERIAL.fragmentWgsl, "aaebe079854e0fd7"],
+  ["the disc cells", BODY_DISC_CELLS_KERNEL.reference, "9aea50d015768710"],
   // Re-pinned by plan R14's `@invariant` clip position (terrainLit.wgsl's `LitVertexOut`), which
   // holds every pipeline that places a patch's vertex to the same bits; the arithmetic is as before.
   // And by the seamless lane's sub-patches (R10.T16.h): the instance record's `sub` and a
@@ -542,17 +549,20 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
     renderer.dispose();
   });
 
-  it("draws a lean emitting record by the emissive forms' lean forms once prepared (perf-bodies-pass-2)", async () => {
+  it("draws a lean emitting record by the emissive forms' lean form of its cuts once prepared (perf-bodies-pass-2 and -3)", async () => {
     const engine = await countingRenderEngine();
     const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
     const field = groundFieldOf(lavaWorldSurface());
     await renderer.prepareEmissive();
+    // The loops' cut's forms ahead; a uniform world's record takes all three cuts, whose forms
+    // `prepareLean` makes.
     expect(engine.prepares.map((each) => each.name)).toEqual(
       expect.arrayContaining(["bodies:discEmissiveLean", "bodies:smoothMeshEmissiveLean"]),
     );
+    await renderer.prepareLean([7], ["emissive"]);
     expect(renderer.draws(planOf(field, 0.048, 60)).map((draw) => draw.material.name)).toEqual([
-      "bodies:discEmissiveLean",
-      "bodies:discLimbEmissiveLean",
+      "bodies:discEmissiveLeanUnkeyedUnmatured",
+      "bodies:discLimbEmissiveLeanUnkeyedUnmatured",
     ]);
     renderer.dispose();
   });
@@ -616,15 +626,18 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
     await renderer.prepareEmissive();
     const plain = await engine.createComputeAsync(BODY_DISC_CELLS_KERNEL);
     const emissive = await engine.createComputeAsync(BODY_DISC_CELLS_EMISSIVE_KERNEL);
-    const lean = await engine.createComputeAsync(BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL);
     const field = groundFieldOf(lavaWorldSurface());
     const plan = planOf(field, 0.048, 60, 13);
     expect(plan.discs.map(isLeanRecord)).toEqual([true]);
-    const leans = { plain: null, emissive: lean };
+    // A uniform world: all three cuts (perf-bodies-pass-3).
+    const cuts = plan.discs.map((record) => leanCutsOf(record, true));
+    expect(cuts).toEqual([7]);
+    const leanest = leanCellKernel("per-cell", "emissive", 7);
+    const lean = await engine.createComputeAsync(leanest);
+    const leans = (base: LeanBase, of: LeanCuts): ComputeHandle | null =>
+      base === "emissive" && of === 7 ? lean : null;
     expect(renderer.dispatchCells(plan, plain, FRAME, emissive, null, null, leans)).toBe(true);
-    expect(engine.dispatched.map((each) => each.kernel)).toEqual([
-      BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL.name,
-    ]);
+    expect(engine.dispatched.map((each) => each.kernel)).toEqual([leanest.name]);
     renderer.dispose();
   });
 

@@ -95,23 +95,23 @@ import {
   BODY_DISC_CELLS_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_KERNEL,
-  BODY_DISC_CELLS_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
-  BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_KERNEL,
-  BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
   type BodyFramePlan,
   type BodyLightSources,
   bodyLightSources,
   type LitBodyInput,
+  leanCellKernel,
+  type LeanKey,
+  leanKeyOf,
+  leanKeyParts,
   LitBodyRenderer,
   planLitBodies,
 } from "../bodies/draw";
-import { type DiscRecord, isLeanRecord } from "../bodies/discShading";
+import { type DiscRecord, LEAN_CUT } from "../bodies/discShading";
 import { drawnAsMesh, type LitRegime, type ScreenCircle } from "../bodies/regime";
 import {
   DEPTH_PYRAMID_KERNEL,
@@ -642,10 +642,21 @@ function blueNoiseTexels(): Uint16Array {
 }
 
 /**
- * A form of the `disc cells` kernel: the plain one, R08.T18.a's emissive, R08.T16.b's air,
- * R08.T18.b's both, or the plain or the emissive one's lean form (perf-bodies-pass-2).
+ * A full form of the `disc cells` kernel: the plain one, R08.T18.a's emissive, R08.T16.b's air, or
+ * R08.T18.b's both.
  */
-type CellForm = "plain" | "emissive" | "air" | "emissiveAir" | "lean" | "emissiveLean";
+type FullCellForm = "plain" | "emissive" | "air" | "emissiveAir";
+
+/**
+ * A form of the `disc cells` kernel: a full one, or the plain or the emissive one's lean form under
+ * its cuts (perf-bodies-pass-2 and -3; `leanCellKernel`).
+ */
+type CellForm = FullCellForm | LeanKey;
+
+/** Whether a form of the `disc cells` kernel is a full one. */
+function isFullCellForm(form: CellForm): form is FullCellForm {
+  return form === "plain" || form === "emissive" || form === "air" || form === "emissiveAir";
+}
 
 /** A way of the `disc cells` kernel (`GeometrySettings.discCells`): a cell an invocation, or packed. */
 type CellWay = GeometrySettings["discCells"];
@@ -654,24 +665,27 @@ type CellWay = GeometrySettings["discCells"];
  * Each way's kernel of each form. The per-cell plain kernel is the renderer's own, made with its
  * other pipelines (`Resources.discCells`); every other is made at the first frame that asks for it.
  */
-const CELL_FORM_KERNELS: Readonly<Record<CellWay, Readonly<Record<CellForm, KernelPair>>>> = {
+const CELL_FORM_KERNELS: Readonly<Record<CellWay, Readonly<Record<FullCellForm, KernelPair>>>> = {
   "per-cell": {
     plain: BODY_DISC_CELLS_KERNEL,
     emissive: BODY_DISC_CELLS_EMISSIVE_KERNEL,
     air: BODY_DISC_CELLS_AIR_KERNEL,
     emissiveAir: BODY_DISC_CELLS_EMISSIVE_AIR_KERNEL,
-    lean: BODY_DISC_CELLS_LEAN_KERNEL,
-    emissiveLean: BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   },
   packed: {
     plain: BODY_DISC_CELLS_PACKED_KERNEL,
     emissive: BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
     air: BODY_DISC_CELLS_PACKED_AIR_KERNEL,
     emissiveAir: BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
-    lean: BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
-    emissiveLean: BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
   },
 };
+
+/** A way's kernel of a form: a full one's, or a lean one's under its cuts. */
+function cellKernelOf(way: CellWay, form: CellForm): KernelPair {
+  return isFullCellForm(form)
+    ? CELL_FORM_KERNELS[way][form]
+    : leanCellKernel(way, ...leanKeyParts(form));
+}
 
 /**
  * The way of the `disc cells` kernel whose forms {@link PhotorealRenderer.prepareEmissive} and its
@@ -699,37 +713,9 @@ function cellFormOf(record: DiscRecord): CellForm {
   return emits && aired ? "emissiveAir" : aired ? "air" : emits ? "emissive" : "plain";
 }
 
-/**
- * The forms of the `disc cells` kernel a record may be shaded by: its own, and where it is lean its
- * own's lean form (perf-bodies-pass-2; `isLeanRecord`), which stands in once made.
- */
-function cellFormsOf(record: DiscRecord): ReadonlyArray<CellForm> {
-  const form = cellFormOf(record);
-  if (!isLeanRecord(record)) {
-    return [form];
-  }
-  return form === "plain"
-    ? ["plain", "lean"]
-    : form === "emissive"
-      ? ["emissive", "emissiveLean"]
-      : [form];
-}
-
-/** No form of one way's `disc cells` kernel asked yet. */
-function noWayCells(): Record<CellForm, FormCells | null> {
-  return {
-    plain: null,
-    emissive: null,
-    air: null,
-    emissiveAir: null,
-    lean: null,
-    emissiveLean: null,
-  };
-}
-
 /** No form of the `disc cells` kernel asked yet, of either way. */
-function noFormCells(): Record<CellWay, Record<CellForm, FormCells | null>> {
-  return { "per-cell": noWayCells(), packed: noWayCells() };
+function noFormCells(): Record<CellWay, Map<CellForm, FormCells>> {
+  return { "per-cell": new Map(), packed: new Map() };
 }
 
 /** The near sea's copies of the scene before its draws (plan R11, R11.T8.c), under `ocean`. */
@@ -1125,7 +1111,7 @@ export class PhotorealRenderer {
    * first frame whose geometry packs the cells (`discCells`); each on the generation it was asked
    * on, `kernel` `null` until made. The per-cell plain kernel is `Resources.discCells`.
    */
-  #formCells: Record<CellWay, Record<CellForm, FormCells | null>> = noFormCells();
+  #formCells: Record<CellWay, Map<CellForm, FormCells>> = noFormCells();
   /** Each resolve's draw with the view's IDs bound, by the draw (plan R14, R14.T2.d). */
   readonly #resolveDraws = new WeakMap<
     DrawItem,
@@ -1692,11 +1678,9 @@ export class PhotorealRenderer {
       this.#cellsFor(plan, way, "emissive"),
       this.#cellsFor(plan, way, "air"),
       this.#cellsFor(plan, way, "emissiveAir"),
-      // The lean forms' (perf-bodies-pass-2), each once made; until then the full kernels'.
-      {
-        plain: this.#cellsFor(plan, way, "lean"),
-        emissive: this.#cellsFor(plan, way, "emissiveLean"),
-      },
+      // The lean forms' (perf-bodies-pass-2 and -3), each asked at its first record and once made
+      // shading its records; until then the full kernels'.
+      (base, cuts) => this.#leanCellsFor(way, leanKeyOf(base, cuts)),
     );
     // The mesh bodies' figures, with depth, before the sequence, then the terrain of the bodies
     // handed over to it over them; no pass where there are none. On the high setting the terrain's
@@ -3049,16 +3033,25 @@ export class PhotorealRenderer {
    * their own, but the packed plain kernel's, which the per-cell kernel stands in for. A failure is
    * reported once and leaves them so.
    */
-  #cellsFor(plan: BodyFramePlan, way: CellWay, kind: CellForm): ComputeHandle | null {
-    const held = this.#formCells[way][kind];
-    if (held !== null && held.generation === this.#generation) {
+  #cellsFor(plan: BodyFramePlan, way: CellWay, kind: FullCellForm): ComputeHandle | null {
+    const held = this.#formCells[way].get(kind);
+    if (held !== undefined && held.generation === this.#generation) {
       return held.kernel;
     }
-    const needed = plan.discs.some((record) => cellFormsOf(record).includes(kind));
+    const needed = plan.discs.some((record) => cellFormOf(record) === kind);
     if (needed) {
       this.#askCells(way, kind);
     }
     return null;
+  }
+
+  /**
+   * A way's lean form of the `disc cells` kernel (perf-bodies-pass-2 and -3), asked by the lit bodies'
+   * renderer for a record of its cuts: made off the frame at the first ask, as the other forms are,
+   * and `null` until it is made, or where it could not be.
+   */
+  #leanCellsFor(way: CellWay, kind: LeanKey): ComputeHandle | null {
+    return this.#cellsMaking(way, kind).kernel;
   }
 
   /** Asks for a way's form of the `disc cells` kernel on this generation's device. */
@@ -3069,14 +3062,16 @@ export class PhotorealRenderer {
       made: Promise.resolve(),
     };
     making.made = this.#makeCells(way, kind, making);
-    this.#formCells[way][kind] = making;
+    this.#formCells[way].set(kind, making);
     return making;
   }
 
   /** A way's form's `disc cells` kernel as asked on this generation, asked now where it was not. */
   #cellsMaking(way: CellWay, kind: CellForm): FormCells {
-    const held = this.#formCells[way][kind];
-    return held !== null && held.generation === this.#generation ? held : this.#askCells(way, kind);
+    const held = this.#formCells[way].get(kind);
+    return held !== undefined && held.generation === this.#generation
+      ? held
+      : this.#askCells(way, kind);
   }
 
   /**
@@ -3090,8 +3085,8 @@ export class PhotorealRenderer {
     await Promise.all([
       this.#bodies.prepareEmissive(),
       this.#cellsMaking(way, "emissive").made,
-      // Its lean form's (perf-bodies-pass-2).
-      this.#cellsMaking(way, "emissiveLean").made,
+      // Its lean form's of the loops' cut (perf-bodies-pass-2).
+      this.#cellsMaking(way, leanKeyOf("emissive", LEAN_CUT.loops)).made,
     ]);
   }
 
@@ -3143,8 +3138,9 @@ export class PhotorealRenderer {
       ...(forms.air ? [this.prepareAir(way)] : []),
       ...(forms.emissive && forms.air ? [this.prepareEmissiveAir(way)] : []),
       ...(way === "packed" ? [this.#cellsMaking(way, "plain").made] : []),
-      // The plain kernel's lean form (perf-bodies-pass-2), which a lean record's cells take.
-      this.#cellsMaking(way, "lean").made,
+      // The plain kernel's lean form of the loops' cut (perf-bodies-pass-2), which a lean record's
+      // cells take; the other cuts' are made at their first record.
+      this.#cellsMaking(way, leanKeyOf("plain", LEAN_CUT.loops)).made,
     ]);
   }
 
@@ -3158,7 +3154,12 @@ export class PhotorealRenderer {
     making: { kernel: ComputeHandle | null },
   ): Promise<void> {
     try {
-      making.kernel = await this.#engine.createComputeAsync(CELL_FORM_KERNELS[way][kind]);
+      // A lean form's source is made in the task after the frame that asks for it (perf-bodies-pass-3),
+      // as the lit bodies' lean forms are: some 300 kB of text a form.
+      if (!isFullCellForm(kind)) {
+        await untilNextTask();
+      }
+      making.kernel = await this.#engine.createComputeAsync(cellKernelOf(way, kind));
     } catch (error: unknown) {
       if (!lostDevice(error)) {
         console.error(`the ${way} ${kind} disc cells of ${this.#name} could not be made:`, error);

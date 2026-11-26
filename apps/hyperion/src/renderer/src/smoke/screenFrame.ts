@@ -2,7 +2,7 @@
  * The lean forms' checks' frames on the screen path (perf-bodies-pass-3; plan R07,
  * `GeometrySettings.figureShading` `screen`): a plan's figures rasterised into figure IDs on the
  * scene's depth and resolved, then its discs, as the photorealistic frame draws them, once the
- * renderer's screen pipelines are prepared, and its lean resolves where they are wanted.
+ * renderer's screen pipelines are prepared, and the resolves wanted where any are.
  */
 
 import type { BodyFramePlan, LitBodyRenderer } from "../view/bodies/draw";
@@ -28,7 +28,7 @@ export interface ScreenFrame {
   readonly colour: ArrayBuffer;
   readonly depth: ArrayBuffer;
   readonly resolves: ReadonlyArray<string>;
-  /** Whether its screen pipelines were prepared, and its lean resolves where wanted, in time. */
+  /** Whether its screen pipelines were prepared, and the resolves wanted, in time. */
   readonly prepared: boolean;
 }
 
@@ -36,7 +36,8 @@ export interface ScreenFrame {
  * A plan drawn on the screen path into a scene target, as the photorealistic frame draws it: the
  * target cleared, the figures' raster into figure IDs on its depth, their resolve, then the discs;
  * its colour and depth read back. It waits first for the renderer's screen pipelines, which
- * compile off the frame, and where `wantLean` is set until every resolve is a lean form's.
+ * compile off the frame, and where `wanted` is given until every resolve is one of its names: a lean
+ * form's, which stands in once prepared.
  */
 export async function drawScreenFrame(
   engine: RenderEngine,
@@ -44,7 +45,7 @@ export async function drawScreenFrame(
   plan: BodyFramePlan,
   camera: ProjectionCamera,
   viewport: Viewport,
-  wantLean: boolean,
+  wanted: ReadonlySet<string> | null,
 ): Promise<ScreenFrame> {
   const target = createSceneTarget(engine, "smoke lean screen", viewport);
   const ids = new VisibilityBuffer(engine, "smoke lean screen", target, viewport);
@@ -54,7 +55,7 @@ export async function drawScreenFrame(
     for (let round = 0; round < ROUNDS && !prepared; round += 1) {
       if (renderer.screenReady(plan)) {
         resolves = renderer.figureResolveDraws(plan, ids.ids);
-        prepared = !wantLean || resolves.every((draw) => draw.material.name.includes("Lean"));
+        prepared = wanted === null || resolves.every((draw) => wanted.has(draw.material.name));
       }
       if (!prepared) {
         // Its pipelines compile off the frame, as the renderer's wait for them.

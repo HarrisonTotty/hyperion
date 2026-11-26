@@ -955,11 +955,13 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
     const body = wgslFunction(bodyDiscWgsl, "surface_at");
     expect(body).toContain("map_layout.maturity = body.maturity;");
     expect(wgslFunction(bodyDiscWgsl, "add_term")).toContain(
-      "if (map_layout.maturity) { (*sums).b[(*sums).terms] = b; (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer)); }",
+      "if (!UNMATURED_FORM && map_layout.maturity) { (*sums).b[(*sums).terms] = b; (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer)); }",
     );
     expect(body).toContain("maturity_mix(lo, hi, segment.fraction)");
     expect(bodyDiscWgsl).not.toMatch(/fn maturity_segment|fn maturity_mix|pow\(/u);
-    expect(wgslFunction(bodyDiscWgsl, "body_of")).toContain("body.maturity = y_row.w > 0.5;");
+    expect(wgslFunction(bodyDiscWgsl, "body_of")).toContain(
+      "body.maturity = !UNMATURED_FORM && y_row.w > 0.5;",
+    );
   });
 
   it("skips a class of no share before it reads a node, and renormalises its albedo as the shares", () => {
@@ -999,9 +1001,10 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
   });
 
   it("shades each law by its albedo at the point, in the reflectance and the sky's mean A", () => {
-    // The point's A under the record's maturity, the law's own without it (perf-bodies-pass-2).
-    const albedo = "if (surface.matured) { albedo = surface.albedo[m]; }";
-    const pointed = "if ((*surface).matured) { albedo = (*surface).albedo[m]; }";
+    // The point's A under the record's maturity, the law's own without it (perf-bodies-pass-2), and
+    // in a form with the maturity compiled out (perf-bodies-pass-3).
+    const albedo = "if (!UNMATURED_FORM && surface.matured) { albedo = surface.albedo[m]; }";
+    const pointed = "if (!UNMATURED_FORM && (*surface).matured) { albedo = (*surface).albedo[m]; }";
     const reflectance = wgslFunction(bodyDiscWgsl, "surface_reflectance");
     expect(reflectance).toContain(`var albedo = law.a; ${pointed}`);
     expect(reflectance).toContain(
@@ -1016,7 +1019,7 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
     expect(emission.match(/share \* albedo;/gu)).toHaveLength(2);
     // Each law's own A filled in only under the record's maturity, where the nodes may replace it.
     expect(wgslFunction(bodyDiscWgsl, "surface_at")).toContain(
-      "out.matured = body.maturity; if (body.maturity) { " +
+      "out.matured = body.maturity; if (!UNMATURED_FORM && body.maturity) { " +
         "for (var m = 0u; m <= count; m = m + 1u) { out.albedo[m] = surface_law(m).a; } }",
     );
   });
