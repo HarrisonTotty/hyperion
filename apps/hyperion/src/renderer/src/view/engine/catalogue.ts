@@ -99,6 +99,7 @@ import {
   BODY_DISC_EMISSIVE_MATERIALS,
   BODY_DISC_LEAN_MATERIALS,
   BODY_DISC_MATERIALS,
+  FIGURE_RESOLVE_LEAN_MATERIALS,
   FIGURE_RESOLVE_MATERIALS,
   SMOOTH_MESH_AIR_CLUSTER_MATERIAL,
   SMOOTH_MESH_AIR_MATERIAL,
@@ -591,22 +592,25 @@ export const DISC_EMISSIVE_AIR_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 
 /**
  * Perf-bodies-pass-2's lean forms of the lit bodies (`draw.ts`' `leanSource`): the disc's interior and
- * limb, the mesh regime's figure, instanced and on the cluster path, and the `disc cells` kernel, per
- * cell and packed, of the plain and the emissive forms, each with its planetshine and
- * eclipse loops and its ring's shadow compiled out, drawn for a record of none (`isLeanRecord`). The
- * smoke page compiles them in part 29, beside their check, not in part 1 or 9, for their watchdogs.
+ * limb, the mesh regime's figure, instanced and on the cluster path, its resolve on the screen path
+ * (perf-bodies-pass-3; `figureShading` `screen`), and the `disc cells` kernel, per cell and packed,
+ * of the plain and the emissive forms, each with its planetshine and eclipse loops and its ring's
+ * shadow compiled out, drawn for a record of none (`isLeanRecord`). The smoke page compiles them in
+ * part 29, beside their check, not in part 1 or 9, for their watchdogs.
  */
 export const LEAN_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   { kind: "material", spec: BODY_DISC_LEAN_MATERIALS.interior },
   { kind: "material", spec: BODY_DISC_LEAN_MATERIALS.limb },
   { kind: "material", spec: SMOOTH_MESH_LEAN_MATERIAL },
   { kind: "material", spec: SMOOTH_MESH_LEAN_CLUSTER_MATERIAL },
+  { kind: "material", spec: FIGURE_RESOLVE_LEAN_MATERIALS.plain },
   { kind: "compute", spec: BODY_DISC_CELLS_LEAN_KERNEL },
   { kind: "compute", spec: BODY_DISC_CELLS_PACKED_LEAN_KERNEL },
   { kind: "material", spec: BODY_DISC_EMISSIVE_LEAN_MATERIALS.interior },
   { kind: "material", spec: BODY_DISC_EMISSIVE_LEAN_MATERIALS.limb },
   { kind: "material", spec: SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL },
   { kind: "material", spec: SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL },
+  { kind: "material", spec: FIGURE_RESOLVE_LEAN_MATERIALS.emissive },
   { kind: "compute", spec: BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL },
   { kind: "compute", spec: BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL },
 ];

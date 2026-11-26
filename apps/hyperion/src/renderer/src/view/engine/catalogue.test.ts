@@ -233,7 +233,11 @@ describe("the airless twins (plan R07, perf-bodies-pass)", () => {
 describe("the lit bodies' lean forms (perf-bodies-pass-2)", () => {
   it("catalogues each lean form, its airless twin and its table-only twin", () => {
     const names = LEAN_BODY_ENTRIES.map((entry) => entry.spec.name);
-    expect(names).toHaveLength(12);
+    // Each form's disc, limb, figure on both paths, resolve (perf-bodies-pass-3) and two kernels.
+    expect(names).toHaveLength(14);
+    expect(names).toEqual(
+      expect.arrayContaining(["bodies:figureResolveLean", "bodies:figureResolveEmissiveLean"]),
+    );
     expect(names.every((name) => name.includes("Lean") || name.endsWith(", lean"))).toBe(true);
     expect(LEAN_BODY_ENTRIES.every((entry) => WGSL_CATALOGUE.includes(entry))).toBe(true);
     const airless = new Set(AIRLESS_ENTRIES.map((entry) => entry.spec.name));

@@ -672,7 +672,7 @@ describe("the photorealistic renderer", () => {
     renderer.dispose();
   });
 
-  it("resolves an emitting figure by the resolve's emissive form (plan R07, R08.T18.a)", async () => {
+  it("resolves an emitting figure by the resolve's emissive form, its lean form for a lean record once prepared (plan R07, R08.T18.a; perf-bodies-pass-3)", async () => {
     const { engine, renderer, frame } = await handedOver();
     await renderer.prepareEmissive();
     const field = surfaceTemperatureFieldOf(lavaWorldSurface());
@@ -690,7 +690,9 @@ describe("the photorealistic renderer", () => {
         .slice(from)
         .find((f) => f.label === PHOTOREAL_PASS_LABELS.figureResolve)
         ?.draws.map((draw) => draw.material.name),
-    ).toEqual(["bodies:figureResolveEmissive"]);
+      // The planet lit by no planetshine source and no occluder is lean, and `prepareEmissive`
+      // prepares the emissive forms' lean forms too.
+    ).toEqual(["bodies:figureResolveEmissiveLean"]);
     renderer.dispose();
   });
 

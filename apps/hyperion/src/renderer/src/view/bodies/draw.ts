@@ -1885,46 +1885,59 @@ const FIGURE_RESOLVE_SOURCE = withFragmentStage(DISC_SOURCE, DISC_FRAGMENT_HEAD,
  * its record's as the forward draw does and discarding the rest; the disc's interior's uniforms,
  * storage and states, its form's textures and the figure IDs at binding 18.
  */
-export const FIGURE_RESOLVE_MATERIALS: Readonly<Record<"plain" | ResolvedKind, WgslMaterialSpec>> =
-  (() => {
-    const plain: WgslMaterialSpec = {
-      ...BODY_DISC_MATERIALS.interior,
-      name: "bodies:figureResolve",
-      displayName: "BODY FIGURE RESOLVE",
-      vertexWgsl: FIGURE_RESOLVE_SOURCE,
-      fragmentWgsl: FIGURE_RESOLVE_SOURCE,
-      textures: [...DISC_DRAW_TEXTURES, FIGURE_IDS_TEXTURE],
-    };
-    const emissive = withDiscEmission(FIGURE_RESOLVE_SOURCE);
-    const air = withDiscAir(FIGURE_RESOLVE_SOURCE);
-    const emissiveAir = withDiscEmissionAndAir(FIGURE_RESOLVE_SOURCE);
-    return {
-      plain,
-      emissive: {
-        ...plain,
-        name: "bodies:figureResolveEmissive",
-        displayName: "EMISSIVE FIGURE RESOLVE",
-        vertexWgsl: emissive,
-        fragmentWgsl: emissive,
-      },
-      air: {
-        ...plain,
-        name: "bodies:figureResolveAir",
-        displayName: "ATMOSPHERIC FIGURE RESOLVE",
-        vertexWgsl: air,
-        fragmentWgsl: air,
-        textures: [...DISC_AIR_TEXTURES, FIGURE_IDS_TEXTURE],
-      },
-      emissiveAir: {
-        ...plain,
-        name: "bodies:figureResolveEmissiveAir",
-        displayName: "GLOWING FIGURE RESOLVE",
-        vertexWgsl: emissiveAir,
-        fragmentWgsl: emissiveAir,
-        textures: [...DISC_AIR_TEXTURES, FIGURE_IDS_TEXTURE],
-      },
-    };
-  })();
+export const FIGURE_RESOLVE_MATERIALS: Readonly<
+  Record<"plain" | "emissive" | "air" | "emissiveAir", WgslMaterialSpec>
+> = (() => {
+  const plain: WgslMaterialSpec = {
+    ...BODY_DISC_MATERIALS.interior,
+    name: "bodies:figureResolve",
+    displayName: "BODY FIGURE RESOLVE",
+    vertexWgsl: FIGURE_RESOLVE_SOURCE,
+    fragmentWgsl: FIGURE_RESOLVE_SOURCE,
+    textures: [...DISC_DRAW_TEXTURES, FIGURE_IDS_TEXTURE],
+  };
+  const emissive = withDiscEmission(FIGURE_RESOLVE_SOURCE);
+  const air = withDiscAir(FIGURE_RESOLVE_SOURCE);
+  const emissiveAir = withDiscEmissionAndAir(FIGURE_RESOLVE_SOURCE);
+  return {
+    plain,
+    emissive: {
+      ...plain,
+      name: "bodies:figureResolveEmissive",
+      displayName: "EMISSIVE FIGURE RESOLVE",
+      vertexWgsl: emissive,
+      fragmentWgsl: emissive,
+    },
+    air: {
+      ...plain,
+      name: "bodies:figureResolveAir",
+      displayName: "ATMOSPHERIC FIGURE RESOLVE",
+      vertexWgsl: air,
+      fragmentWgsl: air,
+      textures: [...DISC_AIR_TEXTURES, FIGURE_IDS_TEXTURE],
+    },
+    emissiveAir: {
+      ...plain,
+      name: "bodies:figureResolveEmissiveAir",
+      displayName: "GLOWING FIGURE RESOLVE",
+      vertexWgsl: emissiveAir,
+      fragmentWgsl: emissiveAir,
+      textures: [...DISC_AIR_TEXTURES, FIGURE_IDS_TEXTURE],
+    },
+  };
+})();
+
+/**
+ * The figure's resolve's lean forms (perf-bodies-pass-3; {@link leanSource}), the plain and the
+ * emissive one's, which the screen path resolves the lean records their full forms would by: the
+ * same bindings, uniforms and states.
+ */
+export const FIGURE_RESOLVE_LEAN_MATERIALS: Readonly<
+  Record<"plain" | "emissive", WgslMaterialSpec>
+> = {
+  plain: leanMaterial(FIGURE_RESOLVE_MATERIALS.plain, "bodies:figureResolveLean"),
+  emissive: leanMaterial(FIGURE_RESOLVE_MATERIALS.emissive, "bodies:figureResolveEmissiveLean"),
+};
 
 /**
  * The figure's resolve's rectangle's corner depths: the near plane's, 1 under reversed-Z, so that
@@ -2272,11 +2285,10 @@ interface FormMaterials {
   readonly meshCluster: MaterialHandle;
   /**
    * The figure's resolve in this form (`figureShading` `screen`), made with the rest but prepared
-   * only where a plan asks for it (`LitBodyRenderer.screenReady`); `ready` does not wait on it.
-   * `null` for the lean forms (perf-bodies-pass-2), whose records the screen path resolves by their
-   * full forms (lean, 2026-11-26).
+   * only where a plan asks for it (`LitBodyRenderer.screenReady`); `ready` does not wait on it. The
+   * lean forms' too (perf-bodies-pass-3), which stand in for their full forms' once prepared.
    */
-  readonly resolve: MaterialHandle | null;
+  readonly resolve: MaterialHandle;
   ready: boolean;
   /** Settles once their pipelines are prepared, or could not be. */
   prepared: Promise<void>;
@@ -2289,9 +2301,6 @@ interface FormMaterials {
  */
 type FormKind = "emissive" | "air" | "emissiveAir" | "lean" | "emissiveLean";
 
-/** The forms the figure's resolve takes (`figureShading` `screen`): every one but the lean ones. */
-type ResolvedKind = Exclude<FormKind, "lean" | "emissiveLean">;
-
 /** Each form's materials and what its failure to prepare is reported as. */
 const FORM_SPECS: Readonly<
   Record<
@@ -2301,6 +2310,8 @@ const FORM_SPECS: Readonly<
       readonly limb: WgslMaterialSpec;
       readonly mesh: WgslMaterialSpec;
       readonly meshCluster: WgslMaterialSpec;
+      /** The figure's resolve (`figureShading` `screen`). */
+      readonly resolve: WgslMaterialSpec;
       readonly what: string;
     }
   >
@@ -2310,6 +2321,7 @@ const FORM_SPECS: Readonly<
     limb: BODY_DISC_EMISSIVE_MATERIALS.limb,
     mesh: SMOOTH_MESH_EMISSIVE_MATERIAL,
     meshCluster: SMOOTH_MESH_EMISSIVE_CLUSTER_MATERIAL,
+    resolve: FIGURE_RESOLVE_MATERIALS.emissive,
     what: "the emissive forms of the lit bodies",
   },
   air: {
@@ -2317,6 +2329,7 @@ const FORM_SPECS: Readonly<
     limb: BODY_DISC_AIR_MATERIALS.limb,
     mesh: SMOOTH_MESH_AIR_MATERIAL,
     meshCluster: SMOOTH_MESH_AIR_CLUSTER_MATERIAL,
+    resolve: FIGURE_RESOLVE_MATERIALS.air,
     what: "the air forms of the lit bodies",
   },
   emissiveAir: {
@@ -2324,6 +2337,7 @@ const FORM_SPECS: Readonly<
     limb: BODY_DISC_EMISSIVE_AIR_MATERIALS.limb,
     mesh: SMOOTH_MESH_EMISSIVE_AIR_MATERIAL,
     meshCluster: SMOOTH_MESH_EMISSIVE_AIR_CLUSTER_MATERIAL,
+    resolve: FIGURE_RESOLVE_MATERIALS.emissiveAir,
     what: "the emissive forms with air of the lit bodies",
   },
   lean: {
@@ -2331,6 +2345,7 @@ const FORM_SPECS: Readonly<
     limb: BODY_DISC_LEAN_MATERIALS.limb,
     mesh: SMOOTH_MESH_LEAN_MATERIAL,
     meshCluster: SMOOTH_MESH_LEAN_CLUSTER_MATERIAL,
+    resolve: FIGURE_RESOLVE_LEAN_MATERIALS.plain,
     what: "the lean forms of the lit bodies",
   },
   emissiveLean: {
@@ -2338,6 +2353,7 @@ const FORM_SPECS: Readonly<
     limb: BODY_DISC_EMISSIVE_LEAN_MATERIALS.limb,
     mesh: SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL,
     meshCluster: SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL,
+    resolve: FIGURE_RESOLVE_LEAN_MATERIALS.emissive,
     what: "the lean emissive forms of the lit bodies",
   },
 };
@@ -2423,22 +2439,30 @@ function formsOf(record: DiscRecord, drawn: DrawnPlan, plain: ForwardForms): For
 }
 
 /**
- * The figure's resolve a record is drawn by (`figureShading` `screen`): its full forms' alone, its
- * air's, its emission's or the plain one, as the lean forms make none (lean, 2026-11-26).
+ * The figure's resolves a record may be drawn by (`figureShading` `screen`), as {@link formsOf}
+ * takes its forms: its full form's (its air's, its emission's or the plain one), and its lean
+ * form's where it is lean and that form is drawn (perf-bodies-pass-3), `null` otherwise, which
+ * stands in once its pipelines are prepared (`LitBodyRenderer.screenReady`): the same bytes.
  */
-function resolveOf(record: DiscRecord, drawn: DrawnPlan, plain: MaterialHandle): MaterialHandle {
-  const form = [
-    record.air !== undefined && record.emission !== undefined ? drawn.emissiveAir : null,
-    record.air !== undefined ? drawn.air : null,
-    record.emission !== undefined ? drawn.emissive : null,
-  ].find((each) => each !== null);
-  if (form === undefined) {
-    return plain;
+function resolvesOf(
+  record: DiscRecord,
+  drawn: DrawnPlan,
+  plain: MaterialHandle,
+): { readonly full: MaterialHandle; readonly lean: MaterialHandle | null } {
+  if (record.air !== undefined && record.emission !== undefined && drawn.emissiveAir !== null) {
+    return { full: drawn.emissiveAir.resolve, lean: null };
   }
-  if (form.resolve === null) {
-    throw new Error("a full form of the lit bodies was made without its figure's resolve");
+  if (record.air !== undefined && drawn.air !== null) {
+    return { full: drawn.air.resolve, lean: null };
   }
-  return form.resolve;
+  const leans = isLeanRecord(record);
+  if (record.emission !== undefined && drawn.emissive !== null) {
+    return {
+      full: drawn.emissive.resolve,
+      lean: leans ? (drawn.emissiveLean?.resolve ?? null) : null,
+    };
+  }
+  return { full: plain, lean: leans ? (drawn.lean?.resolve ?? null) : null };
 }
 
 /**
@@ -2741,11 +2765,7 @@ export class LitBodyRenderer {
     const limb = engine.createMaterial(specs.limb);
     const mesh = engine.createMaterial(specs.mesh);
     const meshCluster = engine.createMaterial(specs.meshCluster);
-    // The lean forms make no resolve: the screen path resolves their records by the full forms.
-    const resolve =
-      kind === "lean" || kind === "emissiveLean"
-        ? null
-        : engine.createMaterial(FIGURE_RESOLVE_MATERIALS[kind]);
+    const resolve = engine.createMaterial(specs.resolve);
     const scene = [{ colour: HDR_COLOUR_FORMAT, depth: true }] as const;
     const prepared: ReadonlyArray<readonly [MaterialHandle, MeshHandle]> = [
       [mesh, resources.patch],
@@ -3305,33 +3325,40 @@ export class LitBodyRenderer {
   /**
    * Whether a plan's figures can be shaded once a pixel (plan R07, the owner's Mac;
    * `GeometrySettings.figureShading` `screen`): the raster's pipelines for the view's figure IDs
-   * with the scene's depth, and each mesh body's form's resolve for the scene target, prepared,
-   * their preparing begun at the first call off the frame, as the forms' are, so that no frame
-   * stalls on their compile. Until they are its figures are drawn forward, the same bits.
+   * with the scene's depth, and for each mesh body its full form's resolve or its lean form's
+   * (perf-bodies-pass-3; {@link resolvesOf}) for the scene target, prepared, the preparing of each
+   * begun at the first call off the frame, as the forms' are, so that no frame stalls on their
+   * compile. Until they are its figures are drawn forward, the same bits.
    */
   screenReady(plan: BodyFramePlan): boolean {
     const resources = this.#resources;
     const drawn = this.#drawnPlan(plan);
     const ids = [{ colour: "r32uint", depth: true }] as const;
     const scene = [{ colour: HDR_COLOUR_FORMAT, depth: true }] as const;
-    const wanted: Array<readonly [MaterialHandle, MeshHandle, ReadonlyArray<PreparedTarget>]> = [
-      [resources.meshIds, resources.patch, ids],
-      [resources.meshClusterIds, resources.clusterMesh, ids],
-    ];
-    for (const body of plan.meshes) {
-      const record = drawn.records[body.index];
-      if (record !== undefined) {
-        wanted.push([resolveOf(record, drawn, resources.resolve), resources.quad, scene]);
-      }
-    }
-    let ready = true;
-    for (const [material, mesh, targets] of wanted) {
+    // Each asked once, its preparing begun off the frame; whether it is prepared.
+    const asked = (
+      material: MaterialHandle,
+      mesh: MeshHandle,
+      targets: ReadonlyArray<PreparedTarget>,
+    ): boolean => {
       const state = this.#screenPrepared.get(material);
       if (state === undefined) {
         this.#screenPrepared.set(material, false);
         void this.#prepareScreen(material, mesh, targets);
       }
-      ready &&= state === true;
+      return state === true;
+    };
+    const raster = asked(resources.meshIds, resources.patch, ids);
+    const clusters = asked(resources.meshClusterIds, resources.clusterMesh, ids);
+    let ready = raster && clusters;
+    for (const body of plan.meshes) {
+      const record = drawn.records[body.index];
+      if (record !== undefined) {
+        const { full, lean } = resolvesOf(record, drawn, resources.resolve);
+        const fullReady = asked(full, resources.quad, scene);
+        const leanReady = lean !== null && asked(lean, resources.quad, scene);
+        ready &&= fullReady || leanReady;
+      }
     }
     return ready;
   }
@@ -3360,11 +3387,11 @@ export class LitBodyRenderer {
    * The figures' resolve draws (plan R07, the owner's Mac; `GeometrySettings.figureShading`
    * `screen`), after their raster ({@link LitBodyRenderer.meshDraws}' `ids`) into `ids`: one a
    * mesh body with patches, its form's resolve over its disc's rectangle at the near plane, which
-   * shades each pixel whose ID is its record's as the forward draw does.
+   * shades each pixel whose ID is its record's as the forward draw does: its lean form's once
+   * prepared where it is lean (perf-bodies-pass-3), else its full form's.
    */
   figureResolveDraws(plan: BodyFramePlan, ids: TextureHandle): DrawItem[] {
     this.#upload(plan);
-    const resources = this.#resources;
     const drawn = this.#drawnPlan(plan);
     return plan.meshes.flatMap((body, i) => {
       const record = drawn.records[body.index];
@@ -3378,11 +3405,20 @@ export class LitBodyRenderer {
       return [
         {
           ...draw,
-          material: resolveOf(record, drawn, resources.resolve),
+          material: this.#resolveOf(record, drawn),
           textures: { ...draw.textures, figureIds: ids },
         },
       ];
     });
+  }
+
+  /**
+   * The figure's resolve a record is drawn by on the screen path: its lean form's where it is lean
+   * and that resolve's pipelines are prepared (perf-bodies-pass-3), else its full form's.
+   */
+  #resolveOf(record: DiscRecord, drawn: DrawnPlan): MaterialHandle {
+    const { full, lean } = resolvesOf(record, drawn, this.#resources.resolve);
+    return lean !== null && this.#screenPrepared.get(lean) === true ? lean : full;
   }
 
   /**
@@ -3587,11 +3623,7 @@ export class LitBodyRenderer {
       resources.lean,
       resources.emissiveLean,
     ].flatMap((form) =>
-      form === null
-        ? []
-        : [form.interior, form.limb, form.mesh, form.meshCluster, form.resolve].filter(
-            (material) => material !== null,
-          ),
+      form === null ? [] : [form.interior, form.limb, form.mesh, form.meshCluster, form.resolve],
     );
     const materials = [
       resources.interior,

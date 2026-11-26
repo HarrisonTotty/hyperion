@@ -76,6 +76,7 @@ import { IDENTITY_ROTATION, rotation3FromRows } from "../coords/rotation";
 import { countingRenderEngine } from "../../test/countingRenderEngine";
 import { microtasks } from "../../test/opticsFakes";
 import { untilNextTask } from "../../lib/nextTask";
+import { TEXTURE_USAGE } from "../engine/gpuFlags";
 import { WIREFRAME_MATERIALS } from "../wireframe/submit";
 import type { DrawItem, TextureHandle } from "../engine/types";
 import bodyDiscWgsl from "../shaders/bodyDisc.wgsl?raw";
@@ -2385,8 +2386,8 @@ describe("the lean forms (perf-bodies-pass-2)", () => {
     renderer.draws(planOfTwo());
     expect(engine.counts.materials).toBe(before);
     await untilNextTask();
-    // The disc's interior and limb and the figure's two, once.
-    expect(engine.counts.materials).toBe(before + 4);
+    // The disc's interior and limb, the figure's two and its resolve (perf-bodies-pass-3), once.
+    expect(engine.counts.materials).toBe(before + 5);
     renderer.dispose();
   });
 
@@ -2402,6 +2403,11 @@ describe("the lean forms (perf-bodies-pass-2)", () => {
     renderer.dispose();
   });
 });
+
+/** A record lit by no planetshine source and shadowed by no occluder. */
+function withoutNeighbours(record: DiscRecord): DiscRecord {
+  return { ...record, secondaries: [], occluders: [] };
+}
 
 describe("mesh bodies (T9)", () => {
   /** A planet 40 px across lit at 30°, a moon beyond it, and a third body clear of both. */
@@ -2475,6 +2481,46 @@ describe("mesh bodies (T9)", () => {
       idsAsked.length,
       reported.mock.calls.filter(([text]) => String(text).includes("could not be prepared")).length,
     ]).toEqual([false, true, true, [false, false], 4, 2]);
+    renderer.dispose();
+  });
+
+  it("resolves a lean mesh body on the screen path by its full form's resolve until its lean form's is prepared, then by that (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const ids = engine.createTexture({
+      name: "test figure ids",
+      size: { width: VIEWPORT.widthPx, height: VIEWPORT.heightPx, depthOrArrayLayers: 1 },
+      dimension: "2d",
+      format: "r32uint",
+      mips: 1,
+      usage: TEXTURE_USAGE.TEXTURE_BINDING,
+      category: "other",
+    });
+    // Every record lean: no planetshine source and no occluder.
+    const leanPlan = (): BodyFramePlan => {
+      const plan = promotedPlan();
+      return { ...plan, discs: plan.discs.map(withoutNeighbours) };
+    };
+    const resolves = (): string[] => {
+      const plan = leanPlan();
+      return renderer.screenReady(plan)
+        ? renderer.figureResolveDraws(plan, ids).map((draw) => draw.material.name)
+        : [];
+    };
+    expect(leanPlan().discs.every(isLeanRecord)).toBe(true);
+    // The full form's resolve first, the lean forms not yet made.
+    resolves();
+    await microtasks();
+    const full = resolves();
+    await renderer.prepareLean();
+    // The lean form's resolve asked at the next plan, and drawn once prepared.
+    const meanwhile = resolves();
+    await microtasks();
+    expect([full, meanwhile, resolves()]).toEqual([
+      ["bodies:figureResolve", "bodies:figureResolve"],
+      ["bodies:figureResolve", "bodies:figureResolve"],
+      ["bodies:figureResolveLean", "bodies:figureResolveLean"],
+    ]);
     renderer.dispose();
   });
 

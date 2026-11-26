@@ -72,7 +72,8 @@ import { METER_CLASS } from "../view/post/meter";
 import { AU_M } from "../view/scenes/kept";
 import type { BodyFigure } from "../view/terrain/planet";
 import { WIREFRAME_MATERIALS } from "../view/wireframe/submit";
-import { type Checks, halfTexels } from "./harness";
+import { bytesDigest, type Checks, halfTexels } from "./harness";
+import { drawScreenFrame } from "./screenFrame";
 
 const CAMERA: ProjectionCamera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
 const RAD_PER_DEG = Math.PI / 180;
@@ -544,8 +545,9 @@ export async function checkThermalDiscs(engine: RenderEngine, checks: Checks): P
  * Perf-bodies-pass-2's lean forms of the emissive forms (`draw.ts`' `leanSource`): the check's
  * cases, each a lone body of no planetshine source, no occluder and no ring's shadow, drawn and
  * their cells shaded by a renderer made without its lean forms and by one with them prepared, the
- * latter's cells by the emissive kernel's lean form; every byte the same, and every draw and every
- * emitting set's dispatch the lean forms'.
+ * latter's cells by the emissive kernel's lean form, and the mesh case shaded once a pixel too, by
+ * the emissive resolve and its lean form (perf-bodies-pass-3); every byte the same, and every draw,
+ * every emitting set's dispatch and every resolve the lean forms'.
  */
 export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks): Promise<void> {
   const name =
@@ -600,6 +602,7 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
     let pixels = 0;
     let differing = 0;
     let everyLean = true;
+    let screens = 0;
     const results: string[] = [];
     for (const item of casesOf(melt)) {
       const probe = planOf(item);
@@ -647,11 +650,49 @@ export async function checkThermalLeanForms(engine: RenderEngine, checks: Checks
       if (apart > 0) {
         results.push(`${item.name}: ${String(apart)} channels differ`);
       }
+      if (item.mesh) {
+        // Shaded once a pixel too (perf-bodies-pass-3; `figureShading` `screen`): by the emissive
+        // resolve and by its lean form, byte for byte in colour and depth.
+        // oxlint-disable-next-line no-await-in-loop
+        const screenFull = await drawScreenFrame(
+          engine,
+          fullRenderer,
+          planOf(item),
+          CAMERA,
+          item.viewport,
+          false,
+        );
+        // oxlint-disable-next-line no-await-in-loop
+        const screenLean = await drawScreenFrame(
+          engine,
+          leanRenderer,
+          planOf(item),
+          CAMERA,
+          item.viewport,
+          true,
+        );
+        const resolvedLean =
+          screenLean.prepared &&
+          screenLean.resolves.length > 0 &&
+          screenLean.resolves.every((each) => each === "bodies:figureResolveEmissiveLean") &&
+          screenFull.resolves.every((each) => each === "bodies:figureResolveEmissive");
+        const screenApart =
+          (bytesDigest(screenFull.colour) === bytesDigest(screenLean.colour) ? 0 : 1) +
+          (bytesDigest(screenFull.depth) === bytesDigest(screenLean.depth) ? 0 : 1);
+        screens += 1;
+        differing += screenApart;
+        everyLean &&= resolvedLean;
+        if (screenApart > 0 || !resolvedLean) {
+          results.push(
+            `${item.name} on the screen path: ${String(screenApart)} of its colour and depth differ, resolved by ${screenLean.resolves.join(", ")}`,
+          );
+        }
+      }
     }
     checks.check(
       name,
-      differing === 0 && everyLean,
-      `${String(pixels)} pixels, ${String(differing)} channels differing${results.length > 0 ? `: ${results.join("; ")}` : ""}; every draw and emitting dispatch the lean forms' ${String(everyLean)}`,
+      differing === 0 && everyLean && screens > 0,
+      `${String(pixels)} pixels, ${String(differing)} channels differing${results.length > 0 ? `: ${results.join("; ")}` : ""}; every draw and emitting dispatch the lean forms' ${String(everyLean)}, and ${String(screens)} frames on the screen path by the emissive resolve's lean form`,
     );
   } finally {
     fullRenderer.dispose();

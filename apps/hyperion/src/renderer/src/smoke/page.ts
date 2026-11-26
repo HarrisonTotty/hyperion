@@ -165,6 +165,7 @@ import {
   checkAirlessTwins,
   checkCellPassEveryRecord,
   checkLeanForms,
+  checkLeanScreen,
   checkSourceTableFrames,
   checkSourceTableTwins,
 } from "./cellPass";
@@ -750,6 +751,16 @@ async function run(
   );
   await group(27, "R11.T8.c the near sea against its twin", () => checkOceanNear(engine, checks));
   await group(27, "R11.T8.d the shoreline against its twin", () => checkOceanShore(engine, checks));
+  // The emissive lean forms' check and perf-bodies-pass-3's lean resolves on the screen path
+  // (`figureShading` `screen`) in part 27 after the ocean's (3 s at perf-bodies-pass-2's gate): part
+  // 29, with the lean forms' catalogue and their check, took 331 s of its 360 s with them on a
+  // loaded pod (2026-11-26).
+  await group(27, "perf-bodies-pass-2: lean emitting bodies drawn by the emissive lean forms", () =>
+    checkThermalLeanForms(engine, checks),
+  );
+  await group(27, "perf-bodies-pass-3: lean mesh bodies resolved by the lean resolves", () =>
+    checkLeanScreen(engine, checks),
+  );
   // R08.T15.a.2's deck's marches, in part 14 with its twins, first.
   await group(14, "T9.b catalogue: the deck's marches", () =>
     checkCatalogue(engine, status, ATMOSPHERE_DECK_ENTRIES, checks),
@@ -1018,9 +1029,6 @@ async function run(
   );
   await group(29, "perf-bodies-pass-2: lean bodies drawn by the lean forms and their twins", () =>
     checkLeanForms(engine, checks),
-  );
-  await group(29, "perf-bodies-pass-2: lean emitting bodies drawn by the emissive lean forms", () =>
-    checkThermalLeanForms(engine, checks),
   );
   // Plan R11's authoritative rocks (R11.T4; plan R14, R14.T5.c) in part 33, alone: their
   // materials' catalogue, the height worker's bake of finest patches with their rocks and its cost,

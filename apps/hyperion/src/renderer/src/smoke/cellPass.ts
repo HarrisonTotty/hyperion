@@ -77,7 +77,8 @@ import { METER_CLASS } from "../view/post/meter";
 import { AU_M } from "../view/scenes/kept";
 import type { BodyFigure } from "../view/terrain/planet";
 import { WIREFRAME_MATERIALS } from "../view/wireframe/submit";
-import { type Checks, halfTexels, halfUlpsApart } from "./harness";
+import { bytesDigest, type Checks, halfTexels, halfUlpsApart } from "./harness";
+import { drawScreenFrame, type ScreenFrame } from "./screenFrame";
 
 const CAMERA: ProjectionCamera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
 const EXPOSURE = 1e-4;
@@ -1153,6 +1154,80 @@ function namesOf(renderer: LitBodyRenderer, plan: BodyFramePlan): ReadonlyArray<
   return [...renderer.meshDraws(plan), ...renderer.draws(plan)].map((draw) => draw.material.name);
 }
 
+/** A class map of a lean forms' check, and its texels. */
+type MappedBody = NonNullable<CellBody["mapped"]>;
+
+/** The surfaces, air and ring the lean forms' checks draw their bodies with. */
+interface LeanFixtures {
+  /** A half-surveyed two-class map, its edges unkeyed. */
+  readonly mapped: MappedBody;
+  /** A two-class map of half faces, its classes' edges keyed. */
+  readonly keyed: MappedBody;
+  /** R05's Earth's air. */
+  readonly atmosphere: SurfaceLightingTables;
+  /** A massive ring, whose shadow falls on its body. */
+  readonly ring: LitBodyRing;
+  /** Releases its maps' textures and its air's tables. */
+  readonly release: () => void;
+}
+
+/**
+ * The lean forms' checks' fixtures (perf-bodies-pass-2 and -3): two maps of a moon's and an
+ * earth's laws, R05's Earth's air and a ring.
+ */
+function leanFixtures(engine: RenderEngine): LeanFixtures {
+  const surfaces: ClassMapDiscSurface[] = [];
+  const laws = [
+    lawFor([0.12, 0.12, 0.12], [0.6, 0.6, 0.6], "moon"),
+    lawFor([0.5, 0.45, 0.4], [1.3, 1.3, 1.3], "earth"),
+  ];
+  const mapOf = (
+    label: string,
+    texels: ClassMapTexels,
+    edgeKeys: ReadonlyArray<number> | null,
+  ): MappedBody => {
+    const surface = classMapSurface(engine, label, texels, laws, PROVISIONAL_PHOTOMETRY.law);
+    surfaces.push(surface);
+    return { surface: edgeKeys === null ? surface : { ...surface, edgeKeys }, texels };
+  };
+  const mapped = mapOf(
+    "smoke lean forms class map",
+    packClassMap(4, 2, ({ i, j }) =>
+      (i + j) % 2 !== 0 ? null : i % 2 === 0 ? [1, 0] : [0.25, 0.75],
+    ),
+    null,
+  );
+  const keyed = mapOf(
+    "smoke lean forms keyed edges",
+    packClassMap(4, 2, ({ i }) => (i < 2 ? [1, 0] : [0, 1])),
+    [0x51f00d, 0x2c0ffe],
+  );
+  const tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, EARTH_MEAN_RADIUS_M);
+  const a = EARTH.equatorialRadiusM;
+  return {
+    mapped,
+    keyed,
+    atmosphere: surfaceLightingTablesOf(tables, "table"),
+    ring: {
+      profile: ringProfile({
+        ringKind: "massive",
+        material: "porous_ice",
+        innerRadiusM: 1.24 * a,
+        outerRadiusM: 2.27 * a,
+        opticalDepth: 1.5,
+        gapRadiiM: [1.95 * a],
+      }),
+      normal: vec3(0.6, 0.8, 0),
+    },
+    release: () => {
+      for (const surface of surfaces) {
+        engine.releaseTexture(surface.weights);
+      }
+      tables.dispose();
+    },
+  };
+}
+
 /**
  * Perf-bodies-pass-2's lean forms (`draw.ts`' `leanSource`): bodies of no planetshine source, no
  * occluder and no ring's shadow, airless and with R05's Earth's air, uniform and under the twins
@@ -1179,48 +1254,9 @@ export async function checkLeanForms(engine: RenderEngine, checks: Checks): Prom
   const leanRenderer = new LitBodyRenderer(lean.engine, WIREFRAME_MATERIALS.starSprite);
   const twinnedRenderer = new LitBodyRenderer(twinned.engine, WIREFRAME_MATERIALS.starSprite);
   const made: Array<{ readonly by: RenderEngine; readonly kernel: ComputeHandle }> = [];
-  const surfaces: ClassMapDiscSurface[] = [];
-  let tables: AtmosphereTables | null = null;
+  const fixtures = leanFixtures(engine);
   try {
-    const laws = [
-      lawFor([0.12, 0.12, 0.12], [0.6, 0.6, 0.6], "moon"),
-      lawFor([0.5, 0.45, 0.4], [1.3, 1.3, 1.3], "earth"),
-    ];
-    const mapOf = (
-      label: string,
-      texels: ClassMapTexels,
-      edgeKeys: ReadonlyArray<number> | null,
-    ): { readonly surface: ClassMapDiscSurface; readonly texels: ClassMapTexels } => {
-      const surface = classMapSurface(engine, label, texels, laws, PROVISIONAL_PHOTOMETRY.law);
-      surfaces.push(surface);
-      return { surface: edgeKeys === null ? surface : { ...surface, edgeKeys }, texels };
-    };
-    const mapped = mapOf(
-      "smoke lean forms class map",
-      packClassMap(4, 2, ({ i, j }) =>
-        (i + j) % 2 !== 0 ? null : i % 2 === 0 ? [1, 0] : [0.25, 0.75],
-      ),
-      null,
-    );
-    const keyed = mapOf(
-      "smoke lean forms keyed edges",
-      packClassMap(4, 2, ({ i }) => (i < 2 ? [1, 0] : [0, 1])),
-      [0x51f00d, 0x2c0ffe],
-    );
-    tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, EARTH_MEAN_RADIUS_M);
-    const atmosphere = surfaceLightingTablesOf(tables, "table");
-    const a = EARTH.equatorialRadiusM;
-    const ring: LitBodyRing = {
-      profile: ringProfile({
-        ringKind: "massive",
-        material: "porous_ice",
-        innerRadiusM: 1.24 * a,
-        outerRadiusM: 2.27 * a,
-        opticalDepth: 1.5,
-        gapRadiiM: [1.95 * a],
-      }),
-      normal: vec3(0.6, 0.8, 0),
-    };
+    const { mapped, keyed, atmosphere, ring } = fixtures;
     const pairs = [
       BODY_DISC_CELLS_KERNEL,
       BODY_DISC_CELLS_PACKED_KERNEL,
@@ -1410,9 +1446,172 @@ export async function checkLeanForms(engine: RenderEngine, checks: Checks): Prom
     for (const { by, kernel } of made) {
       by.releaseCompute(kernel);
     }
-    for (const surface of surfaces) {
-      engine.releaseTexture(surface.weights);
+    fixtures.release();
+  }
+}
+
+/** A 96 px mesh body at the view's centre of the screen path's lean check, with `rest`. */
+function screenBody(rest: Partial<CellBody>): CellBody {
+  return {
+    id: "0200080020000000.0001",
+    offsetPx: [0, 0],
+    diameterPx: 96,
+    mesh: true,
+    samples: [1, 4],
+    ...rest,
+  };
+}
+
+/**
+ * How far apart two frames on the screen path lie, byte for byte: their colours' channels apart, at
+ * least one where any byte differs, and one more where their depths differ at all.
+ */
+function screenApart(a: ScreenFrame, b: ScreenFrame): number {
+  const colour =
+    bytesDigest(a.colour) === bytesDigest(b.colour)
+      ? 0
+      : Math.max(1, halfUlpsApart(a.colour, b.colour).differing);
+  return colour + (bytesDigest(a.depth) === bytesDigest(b.depth) ? 0 : 1);
+}
+
+/**
+ * Perf-bodies-pass-3's lean forms on the screen path (`GeometrySettings.figureShading` `screen`;
+ * `draw.ts`' `FIGURE_RESOLVE_LEAN_MATERIALS`): 96 px mesh bodies of no planetshine source, no
+ * occluder and no ring's shadow, airless, uniform and under the lean forms' maps, and with R05's
+ * Earth's air (its air form's resolve), and a body under its ring's shadow and two lighting each
+ * other (the full forms'), the Sun 80° and 120° off the line of sight, shaded once a pixel by a
+ * renderer made without its lean forms, by one with them prepared, and by the latter through the
+ * page's engine, which resolves the airless lean records by the lean resolve's airless twin; every
+ * byte of colour and depth the same, and each lean airless or uniform case resolved by a lean form.
+ */
+export async function checkLeanScreen(engine: RenderEngine, checks: Checks): Promise<void> {
+  const name =
+    "perf-bodies-pass-3: lean mesh bodies resolved on the screen path by the lean resolves and their twins draw their full forms' bytes";
+  if (!(engine instanceof SourceTableEngine)) {
+    checks.check(name, false, "the page's engine is not a SourceTableEngine");
+    return;
+  }
+  const fullRenderer = new LitBodyRenderer(engine.inner, WIREFRAME_MATERIALS.starSprite, {
+    leanForms: false,
+  });
+  const leanRenderer = new LitBodyRenderer(engine.inner, WIREFRAME_MATERIALS.starSprite);
+  const twinnedRenderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+  const fixtures = leanFixtures(engine);
+  try {
+    const { mapped, keyed, atmosphere, ring } = fixtures;
+    await Promise.all([leanRenderer.prepareLean(), twinnedRenderer.prepareLean()]);
+    const viewport = { widthPx: 128, heightPx: 112 };
+    const caseOf = (caseName: string, bodies: ReadonlyArray<CellBody>): CellCase => ({
+      name: caseName,
+      viewport,
+      bodies,
+      twin: false,
+    });
+    // Each case, and whether its first body's resolve is a lean form's.
+    const cases: ReadonlyArray<readonly [CellCase, boolean]> = [
+      [caseOf("an airless uniform mesh body", [screenBody({})]), true],
+      [caseOf("a mesh body under a keyed map", [screenBody({ mapped: keyed })]), true],
+      [caseOf("a mesh body under a two-class map", [screenBody({ mapped })]), true],
+      [
+        caseOf("an air mesh body under a two-class map", [screenBody({ atmosphere, mapped })]),
+        false,
+      ],
+      [caseOf("a mesh body under its ring's shadow", [screenBody({ ring })]), false],
+      [
+        caseOf("a mesh body and a 24 px disc lighting each other", [
+          screenBody({ offsetPx: [-20.3, 3.2], mapped }),
+          {
+            id: "0200080020000000.0002",
+            offsetPx: [62.7, -1.4],
+            diameterPx: 24,
+            mesh: false,
+            samples: [2, 4],
+          },
+        ]),
+        false,
+      ],
+    ];
+    // A first round through the page's engine makes and prepares the resolves' twins, which stand
+    // in from the frame after they are prepared.
+    for (let round = 0; round < 2; round += 1) {
+      for (const [item, isLean] of cases) {
+        // The harness reads its targets back in order.
+        // oxlint-disable-next-line no-await-in-loop
+        await drawScreenFrame(engine, twinnedRenderer, planOf(item), CAMERA, viewport, isLean);
+      }
+      // The second round's draws wait for the first's twins.
+      // oxlint-disable-next-line no-await-in-loop
+      await engine.twinsSettled();
     }
-    tables?.dispose();
+    const swapsBefore = engine.swaps;
+    let pixels = 0;
+    let differing = 0;
+    let prepared = true;
+    let resolvedAsCases = true;
+    let leanResolves = 0;
+    const results: string[] = [];
+    for (const [item, isLean] of cases) {
+      for (const sunDeg of [80, 120]) {
+        // A plan of its own for each draw: a renderer writes a plan's records once.
+        // Each frame reads its target back before the next is drawn.
+        // oxlint-disable-next-line no-await-in-loop
+        const asFull = await drawScreenFrame(
+          engine.inner,
+          fullRenderer,
+          planOf(item, sunDeg),
+          CAMERA,
+          viewport,
+          false,
+        );
+        // oxlint-disable-next-line no-await-in-loop
+        const asLean = await drawScreenFrame(
+          engine.inner,
+          leanRenderer,
+          planOf(item, sunDeg),
+          CAMERA,
+          viewport,
+          isLean,
+        );
+        // oxlint-disable-next-line no-await-in-loop
+        const byTwins = await drawScreenFrame(
+          engine,
+          twinnedRenderer,
+          planOf(item, sunDeg),
+          CAMERA,
+          viewport,
+          isLean,
+        );
+        prepared &&= asFull.prepared && asLean.prepared && byTwins.prepared;
+        const leans = asLean.resolves.filter((each) => each.includes("Lean")).length;
+        leanResolves += leans;
+        // A lean case's first body by a lean resolve, a full case's none, and the full renderer's never.
+        const asCase =
+          asLean.resolves.length > 0 &&
+          (asLean.resolves[0]?.includes("Lean") ?? false) === isLean &&
+          (isLean || leans === 0) &&
+          !asFull.resolves.some((each) => each.includes("Lean"));
+        resolvedAsCases &&= asCase;
+        const leanApart = screenApart(asFull, asLean);
+        const twinApart = screenApart(asLean, byTwins);
+        pixels += asFull.colour.byteLength / 8;
+        differing += leanApart + twinApart;
+        if (leanApart + twinApart > 0 || !asCase) {
+          results.push(
+            `${item.name} at ${String(sunDeg)}°: ${String(leanApart)} apart from the full forms', ${String(twinApart)} from the twins'; resolved by ${asLean.resolves.join(", ")}`,
+          );
+        }
+      }
+    }
+    const swaps = engine.swaps - swapsBefore;
+    checks.check(
+      name,
+      differing === 0 && prepared && resolvedAsCases && leanResolves > 0 && swaps > 0,
+      `${String(pixels)} pixels a way, ${String(differing)} channels or depths differing${results.length > 0 ? `: ${results.join("; ")}` : ""}; screen pipelines prepared ${String(prepared)}; ${String(leanResolves)} resolves by a lean form, each case's as it is ${String(resolvedAsCases)}; ${String(swaps)} draws by a twin`,
+    );
+  } finally {
+    fullRenderer.dispose();
+    leanRenderer.dispose();
+    twinnedRenderer.dispose();
+    fixtures.release();
   }
 }
