@@ -22,6 +22,9 @@
  *   The frame-rate floor's step no longer sheds the volume for the layer; it takes its coarser
  *   levers ({@link VOLUME_LEVERS}). Until the condensate's correction and the world's noises are
  *   made, the layer stands in.
+ * - **The maps held** (perf-clouds-mac): the map and the shadow map keep their texels while every
+ *   input is the last frame's, bit for bit ({@link DrawnFrom}), as a paused clock's frames with
+ *   the camera at rest are; the march and the resolve draw every frame, their jitter moving.
  * - **The correction** of the octaves to δ-Eddington (`cloudVolume.ts`' `octaveCorrectionOf`) is
  *   made a μ₀ row a step over frames within the frame's budget ({@link OctaveCorrectionBuilder}),
  *   per condensate's optics, into an `r32float` texture of 2 KiB in the `clouds` category.
@@ -637,6 +640,73 @@ export function windAtM(coverage: CoverageTexels, cameraM: Vec3): Vec3 {
   };
 }
 
+/**
+ * What a pass was last drawn from (perf-clouds-mac): the values its draw read and the handles it
+ * bound, so that a frame whose every input is the last's, each value bit for bit and each handle
+ * the same object, keeps the texels it drew rather than drawing them again, as a paused clock's
+ * frames do. A pass's output is a function of its inputs alone, so what it keeps is what it would
+ * draw.
+ */
+export class DrawnFrom {
+  #bits: Uint32Array | null = null;
+  #handles: ReadonlyArray<unknown> = [];
+
+  /**
+   * Whether `values` and `handles` are those it was last drawn from; where they are not, it takes
+   * them as the pass's new inputs, which its caller then draws. It copies them only then.
+   */
+  same(values: ReadonlyArray<Float32Array>, handles: ReadonlyArray<unknown>): boolean {
+    if (this.#holds(values, handles)) {
+      return true;
+    }
+    let length = 0;
+    for (const each of values) {
+      length += each.length;
+    }
+    const copied = new Float32Array(length);
+    let at = 0;
+    for (const each of values) {
+      copied.set(each, at);
+      at += each.length;
+    }
+    this.#bits = new Uint32Array(copied.buffer);
+    this.#handles = [...handles];
+    return false;
+  }
+
+  /** Whether it was last drawn from `values`, bit for bit, and `handles`, each the same object. */
+  #holds(values: ReadonlyArray<Float32Array>, handles: ReadonlyArray<unknown>): boolean {
+    const held = this.#bits;
+    if (
+      held === null ||
+      this.#handles.length !== handles.length ||
+      !this.#handles.every((handle, i) => handle === handles[i])
+    ) {
+      return false;
+    }
+    let at = 0;
+    for (const each of values) {
+      const bits = new Uint32Array(each.buffer, each.byteOffset, each.length);
+      if (at + bits.length > held.length) {
+        return false;
+      }
+      for (let i = 0; i < bits.length; i += 1) {
+        if (held[at + i] !== bits[i]) {
+          return false;
+        }
+      }
+      at += bits.length;
+    }
+    return at === held.length;
+  }
+
+  /** Forgets what the pass was drawn from, so that its next frame draws. */
+  forget(): void {
+    this.#bits = null;
+    this.#handles = [];
+  }
+}
+
 /** The engine's calls a view's cloud volume makes. */
 type VolumeEngine = Pick<
   RenderEngine,
@@ -691,6 +761,9 @@ export class CloudVolumes {
   #shadow: RenderTarget | null = null;
   #shadowRows: BufferHandle | null = null;
   readonly #shadowRowsData = new Float32Array(4 * CLOUD_SHADOW_ROWS);
+  /** What the map and the shadow map were last drawn from ({@link DrawnFrom}). */
+  readonly #mapDrawn = new DrawnFrom();
+  readonly #shadowDrawn = new DrawnFrom();
   /** The map this frame's {@link CloudVolumes.prepare} drew, which its draw takes. */
   #prepared: {
     readonly id: BodyIdHex;
@@ -846,12 +919,13 @@ export class CloudVolumes {
         `the cloud volume of ${volume.id} was prepared before its world's noises were made`,
       );
     }
-    const mapped = this.#mapped(volume, materials, pass);
+    const { drawn: mapDrawn, ...mapped } = this.#mapped(volume, materials, pass);
     this.#prepared = { id: volume.id, ...mapped };
     const rows = this.#shadowRowsBuffer();
     const shadow = this.#shadowTarget();
     const { view, gpu, condensate, sun } = volume;
     if (sun === null) {
+      this.#shadowDrawn.forget();
       this.#engine.writeBuffer(rows, 0, packCloudShadow(null, this.#shadowRowsData));
       return { shadowMap: shadow.colour, shadowRows: rows };
     }
@@ -863,32 +937,54 @@ export class CloudVolumes {
       axisRatio: k,
       deck: { baseM: condensate.baseAltitudeM, topM: condensate.topAltitudeM },
     };
-    shadow.render({
-      label: CLOUD_SHADOW_PASS,
-      viewRotation: pass.viewRotation,
-      projection: pass.projection,
-      draws: [
-        {
-          mesh: materials.triangle,
-          material: materials.shadow,
-          offsetFromCameraM: new Float32Array(3),
-          uniforms: shadowMapUniforms(frame, view.shell.equatorialRadiusM, condensate),
-          textures: {
-            [CLOUD_SHADOW_TEXTURES.map]: this.#mapTarget().colour,
-            [CLOUD_SHADOW_TEXTURES.baseNoise]: noises.base,
-            [CLOUD_SHADOW_TEXTURES.detailNoise]: noises.detail,
-            [CLOUD_SHADOW_TEXTURES.curlNoise]: noises.curl,
-            [CLOUD_SHADOW_TEXTURES.fieldNoise]: gpu.noise,
-            [CLOUD_SHADOW_TEXTURES.correction]: volume.correction,
+    const uniforms = shadowMapUniforms(frame, view.shell.equatorialRadiusM, condensate);
+    const textures = {
+      [CLOUD_SHADOW_TEXTURES.map]: this.#mapTarget().colour,
+      [CLOUD_SHADOW_TEXTURES.baseNoise]: noises.base,
+      [CLOUD_SHADOW_TEXTURES.detailNoise]: noises.detail,
+      [CLOUD_SHADOW_TEXTURES.curlNoise]: noises.curl,
+      [CLOUD_SHADOW_TEXTURES.fieldNoise]: gpu.noise,
+      [CLOUD_SHADOW_TEXTURES.correction]: volume.correction,
+    };
+    // A map drawn this frame is read afresh; else the shadow map keeps its texels while its own
+    // inputs, its rows' and its shape's values among them, are the last frame's.
+    if (mapDrawn) {
+      this.#shadowDrawn.forget();
+    }
+    const kept =
+      gpu.rows !== undefined &&
+      this.#shadowDrawn.same(
+        [...Object.values(uniforms), this.#shapeRows, gpu.rows],
+        [
+          materials.shadow,
+          materials.triangle,
+          shadow,
+          gpu.layer,
+          mapped.shape,
+          ...Object.values(textures),
+        ],
+      );
+    if (!kept) {
+      shadow.render({
+        label: CLOUD_SHADOW_PASS,
+        viewRotation: pass.viewRotation,
+        projection: pass.projection,
+        draws: [
+          {
+            mesh: materials.triangle,
+            material: materials.shadow,
+            offsetFromCameraM: new Float32Array(3),
+            uniforms,
+            textures,
+            storageBuffers: {
+              [CLOUD_SHADOW_TEXTURES.layer]: gpu.layer,
+              [CLOUD_SHADOW_TEXTURES.shape]: mapped.shape,
+            },
           },
-          storageBuffers: {
-            [CLOUD_SHADOW_TEXTURES.layer]: gpu.layer,
-            [CLOUD_SHADOW_TEXTURES.shape]: mapped.shape,
-          },
-        },
-      ],
-      postProcesses: [],
-    });
+        ],
+        postProcesses: [],
+      });
+    }
     this.#engine.writeBuffer(rows, 0, packCloudShadow(frame, this.#shadowRowsData));
     return { shadowMap: shadow.colour, shadowRows: rows };
   }
@@ -907,6 +1003,8 @@ export class CloudVolumes {
     readonly mapFrame: CloudMapFrame;
     readonly mapUniforms: Readonly<Record<string, Float32Array>>;
     readonly shape: BufferHandle;
+    /** Whether the map was drawn this frame, rather than kept as the last drew it. */
+    readonly drawn: boolean;
   } {
     const { view, gpu, condensate } = volume;
     const depthM = Math.max(condensate.topAltitudeM - condensate.baseAltitudeM, 1);
@@ -921,34 +1019,45 @@ export class CloudVolumes {
     this.#engine.writeBuffer(shape, 0, packCloudShape(shapeFrame, kind, this.#shapeRows));
     const mapFrame = this.#anchor.frameFor(view.camera.positionM, view.shell.equatorialRadiusM);
     const mapUniforms = cloudMapUniforms(mapFrame);
-    this.#mapTarget().render({
-      label: CLOUD_MAP_PASS,
-      viewRotation: pass.viewRotation,
-      projection: pass.projection,
-      draws: [
-        {
-          mesh: materials.triangle,
-          material: materials.map,
-          offsetFromCameraM: new Float32Array(3),
-          uniforms: {
-            ...mapUniforms,
-            shape: new Float32Array([
-              view.shell.equatorialRadiusM / view.shell.polarRadiusM,
-              view.octaves,
-              0,
-              0,
-            ]),
+    const shapeUniform = new Float32Array([
+      view.shell.equatorialRadiusM / view.shell.polarRadiusM,
+      view.octaves,
+      0,
+      0,
+    ]);
+    const target = this.#mapTarget();
+    // The map keeps its texels while every input is the last frame's: its plane, its rows' values,
+    // and its coverage, whose texels' object is made again with the texture's contents.
+    const { rows, texels } = gpu;
+    const kept =
+      rows !== undefined &&
+      texels !== undefined &&
+      this.#mapDrawn.same(
+        [...CLOUD_MAP_MEMBERS.map((name) => memberOf(mapUniforms, name)), shapeUniform, rows],
+        [materials.map, materials.triangle, target, gpu.coverage, gpu.noise, gpu.layer, texels],
+      );
+    if (!kept) {
+      target.render({
+        label: CLOUD_MAP_PASS,
+        viewRotation: pass.viewRotation,
+        projection: pass.projection,
+        draws: [
+          {
+            mesh: materials.triangle,
+            material: materials.map,
+            offsetFromCameraM: new Float32Array(3),
+            uniforms: { ...mapUniforms, shape: shapeUniform },
+            textures: {
+              [CLOUD_TEXTURES.coverage]: gpu.coverage,
+              [CLOUD_TEXTURES.noise]: gpu.noise,
+            },
+            storageBuffers: { [CLOUD_TEXTURES.layer]: gpu.layer },
           },
-          textures: {
-            [CLOUD_TEXTURES.coverage]: gpu.coverage,
-            [CLOUD_TEXTURES.noise]: gpu.noise,
-          },
-          storageBuffers: { [CLOUD_TEXTURES.layer]: gpu.layer },
-        },
-      ],
-      postProcesses: [],
-    });
-    return { mapFrame, mapUniforms, shape };
+        ],
+        postProcesses: [],
+      });
+    }
+    return { mapFrame, mapUniforms, shape, drawn: !kept };
   }
 
   /**
@@ -1138,6 +1247,8 @@ export class CloudVolumes {
       this.#shadowRows = null;
     }
     this.#prepared = null;
+    this.#mapDrawn.forget();
+    this.#shadowDrawn.forget();
     this.#noises.dispose();
     this.#anchor.reset();
     this.#last = null;

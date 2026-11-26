@@ -10,6 +10,7 @@ import { CLOUD_LEAST_MU, CLOUD_SKY_MU } from "./cloudShadow";
 import { octaveCorrectionOf } from "./cloudVolume";
 import { BASE_NOISE_SIZE, CURL_NOISE_SIZE, DETAIL_NOISE_SIZE } from "./cloudShapeNoise";
 import type { ShapeNoiseRequest } from "./cloudShapeNoise";
+import { CLOUD_SHADOW_PASS } from "./cloudShadowMap";
 import {
   CLOUD_MAP_PASS,
   CLOUD_RESOLVE_PASS,
@@ -18,6 +19,7 @@ import {
   CLOUD_VOLUME_WGSL,
   CloudVolumes,
   compositeUniforms,
+  DrawnFrom,
   heightAboveDeckM,
   OctaveCorrectionBuilder,
   packCloudShape,
@@ -425,5 +427,189 @@ describe("the volume's shape rows (R11.T7.c)", () => {
     const wind = windAtM(coverage, { x: FIGURE.equatorialRadiusM, y: 0, z: 0 });
     expect(wind.y).toBeCloseTo(12, 9);
     expect(Math.abs(wind.x) + Math.abs(wind.z)).toBeLessThan(1e-9);
+  });
+});
+
+describe("the volume's maps held while nothing they read moves (perf-clouds-mac)", () => {
+  const MATERIALS = {
+    march: { kind: "material", name: "cloud volume" },
+    resolve: { kind: "material", name: "cloud volume resolve" },
+    composite: { kind: "material", name: "cloud volume composite" },
+    map: { kind: "material", name: "cloud map" },
+    shadow: { kind: "material", name: "cloud shadow map" },
+    triangle: { kind: "mesh", name: "triangle" },
+  } as const satisfies {
+    readonly march: MaterialHandle;
+    readonly resolve: MaterialHandle;
+    readonly composite: MaterialHandle;
+    readonly map: MaterialHandle;
+    readonly shadow: MaterialHandle;
+    readonly triangle: MeshHandle;
+  };
+  const PASS = { viewRotation: new Float32Array(16), projection: new Float32Array(16) };
+  const SUN = { x: 0.6, y: 0.8, z: 0 };
+
+  /** A volume whose body's rows and coverage texels are given, and its preparation's inputs. */
+  async function prepared() {
+    const engine = await countingRenderEngine();
+    const volumes = new CloudVolumes(engine, "view", new InstantNoiseWorker());
+    const texture = (name: string) =>
+      engine.createTexture({
+        name,
+        size: { width: 1, height: 1 },
+        dimension: "2d",
+        format: "rgba16float",
+        mips: 1,
+        usage: 0,
+        category: "clouds",
+      });
+    const rows = new Float32Array(136);
+    const gpu = {
+      layer: engine.createBuffer({ name: "rows", bytes: 544, usage: 0, category: "clouds" }),
+      coverage: texture("coverage"),
+      noise: texture("noise"),
+      shadowMap: texture("no shadow"),
+      shadowRows: engine.createBuffer({
+        name: "no shadow rows",
+        bytes: 144,
+        usage: 0,
+        category: "clouds",
+      }),
+      rows,
+      texels: { widthCells: 1, heightCells: 1, texels: new Float32Array(4) },
+    };
+    const correction = texture("correction");
+    volumes.noisesReady("A", () => 0);
+    const prepare = (sun = SUN): ReadonlyArray<string> => {
+      const from = engine.targetFrames.length;
+      volumes.prepare(
+        {
+          id: "A",
+          gpu,
+          condensate: CONDENSATE,
+          view: viewFrom(4_000),
+          correction,
+          timeS: 1_000,
+          rate: 0,
+          sun,
+        },
+        MATERIALS,
+        PASS,
+      );
+      return engine.targetFrames.slice(from).map((f) => f.label);
+    };
+    return { volumes, rows, prepare };
+  }
+
+  it("keeps the map and the shadow map while their inputs stand", async () => {
+    const { prepare } = await prepared();
+    prepare();
+    expect(prepare()).toEqual([]);
+  });
+
+  it("draws the map and the shadow map again once the clock moves the layer's rows", async () => {
+    const { rows, prepare } = await prepared();
+    prepare();
+    rows[40] = 1;
+    expect(prepare()).toEqual([CLOUD_MAP_PASS, CLOUD_SHADOW_PASS]);
+  });
+
+  it("draws the shadow map again for a new source, its map kept", async () => {
+    const { prepare } = await prepared();
+    prepare();
+    expect(prepare({ x: 0, y: 1, z: 0 })).toEqual([CLOUD_SHADOW_PASS]);
+  });
+
+  it("draws every frame where its body's rows are not given", async () => {
+    const engine = await countingRenderEngine();
+    const fresh = new CloudVolumes(engine, "view", new InstantNoiseWorker());
+    const texture = engine.createTexture({
+      name: "t",
+      size: { width: 1, height: 1 },
+      dimension: "2d",
+      format: "rgba16float",
+      mips: 1,
+      usage: 0,
+      category: "clouds",
+    });
+    const gpu = {
+      layer: engine.createBuffer({ name: "rows", bytes: 544, usage: 0, category: "clouds" }),
+      coverage: texture,
+      noise: texture,
+      shadowMap: texture,
+      shadowRows: engine.createBuffer({ name: "r", bytes: 144, usage: 0, category: "clouds" }),
+    };
+    fresh.noisesReady("A", () => 0);
+    const inputs = {
+      id: "A",
+      gpu,
+      condensate: CONDENSATE,
+      view: viewFrom(4_000),
+      correction: texture,
+      timeS: 1_000,
+      rate: 0,
+      sun: SUN,
+    };
+    fresh.prepare(inputs, MATERIALS, PASS);
+    fresh.prepare(inputs, MATERIALS, PASS);
+    expect(engine.targetFrames.map((f) => f.label)).toEqual([
+      CLOUD_MAP_PASS,
+      CLOUD_SHADOW_PASS,
+      CLOUD_MAP_PASS,
+      CLOUD_SHADOW_PASS,
+    ]);
+  });
+});
+
+describe("DrawnFrom (perf-clouds-mac)", () => {
+  const HANDLE = { kind: "texture" };
+
+  /** A DrawnFrom that has taken `values` with {@link HANDLE}. */
+  function drawnFrom(values: ReadonlyArray<number>): DrawnFrom {
+    const drawn = new DrawnFrom();
+    drawn.same([new Float32Array(values)], [HANDLE]);
+    return drawn;
+  }
+
+  it("takes a pass's first inputs as new", () => {
+    expect(new DrawnFrom().same([new Float32Array([1, 2, 3])], [HANDLE])).toBe(false);
+  });
+
+  it("holds the same values and handle", () => {
+    expect(drawnFrom([1, 2, 3]).same([new Float32Array([1, 2, 3])], [HANDLE])).toBe(true);
+  });
+
+  it("holds the same values split differently", () => {
+    expect(
+      drawnFrom([1, 2, 3]).same([new Float32Array([1]), new Float32Array([2, 3])], [HANDLE]),
+    ).toBe(true);
+  });
+
+  it("takes a value that differs as new", () => {
+    expect(drawnFrom([1, 2, 3]).same([new Float32Array([1, 2, 4])], [HANDLE])).toBe(false);
+  });
+
+  it("tells −0 from 0, as the GPU's bits do", () => {
+    expect(drawnFrom([0, 2, 3]).same([new Float32Array([-0, 2, 3])], [HANDLE])).toBe(false);
+  });
+
+  it("holds a NaN of the same bits", () => {
+    expect(drawnFrom([Number.NaN]).same([new Float32Array([Number.NaN])], [HANDLE])).toBe(true);
+  });
+
+  it("takes fewer values as new", () => {
+    expect(drawnFrom([1, 2, 3]).same([new Float32Array([1, 2])], [HANDLE])).toBe(false);
+  });
+
+  it("takes another handle of the same content as new", () => {
+    expect(drawnFrom([1, 2, 3]).same([new Float32Array([1, 2, 3])], [{ kind: "texture" }])).toBe(
+      false,
+    );
+  });
+
+  it("takes the next inputs as new once it forgets", () => {
+    const drawn = drawnFrom([1, 2, 3]);
+    drawn.forget();
+    expect(drawn.same([new Float32Array([1, 2, 3])], [HANDLE])).toBe(false);
   });
 });

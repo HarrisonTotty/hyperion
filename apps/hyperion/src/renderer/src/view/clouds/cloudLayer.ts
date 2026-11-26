@@ -358,6 +358,12 @@ export interface CloudBodyGpu {
    */
   readonly texels?: CoverageTexels;
   /**
+   * Its rows' values as this frame wrote them into {@link CloudBodyGpu.layer}, by which the cloud
+   * volume's maps keep what they drew while nothing they read has moved (perf-clouds-mac); absent,
+   * they draw every frame. Read it within the frame: the next frame writes over it.
+   */
+  readonly rows?: Float32Array;
+  /**
    * The cloud volume's shadow map the ground beneath reads, and its rows (plan R11, R11.T7.c;
    * `cloudShadowMap.ts`): the volume's where the frame draws it, else a map that holds nothing,
    * whose every read takes the layer's tap.
@@ -556,6 +562,7 @@ export class CloudLayers {
       coverage: held.coverage,
       noise,
       texels: made.texels,
+      rows: held.rows,
       shadowMap: noShadow.map,
       shadowRows: noShadow.rows,
       reference: {
