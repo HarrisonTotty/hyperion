@@ -90,6 +90,14 @@
 # Plan R14's instance path (R14.T5.d: its kernels' catalogue, the instance cull against its twin over
 # 10⁶ instances and their frame, and the instances above the cluster cull) took part 29, alone
 # (2026-11-13; parts 25 to 28 are the lanes' beside it).
+# Plan R07's lean forms of the lit bodies (perf-bodies-pass-2: their catalogue and the check of
+# their bytes) joined part 29 after the instance path, 192 s of its 360 s with their emissive check
+# (2026-11-26); on a pod shared with other tenants part 29 then ran 334 s alone at BASE, so
+# perf-bodies-pass-3 spread the lean checks over the light parts: the lean forms' catalogue and
+# their check at 80° in part 29, at 120° with the other cuts' airless twins in part 33, the other
+# cuts' forms and the screen path's resolves in part 26, their table-only twins and the ringed
+# bodies of the other cuts in part 25, and the emissive check and the lone bodies of the other cuts
+# in part 27 after the ocean's, each part 180 to 221 s at a load of 32 to 40.
 # Plan R11's ring slab (R11.T9.c: its two materials' catalogue, its frames on both settings against
 # their twin and R02's ellipses, and its forms drawn alone) took part 32, alone, as R11's others
 # took theirs (2026-11-18): in part 1 it took 12 to 22 s, part 1 then 268 s of its 360 s on a pod.
