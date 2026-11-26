@@ -1478,11 +1478,11 @@ function screenApart(a: ScreenFrame, b: ScreenFrame): number {
  * Perf-bodies-pass-3's lean forms on the screen path (`GeometrySettings.figureShading` `screen`;
  * `draw.ts`' `FIGURE_RESOLVE_LEAN_MATERIALS`): 96 px mesh bodies of no planetshine source, no
  * occluder and no ring's shadow, airless, uniform and under the lean forms' maps, and with R05's
- * Earth's air (its air form's resolve), and a body under its ring's shadow and two lighting each
- * other (the full forms'), the Sun 80° and 120° off the line of sight, shaded once a pixel by a
+ * Earth's air, which is lean too (its plain form with its air's tables, no disc table), and a body
+ * under its ring's shadow and two lighting each other (the full forms'), the Sun 80° and 120° off the line of sight, shaded once a pixel by a
  * renderer made without its lean forms, by one with them prepared, and by the latter through the
  * page's engine, which resolves the airless lean records by the lean resolve's airless twin; every
- * byte of colour and depth the same, and each lean airless or uniform case resolved by a lean form.
+ * byte of colour and depth the same, and each lean case resolved by a lean form.
  */
 export async function checkLeanScreen(engine: RenderEngine, checks: Checks): Promise<void> {
   const name =
@@ -1514,7 +1514,7 @@ export async function checkLeanScreen(engine: RenderEngine, checks: Checks): Pro
       [caseOf("a mesh body under a two-class map", [screenBody({ mapped })]), true],
       [
         caseOf("an air mesh body under a two-class map", [screenBody({ atmosphere, mapped })]),
-        false,
+        true,
       ],
       [caseOf("a mesh body under its ring's shadow", [screenBody({ ring })]), false],
       [
