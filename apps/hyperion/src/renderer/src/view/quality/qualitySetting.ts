@@ -322,9 +322,14 @@ export interface GeometrySettings {
    * terrain from the next slot it writes. `shaped` on both settings until that pair (a lean,
    * 2026-11-18): it mends the jagged boundaries the owner reported, and on the pod's SwiftShader
    * the low window's `discs` pass rose 31 ms of a 4.8 s frame, within the run-to-run noise, the
-   * orbit's `disc cells` falling.
+   * orbit's `disc cells` falling. `drawn` (perf-bodies-pass-3, the owner's Mac) shapes them where
+   * the draws shade and draws them as the reconstruction leaves them in the `disc cells` pass (the
+   * small discs, the larger ones' limbs and their faces' near-limb bands), whose kernels then take
+   * their lean forms of the edges' cut, for the Mac pair `biome-edges-cells`: the M5's orbit window
+   * at high read the pass 0.8 to 5.3 ms between its 11-08 and 11-26 batches, of which the render
+   * scale's return to 1 explains about half.
    */
-  readonly classEdges: "shaped" | "off";
+  readonly classEdges: "shaped" | "off" | "drawn";
   /**
    * R14.T6.c: the meshes' shadow casters on the cluster cull. `cast` culls R11's authoritative
    * rocks into each shadow cascade the frame renders by the dispatch that culls them for the

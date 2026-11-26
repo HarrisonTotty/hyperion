@@ -2580,6 +2580,11 @@ interface DrawnPlan {
    * decided): its upload keeps their keys only then, as its lean forms were chosen (perf-bodies-pass-3).
    */
   readonly edgesShaped: boolean;
+  /**
+   * Whether the `disc cells` pass shapes them too: not under `classEdges` `drawn`, the Mac pair
+   * `biome-edges-cells`' B, whose cells take the kernels' lean forms of the edges' cut.
+   */
+  readonly cellEdgesShaped: boolean;
 }
 
 /** Whether a record carries its ground's emission and its air together (R08.T18.b). */
@@ -3121,6 +3126,7 @@ export class LitBodyRenderer {
     // by its full form, the same bytes.
     const leans = new Map<DiscRecord, FormMaterials>();
     const edgesShaped = this.#geometry.classEdges !== "off";
+    const cellEdgesShaped = this.#geometry.classEdges === "shaped";
     if (this.#leanForms) {
       for (const record of records) {
         const key = leanKeyOfRecord(record, edgesShaped);
@@ -3130,7 +3136,16 @@ export class LitBodyRenderer {
         }
       }
     }
-    this.#drawn = { plan, records, emissive, air, emissiveAir, leans, edgesShaped };
+    this.#drawn = {
+      plan,
+      records,
+      emissive,
+      air,
+      emissiveAir,
+      leans,
+      edgesShaped,
+      cellEdgesShaped,
+    };
     return this.#drawn;
   }
 
@@ -3379,7 +3394,7 @@ export class LitBodyRenderer {
     }
     // As many pixels' sums as one storage binding holds; a disc past them sums its own cells.
     const fits = Math.floor(this.#engine.capabilities.maxStorageBufferBindingSize / CELL_SUM_BYTES);
-    const { records, edgesShaped } = this.#drawnPlan(plan);
+    const { records, cellEdgesShaped } = this.#drawnPlan(plan);
     // A body handed over under a mask of every cell surveyed reads none of its sums (R07.T8.h).
     const discarded = new Set(
       plan.meshes.filter(({ role }) => coverageOf(role)?.whole === true).map(({ index }) => index),
@@ -3393,7 +3408,8 @@ export class LitBodyRenderer {
       return leanCells.get(key) ?? null;
     };
     const cellCutsOf = (record: DiscRecord): LeanCuts | null => {
-      const key = this.#leanForms ? leanKeyOfRecord(record, edgesShaped) : null;
+      // Under `classEdges` `drawn` the cells take the edges' cut whatever their keys (the lever's B).
+      const key = this.#leanForms ? leanKeyOfRecord(record, cellEdgesShaped) : null;
       return key === null || leanKernelOf(key) === null ? null : leanKeyParts(key)[1];
     };
     const cells = discCellJobs(

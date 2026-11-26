@@ -1166,10 +1166,11 @@ export class TerrainResources {
 
   /**
    * Keys the classes' edges of each slot written from now on, so that the lit terrain shapes them
-   * (`shaped`, as made), or keys none (`off`), the owner's Mac pair `biome-edges`.
+   * (`shaped`, as made, and `drawn`, which leaves the disc's `disc cells` pass alone unshaped), or
+   * keys none (`off`), the owner's Mac pair `biome-edges`.
    */
-  setClassEdges(classEdges: "shaped" | "off"): void {
-    this.#classEdges = classEdges === "shaped";
+  setClassEdges(classEdges: "shaped" | "off" | "drawn"): void {
+    this.#classEdges = classEdges !== "off";
   }
 
   /** The layout on the current device. */

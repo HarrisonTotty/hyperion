@@ -61,7 +61,8 @@ export function queryOverride(parameters: URLSearchParams): GeometryOverride {
   const selectionScale =
     selectionText === "presented" || selectionText === "rendered" ? selectionText : undefined;
   const edgesText = parameters.get("geometry-classEdges");
-  const classEdges = edgesText === "shaped" || edgesText === "off" ? edgesText : undefined;
+  const classEdges =
+    edgesText === "shaped" || edgesText === "off" || edgesText === "drawn" ? edgesText : undefined;
   const castersText = parameters.get("geometry-meshCasters");
   const meshCasters = castersText === "cast" || castersText === "off" ? castersText : undefined;
   const rate = parameters.get("geometry-farCascadeRate");

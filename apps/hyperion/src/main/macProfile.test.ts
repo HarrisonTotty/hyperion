@@ -128,12 +128,13 @@ describe("the Mac batch's matrix", () => {
       "limb-rays-high-dpr1-a2",
       "limb-rays-high-dpr1-b2",
     ]);
-    // Four own runs, 29 pairs at DPR 1 (the terrain's four probes, its selection scale, the
-    // classes' edges, the decoration sets' pair, R11.T6.a's scatter, the composite's five,
-    // R14.T5.d's instances and the floor's air's middle step and two probes among them) and the two
-    // shading pairs at 1 and 2, four runs each; then two counted settings and the occlusion's, the
-    // instances', figure-shading's and both shading pairs' two counted sides each.
-    expect(matrix).toHaveLength(4 + 29 * 4 + 2 * 2 * 4 + 2 + 5 * 2);
+    // Four own runs, 30 pairs at DPR 1 (the terrain's four probes, its selection scale, the
+    // classes' edges and their edges in the disc cells pass, the decoration sets' pair, R11.T6.a's
+    // scatter, the composite's five, R14.T5.d's instances and the floor's air's middle step and two
+    // probes among them) and the two shading pairs at 1 and 2, four runs each; then two counted
+    // settings and the occlusion's, the instances', figure-shading's and both shading pairs' two
+    // counted sides each.
+    expect(matrix).toHaveLength(4 + 30 * 4 + 2 * 2 * 4 + 2 + 5 * 2);
     expect(new Set(matrix.map((run) => run.id)).size).toBe(matrix.length);
   });
 
@@ -603,7 +604,7 @@ describe("a lever's pair", () => {
     });
     const text = lines.join("\n");
     expect(lines[0]).toBe("# The Mac batch: Apple M5, 16 GiB");
-    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 148 runs kept");
+    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 152 runs kept");
     expect(text).toContain("| high-dpr1 | high | 1 | — | not kept |");
     // A run kept with its windows though its views check failed after them.
     expect(text).toContain(

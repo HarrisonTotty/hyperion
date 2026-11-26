@@ -232,16 +232,23 @@ describe("the geometry override's hand-off (plan R14, Design note 17)", () => {
 
   it("reads and writes the classes' edges, last in the fields' order (fix-jagged-biome-edges)", () => {
     const override = parseGeometryOverride("classEdges=off,terrainPlanetshine=brightest");
-    expect([override, geometryText(override), parseGeometryOverride("classEdges=shaped")]).toEqual([
+    expect([
+      override,
+      geometryText(override),
+      parseGeometryOverride("classEdges=shaped"),
+      // Shaped but in the disc cells pass (perf-bodies-pass-3), the Mac pair biome-edges-cells' B.
+      parseGeometryOverride("classEdges=drawn"),
+    ]).toEqual([
       { classEdges: "off", terrainPlanetshine: "brightest" },
       "terrainPlanetshine=brightest,classEdges=off",
       { classEdges: "shaped" },
+      { classEdges: "drawn" },
     ]);
   });
 
-  it("refuses the classes' edges other than shaped or off (fix-jagged-biome-edges)", () => {
+  it("refuses the classes' edges other than shaped, off or drawn (fix-jagged-biome-edges)", () => {
     for (const text of ["classEdges=on", "classEdges=noise", "classEdges="]) {
-      expect(() => parseGeometryOverride(text)).toThrow("classEdges is shaped or off");
+      expect(() => parseGeometryOverride(text)).toThrow("classEdges is shaped, off or drawn");
     }
   });
 

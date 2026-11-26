@@ -679,9 +679,10 @@ export interface GeometryOverride {
   readonly selectionScale?: "presented" | "rendered";
   /**
    * Lane fix-jagged-biome-edges: the classes' edges on the disc and the terrain shaped by their
-   * noise, held out near the hand-over; or drawn as the reconstruction leaves them, no class keyed.
+   * noise, held out near the hand-over; or drawn as the reconstruction leaves them, no class keyed;
+   * or (perf-bodies-pass-3) shaped but in the disc's `disc cells` pass.
    */
-  readonly classEdges?: "shaped" | "off";
+  readonly classEdges?: "shaped" | "off" | "drawn";
   /** R14.T6.c: the meshes' shadow casters on the cluster cull, R11's rocks: cast, or none. */
   readonly meshCasters?: "cast" | "off";
 }

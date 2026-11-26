@@ -264,6 +264,15 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: false,
   },
   {
+    name: "biome-edges-cells",
+    decides:
+      "perf-bodies-pass-3, the classes' edges in the disc cells pass: noise-shaped, the settings' (A), against as the reconstruction leaves them there, shaped where drawn (B); its sides differ in a keyed body's small discs, limbs and near-limb bands",
+    a: [],
+    b: ["--geometry", "classEdges=drawn"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "shading",
     decides:
       "R14.T2.e, the terrain's shading: forward, T2.a's (A), against the visibility buffer (B)",

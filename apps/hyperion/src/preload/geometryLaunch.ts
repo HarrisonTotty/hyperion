@@ -14,7 +14,7 @@
  * `off`, `surveyed` or `masks`, `discCells` `per-cell` or `packed`, `figureShading` `forward`
  * or `screen`, `terrainPlanetshine` `record` or `brightest`, `decorationSets` `generated` or
  * `off`, `scatter` `drawn` or `off`, `selectionScale` `presented` or `rendered`, `classEdges`
- * `shaped` or `off`, and `meshCasters` `cast` or `off` (plan R14, R14.T6.c). As
+ * `shaped`, `off` or `drawn`, and `meshCasters` `cast` or `off` (plan R14, R14.T6.c). As
  * `qualityLaunch.ts` does for the setting, it rides in the renderer's own `argv` as an extra
  * switch, `--hyperion-geometry=<override>`, present only when the launch gave one, in the
  * canonical form {@link geometryText} writes, and the preload gives it to
@@ -87,7 +87,7 @@ const VALUES: Readonly<Record<(typeof FIELDS)[number], string>> = {
   decorationSets: "generated or off",
   scatter: "drawn or off",
   selectionScale: "presented or rendered",
-  classEdges: "shaped or off",
+  classEdges: "shaped, off or drawn",
   meshCasters: "cast or off",
 };
 
@@ -231,7 +231,7 @@ function readField(out: OverrideBeingRead, field: (typeof FIELDS)[number], text:
       out.selectionScale = text;
       break;
     case "classEdges":
-      if (text !== "shaped" && text !== "off") {
+      if (text !== "shaped" && text !== "off" && text !== "drawn") {
         throw refused(field, text);
       }
       out.classEdges = text;

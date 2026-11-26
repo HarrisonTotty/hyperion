@@ -3104,6 +3104,8 @@ describe("the schema check", () => {
       // And the classes' edges (fix-jagged-biome-edges): `shaped` or `off` where the file holds it.
       validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "off" })),
       validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "on" })),
+      // Or `drawn` (perf-bodies-pass-3), shaped but in the disc cells pass.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "drawn" })),
       // And the meshes' casters (R14.T6.c): `cast` or `off` where the file holds it.
       validateResults(asFile(8, { ...settings, farCascadeRate: 1, meshCasters: "cast" })),
       validateResults(asFile(8, { ...settings, farCascadeRate: 1, meshCasters: "on" })),
@@ -3155,6 +3157,7 @@ describe("the schema check", () => {
       malformed,
       [],
       malformed,
+      [],
       [],
       malformed,
       [],

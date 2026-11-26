@@ -41,8 +41,9 @@ describe("the smoke page's geometry override (plan R14, Design note 17)", () => 
   it("reads the classes' edges from the query (fix-jagged-biome-edges)", () => {
     expect([
       queryOverride(new URLSearchParams("geometry-classEdges=off")),
+      queryOverride(new URLSearchParams("geometry-classEdges=drawn")),
       queryOverride(new URLSearchParams("geometry-classEdges=noise")),
-    ]).toEqual([{ classEdges: "off" }, {}]);
+    ]).toEqual([{ classEdges: "off" }, { classEdges: "drawn" }, {}]);
   });
 
   it("reads the meshes' casters from the query (plan R14, R14.T6.c)", () => {

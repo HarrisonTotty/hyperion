@@ -1586,7 +1586,7 @@ describe("the cell pass's workgroups (R07.T8.g)", () => {
 
 describe("the lit bodies' renderer's classes' edges (lane fix-jagged-biome-edges)", () => {
   /** The first class's edge key the renderer packs for a keyed map, its geometry's lever at `classEdges`. */
-  async function packedKey(classEdges: "shaped" | "off"): Promise<number | undefined> {
+  async function packedKey(classEdges: "shaped" | "off" | "drawn"): Promise<number | undefined> {
     const engine = await countingRenderEngine();
     const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
     renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges });
@@ -1607,6 +1607,49 @@ describe("the lit bodies' renderer's classes' edges (lane fix-jagged-biome-edges
 
   it("packs each class's edge key with its edges shaped, the settings' own", async () => {
     expect(await packedKey("shaped")).toBe(0x51f00d);
+  });
+
+  it("packs each class's edge key where the geometry shapes the edges but in the disc cells pass (perf-bodies-pass-3)", async () => {
+    expect(await packedKey("drawn")).toBe(0x51f00d);
+  });
+
+  it("shades a keyed record's cells by the kernel's lean form of the edges' cut where the geometry shapes the edges but in the disc cells pass, and by its own cuts' where it shapes them (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const kernel = engine.createCompute(BODY_DISC_CELLS_KERNEL);
+    const { bodies, hosts } = bodiesOf([13]);
+    const [body] = bodies;
+    if (body === undefined) {
+      throw new Error("no body");
+    }
+    const law = PROVISIONAL_PHOTOMETRY.law;
+    const keyed: LitBodyInput = {
+      ...body,
+      surface: {
+        kind: "class-map",
+        weights: texture(`${body.id} keyed class map`),
+        texels: packClassMap(1, 2, () => [0.5, 0.5]),
+        laws: [law, law],
+        elsewhere: law,
+        normals: null,
+        edgeKeys: [0x51f00d, 0x2c0ffe],
+      },
+      rotation: IDENTITY_ROTATION,
+    };
+    const cutsAsked = (classEdges: "shaped" | "drawn"): ReadonlyArray<string> => {
+      const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+      renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges });
+      const asked: string[] = [];
+      const plan = planLitBodies([keyed], hosts, OPTIONS, new Map([[keyed.id, "disc"]]));
+      renderer.dispatchCells(plan, kernel, FRAME, null, null, null, (base, cuts) => {
+        asked.push(`${base}:${String(cuts)}`);
+        return null;
+      });
+      renderer.dispose();
+      return asked;
+    };
+    // Alone and keyed, with no maturity: the loops' and the maturity's cuts, and the edges' too
+    // where the pass leaves them unshaped.
+    expect([cutsAsked("shaped"), cutsAsked("drawn")]).toEqual([["plain:5"], ["plain:7"]]);
   });
 
   it("packs no class's edge key where the geometry turns the classes' edges off", async () => {
