@@ -47,7 +47,6 @@ use crate::galaxy::placement::SystemRecord;
 use crate::galaxy::rules::GalaxyRules;
 use crate::planetary::chem::condense::NotFormed;
 use crate::planetary::chem::escape::EscapeOutcome;
-use crate::planetary::chem::outgassing::{OutgassingRules, with_outgassing_speciation};
 use crate::planetary::chem::partition::{CondensateEntry, CondensatePhase};
 use crate::planetary::chem::quench::QuenchedSystem;
 use crate::planetary::chem::secondary::{AirElements, BuildAirElementsError, WoitkeType};
@@ -62,7 +61,6 @@ use crate::planetary::hooks::figures::Subsurface;
 use crate::planetary::hooks::surface::Forcing;
 use crate::planetary::record::{Modelled, RecordSection, SectionState};
 use crate::planetary::testing::in_shares;
-use crate::planetary::testing::with_every_36_hold;
 use crate::planetary::testing::{SampleFilter, sample_records};
 use crate::substance::Element;
 use crate::substance::{self, CondensedOptics, SubstanceId, by_key};
@@ -2521,7 +2519,7 @@ const WOITKE_TYPES_CLASSIFIED: &str = "the published air is the vent's quenched 
      low-temperature equilibrium is a reference (research-leans-58 ruling 1)";
 
 /// What one body of the census publishes of its carriers (P14.T55.a.c;
-/// [`composition_census_under_every_36_hold_speciates_every_secondary_air`]).
+/// [`composition_census_speciates_every_secondary_air`]).
 #[derive(Debug, Clone)]
 struct CarrierBody {
     /// Its state and its published state.
@@ -2531,16 +2529,14 @@ struct CarrierBody {
     p_s: Option<Pascals>,
     /// Its partial pressures, Pa, in [`Gas::ALL`]'s order.
     partials: [f64; 9],
-    /// Its carbon as carbon dioxide's term reads it ([`carbon_view`], under its rules), Pa: its
-    /// CO₂, and at 36 its vent's CH₄ as CO₂ mole for mole.
+    /// Its carbon as carbon dioxide's term reads it ([`carbon_view`]), Pa: its CO₂, and its vent's
+    /// CH₄ as CO₂ mole for mole.
     carbon_pa: f64,
     /// The share of its carbon its solve left airborne (the escape record's), 1 with none.
     airborne_carbon: f64,
     /// Its kept carbon's column weight as CO₂, Pa: its carbon's outcome less what escaped, at its
     /// bulk's surface gravity over 4πR²; none with no escape recorded or no bulk.
     kept_carbon_pa: Option<f64>,
-    /// Its Bond albedo.
-    albedo: f64,
     /// Why its carriers are, or are not, its vent's.
     vent: Option<VentRoute>,
     /// Its air's Woitke type by its element budget (`chem::secondary`), none with no air.
@@ -2598,30 +2594,11 @@ impl CarrierBody {
                 .escape()
                 .map_or(1.0, EscapeOutcome::airborne_carbon_share),
             kept_carbon_pa,
-            albedo: air.albedo().value(),
             vent: air.vent(),
             woitke,
             balance: balance_miss(case.derived),
             haze: air_columns(case.record)[2].clone(),
         }
-    }
-
-    /// Whether it publishes the same as `other`, to the bit.
-    fn same(&self, other: &Self) -> bool {
-        let bits = |a: f64, b: f64| a.total_cmp(&b).is_eq();
-        self.states == other.states
-            && bits(self.t_s.value(), other.t_s.value())
-            && match (self.p_s, other.p_s) {
-                (Some(p), Some(q)) => bits(p.value(), q.value()),
-                (None, None) => true,
-                (Some(_), None) | (None, Some(_)) => false,
-            }
-            && self
-                .partials
-                .iter()
-                .zip(&other.partials)
-                .all(|(&a, &b)| bits(a, b))
-            && bits(self.albedo, other.albedo)
     }
 
     /// Whether every figure is finite: its temperature, pressure and partial pressures.
@@ -2718,33 +2695,11 @@ fn balance_miss(derived: &DerivedBody) -> f64 {
     miss
 }
 
-/// What [`carrier_census`] walks of each body: its [`CarrierBody`] alone, or with the census's
-/// whole tally ([`Census::add`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DeckWalk {
-    DecksAlone,
-    WithTheCensus,
-}
-
-/// The system of a body named by [`named`]: its ID's part before the dot.
-fn system_of(label: &str) -> &str {
-    label
-        .split(' ')
-        .nth(1)
-        .and_then(|id| id.split_once('.'))
-        .map_or(label, |(system, _)| system)
-}
-
-/// Every body of the carriers' census under one set of rules, by "#{rank} {id} {kind}".
+/// Every body of the carriers' census, by "#{rank} {id} {kind}".
 type CarrierBodies = BTreeMap<String, CarrierBody>;
 
-/// The census's [`CarrierBody`]s under `rules`, which wraps each share's generation on its own
-/// thread, and as `walk` says its [`Census`] too.
-fn carrier_census(
-    rules: impl Fn(&dyn Fn() -> (Census, CarrierBodies)) -> (Census, CarrierBodies) + Sync,
-    walk: DeckWalk,
-) -> (Census, CarrierBodies) {
-    let whole = walk == DeckWalk::WithTheCensus;
+/// The census's [`CarrierBody`]s and its [`Census`], each share's generation on its own thread.
+fn carrier_census() -> (Census, CarrierBodies) {
     let galaxy = Galaxy::from_params(SEED, GalaxyParams::milky_way_like())
         .expect("the Milky Way's parameters build a galaxy");
     let records = sample_records(&galaxy, ORDINARY_SYSTEMS, SampleFilter::ALL)
@@ -2755,26 +2710,20 @@ fn carrier_census(
     for (share, bodies) in in_shares(shares, ORDINARY_THREADS, |k| {
         let first = k * SYSTEMS_PER_SHARE;
         let end = records.len().min(first + SYSTEMS_PER_SHARE);
-        rules(&|| {
-            let mut census = Census::default();
-            let mut bodies = CarrierBodies::new();
-            for (rank, record) in (first..).zip(&records[first..end]) {
-                let ctx = SystemContext::from_record(&galaxy, record);
-                let class = HostClass::of(&ctx);
-                let system = generate(SEED, &ctx);
-                if whole {
-                    census.systems += 1;
-                    census.classes.entry(class).or_default().0 += 1;
-                }
-                audit_walk_system("census", &ctx, &system, &mut |case| {
-                    if whole {
-                        census.add(class, rank, (&ctx, &system), case);
-                    }
-                    bodies.insert(named(rank, case), CarrierBody::of(case));
-                });
-            }
-            (census, bodies)
-        })
+        let mut census = Census::default();
+        let mut bodies = CarrierBodies::new();
+        for (rank, record) in (first..).zip(&records[first..end]) {
+            let ctx = SystemContext::from_record(&galaxy, record);
+            let class = HostClass::of(&ctx);
+            let system = generate(SEED, &ctx);
+            census.systems += 1;
+            census.classes.entry(class).or_default().0 += 1;
+            audit_walk_system("census", &ctx, &system, &mut |case| {
+                census.add(class, rank, (&ctx, &system), case);
+                bodies.insert(named(rank, case), CarrierBody::of(case));
+            });
+        }
+        (census, bodies)
     }) {
         census.merge(share);
         all.extend(bodies);
@@ -2782,139 +2731,44 @@ fn carrier_census(
     (census, all)
 }
 
-/// The carriers' census at both rules: the counts by route, the vented airs' shift, dry CO,
-/// graphite and methane, their Woitke types, and the bodies that move, each at both rules.
-struct CarrierMoves<'a> {
-    held: &'a CarrierBodies,
-    at_36: &'a CarrierBodies,
-    moved: Vec<(&'a String, &'a CarrierBody, &'a CarrierBody)>,
+/// The carriers' census: the counts by route, the vented airs' shift, dry CO, graphite and
+/// methane, and their Woitke types.
+struct Carriers<'a> {
+    bodies: &'a CarrierBodies,
 }
 
-impl<'a> CarrierMoves<'a> {
-    fn of(held: &'a CarrierBodies, at_36: &'a CarrierBodies) -> Self {
-        Self {
-            held,
-            at_36,
-            moved: held
-                .iter()
-                .filter_map(|(label, before)| {
-                    let after = &at_36[label];
-                    (!before.same(after)).then_some((label, before, after))
-                })
-                .collect(),
-        }
-    }
-
+impl<'a> Carriers<'a> {
     /// The vented bodies, each with its record.
     fn vented(&self) -> impl Iterator<Item = (&'a String, &'a CarrierBody, Outgassed)> + '_ {
-        self.at_36
+        self.bodies
             .iter()
             .filter_map(|(label, body)| body.outgassed().map(|out| (label, body, out)))
     }
 
-    /// The bodies that move with no vented body in their system.
-    fn strays(&self) -> Vec<&'a String> {
-        let systems: std::collections::BTreeSet<&str> =
-            self.vented().map(|(label, ..)| system_of(label)).collect();
-        self.moved
-            .iter()
-            .map(|(label, ..)| *label)
-            .filter(|label| !systems.contains(system_of(label)))
-            .collect()
-    }
-
-    /// The vented airs whose published state is hot by P14.T53.e's rules or their own figures (a
-    /// runaway, a magma ocean or a steam envelope), which the route's hot test, reading the
-    /// division and the class alone, lets vent (`escaping`'s `Body::hot`, a lean), each with its line.
-    fn vented_but_hot(&self) -> Vec<String> {
-        self.vented()
-            .filter(|(_, body, _)| hot_state(body.states.1))
-            .map(|(label, body, _)| format!("{label}: {}", body.line()))
-            .collect()
-    }
-
-    /// The bodies that move, by their route and their published states, each state moved by
-    /// name, and the largest move in `T_s`, into `report`.
-    fn moved_lines(&self, report: &mut String) {
-        let line = "a string takes a line";
-        let mut by_route = BTreeMap::<String, usize>::new();
-        for (_, _, after) in &self.moved {
-            *by_route.entry(after.route()).or_default() += 1;
-        }
-        writeln!(
-            report,
-            "the bodies that move, by their route at 36: {by_route:?}"
-        )
-        .expect(line);
-        let mut states = BTreeMap::<String, usize>::new();
-        for (_, before, after) in &self.moved {
-            *states
-                .entry(format!("{:?} → {:?}", before.states.1, after.states.1))
-                .or_default() += 1;
-        }
-        writeln!(
-            report,
-            "{} bodies move; published states {states:?}:",
-            self.moved.len()
-        )
-        .expect(line);
-        for (label, before, after) in &self.moved {
-            if before.states != after.states {
-                writeln!(
-                    report,
-                    "  STATE {label}: {} → {}",
-                    before.line(),
-                    after.line()
-                )
-                .expect(line);
-            }
-        }
-        let largest = self
-            .moved
-            .iter()
-            .map(|(label, before, after)| ((after.t_s.value() - before.t_s.value()).abs(), *label))
-            .fold((0.0_f64, None), |(most, at), (dt, label)| {
-                if dt > most {
-                    (dt, Some(label))
-                } else {
-                    (most, at)
-                }
-            });
-        writeln!(
-            report,
-            "the largest move in T_s: {:.3} K, {:?}",
-            largest.0, largest.1
-        )
-        .expect(line);
-    }
-
-    /// The counts by route and the airs' Woitke types at both rules, into `report`.
+    /// The counts by route and the airs' Woitke types, into `report`.
     fn route_lines(&self, report: &mut String) {
         let line = "a string takes a line";
         let mut routes = BTreeMap::<String, usize>::new();
-        for body in self.at_36.values() {
+        for body in self.bodies.values() {
             *routes.entry(body.route()).or_default() += 1;
         }
-        let air = |body: &CarrierBody| body.p_s.is_some_and(|p| p.value() > 0.0);
-        let types = |bodies: &CarrierBodies| {
-            let mut types = BTreeMap::<String, usize>::new();
-            for body in bodies.values().filter(|b| air(b)) {
-                *types.entry(format!("{:?}", body.woitke)).or_default() += 1;
-            }
-            types
-        };
+        let mut types = BTreeMap::<String, usize>::new();
+        for body in self
+            .bodies
+            .values()
+            .filter(|body| body.p_s.is_some_and(|p| p.value() > 0.0))
+        {
+            *types.entry(format!("{:?}", body.woitke)).or_default() += 1;
+        }
         writeln!(
             report,
             "the carriers over {} bodies: routes {routes:?}",
-            self.at_36.len()
+            self.bodies.len()
         )
         .expect(line);
         writeln!(
             report,
-            "Woitke's types, classified not reached ({WOITKE_TYPES_CLASSIFIED}): airs held {:?}, \
-             at 36 {:?}",
-            types(self.held),
-            types(self.at_36)
+            "Woitke's types, classified not reached ({WOITKE_TYPES_CLASSIFIED}): airs {types:?}"
         )
         .expect(line);
     }
@@ -2923,14 +2777,6 @@ impl<'a> CarrierMoves<'a> {
         let line = "a string takes a line";
         let mut report = String::new();
         self.route_lines(&mut report);
-        let hot = self.vented_but_hot();
-        writeln!(
-            report,
-            "{} vented airs published hot (a runaway by rule 6, a surface its greenhouse holds \
-             molten, a steam envelope): {hot:#?}",
-            hot.len()
-        )
-        .expect(line);
         let (mut shifted, mut debit, mut dried) = (0_usize, 0.0_f64, Vec::new());
         let (mut dry, mut dry_mass) = (0_usize, 0.0_f64);
         let (mut capped, mut crust) = (0_usize, 0.0_f64);
@@ -3009,7 +2855,6 @@ impl<'a> CarrierMoves<'a> {
             )
             .expect(line);
         }
-        self.moved_lines(&mut report);
         report
     }
 }
@@ -3030,14 +2875,14 @@ fn hot_state(state: SurfaceState) -> bool {
     }
 }
 
-/// The most a thermostat-held vented air's carbon may exceed its held twin's, where its class is
-/// kept (research-leans-60 ruling B, bound 1; the thermostat of Walker, Hays and Kasting 1981, JGR
-/// 86, 9776, recalled): 1%, the ruling's tolerance, not the paper's; measured 1.0019 at the most.
-const THERMOSTAT_CARBON_RATIO: f64 = 1.01;
-
 /// The rounding allowed a published figure against a bound it is computed to meet (ruling B's
 /// bounds 2 and 3), relative.
 const BOUND_ROUNDING: f64 = 1e-9;
+
+/// The most vented airs the census may publish above CO₂'s saturation below its critical point
+/// (ruling B's bound 2): 826, the census's at 35 under the hold, each one's held twin above it
+/// too, so the partition's finding, not the route's (train 36): more fails the census.
+const SATURATED_AT_35: usize = 826;
 
 /// The age at which the census reads the CH₄–CO quench, yr (research-leans-60's 10⁶ yr).
 const QUENCH_AGE_YEARS: f64 = 1e6;
@@ -3068,9 +2913,9 @@ impl<'a> Largest<'a> {
     }
 }
 
-/// research-leans-60's checks of the shift and the carbon over the vented airs, each against its
-/// held twin ([`CarrierMoves::shift_lines`]): the breaches of its asserted bounds, each by name,
-/// and what it lists.
+/// research-leans-60's checks of the shift and the carbon over the vented airs
+/// ([`Carriers::shift_lines`]): the breaches of its asserted bounds, each by name, and what it
+/// lists.
 struct ShiftChecks<'a> {
     breaches: Vec<String>,
     thermostat: usize,
@@ -3078,15 +2923,10 @@ struct ShiftChecks<'a> {
     stored_airs: usize,
     stored_kg: f64,
     debit_fraction: Largest<'a>,
-    carbon_ratio: Largest<'a>,
-    carbon_dioxide_ratio: Largest<'a>,
-    /// The thermostat-held airs whose carbon passes bound 1 by their vent's CH₄ alone, their CO₂
-    /// within it: a CO₂ the partition or escape holds below the thermostat's, the CH₄ not.
-    methane_excess: Vec<&'a str>,
     kept_ratio: Largest<'a>,
     pressure: Largest<'a>,
-    /// The vented airs above CO₂'s saturation whose held twin is too.
-    partition: Vec<&'a str>,
+    /// The vented airs above CO₂'s saturation below its critical point: the partition's findings.
+    saturated: Vec<&'a str>,
     quenched: Vec<String>,
     /// The frozen thermostat airs.
     frozen: Vec<Frozen<'a>>,
@@ -3100,39 +2940,35 @@ impl<'a> ShiftChecks<'a> {
             stored_airs: 0,
             stored_kg: 0.0,
             debit_fraction: Largest::NONE,
-            carbon_ratio: Largest::NONE,
-            carbon_dioxide_ratio: Largest::NONE,
-            methane_excess: Vec::new(),
             kept_ratio: Largest::NONE,
             pressure: Largest::NONE,
-            partition: Vec::new(),
+            saturated: Vec::new(),
             quenched: Vec::new(),
             frozen: Vec::new(),
         }
     }
 
-    /// The vented air `body` of `label`, its record `out`, against its held twin `twin`.
-    fn see(&mut self, label: &'a str, body: &CarrierBody, twin: &CarrierBody, out: &Outgassed) {
-        let pair = || format!("{} → {}", twin.line(), body.line());
-        if hot_state(body.states.1) && !hot_state(twin.states.1) {
+    /// The vented air `body` of `label`, its record `out`.
+    fn see(&mut self, label: &'a str, body: &CarrierBody, out: &Outgassed) {
+        if hot_state(body.states.1) {
             self.breaches
-                .push(format!("{label}: flipped into a hot state: {}", pair()));
+                .push(format!("{label}: vented, published hot: {}", body.line()));
         }
         if out.stored_monoxide.value() > 0.0 {
             self.stored_airs += 1;
             self.stored_kg += out.stored_monoxide.value();
         }
-        if out.dried && !(out.airborne_share >= 1.0 && body.states == twin.states) {
+        if out.dried && !at_most(1.0, out.airborne_share) {
             self.breaches.push(format!(
-                "{label}: dried at share {:e}, its class not its held twin's: {}",
+                "{label}: dried at share {:e}: {}",
                 out.airborne_share,
-                pair()
+                body.line()
             ));
         }
         if out.airborne_share < 1.0 {
-            self.thermostat(label, body, twin, out);
+            self.thermostat(label, body, out);
         }
-        self.carbon(label, body, twin);
+        self.carbon(label, body);
         self.pressure.see(body.partials[7], label);
         let quench = crate::units::Seconds::new(
             QUENCH_AGE_YEARS * crate::units::consts::SECONDS_PER_JULIAN_YEAR,
@@ -3144,26 +2980,10 @@ impl<'a> ShiftChecks<'a> {
         }
     }
 
-    /// The thermostat's checks of a thermostat-held vented air (route share < 1).
-    fn thermostat(
-        &mut self,
-        label: &'a str,
-        body: &CarrierBody,
-        twin: &CarrierBody,
-        out: &Outgassed,
-    ) {
+    /// The thermostat's checks of a thermostat-held vented air (route share < 1): its water debit
+    /// at most share × CO + 2 CH₄ by moles, and whether its solve left it frozen.
+    fn thermostat(&mut self, label: &'a str, body: &CarrierBody, out: &Outgassed) {
         self.thermostat += 1;
-        if body.states.1 != twin.states.1 {
-            self.breaches.push(format!(
-                "{label}: thermostat-held, its state moved: {} → {}",
-                twin.line(),
-                body.line()
-            ));
-        }
-        if out.dried {
-            self.breaches
-                .push(format!("{label}: thermostat-held, dried: {}", body.line()));
-        }
         let water = Gas::Water.molar_mass_g_per_mol();
         let (kept, debit) = (out.water.value() / water, out.water_debit.value() / water);
         let monoxide = out.monoxide_moles();
@@ -3175,21 +2995,6 @@ impl<'a> ShiftChecks<'a> {
             ));
         }
         self.debit_fraction.see(debit / kept, label);
-        if body.states == twin.states {
-            let ratio = body.carbon_pa / twin.carbon_pa;
-            let carbon_dioxide = body.partials[7] / twin.partials[7];
-            self.carbon_ratio.see(ratio, label);
-            self.carbon_dioxide_ratio.see(carbon_dioxide, label);
-            if !at_most(carbon_dioxide, THERMOSTAT_CARBON_RATIO) {
-                self.breaches.push(format!(
-                    "{label}: thermostat-held, its CO2 {carbon_dioxide} times its twin's: {} → {}",
-                    twin.line(),
-                    body.line()
-                ));
-            } else if !at_most(ratio, THERMOSTAT_CARBON_RATIO) {
-                self.methane_excess.push(label);
-            }
-        }
         if body.airborne_carbon > out.airborne_share {
             self.frozen.push(Frozen {
                 unshifted_kg: monoxide
@@ -3202,32 +3007,23 @@ impl<'a> ShiftChecks<'a> {
         }
     }
 
-    /// Ruling B's bounds 2 and 3 on a vented air's carbon: its CO₂, below CO₂'s critical point, at
-    /// most its saturation pressure at its mean surface temperature (the registry's diagram, Span and
-    /// Wagner 1996, JPCRD 25, 1509), read as the codebase's partial pressures are, a column weight;
-    /// and its carbon at most its kept carbon's column weight.
-    fn carbon(&mut self, label: &'a str, body: &CarrierBody, twin: &CarrierBody) {
+    /// Ruling B's bounds on a vented air's carbon: its carbon at most its kept carbon's column
+    /// weight (bound 3, asserted); and its CO₂, below CO₂'s critical point, above its saturation
+    /// pressure at its mean surface temperature (the registry's diagram, Span and Wagner 1996, JPCRD
+    /// 25, 1509), read as the codebase's partial pressures are, a column weight: bound 2's, listed
+    /// as the partition's findings.
+    fn carbon(&mut self, label: &'a str, body: &CarrierBody) {
         let diagram = by_key("CO2")
             .and_then(|id| id.substance().phase_diagram())
             .expect("the registry's CO2 holds a phase diagram");
         let critical = diagram.critical_temperature().value();
-        let saturated = |body: &CarrierBody| {
-            body.t_s.value() < critical
-                && !at_most(
-                    body.partials[7],
-                    diagram.saturation_pressure(body.t_s).value() * (1.0 + BOUND_ROUNDING),
-                )
-        };
-        if saturated(body) {
-            if saturated(twin) {
-                self.partition.push(label);
-            } else {
-                self.breaches.push(format!(
-                    "{label}: CO2 above its saturation: {} → {}",
-                    twin.line(),
-                    body.line()
-                ));
-            }
+        if body.t_s.value() < critical
+            && !at_most(
+                body.partials[7],
+                diagram.saturation_pressure(body.t_s).value() * (1.0 + BOUND_ROUNDING),
+            )
+        {
+            self.saturated.push(label);
         }
         if let Some(kept) = body.kept_carbon_pa {
             self.kept_ratio.see(body.carbon_pa / kept, label);
@@ -3243,9 +3039,8 @@ impl<'a> ShiftChecks<'a> {
         }
     }
 
-    /// What it lists, into `report`, with the largest vented `p_CO₂` beside its held twin's from
-    /// `moves`.
-    fn write(&mut self, moves: &CarrierMoves<'_>, report: &mut String) {
+    /// What it lists, into `report`, with the largest vented `p_CO₂` from `carriers`.
+    fn write(&mut self, carriers: &Carriers<'_>, report: &mut String) {
         let line = "a string takes a line";
         self.frozen.sort_by(|a, b| {
             b.unshifted_kg
@@ -3255,31 +3050,18 @@ impl<'a> ShiftChecks<'a> {
         writeln!(
             report,
             "research-leans-60: {} thermostat-held vented airs (route share < 1); the largest debit \
-             fraction of the kept water {}; class kept, the largest CO2 ratio to the held twin {} \
-             (against {THERMOSTAT_CARBON_RATIO}) and the largest carbon ratio by carbon_view {}; the \
-             largest carbon over the kept carbon's column weight {}",
+             fraction of the kept water {}; the largest carbon over the kept carbon's column weight \
+             {}",
             self.thermostat,
             self.debit_fraction.named(),
-            self.carbon_dioxide_ratio.named(),
-            self.carbon_ratio.named(),
             self.kept_ratio.named(),
-        )
-        .expect(line);
-        writeln!(
-            report,
-            "{} thermostat-held airs over {THERMOSTAT_CARBON_RATIO} times their twin's carbon by \
-             their vent's CH4 alone, their CO2 within it (a CO2 the partition or escape holds below \
-             the thermostat's, the CH4 not; findings): {:?}",
-            self.methane_excess.len(),
-            self.methane_excess
         )
         .expect(line);
         if let Some(label) = self.pressure.1 {
             writeln!(
                 report,
-                "  the largest vented p_CO2 {label}: {} beside its held twin's {}",
-                moves.at_36[label].line(),
-                moves.held[label].line()
+                "  the largest vented p_CO2 {label}: {}",
+                carriers.bodies[label].line()
             )
             .expect(line);
         }
@@ -3306,10 +3088,9 @@ impl<'a> ShiftChecks<'a> {
         .expect(line);
         writeln!(
             report,
-            "{} vented airs above CO2's saturation whose held twin is too (the partition's \
-             findings): {:?}",
-            self.partition.len(),
-            self.partition
+            "{} vented airs above CO2's saturation (the partition's findings): {:?}",
+            self.saturated.len(),
+            self.saturated
         )
         .expect(line);
         writeln!(
@@ -3332,29 +3113,28 @@ struct Frozen<'a> {
     share: f64,
 }
 
-impl CarrierMoves<'_> {
-    /// research-leans-60's checks of the shift and the carbon over the vented airs, each against
-    /// its held twin, into `report`: the breaches of its asserted bounds, each by name (none
-    /// expected). Asserted: no flip into a hot state; on a thermostat-held air (route share < 1) no
-    /// published state changed, none dried and a water debit of at most share × CO + 2 CH₄ by moles
-    /// (within 10⁻¹² of its kept water, the debit being the kept water less the water left); every
-    /// dried air on share 1 with its held twin's class; and ruling B's three bounds on the carbon,
-    /// bound 1 on the CO₂ (its carbon by [`carbon_view`] over the bound by its vent's CH₄ alone is
-    /// listed, as bound 2's breaches by the held twin too are). Listed: the largest debit fraction,
-    /// carbon ratios and `p_CO₂`, the airs at or above the quench, the stored carbon's CO and the
-    /// frozen thermostat airs.
-    fn shift_lines(&self, report: &mut String) -> Vec<String> {
+impl Carriers<'_> {
+    /// research-leans-60's checks of the shift and the carbon over the vented airs, into
+    /// `report`: the breaches of its asserted bounds, each by name (none expected). Asserted: no
+    /// vented air publishes a hot state (ruling C); every dried air is on share 1, and a
+    /// thermostat-held air's water debit at most share × CO + 2 CH₄ by moles (within 10⁻¹² of its
+    /// kept water, the debit being the kept water less the water left); and ruling B's bound 3, the
+    /// carbon at most the kept carbon's column weight. Listed: bound 2's breaches (CO₂ above its
+    /// saturation, whose count it returns beside the breaches), the largest debit fraction, carbon
+    /// ratio and `p_CO₂`, the airs at or above the quench, the stored carbon's CO and the frozen
+    /// thermostat airs.
+    fn shift_lines(&self, report: &mut String) -> (Vec<String>, usize) {
         let mut checks = ShiftChecks::new();
         for (label, body, out) in self.vented() {
-            checks.see(label, body, &self.held[label], &out);
+            checks.see(label, body, &out);
         }
         checks.write(self, report);
-        checks.breaches
+        (checks.breaches, checks.saturated.len())
     }
 }
 
-/// P14.T55.a.c over the ordinary census's systems (research-leans-58): under every other 36 hold,
-/// this one held, and under every 36 hold, every body's carriers by their route, with:
+/// P14.T55.a.c over the ordinary census's systems (research-leans-58), every body's carriers by
+/// their route, with:
 ///
 /// - **Woitke's types classified, not reached**: each air's type by its element budget
 ///   (`chem::secondary`), [`WOITKE_TYPES_CLASSIFIED`];
@@ -3362,73 +3142,67 @@ impl CarrierMoves<'_> {
 ///   to its inventory within 10⁻⁹, the crust's graphite and the water debit counted;
 /// - **the counts, by name**: the shifted airs and their water debit, the dry CO airs on the
 ///   stand-in, the graphite-capped bodies and their crusts' carbon, the vent-CH₄ airs held on the
-///   carbon with their CH₄ shares, and the hot airs held; the stored carbon's vent CO (carbonate as
-///   drawn, with no debit) and the frozen thermostat airs, whose solve leaves more of the carbon
-///   airborne than the route's share, with their airborne CO left unshifted (research-leans-60);
-/// - **the shift's bounds** (research-leans-60, [`CarrierMoves::shift_lines`]): no vented air flips
-///   into a hot state, #1840 and #3346 by name among them; no thermostat-held air changes its
-///   published state or is dried, its water debit at most share × CO + 2 CH₄; every dried air is
-///   on share 1 with its held twin's class; ruling B's bounds on the carbon (a thermostat's CO₂
-///   under 1.01 times its twin's, those over it by their vent's CH₄ alone listed; CO₂ under its
-///   saturation below its critical point; and the kept carbon's column weight); and the airs at or
-///   above the CH₄–CO quench listed;
-/// - **the states**: every body that moves shares its system with a vented body (a moon reads its
-///   planet), every body on P14.T24.f's methane arm publishes the same to the bit, the states moved
-///   are listed by name, and the vented airs published hot, and the census's own checks hold (every registry row reached or listed, none of 25's and 26's fixed
-///   findings, no envelope changing section inside the clock window);
+///   carbon with their CH₄ shares; the stored carbon's vent CO (carbonate as drawn, with no debit)
+///   and the frozen thermostat airs, whose solve leaves more of the carbon airborne than the
+///   route's share, with their airborne CO left unshifted (research-leans-60);
+/// - **the shift's bounds** (research-leans-60, [`Carriers::shift_lines`]): no vented air
+///   publishes a hot state, #1840 and #3346 by name publishing Temperate; no thermostat-held air
+///   is dried, its water debit at most share × CO + 2 CH₄; every dried air is on share 1; ruling
+///   B's bound 3 on the carbon, the kept carbon's column weight; the vented airs with CO₂ above
+///   its saturation below its critical point (bound 2) listed, at most the 826 the census held at
+///   35 ([`SATURATED_AT_35`]); and the airs at or above the CH₄–CO quench listed;
+/// - **the census's own checks** (every registry row reached or listed, none of 25's and 26's
+///   fixed findings, no envelope changing section inside the clock window);
 /// - **the anchors** (the table's): Earth, Venus and Mars carry their carbon as CO₂, Earth's
-///   shift is its thermostat's share of its CO, its measured state stays within 288 ± 2 K and its
-///   hydrogen is lost, and Titan's methane is
-///   P14.T24.f's to the bit, within its bounds; Pluto's and Triton's kind, every methane-arm body
-///   of the census, publishes the same air to the bit.
+///   shift is its thermostat's share of its CO and its hydrogen is lost, and Titan is on
+///   P14.T24.f's methane arm, its methane within its bounds.
+///
+/// Its bounds against each body's held twin, version 35's carriers under every other 36 hold, are
+/// retired with the hold (train 36, whose records hold their last results, at 35 under the hold):
+/// every body that moved shared its system with a vented body, a methane-arm body published the
+/// same to the bit, a thermostat-held air kept its twin's published state, a dried air its twin's
+/// class, a vented air above CO₂'s saturation had a twin above it too, and no vented air flipped
+/// into a hot state (none was published hot), all held; a thermostat-held air's CO₂ within 1.01
+/// of its twin's (ruling B's bound 1) held but at #5161, 1.0349 times (a finding).
 #[test]
-#[ignore = "slow: 10⁵ bodies of 6,800 systems with the vent's carriers held and in force, on \
-            sixteen threads"]
-fn composition_census_under_every_36_hold_speciates_every_secondary_air() {
+#[ignore = "slow: 10⁵ bodies of 6,800 systems with the vent's carriers, on sixteen threads"]
+fn composition_census_speciates_every_secondary_air() {
     let start = Instant::now();
-    let (_, held) = carrier_census(
-        |run| with_every_36_hold(|| with_outgassing_speciation(OutgassingRules::Held, run)),
-        DeckWalk::DecksAlone,
-    );
-    let (census, at_36) = carrier_census(|run| with_every_36_hold(run), DeckWalk::WithTheCensus);
+    let (census, bodies) = carrier_census();
     assert!(census.bodies >= ORDINARY_BODIES, "{} bodies", census.bodies);
-    assert_eq!(
-        held.keys().collect::<Vec<_>>(),
-        at_36.keys().collect::<Vec<_>>(),
-        "the same bodies at both rules"
-    );
-    let moves = CarrierMoves::of(&held, &at_36);
-    let mut report = moves.report();
-    let breaches = moves.shift_lines(&mut report);
+    let carriers = Carriers { bodies: &bodies };
+    let mut report = carriers.report();
+    let (breaches, saturated) = carriers.shift_lines(&mut report);
     eprintln!("{report}({:.1} s)", start.elapsed().as_secs_f64());
-    for (label, body) in &held {
-        assert_eq!(body.vent, None, "{label}: no route below 36");
-    }
+    assert!(
+        saturated <= SATURATED_AT_35,
+        "{saturated} vented airs above CO2's saturation, against {SATURATED_AT_35} at 35"
+    );
     assert_eq!(
         breaches,
         Vec::<String>::new(),
         "research-leans-60's bounds on the shift and the carbon"
     );
-    // The two runaways the whole-inventory shift made (research-leans-60 ruling A).
+    // The two runaways the whole-inventory shift made (research-leans-60 ruling A), Temperate as
+    // their held twins were at 35.
     for label in [
         "#1840 41ffacadffc00000.0200 planets",
         "#3346 21ff76587fe80002.0200 planets",
     ] {
-        let (before, after) = (&held[label], &at_36[label]);
+        let body = &bodies[label];
         assert!(
-            matches!(after.vent, Some(VentRoute::Vented(_))),
+            matches!(body.vent, Some(VentRoute::Vented(_))),
             "{label}: {}",
-            after.line()
+            body.line()
         );
         assert_eq!(
-            after.states.1,
-            before.states.1,
-            "{label}: {} → {}",
-            before.line(),
-            after.line()
+            body.states.1,
+            SurfaceState::Temperate,
+            "{label}: {}",
+            body.line()
         );
     }
-    let unfinished: Vec<String> = at_36
+    let unfinished: Vec<String> = bodies
         .iter()
         .filter(|(_, b)| !b.finite())
         .map(|(label, b)| format!("{label}: {}", b.line()))
@@ -3438,7 +3212,7 @@ fn composition_census_under_every_36_hold_speciates_every_secondary_air() {
         Vec::<String>::new(),
         "a figure that is not finite"
     );
-    let unbalanced: Vec<String> = at_36
+    let unbalanced: Vec<String> = bodies
         .iter()
         .filter(|(_, b)| b.outgassed().is_some() && (b.balance.is_nan() || b.balance > 1e-9))
         .map(|(label, b)| format!("{label}: {:.3e}, {}", b.balance, b.line()))
@@ -3448,19 +3222,6 @@ fn composition_census_under_every_36_hold_speciates_every_secondary_air() {
         Vec::<String>::new(),
         "an element's outcome off its inventory"
     );
-    assert_eq!(
-        moves.strays(),
-        Vec::<&String>::new(),
-        "a body moved in a system with no vented body\n{report}"
-    );
-    for (label, body) in &at_36 {
-        if matches!(body.vent, Some(VentRoute::MethaneArm)) {
-            assert!(
-                body.same(&held[label]),
-                "{label}: on the methane arm, moved"
-            );
-        }
-    }
     census.assert_reached();
     census.assert_fixed_under_26();
     census.assert_no_envelope_changes();
@@ -3469,22 +3230,23 @@ fn composition_census_under_every_36_hold_speciates_every_secondary_air() {
 
 /// The carriers' anchors on the Solar System's table (P14.T55.a.c's census): Earth, Venus and Mars
 /// carry their carbon as CO₂, 99% of it by moles; Earth's shift is its thermostat's share of its
-/// vent's CO (research-leans-60 ruling A); Earth's surface moves under 0.01 K and keeps no
-/// H₂ (its measured state's 288 ± 2 K is
-/// `earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost`'s); Titan is
-/// P14.T24.f's to the bit, its CH₄ 4.09% by number to 10% (`titan_carries_methane_at_its_measured_share`).
+/// vent's CO (research-leans-60 ruling A), and it keeps no H₂ (its measured state's 288 ± 2 K is
+/// `earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost`'s); Titan is on
+/// P14.T24.f's methane arm, its CH₄ 4.09% by number to 10%
+/// (`titan_carries_methane_at_its_measured_share`). Earth's surface within 0.01 K of its held
+/// twin's and Titan's air its held twin's to the bit, as they were at 35, are retired with the
+/// hold (train 36).
 fn assert_the_carriers_anchors() {
     use crate::planetary::derive::atmosphere::tests::table;
     use crate::planetary::derive::solar::found;
-    let held = with_every_36_hold(|| with_outgassing_speciation(OutgassingRules::Held, table));
-    let at_36 = with_every_36_hold(table);
+    let table = table();
     let moles = |body: &DerivedBody, gas: Gas| {
         body.atmosphere().partial_pressures().of(gas).value() / gas.molar_mass_g_per_mol()
     };
     for name in ["Earth", "Venus", "Mars"] {
-        let body = found(&at_36, name);
+        let body = found(&table, name);
         let (co2, ch4) = (moles(body, Gas::CarbonDioxide), moles(body, Gas::Methane));
-        eprintln!("{name} at 36: CO2 {co2:.4e}, CH4 {ch4:.4e} by weight over molar mass");
+        eprintln!("{name}: CO2 {co2:.4e}, CH4 {ch4:.4e} by weight over molar mass");
         assert!(
             co2 > 0.0 && co2 >= 0.99 * (co2 + ch4),
             "{name}: {co2} against {ch4}"
@@ -3493,9 +3255,9 @@ fn assert_the_carriers_anchors() {
             assert_eq!(out.dry_monoxide.value(), 0.0, "{name}: dry CO {out:?}");
         }
     }
-    let (earth, earth_held) = (found(&at_36, "Earth"), found(&held, "Earth"));
+    let earth = found(&table, "Earth");
     let Some(VentRoute::Vented(out)) = earth.atmosphere().vent() else {
-        panic!("Earth vents at 36: {:?}", earth.atmosphere().vent());
+        panic!("Earth vents: {:?}", earth.atmosphere().vent());
     };
     let monoxide = out.monoxide_moles();
     let shifted = out.shifted.value() / Gas::CarbonDioxide.molar_mass_g_per_mol();
@@ -3504,27 +3266,12 @@ fn assert_the_carriers_anchors() {
             && (shifted - out.airborne_share * monoxide).abs() <= 1e-12 * shifted,
         "Earth's shift: {out:?}"
     );
-    let dt = earth.atmosphere().surface_temperature().value()
-        - earth_held.atmosphere().surface_temperature().value();
-    assert!(dt.abs() < 0.01, "Earth moves {dt} K");
     assert_eq!(
         earth.atmosphere().partial_pressures().of(Gas::Hydrogen),
         Pascals::ZERO
     );
-    let (titan, titan_held) = (found(&at_36, "Titan"), found(&held, "Titan"));
-    let (air, before) = (titan.atmosphere(), titan_held.atmosphere());
-    assert_eq!(air.vent(), Some(VentRoute::MethaneArm));
-    let bits = |a: f64, b: f64| a.total_cmp(&b).is_eq();
-    assert!(bits(
-        air.surface_temperature().value(),
-        before.surface_temperature().value()
-    ));
-    for gas in Gas::ALL {
-        assert!(bits(
-            air.partial_pressures().of(gas).value(),
-            before.partial_pressures().of(gas).value()
-        ));
-    }
+    let titan = found(&table, "Titan");
+    assert_eq!(titan.atmosphere().vent(), Some(VentRoute::MethaneArm));
     let total = Gas::ALL
         .iter()
         .fold(0.0, |sum, &gas| sum + moles(titan, gas));

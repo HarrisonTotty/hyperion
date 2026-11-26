@@ -1,6 +1,6 @@
 //! A secondary air's carriers by its vent (plan 14, P14.T55.a.c; research-leans-58), from generator
-//! version 36 (`OUTGASSING_SPECIATION_VERSION`) under its hold ([`OutgassingRules`]): the air
-//! publishes its vent's gas, quenched as it erupts, in place of P14.T24.f's insolation rule.
+//! version 36: the air publishes its vent's gas, quenched as it erupts, in place of P14.T24.f's
+//! insolation rule.
 //!
 //! # The route (ruling 1)
 //!
@@ -120,7 +120,7 @@ use crate::planetary::chem::escape::{
     HYDROGEN_NITROGEN_DIFFUSION, diffusion_limited_flux_per_m2_s,
 };
 use crate::planetary::chem::outgassing::{
-    OutgassingRules, SpeciateVentGasError, VentElements, VentGas, VentInputs, VentSpecies,
+    SpeciateVentGasError, VentElements, VentGas, VentInputs, VentSpecies,
 };
 use crate::substance::Element;
 use crate::units::consts::SECONDS_PER_JULIAN_YEAR;
@@ -256,13 +256,6 @@ impl Outgassed {
                 / Element::C.standard_atomic_weight_g_per_mol(),
         )
     }
-}
-
-/// Whether the rules in force publish the vent's carriers: from generator version 36
-/// (`OUTGASSING_SPECIATION_VERSION`).
-#[must_use]
-pub(crate) fn speciated() -> bool {
-    OutgassingRules::in_force() == OutgassingRules::Speciated
 }
 
 /// The hydrogen, carbon and nitrogen the body of drawn volatiles `inventory` outgasses, mol of
@@ -530,21 +523,17 @@ pub(crate) fn outgassed(
 /// The partial pressures carbon dioxide's term of the grey optical depth reads (P14.T55.a.c's
 /// ruling 3, a stated stand-in, from generator version 36): `partials` with the vent's methane
 /// counted as carbon dioxide mole for mole, its carbon's moles at carbon dioxide's molar mass, in
-/// X and Y alike (`CarbonDioxideTerm`); `partials` itself below 36 and where there is no vent
-/// methane.
+/// X and Y alike (`CarbonDioxideTerm`); `partials` itself where there is no vent methane.
 ///
 /// The vent's methane is methane in an air that holds carbon dioxide: P14.T24.f's methane arm
-/// holds its carbon as methane alone (no air below 36 holds both), and every vent air holds carbon
-/// dioxide beside its methane, its CO₂/CO a positive constant at the vent and its CO shifted or
-/// published as carbon dioxide. So an air whose carbon moved from carbon dioxide to the vent's
-/// methane keeps that term's greenhouse, and T24.f's arm (Titan's) its own, with methane in no τ
-/// term, its share riding in nitrogen's fit (science-p14-t24f §2). Its shortwave, its haze's
+/// holds its carbon as methane alone (no air off the vent's route holds both), and every vent air
+/// holds carbon dioxide beside its methane, its CO₂/CO a positive constant at the vent and its CO
+/// shifted or published as carbon dioxide. So an air whose carbon moved from carbon dioxide to the
+/// vent's methane keeps that term's greenhouse, and T24.f's arm (Titan's) its own, with methane in
+/// no τ term, its share riding in nitrogen's fit (science-p14-t24f §2). Its shortwave, its haze's
 /// cooling and its strong-line band are a later lane's term (research-leans-58 ruling 3).
 #[must_use]
 pub(crate) fn carbon_view(partials: &PartialPressures) -> PartialPressures {
-    if !speciated() {
-        return *partials;
-    }
     let (methane, carbon_dioxide) = (
         partials.of(Gas::Methane).value(),
         partials.of(Gas::CarbonDioxide).value(),

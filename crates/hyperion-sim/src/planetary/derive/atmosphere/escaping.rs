@@ -9,11 +9,11 @@
 //! 2. **Retention**: Jeans's test and the ice-held volatiles: P14.T54.a's stand-in for an ice
 //!    crust's water, and an ice-held nitrogen's and argon's own rule, their inventory less their
 //!    vapour air's escape at their ice's own temperature, on any solid surface (`chem::tenuous`).
-//!    From generator version 36 (P14.T55.a.c, [`vented`], under its hold) an air that is not hot,
-//!    not on P14.T24.f's methane arm and not an ice bulk's then takes its vent's carriers: the
-//!    vent's carbon shares, graphite's cap, the shift where it holds water, and the shift's
-//!    hydrogen to escape; every step below reads them, the vent's methane beside the carbon
-//!    dioxide each its own gas, and the hydrogen kept joining the air after the thin envelope's.
+//!    From generator version 36 (P14.T55.a.c, [`vented`]) an air that is not hot, not on
+//!    P14.T24.f's methane arm and not an ice bulk's then takes its vent's carriers: the vent's
+//!    carbon shares, graphite's cap, the shift where it holds water, and the shift's hydrogen to
+//!    escape; every step below reads them, the vent's methane beside the carbon dioxide each its
+//!    own gas, and the hydrogen kept joining the air after the thin envelope's.
 //! 3. **The cosmic shoreline** ([`Shoreline`]; Zahnle and Catling 2017, ApJ 843, 122): every
 //!    airborne inventory gas is multiplied by the share it keeps, at the body's X-ray and
 //!    ultraviolet fluence over Earth's, its escape speed √(2GM ÷ R), its mean impact speed and its
@@ -875,8 +875,8 @@ struct Recorded {
     carbon_monoxide: Kilograms,
     airborne_carbon_share: f64,
     methane: MethaneOutcome,
-    /// Why its carriers are, or are not, its vent's (P14.T55.a.c): `None` below generator version
-    /// 36.
+    /// Why its carriers are, or are not, its vent's (P14.T55.a.c): `None` for a gas envelope and a
+    /// body that holds nothing.
     vent: Option<VentRoute>,
 }
 
@@ -1166,8 +1166,8 @@ struct Kept {
     /// The free water a runaway keeps as steam beyond its escape's capacity (P14.T53.b part 3,
     /// step 5's division, [`Body::divide`]): none before the division and for every other world.
     steam: Kilograms,
-    /// Why its carriers are, or are not, its vent's (P14.T55.a.c, [`Body::vent`]): `None` below
-    /// generator version 36.
+    /// Why its carriers are, or are not, its vent's (P14.T55.a.c, [`Body::vent`]), set by step 2:
+    /// `None` until it runs.
     vent: Option<VentRoute>,
     /// The hydrogen the vent's shift made that escape's diffusion limit left, which joins the air
     /// after the thin envelope's (step 4): none off the vent's route.
@@ -1363,9 +1363,7 @@ impl<'a> Body<'a> {
             vent: None,
             vent_hydrogen: Kilograms::ZERO,
         };
-        if vented::speciated() {
-            kept.vent = Some(self.vent(&mut kept, ledger));
-        }
+        kept.vent = Some(self.vent(&mut kept, ledger));
         kept
     }
 

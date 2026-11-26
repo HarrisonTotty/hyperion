@@ -2652,7 +2652,8 @@ pub struct Atmosphere {
     /// decide its state and where the rules agree with its climate's class.
     present: Option<PresentClimate>,
     /// Why its carriers are, or are not, its vent's (P14.T55.a.c; [`vent`](Self::vent)): `None`
-    /// below generator version 36, and for a gas envelope and a body of no mass or radius.
+    /// for a gas envelope and a body that holds nothing (of no mass or radius, or whose greenhouse
+    /// solve finds no air).
     vent: Option<VentRoute>,
 }
 
@@ -3062,8 +3063,9 @@ impl Atmosphere {
 
     /// Why its carriers are, or are not, its vent's quenched gas (P14.T55.a.c, from generator
     /// version 36): on P14.T24.f's methane arm, a hot air, an ice bulk, an air with no carbon, a
-    /// vent its gas refused, or the vent's carriers with what they made; `None` below 36, and for a
-    /// gas envelope and a body of no mass or radius.
+    /// vent its gas refused, or the vent's carriers with what they made; `None` for a gas envelope
+    /// and a body that holds nothing (of no mass or radius, or whose greenhouse solve finds no
+    /// air).
     #[cfg_attr(
         not(test),
         expect(
@@ -3848,7 +3850,7 @@ impl<'a> StepClimate<'a> {
 /// carbon monoxide a desiccated carbon dioxide air makes under an M dwarf (Gao et al. 2015), on
 /// the record only. Each element's outcome is mass-conserving.
 ///
-/// From version 36 (P14.T55.a.c, under its hold, `vented`) step 2 gives an air that is not hot
+/// From version 36 (P14.T55.a.c, `vented`) step 2 gives an air that is not hot
 /// (a runaway or a magma ocean by its division or its class), not on the methane arm of step 4
 /// and not an ice bulk's its vent's quenched gas: the vent's carbon shares at the mantle's ΔIW
 /// ([`AtmosphereInputs::vent`]), graphite's cap, carbon monoxide shifted to carbon dioxide where

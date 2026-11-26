@@ -1,18 +1,41 @@
-//! P14.T55.a.c's carriers on the snapshot path, under their hold at 36 ([`with_every_36_hold`]):
-//! the vent's quenched gas on the Solar System's table and on hand-built bodies, its balance, its
-//! held bodies and the carbon dioxide term's stand-in for the vent's methane.
+//! P14.T55.a.c's carriers on the snapshot path, from generator version 36: the vent's quenched gas
+//! on the Solar System's table and on hand-built bodies, its balance, the bodies off its route and
+//! the carbon dioxide term's stand-in for the vent's methane.
+//!
+//! A body's twin with no vent ([`unvented`]) is the same body under a vent its gas refuses, whose
+//! air is P14.T24.f's carriers to the bit, as version 35's held arm published it: what a bound on
+//! the route's air compares against.
 
 use super::*;
-use crate::planetary::chem::outgassing::{
-    OutgassingRules, SpeciateVentGasError, VentElements, VentGas, VentInputs,
-    with_outgassing_speciation,
-};
+use crate::planetary::chem::outgassing::{SpeciateVentGasError, VentElements, VentGas, VentInputs};
 use crate::planetary::derive::atmosphere::{Outgassed, VentRoute};
-use crate::planetary::testing::with_every_36_hold;
 
-/// The table at 36, every other 36 hold in force.
-fn table_at_36() -> Vec<(&'static str, DerivedBody)> {
-    with_every_36_hold(table)
+/// `inputs` with a vent its gas refuses at once, its mantle's ΔIW not a number
+/// ([`SpeciateVentGasError::DeltaIw`]): its twin with no vent, whose air the route leaves as
+/// P14.T24.f's carriers to the bit (`vented::outgassed` returns before it touches the air). A twin
+/// is compared through its air ([`same_air`], its figures) and its ledger alone: its route records
+/// the refusal, whose ΔIW is not equal to itself ([`assert_unvented`]).
+fn unvented(inputs: &AtmosphereInputs) -> AtmosphereInputs {
+    AtmosphereInputs {
+        vent: VentConditions {
+            delta_iw: Dex::new(f64::NAN),
+            ..inputs.vent
+        },
+        ..*inputs
+    }
+}
+
+/// That `twin` took the route of a vent refused on its ΔIW, as [`unvented`] makes it: that a
+/// comparison against it compares against P14.T24.f's carriers.
+fn assert_unvented(twin: &Atmosphere) {
+    assert!(
+        matches!(
+            twin.vent(),
+            Some(VentRoute::Refused(SpeciateVentGasError::DeltaIw(x))) if x.is_nan()
+        ),
+        "{:?}",
+        twin.vent()
+    );
 }
 
 /// Whether two airs publish the same, to the bit: their states, surface temperatures and
@@ -65,19 +88,14 @@ fn relative(a: f64, b: f64) -> f64 {
     }
 }
 
-/// Below 36 no body takes the route and no air records one; under the hold the table's carriers
-/// follow ruling 1: Earth and Mars vent, Venus and Mercury are hot airs held on P14.T24.f's
-/// carriers, the cold ice bodies (Titan, Ganymede, Ceres) are on its methane arm, and the Moon
-/// keeps no carbon; every body not vented publishes the same air to the bit.
+/// The table's carriers follow ruling 1: Earth and Mars vent, Venus and Mercury are hot airs held
+/// on P14.T24.f's carriers, the cold ice bodies (Titan, Ganymede, Ceres) are on its methane arm,
+/// and the Moon keeps no carbon. (That every body off the route published its held twin's air to
+/// the bit, as it did at 35, is retired with the hold: train 36's records.)
 #[test]
-fn at_36_the_table_s_carriers_are_its_vents_but_its_hot_airs_and_its_ices() {
-    let held = table();
-    for (name, body) in &held {
-        assert_eq!(body.atmosphere().vent(), None, "{name}");
-    }
-    let at_36 = table_at_36();
-    for ((name, before), (_, after)) in held.iter().zip(&at_36) {
-        let route = after.atmosphere().vent();
+fn the_table_s_carriers_are_its_vents_but_its_hot_airs_and_its_ices() {
+    for (name, body) in &table() {
+        let route = body.atmosphere().vent();
         let want = match *name {
             "Mercury" | "Venus" => Some(VentRoute::Hot),
             "Titan" | "Ganymede" | "Ceres" => Some(VentRoute::MethaneArm),
@@ -92,10 +110,6 @@ fn at_36_the_table_s_carriers_are_its_vents_but_its_hot_airs_and_its_ices() {
             other => panic!("the table names {other}"),
         };
         assert_eq!(route, want, "{name}");
-        assert!(
-            same_air(before.atmosphere(), after.atmosphere()),
-            "{name} moved off the route"
-        );
     }
 }
 
@@ -135,18 +149,18 @@ fn the_ruling_s_vent_figures_hold_on_the_registry_s_records() {
 
 /// Ruling 1 on the table's Earth: its vent, at its own air's weight, is CO₂-led at its mantle's
 /// CO₂/CO; its airborne CO, the thermostat's share of it (research-leans-60 ruling A), shifts back
-/// to CO₂ with its water, the stored carbon's CO its carbonate's, so its carbon is unchanged (to
-/// 10⁻⁹), no graphite, a methane share under 10⁻⁹, no dry CO; its water pays the shift mole for
-/// mole and its hydrogen is lost; and its measured state (the table's inputs at Earth's measured
-/// Bond albedo) stays 288 ± 2 K.
+/// to CO₂ with its water, the stored carbon's CO its carbonate's, no graphite, a methane share
+/// under 10⁻⁹, no dry CO; its water pays the shift mole for mole and its hydrogen is lost; and its
+/// measured state (the table's inputs at Earth's measured Bond albedo) stays 288 ± 2 K, within
+/// 0.01 K of its twin's with no vent and its carbon the twin's (to 10⁻⁹). (The table's Earth's
+/// carbon against its held twin's, to 10⁻⁹ at 35, is retired with the hold: train 36's records.)
 #[test]
 fn earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost() {
-    let held = table();
-    let at_36 = table_at_36();
-    let (before, after) = (found(&held, "Earth"), found(&at_36, "Earth"));
+    let table = table();
+    let after = found(&table, "Earth");
     let air = after.atmosphere();
     let out = vented_of("Earth", air);
-    eprintln!("Earth at 36: {out:?}");
+    eprintln!("Earth: {out:?}");
     let shares = out.shares;
     assert!(
         shares.carbon_dioxide > 0.9 && shares.methane < 1e-9,
@@ -183,7 +197,7 @@ fn earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost
     let miss = debit_miss(&out, shifted + 2.0 * methane);
     assert!(miss < 1e-12, "{miss}");
     let carbon =
-        before.inventory().carbon_dioxide().value() / Gas::CarbonDioxide.molar_mass_g_per_mol();
+        after.inventory().carbon_dioxide().value() / Gas::CarbonDioxide.molar_mass_g_per_mol();
     assert_same_bits(out.airborne_share, TEMPERATE_AIRBORNE_CARBON);
     assert!(
         relative(
@@ -192,34 +206,35 @@ fn earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost
         ) < 1e-9,
         "{shifted} of {carbon}"
     );
-    let ((co2, ch4), (co2_held, _)) = (carbon_moles(air), carbon_moles(before.atmosphere()));
-    assert!(
-        relative(co2 + ch4, co2_held) < 1e-9,
-        "{co2} + {ch4} against {co2_held}"
-    );
-    let measured = with_every_36_hold(|| {
-        atmosphere_under(
-            &table_earth_inputs(after, at_measured_albedo(after, SurfaceState::Temperate)),
-            &PassSurface::stand_in(PassLight::HottestHost),
-        )
-    });
+    let inputs = table_earth_inputs(after, at_measured_albedo(after, SurfaceState::Temperate));
+    let surface = PassSurface::stand_in(PassLight::HottestHost);
+    let measured = atmosphere_under(&inputs, &surface);
     let t = measured.surface_temperature().value();
-    eprintln!("the measured Earth at 36: {t:.3} K");
+    eprintln!("the measured Earth: {t:.3} K");
     assert!((t - EARTH_SURFACE_TEMPERATURE).abs() < 2.0, "{t} K");
     assert!(matches!(measured.vent(), Some(VentRoute::Vented(_))));
+    let twin = atmosphere_under(&unvented(&inputs), &surface);
+    assert_unvented(&twin);
+    let dt = t - twin.surface_temperature().value();
+    assert!(dt.abs() < 0.01, "the measured Earth moves {dt} K");
+    let ((co2, ch4), (co2_twin, _)) = (carbon_moles(&measured), carbon_moles(&twin));
+    assert!(
+        relative(co2 + ch4, co2_twin) < 1e-9,
+        "{co2} + {ch4} against {co2_twin}"
+    );
 }
 
 /// Ruling 2 on the table's Mars: its vent at its model mantle is CO-led, near ¾ of its carbon,
 /// and its water's OH shifts its airborne CO, the thermostat's share of it (research-leans-60
 /// ruling A), back to CO₂, the rest its stored carbon's, published as CO₂ on the stand-in: so it is
-/// CO₂-led with no dry CO and its carbon unchanged; its hydrogen is lost.
+/// CO₂-led with no dry CO; its hydrogen is lost. (Its carbon against its held twin's, unchanged to
+/// 10⁻⁹ at 35, is retired with the hold: train 36's records.)
 #[test]
 fn mars_s_vent_is_co_led_and_its_water_makes_it_carbon_dioxide() {
-    let held = table();
-    let at_36 = table_at_36();
-    let (before, after) = (found(&held, "Mars"), found(&at_36, "Mars"));
+    let table = table();
+    let after = found(&table, "Mars");
     let out = vented_of("Mars", after.atmosphere());
-    eprintln!("Mars at 36: {out:?}");
+    eprintln!("Mars: {out:?}");
     assert!(
         out.shares.carbon_monoxide > 0.7 && out.shares.carbon_monoxide < 0.8,
         "{:?}",
@@ -228,18 +243,12 @@ fn mars_s_vent_is_co_led_and_its_water_makes_it_carbon_dioxide() {
     assert!(out.holds_water);
     assert_eq!(out.dry_monoxide, Kilograms::ZERO);
     assert_eq!(out.hydrogen_kept, Kilograms::ZERO);
-    let ((co2, ch4), (co2_held, _)) = (
-        carbon_moles(after.atmosphere()),
-        carbon_moles(before.atmosphere()),
-    );
+    let (co2, ch4) = carbon_moles(after.atmosphere());
     assert!(ch4 < 1e-6 * co2, "{ch4} against {co2}");
-    assert!(
-        relative(co2 + ch4, co2_held) < 1e-9,
-        "{co2} + {ch4} against {co2_held}"
-    );
 }
 
-/// A hand-built Earth with the vent's route in force, its inventory, ΔIW and vent as given.
+/// A hand-built Earth, its inventory, ΔIW and vent as given: its inputs, its twin with no vent's
+/// air ([`unvented`]) and its own.
 fn vented_earth(
     inventory: impl FnOnce(&VolatileInventory) -> VolatileInventory,
     vent: VentConditions,
@@ -258,16 +267,17 @@ fn vented_earth_at(
     let mut inputs = earth_inputs(equilibrium, insolation);
     inputs.inventory = inventory(&inputs.inventory);
     inputs.vent = vent;
-    let held = atmosphere(&inputs);
-    let at_36 = with_every_36_hold(|| atmosphere(&inputs));
-    (inputs, held, at_36)
+    let twin = atmosphere(&unvented(&inputs));
+    assert_unvented(&twin);
+    let air = atmosphere(&inputs);
+    (inputs, twin, air)
 }
 
 /// Ruling 2's dry arm: an Earth that draws no water keeps its vent's CO, published as P14.T24.f's
-/// carbon dioxide stand-in, so that its air is the held one to the bit, the CO counted.
+/// carbon dioxide stand-in, so that its air is its twin's with no vent to the bit, the CO counted.
 #[test]
 fn a_dry_air_keeps_its_co_as_the_carbon_dioxide_stand_in() {
-    let (_, held, dry) = vented_earth(
+    let (_, twin, dry) = vented_earth(
         |drawn| {
             VolatileInventory::new(
                 Kilograms::ZERO,
@@ -284,13 +294,7 @@ fn a_dry_air_keeps_its_co_as_the_carbon_dioxide_stand_in() {
     assert_eq!(out.shifted, Kilograms::ZERO);
     assert_eq!(out.water_debit, Kilograms::ZERO);
     assert!(out.dry_monoxide > Kilograms::ZERO);
-    assert!(same_air(&held, &dry), "{held:?}\n{dry:?}");
-}
-
-/// The air of `inputs` under every other 36 hold, this one held: its held twin, as the census
-/// compares it.
-fn held_twin(inputs: &AtmosphereInputs) -> Atmosphere {
-    with_every_36_hold(|| with_outgassing_speciation(OutgassingRules::Held, || atmosphere(inputs)))
+    assert!(same_air(&twin, &dry), "{twin:?}\n{dry:?}");
 }
 
 /// The miss of `out`'s water debit against `expected_moles`, relative to its kept water: the
@@ -304,10 +308,11 @@ fn debit_miss(out: &Outgassed, expected_moles: f64) -> f64 {
 /// of the water and a reduced (IW−3), CO-led vent, whose CO outnumbers its water by moles, shifts
 /// only its airborne CO, the thermostat's share of it: it is not dried, its water debit is that
 /// share of the CO by moles (with its methane's two waters), its stored carbon's CO is counted
-/// with no debit, and it publishes Temperate as its held twin does.
+/// with no debit, and it publishes Temperate as its twin with no vent does, its CO₂ within 1.01
+/// of the twin's (research-leans-60 ruling B's bound 1, on the CO₂).
 #[test]
 fn a_thermostat_s_shift_never_dries_its_air() {
-    let (inputs, _, air) = vented_earth_at(
+    let (_, twin, air) = vented_earth_at(
         255.0,
         Insolation::Habitable,
         |drawn| {
@@ -348,22 +353,23 @@ fn a_thermostat_s_shift_never_dries_its_air() {
     let methane = out.methane.value() / Gas::Methane.molar_mass_g_per_mol();
     let miss = debit_miss(&out, airborne + 2.0 * methane);
     assert!(miss < 1e-12, "{out:?}: {miss}");
-    let twin = held_twin(&inputs);
     assert_eq!(twin.published_state(), SurfaceState::Temperate, "{twin:?}");
     assert_eq!(
         (air.state(), air.published_state()),
         (twin.state(), twin.published_state())
     );
+    let (co2, co2_twin) = (carbon_moles(&air).0, carbon_moles(&twin).0);
+    assert!(co2 <= 1.01 * co2_twin, "{co2} against {co2_twin}");
 }
 
 /// Ruling A's other arm: an Earth beyond the maximum-greenhouse limit, formed inside the snow line,
 /// its carbon all airborne (share 1), with a hundredth of its carbon, 10⁻⁴ of its water and
 /// a CO-led vent (IW+0.01, Mars's model mantle), its CO outnumbering its water: the shift takes all
-/// the water and dries it, a dry, CO-rich end state that keeps its held twin's class, its carbon
-/// unchanged (to 10⁻⁹) and none of it stored.
+/// the water and dries it, a dry, CO-rich end state that keeps the class of its twin with no vent,
+/// its carbon unchanged (to 10⁻⁹) and none of it stored.
 #[test]
 fn a_cold_air_s_shift_may_dry_it_and_keeps_its_class() {
-    let (inputs, _, air) = vented_earth_at(
+    let (_, twin, air) = vented_earth_at(
         230.0,
         Insolation::BeyondMaximumGreenhouse,
         |drawn| {
@@ -389,8 +395,7 @@ fn a_cold_air_s_shift_may_dry_it_and_keeps_its_class() {
         "{monoxide} mol of CO against {water} of water"
     );
     assert!(out.dried && out.dry_monoxide > Kilograms::ZERO, "{out:?}");
-    let twin = held_twin(&inputs);
-    eprintln!("  its held twin: {}", air_line("", &twin));
+    eprintln!("  its twin with no vent: {}", air_line("", &twin));
     assert_eq!(
         (air.state(), air.published_state()),
         (twin.state(), twin.published_state())
@@ -399,8 +404,11 @@ fn a_cold_air_s_shift_may_dry_it_and_keeps_its_class() {
         let (co2, ch4) = carbon_moles(air);
         co2 + ch4
     };
-    let (vented, held) = (carbon(&air), carbon(&twin));
-    assert!(relative(vented, held) < 1e-9, "{vented} against {held}");
+    let (vented, without) = (carbon(&air), carbon(&twin));
+    assert!(
+        relative(vented, without) < 1e-9,
+        "{vented} against {without}"
+    );
 }
 
 /// Ruling 5: an Earth beyond the maximum-greenhouse limit, formed inside the snow line, its carbon
@@ -527,10 +535,11 @@ fn a_reduced_cool_thick_vent_makes_methane_from_the_water() {
     assert!(index > 1.0, "{index}");
 }
 
-/// Ruling 3's stand-in: under the hold an air whose carbon moved from CO₂ to the vent's methane,
-/// beside some CO₂, takes the grey optical depth of the air with that carbon as CO₂, to the bit;
-/// below 36 its methane is in no term; and Titan's methane, with no CO₂ beside it, is in none at
-/// 36 either.
+/// Ruling 3's stand-in: an air whose carbon moved from CO₂ to the vent's methane, beside some CO₂,
+/// takes the grey optical depth of the air with that carbon as CO₂, to the bit, above the same air
+/// without its methane; and Titan's methane, with no CO₂ beside it, is in no term, the stand-in
+/// leaving its air as it is. (Below 36 the vent's methane was in no term, its depth within 10⁻³ of
+/// the air without it: retired with the hold, train 36's records.)
 #[test]
 fn the_vent_s_methane_counts_in_carbon_dioxide_s_term_mole_for_mole() {
     let gravity = MetresPerSecondSquared::new(9.81);
@@ -561,27 +570,21 @@ fn the_vent_s_methane_counts_in_carbon_dioxide_s_term_mole_for_mole() {
         (Gas::CarbonDioxide, carbon_dioxide),
     ]);
     let tau = |p: &PartialPressures| optical_depth(p, base, gravity);
-    let at_36 = with_every_36_hold(|| tau(&vented));
-    assert_same_bits(at_36, with_every_36_hold(|| tau(&as_carbon)));
-    // Below 36 the methane absorbs in no term; it only broadens, its weight in p_s.
-    let held = tau(&vented);
-    assert!(
-        held < at_36 && relative(held, tau(&without)) < 1e-3,
-        "{held} against {at_36}"
-    );
+    let depth = tau(&vented);
+    assert_same_bits(depth, tau(&as_carbon));
+    assert!(depth > tau(&without), "{depth} against {}", tau(&without));
     let titan = air(&[(Gas::Nitrogen, 1.4e5), (Gas::Methane, 3.5e3)]);
-    assert_same_bits(with_every_36_hold(|| tau(&titan)), tau(&titan));
-    assert_same_bits(
-        with_every_36_hold(|| with_outgassing_speciation(OutgassingRules::Held, || tau(&vented))),
-        tau(&vented),
-    );
+    let viewed = carbon_view(&titan);
+    for gas in Gas::ALL {
+        assert_same_bits(viewed.of(gas).value(), titan.of(gas).value());
+    }
 }
 
-/// The balance: at 36 each element's outcome still sums to its inventory within 10⁻⁹ of the
-/// largest, the graphite the crust holds and the oxygen the melt takes counted: over the table and
+/// The balance: on the route each element's outcome still sums to its inventory within 10⁻⁹ of
+/// the largest, the graphite the crust holds and the oxygen the melt takes counted: over the table and
 /// the hand-built dry, reduced and methane-making Earths.
 #[test]
-fn at_36_each_element_s_outcome_sums_to_its_inventory() {
+fn each_element_s_outcome_sums_to_its_inventory() {
     let check = |name: &str, air: &Atmosphere, inventory: &VolatileInventory, envelope: f64| {
         let expected = element_inventory_of(inventory, envelope);
         let largest = expected.iter().fold(0.0_f64, |a, &b| a.max(b));
@@ -594,7 +597,7 @@ fn at_36_each_element_s_outcome_sums_to_its_inventory() {
             );
         }
     };
-    for (name, body) in &table_at_36() {
+    for (name, body) in &table() {
         let formed = body.fractions().envelope() * Kilograms::from(body.mass()).value()
             + Kilograms::from(body.envelope_lost()).value();
         check(name, body.atmosphere(), body.inventory(), formed);
@@ -654,17 +657,18 @@ fn the_vent_s_elements_are_the_drawn_carriers() {
 }
 
 /// The route on the same inputs twice gives the same air and the same record, to the bit: the
-/// table at 36, body by body (sim-determinism's same-twice test, for the held rules' other arm).
+/// table, body by body (sim-determinism's same-twice test).
 #[test]
-fn at_36_the_table_is_the_same_twice() {
-    for ((name, a), (_, b)) in table_at_36().iter().zip(&table_at_36()) {
+fn the_table_is_the_same_twice() {
+    for ((name, a), (_, b)) in table().iter().zip(&table()) {
         assert!(same_air(a.atmosphere(), b.atmosphere()), "{name}");
         assert_eq!(a.atmosphere().vent(), b.atmosphere().vent(), "{name}");
     }
 }
 
 /// An ice bulk in the habitable zone (a remnant's ice bulk, not a runaway) vents on its seafloor,
-/// through an ocean not modelled: it keeps P14.T24.f's carriers, its air the held one to the bit.
+/// through an ocean not modelled: it keeps P14.T24.f's carriers, its air its twin's with no vent to
+/// the bit.
 #[test]
 fn an_ice_bulk_keeps_its_carriers() {
     let inputs = AtmosphereInputs {
@@ -672,16 +676,17 @@ fn an_ice_bulk_keeps_its_carriers() {
         present_insolation: Insolation::Habitable,
         ..remnant_ice_bulk(250.0)
     };
-    let at_36 = with_every_36_hold(|| atmosphere(&inputs));
-    assert_eq!(at_36.vent(), Some(VentRoute::IceShell));
-    assert!(same_air(&atmosphere(&inputs), &at_36));
+    let air = atmosphere(&inputs);
+    assert_eq!(air.vent(), Some(VentRoute::IceShell));
+    assert!(same_air(&atmosphere(&unvented(&inputs)), &air));
 }
 
 /// An oxidised mantle (IW+8) under so thin an air that its melt's f(O₂) reaches the vent's pressure
-/// is refused by the vent's gas, and keeps P14.T24.f's carriers, to the bit.
+/// is refused by the vent's gas, and keeps P14.T24.f's carriers, to the bit: its twin's with no
+/// vent, refused at once on its ΔIW.
 #[test]
 fn a_vent_its_gas_refuses_keeps_its_carriers() {
-    let (_, held, air) = vented_earth(
+    let (_, twin, air) = vented_earth(
         |drawn| {
             VolatileInventory::new(
                 drawn.water(),
@@ -702,7 +707,7 @@ fn a_vent_its_gas_refuses_keeps_its_carriers() {
         "{:?}",
         air.vent()
     );
-    assert!(same_air(&held, &air));
+    assert!(same_air(&twin, &air));
 }
 
 /// Step 5 where Jeans's test retains hydrogen and the age is short against the diffusion limit: a
@@ -719,7 +724,7 @@ fn a_young_cold_super_earth_keeps_its_shift_s_hydrogen() {
     inputs.irradiation_temperature = Kelvin::new(100.0);
     inputs.age = Years::new(1e4);
     inputs.vent = VentConditions::basaltic(Dex::new(0.01));
-    let air = with_every_36_hold(|| atmosphere(&inputs));
+    let air = atmosphere(&inputs);
     let out = vented_of("a young cold super-Earth", &air);
     eprintln!("a young cold super-Earth: {out:?}");
     assert_same_bits(out.airborne_share, 1.0);
