@@ -2294,8 +2294,9 @@ describe("a texel's classes' edges (lane fix-jagged-biome-edges)", () => {
     expect(collapseWhitespace(wgslFunction(terrainLitWgsl, "class_sets"))).toContain(
       "let footprint = edge_footprint(length(in.fromCameraBf) * draw.cameraBodyFixedM.w, pixel_rad, edge_mu);",
     );
+    // The disc's, but in a form with its edges' shaping compiled out (perf-bodies-pass-3).
     expect(collapseWhitespace(wgslFunction(bodyDiscWgsl, "shade"))).toContain(
-      "let footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum);",
+      "var footprint = 0.0; if (!UNKEYED_FORM) { let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]); footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum); }",
     );
   });
 
