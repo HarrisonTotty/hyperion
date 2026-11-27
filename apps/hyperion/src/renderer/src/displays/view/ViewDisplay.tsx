@@ -1655,7 +1655,8 @@ function ViewStage({
         held: heldRef.current,
         reducedMotion: inputs.reducedMotion,
         turn: turnRef.current,
-        // The ground drawn under an ORBIT camera, its floor (plan R15, T4).
+        // The ground drawn under an ORBIT camera, its floor (plan R15, T4), and under a FREE one, its
+        // clearance (fix-black-edges-reverse).
         orbitGround: orbitGroundOf(runRef.current, inputs.terrain),
       });
       // A perf run's free scripted camera, at its script's pose for this frame, over the server's

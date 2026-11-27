@@ -806,7 +806,8 @@ export function useInstruments(input: InstrumentsInput): Instruments {
           held: held.current.get(slot) ?? new Set(),
           reducedMotion: reducedMotionRef.current,
           turn: turns.current.get(slot) ?? NO_TURN,
-          // The ground drawn under an ORBIT camera, its floor (plan R15, T4).
+          // The ground drawn under an ORBIT camera, its floor (plan R15, T4), and under a FREE one, its
+          // clearance (fix-black-edges-reverse).
           orbitGround: orbitGroundOf(run, each.terrain),
         });
         turns.current.delete(slot);

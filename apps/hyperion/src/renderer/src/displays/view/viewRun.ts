@@ -20,7 +20,9 @@ import { norm, sub } from "../../geometry/vec3";
 import { flightInput, type ViewKeyAction } from "../../view/camera/keys";
 import {
   changeFreeRate,
+  FREE_CLEARANCE_M,
   type FreeCameraInput,
+  type FreeFloor,
   FREE_ROTATION_RATE_DEG_PER_S,
   freeRateMPerS,
   MAX_FREE_STEP_S,
@@ -190,11 +192,17 @@ export interface ViewRun {
 export const SCRIPTED_CAMERA = "SCRIPTED";
 
 /**
- * The drawn ground an `ORBIT` camera's floor stands over (plan R15, T4), handed to the run each
- * frame (`orbitGround.ts`), so that the camera code reads no pass.
+ * The drawn ground an `ORBIT` camera's floor stands over (plan R15, T4), and a free camera's
+ * clearance (`FreeFloor`; fix-black-edges-reverse), handed to the run each frame
+ * (`orbitGround.ts`), so that the camera code reads no pass.
  */
 export interface OrbitGround {
   readonly body: BodyIdHex;
+  /**
+   * The highest the drawn surface stands above the datum anywhere, m, at least 0: the resident
+   * ground's highest bake (`ResidentHeightsView.ceilingM`), or a sea's surface above it.
+   */
+  readonly ceilingAboveDatumM: number;
   /**
    * The drawn surface's height above `body`'s datum under a body-fixed point, m: the terrain pass's
    * resident ground there (`heldGroundUnder` of `TerrainPass.heights`), 0 where none is resident,
@@ -285,7 +293,10 @@ export interface FrameInput {
    * `dragTurn`), none where absent.
    */
   readonly turn?: ViewTurn;
-  /** The drawn ground under an `ORBIT` camera's body (plan R15, T4), none for the datum. */
+  /**
+   * The drawn ground under an `ORBIT` camera's body (plan R15, T4), and under a `FREE` camera's,
+   * which it is held {@link FREE_CLEARANCE_M} above (fix-black-edges-reverse); none for the datum.
+   */
   readonly orbitGround?: OrbitGround | undefined;
 }
 
@@ -472,7 +483,8 @@ const ARROW_TURN_RAD_PER_S = (FREE_ROTATION_RATE_DEG_PER_S * Math.PI) / 180;
  * A drag's turn turns a free camera about its own axes, and a `SEAT` or `CHASE` camera's look
  * offset, which the arrows also turn there at the free camera's full rate, without its ramp, so
  * that the drag has a keyboard path in every preset (plan R07, T19.f). Both are the operator's own
- * motion, which reduced motion leaves as it is.
+ * motion, which reduced motion leaves as it is. A free camera in a body's frame is held
+ * {@link FREE_CLEARANCE_M} above its drawn surface along its path ({@link freeFloorOf}).
  */
 function flyCamera(
   camera: CameraState,
@@ -495,8 +507,42 @@ function flyCamera(
   }
   const looked = turnLook(camera, addTurns(dragged, arrows), cameraScene);
   const following = turnFreeCamera(followPreset(looked, cameraScene), dragged);
-  const flown = stepFreeCamera(following, keys, dtS, input.reducedMotion, cameraScene).state;
+  const floor = freeFloorOf(following, scene, input.orbitGround);
+  const flown = stepFreeCamera(following, keys, dtS, input.reducedMotion, cameraScene, floor).state;
   return advanceEasedMove(flown, dtS);
+}
+
+/**
+ * The surface a free camera is held {@link FREE_CLEARANCE_M} above (fix-black-edges-reverse): the
+ * drawn surface of the body whose frame it is in, `ground`'s where it is that body's (its terrain's
+ * resident ground, or a sea's surface over it), else its datum, the body's radius along the line
+ * from its centre, which the view draws where no ground is resident; none outside `FREE`, in any
+ * frame but a body's, or about a body drawn without a radius (`CameraScene.orbitBodies`).
+ */
+export function freeFloorOf(
+  camera: CameraState,
+  scene: ViewScene,
+  ground: OrbitGround | undefined,
+): FreeFloor | undefined {
+  const frame = camera.pose.frame;
+  if (camera.preset !== "free" || frame.kind !== "body") {
+    return undefined;
+  }
+  const datum = cameraSceneOf(scene).orbitBodies.find((body) => body.id === frame.body);
+  if (datum === undefined) {
+    return undefined;
+  }
+  const rotation = sceneOrigins(scene).bodyFixedRotation(frame.body);
+  const drawn = ground !== undefined && ground.body === frame.body && rotation !== null;
+  const ceilingAboveDatumM = drawn ? Math.max(ground.ceilingAboveDatumM, 0) : 0;
+  return {
+    body: frame.body,
+    ceilingRadiusM: datum.equatorialRadiusM + ceilingAboveDatumM + FREE_CLEARANCE_M,
+    floorRadiusM: (positionM) =>
+      orbitRadiusM(datum, positionM) +
+      (drawn ? ground.groundAboveDatumM(rotateToBodyFixed(rotation, positionM)) : 0) +
+      FREE_CLEARANCE_M,
+  };
 }
 
 /**

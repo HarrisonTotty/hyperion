@@ -17,13 +17,14 @@ import type { OrbitGround, ViewRun } from "./viewRun";
 export function orbitGroundOver(
   body: BodyIdHex,
   figure: Pick<BodyFigure, "equatorialRadiusM" | "polarRadiusM">,
-  heights: Pick<ResidentHeightsView, "groundHeightAtM"> | null,
+  heights: Pick<ResidentHeightsView, "groundHeightAtM" | "ceilingM"> | null,
   seaLevelM: number | null,
 ): OrbitGround {
   const held = heldGroundUnder(figure, heights);
   const datum = datumGroundUnder(figure);
   return {
     body,
+    ceilingAboveDatumM: Math.max(heights?.ceilingM ?? 0, seaLevelM ?? 0, 0),
     groundAboveDatumM: (p) => {
       const groundM = datum(p).heightM - held(p).heightM;
       return seaLevelM === null ? groundM : Math.max(groundM, seaLevelM);
@@ -32,9 +33,10 @@ export function orbitGroundOver(
 }
 
 /**
- * The drawn ground an `ORBIT` camera's floor stands over this frame (plan R15, T4), for the run's
- * `FrameInput`: the ground the terrain session's pass of its body holds resident
- * and the sea's surface over it ({@link orbitGroundOver}); none, the datum, outside `ORBIT`, with no
+ * The drawn ground an `ORBIT` camera's floor stands over this frame (plan R15, T4), and a `FREE`
+ * camera's clearance (`viewRun.ts`' `freeFloorOf`; fix-black-edges-reverse), for the run's
+ * `FrameInput`: the ground the terrain session's pass of its body holds resident and the sea's
+ * surface over it ({@link orbitGroundOver}); none, the datum, outside `ORBIT` and `FREE`, with no
  * session, or before the body's pass is handed over.
  */
 export function orbitGroundOf(
@@ -42,7 +44,8 @@ export function orbitGroundOf(
   terrain: Pick<TerrainSession, "pass" | "survey"> | null,
 ): OrbitGround | undefined {
   const frame = run.camera.pose.frame;
-  if (run.camera.preset !== "orbit" || frame.kind !== "body" || terrain === null) {
+  const { preset } = run.camera;
+  if ((preset !== "orbit" && preset !== "free") || frame.kind !== "body" || terrain === null) {
     return undefined;
   }
   const pass = terrain.pass(frame.body);

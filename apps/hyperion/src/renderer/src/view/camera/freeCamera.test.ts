@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { norm, sub, vec3 } from "../../geometry/vec3";
+import { norm, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import {
   aCameraPose,
   aCameraScene,
+  FIXTURE_MOON,
   FIXTURE_PLANET,
   FIXTURE_PLANET_CENTRE_M,
   FIXTURE_SHIP,
@@ -14,13 +15,19 @@ import type { ViewPosition } from "../coords/position";
 import { relativeToCamera } from "../coords/relative";
 import {
   changeFreeRate,
+  FREE_CAMERA_TICK_S,
+  FREE_CLEARANCE_M,
   type FreeCameraInput,
+  type FreeFloor,
   freeRateMPerS,
+  MAX_FREE_STEP_S,
   maxFreeRateStep,
   NO_FREE_INPUT,
   scriptedFreeCamera,
   stepFreeCamera,
 } from "./freeCamera";
+import type { Quaternion } from "./pose";
+import { lookAlong } from "./quaternion";
 import { rebase } from "./rebase";
 import { type CameraState, cutTo, newCameraState } from "./state";
 
@@ -244,5 +251,121 @@ describe("a scripted free camera", () => {
       offset: { azimuthRad: 0, elevationRad: 0 },
       move: null,
     });
+  });
+});
+
+/** The camera's distance from the planet's centre, m, in the planet's frame. */
+function fromCentreM(state: CameraState): number {
+  expect(state.pose.frame).toEqual({ kind: "body", body: FIXTURE_PLANET });
+  return norm(state.pose.positionM);
+}
+
+describe("a free camera held above the ground (fix-black-edges-reverse)", () => {
+  /** The fixture planet's radius here, m: a sphere, as the floor reads it. */
+  const RADIUS_M = 6.371e6;
+  /** A floor over a sphere of {@link RADIUS_M} with ground `groundM` above it along `x`'s side. */
+  function floorOver(groundM: (positionM: Vec3) => number, ceilingM = 0): FreeFloor {
+    return {
+      body: FIXTURE_PLANET,
+      ceilingRadiusM: RADIUS_M + ceilingM + FREE_CLEARANCE_M,
+      floorRadiusM: (positionM) => RADIUS_M + groundM(positionM) + FREE_CLEARANCE_M,
+    };
+  }
+  const LEVEL = floorOver(() => 0);
+  /** Facing −x, at `heightM` above the sphere on its −x side, so that forward is straight down… */
+  const DOWN: Quaternion = { w: Math.SQRT1_2, x: 0, y: -Math.SQRT1_2, z: 0 };
+  /** …and facing +x there, straight up. */
+  const UP: Quaternion = { w: Math.SQRT1_2, x: 0, y: Math.SQRT1_2, z: 0 };
+  const FORWARD: FreeCameraInput = { translate: vec3(0, 0, -1), rotate: vec3(0, 0, 0) };
+
+  /** A free camera in the planet's frame at `positionM`, facing `orientation`, at `rateStep`. */
+  function freeOver(
+    positionM: Vec3,
+    orientation: Quaternion,
+    rateStep: number,
+  ): {
+    state: CameraState;
+    scene: ReturnType<typeof aCameraScene>;
+  } {
+    const { state, scene } = freeAt();
+    const pose = { frame: { kind: "body", body: FIXTURE_PLANET } as const, positionM, orientation };
+    return {
+      state: changeFreeRate({ ...state, pose }, rateStep - state.free.rateStep, scene),
+      scene,
+    };
+  }
+
+  it("stops a dive 1.7 m above the ground and is drawn under it at no frame", () => {
+    let { state, scene } = freeOver(vec3(-(RADIUS_M + 500), 0, 0), DOWN, 6);
+    const heights: number[] = [];
+    for (let frame = 0; frame < 120; frame += 1) {
+      state = stepFreeCamera(state, FORWARD, 1 / 60, false, scene, LEVEL).state;
+      heights.push(fromCentreM(state) - RADIUS_M);
+    }
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(FREE_CLEARANCE_M - 1e-6);
+    expect(heights.at(-1)).toBeCloseTo(FREE_CLEARANCE_M, 6);
+  });
+
+  it("slides along the ground at the clearance, its rate into the ground taken away", () => {
+    // Pitched 45° down from the horizon, along +y.
+    const slant = lookAlong(vec3(1, 1, 0), vec3(-1, 1, 0));
+    let { state, scene } = freeOver(vec3(-(RADIUS_M + 3), 0, 0), slant, 4);
+    for (let frame = 0; frame < 60; frame += 1) {
+      state = stepFreeCamera(state, FORWARD, 1 / 60, true, scene, LEVEL).state;
+    }
+    expect(fromCentreM(state) - RADIUS_M).toBeCloseTo(FREE_CLEARANCE_M, 6);
+    // 100 m/s for a second, slid along the surface at its horizontal share, √½ of it.
+    expect(state.pose.positionM.y).toBeGreaterThan(60);
+  });
+
+  it("keeps a camera looking up from the ground free to climb away", () => {
+    let { state, scene } = freeOver(vec3(-(RADIUS_M + FREE_CLEARANCE_M), 0, 0), UP, 2);
+    const back: FreeCameraInput = { translate: vec3(0, 0, 1), rotate: vec3(0, 0, 0) };
+    for (let frame = 0; frame < 4; frame += 1) {
+      state = stepFreeCamera(state, back, MAX_FREE_STEP_S, true, scene, LEVEL).state;
+    }
+    expect(fromCentreM(state) - RADIUS_M).toBeCloseTo(FREE_CLEARANCE_M, 6);
+    // 10 m/s for a second, straight up.
+    for (let frame = 0; frame < 4; frame += 1) {
+      state = stepFreeCamera(state, FORWARD, MAX_FREE_STEP_S, true, scene, LEVEL).state;
+    }
+    expect(fromCentreM(state) - RADIUS_M).toBeCloseTo(FREE_CLEARANCE_M + 10, 4);
+  });
+
+  it("stands on the near side of a body a tick at the top rate would pass through", () => {
+    const { state, scene } = freeOver(vec3(-3 * RADIUS_M, 0, 0), DOWN, 0);
+    const fastest = changeFreeRate(state, 100, scene);
+    // A tick's flight is far longer than the body is wide.
+    expect(freeRateMPerS(fastest.free.rateStep) * FREE_CAMERA_TICK_S).toBeGreaterThan(4 * RADIUS_M);
+    const flown = stepFreeCamera(fastest, FORWARD, 1 / 60, true, scene, LEVEL).state;
+    expect(flown.pose.positionM.x).toBeLessThan(0);
+    expect(fromCentreM(flown) - RADIUS_M).toBeCloseTo(FREE_CLEARANCE_M, 3);
+  });
+
+  it("stands the clearance over ground drawn above the datum, and over a sea's surface", () => {
+    const plateau = floorOver(() => 2_000, 2_000);
+    let { state, scene } = freeOver(vec3(-(RADIUS_M + 5_000), 0, 0), DOWN, 8);
+    for (let frame = 0; frame < 60; frame += 1) {
+      state = stepFreeCamera(state, FORWARD, 1 / 60, true, scene, plateau).state;
+    }
+    expect(fromCentreM(state) - RADIUS_M).toBeCloseTo(2_000 + FREE_CLEARANCE_M, 6);
+  });
+
+  it("lifts a camera at rest that ground drawn since stands over", () => {
+    const { state, scene } = freeOver(vec3(-(RADIUS_M + 10), 0, 0), DOWN, 0);
+    const risen = floorOver(() => 50, 50);
+    const lifted = stepFreeCamera(state, NO_FREE_INPUT, 1 / 60, false, scene, risen).state;
+    expect(fromCentreM(lifted) - RADIUS_M).toBeCloseTo(50 + FREE_CLEARANCE_M, 6);
+    expect(stepFreeCamera(lifted, NO_FREE_INPUT, 1 / 60, false, scene, risen).state.pose).toBe(
+      lifted.pose,
+    );
+  });
+
+  it("holds nothing in another body's frame, nor where no floor is given", () => {
+    const { state, scene } = freeOver(vec3(-(RADIUS_M + 10), 0, 0), DOWN, 4);
+    const elsewhere: FreeFloor = { ...LEVEL, body: FIXTURE_MOON };
+    const free = stepFreeCamera(state, FORWARD, 1, true, scene).state;
+    expect(stepFreeCamera(state, FORWARD, 1, true, scene, elsewhere).state.pose).toEqual(free.pose);
+    expect(fromCentreM(free)).toBeLessThan(RADIUS_M);
   });
 });
