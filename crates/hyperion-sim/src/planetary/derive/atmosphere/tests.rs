@@ -786,7 +786,8 @@ fn titan_carries_methane_at_its_measured_share() {
 fn earth_venus_and_mars_keep_their_carbon_as_carbon_dioxide() {
     // P14.T24.f: the inner planets formed inside the snow line keep their carbon as CO₂: Venus's
     // water was lost, but its sinks have taken all its oxygen. Methane's retention follows
-    // nitrogen's (science-p14-t24f §4).
+    // nitrogen's (science-p14-t24f §4). From 36 a vented air holds its vent's trace of CH₄ beside
+    // the CO₂ (P14.T55.a.c), under 10⁻⁶ of it here; no other air holds any.
     let speciated = table();
     for name in ["Mercury", "Venus", "Earth", "Mars", "Moon"] {
         let air = found(&speciated, name).atmosphere();
@@ -795,11 +796,18 @@ fn earth_venus_and_mars_keep_their_carbon_as_carbon_dioxide() {
             Some(CarbonCarrier::CarbonDioxide),
             "{name}"
         );
-        assert_eq!(
+        let (methane, carbon_dioxide) = (
             air.partial_pressures().of(Gas::Methane),
-            Pascals::ZERO,
-            "{name}"
+            air.partial_pressures().of(Gas::CarbonDioxide),
         );
+        if matches!(air.vent(), Some(VentRoute::Vented(_))) {
+            assert!(
+                methane.value() <= 1e-6 * carbon_dioxide.value(),
+                "{name}: {methane:?} beside {carbon_dioxide:?}"
+            );
+        } else {
+            assert_eq!(methane, Pascals::ZERO, "{name}");
+        }
         assert_eq!(
             air.retention().retains(Gas::Methane),
             air.retention().retains(Gas::Nitrogen),
@@ -1514,7 +1522,16 @@ fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() 
                         "{m} M⊕ at {a} au"
                     );
                 } else {
-                    assert_eq!(methane, Pascals::ZERO, "{m} M⊕ at {a} au");
+                    // From 36 a vented air holds its vent's CH₄ beside its CO₂ (P14.T55.a.c): the
+                    // carrier is still carbon dioxide, and no other air holds methane.
+                    if matches!(air.vent(), Some(VentRoute::Vented(_))) {
+                        assert!(
+                            methane < air.partial_pressures().of(Gas::CarbonDioxide),
+                            "{m} M⊕ at {a} au: {methane:?}"
+                        );
+                    } else {
+                        assert_eq!(methane, Pascals::ZERO, "{m} M⊕ at {a} au");
+                    }
                     assert_eq!(
                         air.carbon_carrier(),
                         Some(CarbonCarrier::CarbonDioxide),

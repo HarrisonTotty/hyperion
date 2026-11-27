@@ -82,7 +82,10 @@
 //!    otherwise what the diffusion limit through nitrogen leaves over the age, on
 //!    `methane_outcome`'s pattern ([`diffusion_limited_flux_per_m2_s`], Hunten 1973, J. Atmos. Sci.
 //!    30, 1481, recalled; b [`HYDROGEN_NITROGEN_DIFFUSION`] at the irradiation temperature, the
-//!    homopause's stand-in). Its background is nitrogen whatever the air (in carbon dioxide the
+//!    homopause's stand-in, at no colder than the cosmic background's, P14.T24.i's night floor, so
+//!    that a body no host lights keeps none: b ÷ kT, ∝ T^−0.25, grows as T falls, where at 0 K
+//!    the limit has no value and the H₂ would stand on a surface of a few kelvin, far above its own
+//!    sublimation pressure, a lean of 2026-11-27). Its background is nitrogen whatever the air (in carbon dioxide the
 //!    flux is some 1.4 times more), its mixing ratio the shift's at the start and its loss linear
 //!    at it, not decaying: none changes its outcome while the e-folding time, tens of kyr on an
 //!    Earth, lies far under the age. Escape's own steps (the shoreline, the thin envelope's) then
@@ -122,6 +125,7 @@ use crate::planetary::chem::escape::{
 use crate::planetary::chem::outgassing::{
     SpeciateVentGasError, VentElements, VentGas, VentInputs, VentSpecies,
 };
+use crate::planetary::hooks::surface::COSMIC_BACKGROUND_TEMPERATURE;
 use crate::substance::Element;
 use crate::units::consts::SECONDS_PER_JULIAN_YEAR;
 use crate::units::{Kilograms, Pascals};
@@ -290,7 +294,8 @@ fn least(a: f64, b: f64) -> f64 {
 /// What escape's diffusion limit leaves of the hydrogen `made` a body of `inputs` holds at the
 /// mixing ratio `mixing_ratio`, 0 to 1, where Jeans's test retains it (`retention`), over its age
 /// ([the module](self)'s step 5): none where it is not retained, and otherwise the store less the
-/// limiting flux through nitrogen at the irradiation temperature over the whole surface and age, as
+/// limiting flux through nitrogen at the irradiation temperature, at the least the cosmic
+/// background's ([`COSMIC_BACKGROUND_TEMPERATURE`]), over the whole surface and age, as
 /// `methane_outcome` takes methane's escape.
 #[must_use]
 fn hydrogen_kept(
@@ -303,7 +308,13 @@ fn hydrogen_kept(
     if !(made > 0.0 && retention.retains(Gas::Hydrogen)) {
         return Kilograms::ZERO;
     }
-    let (r, t) = (inputs.radius.value(), inputs.irradiation_temperature);
+    let r = inputs.radius.value();
+    // No colder than the cosmic background, which a temperature that is not a number takes too.
+    let t = if inputs.irradiation_temperature > COSMIC_BACKGROUND_TEMPERATURE {
+        inputs.irradiation_temperature
+    } else {
+        COSMIC_BACKGROUND_TEMPERATURE
+    };
     let hydrogen = Gas::Hydrogen.molecular_mass();
     let flux = diffusion_limited_flux_per_m2_s(
         mixing_ratio,
