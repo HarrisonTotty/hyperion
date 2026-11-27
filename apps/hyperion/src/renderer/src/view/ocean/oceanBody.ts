@@ -152,7 +152,7 @@ export interface OceanFrameOptics {
   readonly gravityMps2: number;
   /** A pixel's angle at the view's centre, rad. */
   readonly pixelAngleRad: number;
-  /** The setting's `whitecaps`. */
+  /** Whether the whitecaps are drawn this frame (`oceanFloor.ts`' `oceanWorkOf`). */
   readonly whitecaps: boolean;
   /** The unit direction to the brightest source, body-fixed. */
   readonly sunDirection: Vec3;

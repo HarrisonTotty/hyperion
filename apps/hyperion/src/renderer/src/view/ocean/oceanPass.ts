@@ -26,7 +26,8 @@
  *   `glareLineAir` over the sea-level spheroid (a lean, 2026-11-18: the medium's heights are then
  *   taken from the sea, not the datum, a sea level's shift of the air), formed in the body-fixed
  *   axes and kept while the camera, the source, the cap, the air and the map stand within
- *   {@link GLARE_HOLD} of where it was formed, its direction taken afresh each frame. Beneath its
+ *   {@link GLARE_HOLD} of where it was formed and its whitecaps are drawn as they were (the
+ *   frame-rate floor's step, R11.T8.c), its direction taken afresh each frame. Beneath its
  *   body's clouds the light down is dimmed too by their direct factor at the specular point, the
  *   layer's CPU tap (`cloudShadow.ts`' `cloudLightAt`, plan R11, R11.T7.c), held to the light's
  *   5% as it drifts: the volume's shadow map, the GPU's alone, is not read back (a lean,
@@ -317,7 +318,7 @@ export interface OceanDrawView {
   readonly thresholdPreExposed: number;
   /** A pixel's angle at the view's centre, rad. */
   readonly pixelAngleRad: number;
-  /** The setting's `whitecaps`. */
+  /** Whether the seas draw their whitecaps this frame (`oceanFloor.ts`' `oceanWorkOf`). */
   readonly whitecaps: boolean;
   /** Its eclipses, where the plan holds its disc record; `null`, none. */
   readonly eclipse: OceanEclipse | null;
@@ -510,6 +511,8 @@ interface HeldGlare {
   readonly medium: AtmosphereMedium | null;
   readonly curves: ReadonlyArray<AbsorberCurve> | null;
   readonly eclipse: OceanEclipse | null;
+  /** Whether its whitecaps' share was taken out of its glint (`OceanDrawView.whitecaps`). */
+  readonly whitecaps: boolean;
   /** The specular point its clouds' factor was read at, body-fixed, m; `null` for none. */
   readonly specularM: Vec3 | null;
   /** Its clouds' direct factor there, 1 without clouds (the module's remarks). */
@@ -631,6 +634,7 @@ export class OceanGlare {
       held.texels !== texels ||
       held.medium !== (air?.medium ?? null) ||
       held.curves !== (air?.curves ?? null) ||
+      held.whitecaps !== view.whitecaps ||
       !sameEclipse(held.eclipse, view.eclipse) ||
       norm(sub(held.cameraM, cameraM)) > GLARE_HOLD.position * norm(cameraM) ||
       norm(sub(held.sun, sun.directionBodyFixed)) > GLARE_HOLD.directionRad ||
@@ -647,6 +651,7 @@ export class OceanGlare {
         medium: air?.medium ?? null,
         curves: air?.curves ?? null,
         eclipse: view.eclipse,
+        whitecaps: view.whitecaps,
         ...this.#form(view, air, clouds),
       };
       this.#held.set(body, held);

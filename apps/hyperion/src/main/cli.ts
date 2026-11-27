@@ -146,6 +146,9 @@
  * to its middle step first, the lever; or held at high's own, the middle step's or low's sizes
  * whatever its frames, a probe of the air's cost; it is refused without `--timing` too, and at
  * the low setting, which has no floor, unless it names `low`.
+ * `--ocean refraction=on|off,whitecaps=on|off` (plan R11, R11.T8.c; the owner's Mac pair `ocean`)
+ * draws that profile's seas with the near sea's refraction and the whitecaps named, either or both,
+ * in place of the frame-rate floor's step and the setting's; it is refused without `--timing`.
  * With `--lit-probe transmittance-one|planetshine-centre|no-annuli|per-fragment` too (plan R08,
  * R08.T9.b's measurement) that profile makes the lit materials and kernels under the probe, every
  * source's transmittance through the air 1, a planetshine source's at its centre node alone, the
@@ -196,6 +199,7 @@ import type {
   MarchProbeName,
   HandoverLookName,
   LitProbeName,
+  OceanLevers,
   PerfLaunch,
   QualitySettingName,
   ServedWorldNames,
@@ -219,6 +223,8 @@ import {
   MAX_INSTANCE_PROBE,
   MAX_RANDOMIZE_DRAWS,
   NAMED_HANDOVER_LOOK_NAMES,
+  oceanLeversText,
+  parseOceanLevers,
   type ViewsCheckLaunch,
 } from "../preload/viewsCheckLaunch";
 
@@ -464,6 +470,33 @@ export function parseGeometry(value: string): string {
   }
 }
 
+/**
+ * Reads an `--ocean` value, `refraction=on|off` and `whitecaps=on|off`, either or both (plan R11,
+ * R11.T8.c), in its canonical form.
+ *
+ * @throws InvalidArgumentError for a value `parseOceanLevers` refuses, with its reason.
+ */
+export function parseOcean(value: string): string {
+  const read = parseOceanLevers(value);
+  if (read.kind === "refused") {
+    throw new InvalidArgumentError(read.reason);
+  }
+  return oceanLeversText(read.levers);
+}
+
+/**
+ * The levers of an `--ocean` value {@link parseOcean} has taken already.
+ *
+ * @throws Error if it is refused now, a broken invariant: commander parsed it first.
+ */
+function oceanLeversOf(text: string): OceanLevers {
+  const read = parseOceanLevers(text);
+  if (read.kind === "refused") {
+    throw new Error(`--ocean ${text} was taken, yet is refused now: ${read.reason}`);
+  }
+  return read.levers;
+}
+
 /** Reads a directory argument: any non-empty path. */
 function parseDirectory(value: string): string {
   if (value.length === 0) {
@@ -687,6 +720,12 @@ export function buildCommand(version: string): Command {
         "--floor-air <STEPS>",
         "the frame profile's frame-rate floor's air (lane perf-air-mac): straight to low's sizes, to the middle step first, or held at high's own, the middle step's or low's sizes",
       ).choices(FLOOR_AIR_NAMES),
+    )
+    .addOption(
+      new Option(
+        "--ocean <LEVERS>",
+        "the frame profile's sea over the frame-rate floor's step and its setting's (R11.T8.c): refraction=on|off,whitecaps=on|off",
+      ).argParser(parseOcean),
     )
     .addOption(
       new Option(
@@ -926,6 +965,7 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
     ["deckedAirSurface", "--decked-air-surface"],
     ["cloudVolume", "--cloud-volume"],
     ["floorAir", "--floor-air"],
+    ["ocean", "--ocean"],
   ] as const) {
     if (options[option] !== undefined && options["timing"] !== true) {
       command.error(`error: ${flag} is an option of --timing, which was not given`);
@@ -1255,9 +1295,10 @@ function marchProbeOf(
 
 /**
  * The atmosphere's levers `--march-cover`, `--limb-rays`, `--march-sources`, `--surface-lobes`,
- * `--decked-air-surface`, `--cloud-volume` and `--floor-air` name where any is given, else nothing
- * (plan R08, R08.T8.d, R08.T8.e's table and fix-r08-decked-air-route; plan R11, R11.T7.c; lane
- * perf-air-mac); commander has checked their choices.
+ * `--decked-air-surface`, `--cloud-volume`, `--floor-air` and `--ocean` name where any is given,
+ * else nothing (plan R08, R08.T8.d, R08.T8.e's table and fix-r08-decked-air-route; plan R11,
+ * R11.T7.c and R11.T8.c; lane perf-air-mac); commander has checked their choices, and `--ocean`'s
+ * parser its levers.
  */
 function atmosphereLeversOf(
   options: Readonly<Record<string, unknown>>,
@@ -1269,6 +1310,7 @@ function atmosphereLeversOf(
   const ground = options["deckedAirSurface"];
   const volume = options["cloudVolume"];
   const floorAir = FLOOR_AIR_NAMES.find((each) => each === options["floorAir"]);
+  const ocean = options["ocean"];
   const levers: AtmosphereLeversOverride = {
     ...(cover === "area" || cover === "tiles" ? { marchCover: cover } : {}),
     ...(rays === "per-texel" || rays === "packed" ? { limbRays: rays } : {}),
@@ -1279,6 +1321,7 @@ function atmosphereLeversOf(
       ? { cloudVolume: volume }
       : {}),
     ...(floorAir === undefined ? {} : { floorAir }),
+    ...(typeof ocean === "string" ? oceanLeversOf(ocean) : {}),
   };
   return Object.keys(levers).length === 0 ? {} : { atmosphereLevers: levers };
 }

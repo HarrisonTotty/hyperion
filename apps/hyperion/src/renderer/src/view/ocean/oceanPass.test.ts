@@ -448,6 +448,23 @@ describe("a sea's glare source (R11.T8.b)", () => {
     expect(formed?.luminance).not.toBe(first?.luminance);
   });
 
+  it("is formed again when its sea's whitecaps are shed or drawn again, the floor's step (R11.T8.c)", async () => {
+    const capped = await viewOf(vec3(1, 0, 1), 1e-2);
+    const shed = { ...capped, whitecaps: false };
+    const glare = new OceanGlare();
+    const first = glare.sourceOf(capped, IDENTITY_QUATERNION, null);
+    const stepped = glare.sourceOf(shed, IDENTITY_QUATERNION, null);
+    expect([
+      stepped?.excessLuminance,
+      stepped?.excessLuminance === first?.excessLuminance,
+      glare.sourceOf(capped, IDENTITY_QUATERNION, null)?.excessLuminance,
+    ]).toEqual([
+      new OceanGlare().sourceOf(shed, IDENTITY_QUATERNION, null)?.excessLuminance,
+      false,
+      first?.excessLuminance,
+    ]);
+  });
+
   it("dims its light by its clouds' direct share at the specular point, formed again as they clear (R11.T7.c)", async () => {
     const view = await viewOf(vec3(1, 0, 1), 1e-2);
     const [a, c] = [6_378_137, 6_356_752.314245];

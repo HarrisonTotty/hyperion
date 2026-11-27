@@ -20,6 +20,7 @@ import {
   serverUrlOf,
   userArgs,
 } from "./cli";
+import { leverNamed } from "./macProfile";
 import { DEFAULT_SPIKE_SEED } from "../preload/spikeLaunch";
 
 const VERSION = "1.2.3";
@@ -1023,6 +1024,68 @@ describe("the several-views check's options", () => {
     ]);
   });
 
+  it("takes --ocean, the frame profile's sea over the floor's step, either lever or both (R11.T8.c)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect([
+      parse([...profile, "--ocean", "refraction=off,whitecaps=off"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--ocean", "whitecaps=on"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--ocean", "whitecaps=off,refraction=on", "--cloud-volume", "full"])
+        .viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanWhitecaps: "on" },
+      { cloudVolume: "full", oceanRefraction: "on", oceanWhitecaps: "off" },
+    ]);
+  });
+
+  it.each([
+    ["refraction", '"refraction" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=half", '"refraction=half" is not refraction=on|off or whitecaps=on|off'],
+    ["foam=off", '"foam=off" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=on,refraction=off", "refraction is given twice"],
+  ])("refuses --ocean %j, saying why (R11.T8.c)", (value, reason) => {
+    const error = refusal([
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+      "--ocean",
+      value,
+    ]);
+    expect([error.exitCode, error.message.includes(reason)]).toEqual([1, true]);
+  });
+
+  it("parses each side of the Mac pair ocean as the levers it names (R11.T8.c)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    const pair = leverNamed("ocean");
+    expect([
+      parse([...profile, ...(pair?.a ?? [])]).viewsCheck?.atmosphereLevers,
+      parse([...profile, ...(pair?.b ?? [])]).viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { oceanRefraction: "on", oceanWhitecaps: "on" },
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+    ]);
+  });
+
   it.each([
     ["--march-cover", "tiles"],
     ["--limb-rays", "packed"],
@@ -1031,6 +1094,7 @@ describe("the several-views check's options", () => {
     ["--decked-air-surface", "uniform"],
     ["--cloud-volume", "lowest"],
     ["--floor-air", "middle"],
+    ["--ocean", "refraction=off"],
   ] as const)(
     "refuses %s without the frame profile, or naming no value (R08.T8.d)",
     (flag, value) => {

@@ -9,8 +9,8 @@
  * - **The copies.** Before its draws the pass copies the scene's depth, the opaque passes', into an
  *   `r32uint` target as its bits ({@link OCEAN_DEPTH_COPY_MATERIAL}), so that the near sea reads the
  *   bed's depth while it draws into the scene's own; and, with refraction (the high setting's
- *   `oceanRefraction`), the scene's colour into an `rgba16float` target by `colourFrom`, the bed's
- *   light. Both are under `ocean`, made at the first near frame and let go at a frame with none.
+ *   `oceanRefraction` while the frame-rate floor is calm, `oceanFloor.ts`), the scene's colour into
+ *   an `rgba16float` target by `colourFrom`, the bed's light. Both are under `ocean`, made at the first near frame and let go at a frame with none.
  * - **The grid** is `oceanNear.ts`' mesh at the setting's cell (`OCEAN_GRID_CELL_PX`) over the
  *   frame's size, made again when either changes.
  * - **The shore** (R11.T8.d, `shoreline.ts`): its amplitudes limited by the water's depth, its
@@ -188,7 +188,7 @@ export interface OceanNearView extends OceanDrawView {
   readonly cellRad: number;
   /** Where the waves are laid, and their wind (`nearSeaAnchor`). */
   readonly anchor: OceanWaveAnchor;
-  /** The setting's `oceanRefraction`. */
+  /** Whether the near sea refracts this frame (`oceanFloor.ts`' `oceanWorkOf`). */
   readonly refraction: boolean;
 }
 

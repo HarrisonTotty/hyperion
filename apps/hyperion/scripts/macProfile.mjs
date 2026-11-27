@@ -31,6 +31,13 @@
 //   node --no-warnings scripts/macProfile.mjs --machine <text> --body 41ffecb1ffc00013.0400
 //       --out target/mac-profile-ringed --settings none --no-sweep --levers ring-shadow-on-body
 //
+// The sea's is a wet body's (plan R11, R11.T8.c), the served Earth-like world 42002cae00000004.0300
+// (a lean, not checked in a pod), whose sea alone the ocean pair's sides draw apart, its refraction
+// and whitecaps on and off; a window whose pass list has no `ocean` pass drew no sea:
+//
+//   node --no-warnings scripts/macProfile.mjs --machine <text> --body 42002cae00000004.0300
+//       --out target/mac-profile-wet --settings none --no-sweep --levers ocean
+//
 // --out
 // (default target/mac-profile/; a relative path is the shell's, made absolute once as the batch
 // starts, so the server's data and every launch's files land under the one directory) holds the batch: each kept run under runs/<id>/ (its timing file and
@@ -70,8 +77,9 @@
 // figure-shading, the lit terrain's probes terrain-unshaded, terrain-no-cascades,
 // terrain-no-horizon and terrain-no-maturity, ring-shadow-on-body, terrain-planetshine,
 // selection-scale, biome-edges, biome-edges-cells, shading, shading-occlusion, decoration-sets,
-// pacing-120); with
-// none given it runs every pair but decked-air-surface and ring-shadow-on-body, and --levers all runs
+// ocean, pacing-120); with
+// none given it runs every pair but `MAC_PROFILE_BODY_LEVERS`' (decked-air-surface,
+// ring-shadow-on-body, rocks, mesh-casters, cloud-volume and ocean), and --levers all runs
 // every pair; --settings none and --levers none drop those runs. pacing-120
 // (R07.T19) runs both sides on a 120 Hz offscreen frame clock (`--frame-rate 120`), frames counted
 // (`--frame-pacing display`) against each view at its own rate (`rate`), each window's callbacks,

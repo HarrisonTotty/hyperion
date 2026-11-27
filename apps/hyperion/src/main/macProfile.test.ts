@@ -182,6 +182,20 @@ describe("the Mac batch's matrix", () => {
     ]);
   });
 
+  it("pairs the sea's refraction and whitecaps on, high's (A), against off, the floor's step (B), at DPR 1 (R11.T8.c)", () => {
+    expect(leverNamed("ocean")).toMatchObject({
+      a: ["--ocean", "refraction=on,whitecaps=on"],
+      b: ["--ocean", "refraction=off,whitecaps=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    const wet = macProfileMatrix({ ...MAC_PROFILE_DEFAULTS, levers: ["ocean"], rounds: 1 });
+    expect(wet.filter((run) => run.place.kind === "pair").map((run) => run.id)).toEqual([
+      "ocean-high-dpr1-a1",
+      "ocean-high-dpr1-b1",
+    ]);
+  });
+
   it("pairs the decorative scatter drawn (A) against none (B) at DPR 1 (R11.T6.a)", () => {
     expect(leverNamed("scatter")).toMatchObject({
       a: [],
@@ -192,13 +206,14 @@ describe("the Mac batch's matrix", () => {
     expect(MAC_PROFILE_DEFAULTS.levers).toContain("scatter");
   });
 
-  it("leaves the decked air's ground, the ring's shadow, the rocks, their casters and the cloud volume out of the defaults, whose body has no deck or ring, whose pose stands off its ground and whose view draws no volume, and runs each when named (R08, R11.T9.a, R11.T4, R14.T6.c, R11.T7.c)", () => {
+  it("leaves the decked air's ground, the ring's shadow, the rocks, their casters, the cloud volume and the sea out of the defaults, whose body has no deck or ring, whose pose stands off its ground and whose view draws no volume or sea, and runs each when named (R08, R11.T9.a, R11.T4, R14.T6.c, R11.T7.c, R11.T8.c)", () => {
     expect(MAC_PROFILE_BODY_LEVERS).toEqual([
       "decked-air-surface",
       "ring-shadow-on-body",
       "rocks",
       "mesh-casters",
       "cloud-volume",
+      "ocean",
     ]);
     expect(MAC_PROFILE_DEFAULTS.levers).toEqual(
       MAC_PROFILE_LEVERS.map((lever) => lever.name).filter(

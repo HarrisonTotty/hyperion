@@ -174,7 +174,7 @@ export interface OceanFarOptics extends OceanPointLight {
   readonly polarRadiusM: number;
   /** A pixel's angular size, rad. */
   readonly pixelAngleRad: number;
-  /** Whether the whitecaps are drawn: the high setting's `whitecaps`. */
+  /** Whether the whitecaps are drawn: the high setting's, unless the floor stands stepped. */
   readonly whitecaps: boolean;
   /** The unit direction to the sun, body-fixed. */
   readonly sunDirection: Vec3;

@@ -1710,7 +1710,8 @@ export type FloorAirName = "low" | "middle" | "held-own" | "held-middle" | "held
  * `uniform`, the bake's average ground), each as `hillaire.ts`'s `AtmosphereSettings` names them,
  * the step's sources the thick read's shared read's too (perf-thick-march); any may be absent, the
  * setting's then. The pictures are a player's, the cover's and the limb's to
- * the bit on a fallback adapter.
+ * the bit on a fallback adapter. Plan R11's frame-profile levers ride it too, over the frame-rate
+ * floor's step: the cloud volume's (`--cloud-volume`) and the sea's ({@link OceanLevers}, `--ocean`).
  */
 export interface AtmosphereLeversOverride {
   /**
@@ -1729,7 +1730,20 @@ export interface AtmosphereLeversOverride {
    * `lowest`, in place of the floor's own step, the owner's Mac pair of the volume's cost.
    */
   readonly cloudVolume?: "full" | "stepped" | "lowest";
+  /**
+   * The near sea's refraction, `on` or `off`, in place of the frame-rate floor's step and the
+   * setting's (plan R11, R11.T8.c; `ocean/oceanFloor.ts`), one side of the owner's Mac pair `ocean`.
+   */
+  readonly oceanRefraction?: "on" | "off";
+  /**
+   * The seas' whitecaps, `on` or `off`, the shore's foam with them, in place of the frame-rate
+   * floor's step and the setting's (plan R11, R11.T8.c; `ocean/oceanFloor.ts`), the pair's other lever.
+   */
+  readonly oceanWhitecaps?: "on" | "off";
 }
+
+/** The sea's levers a frame profile may name (`--ocean`; plan R11, R11.T8.c). */
+export type OceanLevers = Pick<AtmosphereLeversOverride, "oceanRefraction" | "oceanWhitecaps">;
 
 /**
  * A probe of the lit passes for the inspection run's frame profile (plan R08, R08.T9.b's

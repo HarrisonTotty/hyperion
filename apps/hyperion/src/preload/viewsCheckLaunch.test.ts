@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_INSTANCE_PROBE,
+  oceanLeversText,
+  parseOceanLevers,
   readViewsCheckLaunch,
   type ViewsCheckLaunch,
   viewsCheckLaunchFromArgv,
@@ -233,6 +235,9 @@ describe("the views check's launch switch", () => {
       { limbRays: "packed", cloudVolume: "full" },
       { floorAir: "middle" },
       { floorAir: "held-own", limbRays: "packed" },
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanWhitecaps: "on" },
+      { cloudVolume: "full", oceanRefraction: "on" },
     ] as const) {
       const launch: ViewsCheckLaunch = { ...profile, atmosphereLevers };
       expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
@@ -247,6 +252,8 @@ describe("the views check's launch switch", () => {
       { cloudVolume: "medium" },
       { floorAir: "held" },
       { floorAir: "high" },
+      { oceanRefraction: true },
+      { oceanWhitecaps: "partial" },
       { marchCover: "tiles", strides: true },
     ]) {
       expect(readViewsCheckLaunch({ ...profile, atmosphereLevers })).toBeNull();
@@ -383,5 +390,37 @@ describe("the views check's launch switch", () => {
     [null],
   ])("reads %j as no options", (value) => {
     expect(readViewsCheckLaunch(value)).toBeNull();
+  });
+});
+
+describe("the frame profile's sea levers, `--ocean` (R11.T8.c)", () => {
+  it("reads either lever or both, and writes them back in their canonical order", () => {
+    const read = [
+      parseOceanLevers("refraction=off,whitecaps=off"),
+      parseOceanLevers("whitecaps=on,refraction=off"),
+      parseOceanLevers("whitecaps=off"),
+    ];
+    const levers = read.flatMap((each) => (each.kind === "levers" ? [each.levers] : []));
+    expect(levers).toEqual([
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanRefraction: "off", oceanWhitecaps: "on" },
+      { oceanWhitecaps: "off" },
+    ]);
+    expect(levers.map(oceanLeversText)).toEqual([
+      "refraction=off,whitecaps=off",
+      "refraction=off,whitecaps=on",
+      "whitecaps=off",
+    ]);
+  });
+
+  it.each([
+    ["", '"" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction", '"refraction" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=1", '"refraction=1" is not refraction=on|off or whitecaps=on|off'],
+    ["foam=off", '"foam=off" is not refraction=on|off or whitecaps=on|off'],
+    ["whitecaps=on=off", '"whitecaps=on=off" is not refraction=on|off or whitecaps=on|off'],
+    ["whitecaps=on,whitecaps=off", "whitecaps is given twice"],
+  ])("refuses %j, saying why", (text, reason) => {
+    expect(parseOceanLevers(text)).toEqual({ kind: "refused", reason });
   });
 });

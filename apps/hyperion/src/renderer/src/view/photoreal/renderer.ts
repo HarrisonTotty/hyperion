@@ -172,6 +172,7 @@ import {
 } from "../quality/qualitySetting";
 import { HDR_COLOUR_FORMAT } from "../photometry/toneCurve";
 import { type OceanSea, STANDARD_GRAVITY_MPS2 } from "../ocean/oceanBody";
+import { oceanWorkOf } from "../ocean/oceanFloor";
 import {
   drawsNearSea,
   nearSeaAnchor,
@@ -2157,7 +2158,9 @@ export class PhotorealRenderer {
       const airOf = new Map((frame.atmospheres ?? []).map((each) => [each.id, each]));
       const byId = new Map(bodies.map((body) => [body.id, body]));
       const thresholdPreExposed = bloomThreshold(frame.exposureScale, frame.exposureScale);
-      const whitecaps = SETTINGS[frame.setting].whitecaps;
+      // The high-only work the frame-rate floor's step sheds, the glint kept (R11.T8.c).
+      const work = oceanWorkOf(frame.setting, frame.atmosphereSetting, frame.atmosphereLevers);
+      const whitecaps = work.whitecaps;
       const pixelAngleRad = radPerPx(frame.camera, frame.viewport);
       for (const ocean of oceans) {
         const regime = plan.regimes.get(ocean.id);
@@ -2241,7 +2244,7 @@ export class PhotorealRenderer {
                   ocean.camera.positionM,
                   ocean.camera.orientation,
                 ),
-                refraction: SETTINGS[frame.setting].oceanRefraction,
+                refraction: work.refraction,
               }
             : null;
           const nearState = nearView === null ? null : oceanNearState(nearView);

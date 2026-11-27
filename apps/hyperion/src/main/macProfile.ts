@@ -309,6 +309,15 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: false,
   },
   {
+    name: "ocean",
+    decides:
+      "R11.T8.c, the sea's high-only work: the near sea's refraction and the seas' whitecaps, the high setting's (A), against both off, the frame-rate floor's step (B); its sides differ only where the view draws a sea, its refraction below 20 km over it",
+    a: ["--ocean", "refraction=on,whitecaps=on"],
+    b: ["--ocean", "refraction=off,whitecaps=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "pacing-120",
     decides:
       "R07.T19, the frame pacing on a 120 Hz clock: frames counted, up to 120 Hz (A), against each view at its own rate (B)",
@@ -419,7 +428,10 @@ export interface MacProfileMatrixOptions {
  * only near the ground of a generated world, where finest patches are drawn (a lean, 2026-11-18);
  * mesh-casters (R14.T6.c), whose rocks cast only there too (a lean, 2026-11-25); and cloud-volume
  * (R11.T7.c), on a cloudy body with the view within 300 km of its deck, such as the decked world's
- * from low in its air. `--levers` names each, on such a body's batch.
+ * from low in its air; and ocean (R11.T8.c), on a wet body whose views draw its sea, such as the
+ * served Earth-like world 42002cae00000004.0300 (a lean, 2026-11-26, not checked in a pod: the
+ * default body's windows draw no sea, and this one's draw its sea only where they stand over it).
+ * `--levers` names each, on such a body's batch.
  */
 export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
   "decked-air-surface",
@@ -427,6 +439,7 @@ export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
   "rocks",
   "mesh-casters",
   "cloud-volume",
+  "ocean",
 ];
 
 /**

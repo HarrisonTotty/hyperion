@@ -16,6 +16,7 @@ import type {
   HandoverLookName,
   LitProbeName,
   MarchProbeName,
+  OceanLevers,
   ViewsCheckLaunch,
   ViewsCheckRunKind,
   ViewsCheckTerrainFixture,
@@ -27,6 +28,7 @@ export type {
   CompositeProbeName,
   LitProbeName,
   MarchProbeName,
+  OceanLevers,
   ViewsCheckLaunch,
   ViewsCheckRunKind,
   ViewsCheckTerrainFixture,
@@ -102,7 +104,8 @@ export const FLOOR_AIR_NAMES = [
 
 /**
  * `value` as the atmosphere's levers over a setting's (plan R08, R08.T8.d, R08.T8.e's table and
- * fix-r08-decked-air-route's surface lobes and decked ground; lane perf-air-mac's floor air), or
+ * fix-r08-decked-air-route's surface lobes and decked ground; lane perf-air-mac's floor air;
+ * plan R11's cloud volume and sea), or
  * `null` if it is not an object of at least one of them, each one of its names.
  */
 export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride | null {
@@ -117,6 +120,8 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     deckedAirSurface: ground,
     cloudVolume: volume,
     floorAir: floor,
+    oceanRefraction: refraction,
+    oceanWhitecaps: whitecaps,
     ...rest
   } = value;
   const floorAir = FLOOR_AIR_NAMES.find((each) => each === floor);
@@ -129,13 +134,17 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
       lobes === undefined &&
       ground === undefined &&
       volume === undefined &&
-      floor === undefined) ||
+      floor === undefined &&
+      refraction === undefined &&
+      whitecaps === undefined) ||
     !(marchCover === undefined || marchCover === "area" || marchCover === "tiles") ||
     !(limbRays === undefined || limbRays === "per-texel" || limbRays === "packed") ||
     !(sources === undefined || sources === "table" || sources === "per-step") ||
     !(lobes === undefined || lobes === "transmitted" || lobes === "extinguished") ||
     !(ground === undefined || ground === "departure" || ground === "uniform") ||
-    !(volume === undefined || volume === "full" || volume === "stepped" || volume === "lowest")
+    !(volume === undefined || volume === "full" || volume === "stepped" || volume === "lowest") ||
+    !(refraction === undefined || refraction === "on" || refraction === "off") ||
+    !(whitecaps === undefined || whitecaps === "on" || whitecaps === "off")
   ) {
     return null;
   }
@@ -147,7 +156,58 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     ...(ground === undefined ? {} : { deckedAirSurface: ground }),
     ...(volume === undefined ? {} : { cloudVolume: volume }),
     ...(floorAir === undefined ? {} : { floorAir }),
+    ...(refraction === undefined ? {} : { oceanRefraction: refraction }),
+    ...(whitecaps === undefined ? {} : { oceanWhitecaps: whitecaps }),
   };
+}
+
+/** An `--ocean` value read: the levers it names, or why it is refused. */
+export type OceanLeversRead =
+  | { readonly kind: "levers"; readonly levers: OceanLevers }
+  | { readonly kind: "refused"; readonly reason: string };
+
+/**
+ * Reads an `--ocean` value, `refraction=on|off` and `whitecaps=on|off`, either or both and
+ * comma-separated (plan R11, R11.T8.c; the owner's Mac pair `ocean`): the levers it names, or
+ * refused for a pair that is not one of those or a lever given twice.
+ */
+export function parseOceanLevers(text: string): OceanLeversRead {
+  let refraction: "on" | "off" | undefined;
+  let whitecaps: "on" | "off" | undefined;
+  for (const pair of text.split(",")) {
+    const [name = "", value, ...rest] = pair.split("=");
+    const switched = value === "on" || value === "off" ? value : undefined;
+    if (
+      (name !== "refraction" && name !== "whitecaps") ||
+      switched === undefined ||
+      rest.length > 0
+    ) {
+      return { kind: "refused", reason: `"${pair}" is not refraction=on|off or whitecaps=on|off` };
+    }
+    if ((name === "refraction" ? refraction : whitecaps) !== undefined) {
+      return { kind: "refused", reason: `${name} is given twice` };
+    }
+    if (name === "refraction") {
+      refraction = switched;
+    } else {
+      whitecaps = switched;
+    }
+  }
+  return {
+    kind: "levers",
+    levers: {
+      ...(refraction === undefined ? {} : { oceanRefraction: refraction }),
+      ...(whitecaps === undefined ? {} : { oceanWhitecaps: whitecaps }),
+    },
+  };
+}
+
+/** The sea's levers in `--ocean`'s form, `refraction=…,whitecaps=…`, each one given; `""` for none. */
+export function oceanLeversText(levers: OceanLevers): string {
+  return [
+    ...(levers.oceanRefraction === undefined ? [] : [`refraction=${levers.oceanRefraction}`]),
+    ...(levers.oceanWhitecaps === undefined ? [] : [`whitecaps=${levers.oceanWhitecaps}`]),
+  ].join(",");
 }
 
 /** The lit passes' probes an inspection profile may draw under (R08.T9.b's measurement). */

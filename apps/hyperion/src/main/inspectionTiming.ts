@@ -1788,6 +1788,8 @@ function leversText(levers: AtmosphereLeversOverride | null): string {
     ...(levers.deckedAirSurface === undefined
       ? []
       : [`decked air surface ${levers.deckedAirSurface}`]),
+    ...(levers.oceanRefraction === undefined ? [] : [`sea refraction ${levers.oceanRefraction}`]),
+    ...(levers.oceanWhitecaps === undefined ? [] : [`sea whitecaps ${levers.oceanWhitecaps}`]),
   ];
   return `; atmosphere levers ${named.join(", ")} over the setting's`;
 }
@@ -1873,7 +1875,8 @@ const NODE_FILES: ResultsFiles = {
  * Writes the timing file and its summary into `dir` as
  * `<date>-<machine>-<setting>-inspection-timing.json` and `.md` (with `-composite-<probe>` and
  * `-march-<probe>` after it for a probed run, `-cover-<cover>`, `-limb-<rays>`, `-sources-<way>`,
- * `-lobes-<lobes>` and `-ground-<ground>` for one drawn with a lever over its setting's, and
+ * `-lobes-<lobes>`, `-ground-<ground>`, `-refraction-<on|off>` and `-whitecaps-<on|off>` for one
+ * drawn with a lever over its setting's, and
  * `-lit-<probe>` for one drawn under the lit probe, `-instances-<count>` for one drawn with the
  * instance probe's test particles), adding
  * `-2`, `-3` and so on where a run of the same name is there, and warns of a file over the
@@ -1892,7 +1895,7 @@ export async function writeInspectionTimingResults(
   const levers = results.run.atmosphereLevers;
   const lit = results.run.litProbe;
   const particles = results.run.instanceProbe;
-  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${levers?.floorAir === undefined ? "" : `-floor-air-${levers.floorAir}`}${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${lit === null ? "" : `-lit-${lit}`}${particles === null ? "" : `-instances-${String(particles)}`}`;
+  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${levers?.floorAir === undefined ? "" : `-floor-air-${levers.floorAir}`}${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${levers?.oceanRefraction === undefined ? "" : `-refraction-${levers.oceanRefraction}`}${levers?.oceanWhitecaps === undefined ? "" : `-whitecaps-${levers.oceanWhitecaps}`}${lit === null ? "" : `-lit-${lit}`}${particles === null ? "" : `-instances-${String(particles)}`}`;
   const candidates = Array.from({ length: MAX_RUNS_A_DAY }, (_, i) =>
     i === 0 ? stem : `${stem}-${String(i + 1)}`,
   );

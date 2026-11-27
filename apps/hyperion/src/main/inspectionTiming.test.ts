@@ -1433,6 +1433,29 @@ describe("the frame profile's timing file (the owner's report)", () => {
     ]);
   });
 
+  it("names and states a run drawn with its sea's levers over the floor's step (R11.T8.c)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const off = results(null, null, { oceanRefraction: "off", oceanWhitecaps: "off" });
+    expect([
+      (await writeInspectionTimingResults("/timing", off, files)).json,
+      inspectionTimingMarkdown(off)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith("; atmosphere levers sea refraction off, sea whitecaps off over the setting's"),
+    ]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-refraction-off-whitecaps-off.json",
+      true,
+    ]);
+  });
+
   it("names and states a run drawn under the march's probe (R08.T8.d)", async () => {
     const written = new Map<string, string>();
     const files = {

@@ -496,6 +496,115 @@ describe("the photorealistic renderer's near sea (R11.T8.c)", () => {
   });
 });
 
+/** The ocean pass and the copies' passes of `change`'s frame, the camera 600 m over the sea. */
+async function drawn(change: (frame: PhotorealFrame) => PhotorealFrame): Promise<{
+  readonly draws: ReadonlyArray<DrawItem>;
+  readonly copies: ReadonlyArray<{ readonly colourFrom?: unknown }>;
+}> {
+  const { engine, view, renderer } = await preparedRenderer();
+  // The sea level 120 m below the datum (`waterWorldHeader`).
+  const planet = planetAt(vec3(0, 0, -(6.371e6 - 120 + 600)));
+  renderer.render(view, change(frameOf(planet, seaOf(engine, planet))));
+  const draws = engine.targetFrames.find((f) => f.label === OCEAN_PASS_LABEL)?.draws ?? [];
+  const copies = engine.targetFrames.filter((f) => f.label === "ocean copies");
+  renderer.dispose();
+  return { draws, copies };
+}
+
+/** The uniforms' rows whose last element is a flag of the sea's work: whitecaps, refraction. */
+const WORK_FLAGS: ReadonlyArray<string> = ["farFigure", "camera"];
+
+/**
+ * Each draw's uniforms as bytes by name, with the last element of each row `masking` names, the
+ * sea's work's flags, zeroed.
+ */
+function uniformBytes(
+  draws: ReadonlyArray<DrawItem>,
+  masking: ReadonlyArray<string> = [],
+): Array<Record<string, number[]>> {
+  return draws.map((draw) =>
+    Object.fromEntries(
+      Object.entries(draw.uniforms).map(([name, values]) => {
+        const row = Float32Array.from(values);
+        if (masking.includes(name)) {
+          row[row.length - 1] = 0;
+        }
+        return [name, Array.from(new Uint8Array(row.buffer))];
+      }),
+    ),
+  );
+}
+
+/** The far draw's and the near draw's whitecaps' flags, then the near draw's refraction's. */
+function flagsOf(draws: ReadonlyArray<DrawItem>): Array<number | undefined> {
+  const [far, near] = draws;
+  return [
+    far?.uniforms["farFigure"]?.[3],
+    near?.uniforms["farFigure"]?.[3],
+    near?.uniforms["camera"]?.[3],
+  ];
+}
+
+/** A frame whose floor stands stepped: its air at the low setting's sizes. */
+function stepped(frame: PhotorealFrame): PhotorealFrame {
+  return { ...frame, atmosphereSetting: "low" };
+}
+
+describe("the photorealistic renderer's sea under the frame-rate floor (R11.T8.c)", () => {
+  it("copies no colour for the stepped frame's near sea, and draws it unrefracted", async () => {
+    const { draws, copies } = await drawn(stepped);
+    expect([
+      copies.length,
+      copies.some((copy) => copy.colourFrom !== undefined),
+      draws[1]?.textures["oceanSceneColour"]?.name,
+      draws[1]?.uniforms["camera"]?.[3],
+    ]).toEqual([1, false, "test view ocean: no colour", 0]);
+  });
+
+  it("draws the stepped frame's seas, far and near, without whitecaps", async () => {
+    const { draws } = await drawn(stepped);
+    expect([draws[0]?.uniforms["farFigure"]?.[3], draws[1]?.uniforms["farFigure"]?.[3]]).toEqual([
+      0, 0,
+    ]);
+  });
+
+  it("draws the stepped frame's seas otherwise as the calm frame's: the same waves, glint and light", async () => {
+    const calm = await drawn((frame) => frame);
+    const step = await drawn(stepped);
+    expect(step.draws.map((draw) => draw.material.name)).toEqual([
+      "ocean far pass",
+      "ocean near pass",
+    ]);
+    expect(uniformBytes(step.draws, WORK_FLAGS)).toEqual(uniformBytes(calm.draws, WORK_FLAGS));
+  });
+
+  it("draws a frame whose floor is calm byte for byte as one with no floor's setting", async () => {
+    const own = await drawn((frame) => frame);
+    const calm = await drawn((frame) => ({ ...frame, atmosphereSetting: "high" }));
+    expect(uniformBytes(calm.draws)).toEqual(uniformBytes(own.draws));
+    expect([own.copies.length, calm.copies.length]).toEqual([2, 2]);
+    expect(flagsOf(calm.draws)).toEqual([1, 1, 1]);
+  });
+
+  it("takes a profile's sea levers in place of the floor's step, the Mac pair's sides", async () => {
+    const on = await drawn((frame) => ({
+      ...frame,
+      atmosphereSetting: "low",
+      atmosphereLevers: { oceanRefraction: "on", oceanWhitecaps: "on" },
+    }));
+    const off = await drawn((frame) => ({
+      ...frame,
+      atmosphereLevers: { oceanRefraction: "off", oceanWhitecaps: "off" },
+    }));
+    expect([flagsOf(on.draws), on.copies.length, flagsOf(off.draws), off.copies.length]).toEqual([
+      [1, 1, 1],
+      2,
+      [0, 0, 0],
+      1,
+    ]);
+  });
+});
+
 describe("the photorealistic renderer's sea beneath its clouds (R11.T7.c)", () => {
   /** Both seas' cloudy forms' names. */
   const CLOUDY_SEAS: ReadonlyArray<string> = ["ocean far pass clouds", "ocean near pass clouds"];
