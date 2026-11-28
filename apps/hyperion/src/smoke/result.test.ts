@@ -349,7 +349,7 @@ describe.runIf(process.platform !== "win32")("testRender.sh's parts", () => {
   it("takes the named part casters, and runs it after the numbered parts when none is asked for (plan R14, R14.T6.c)", () => {
     expect(runScriptAtScale("1", ["--part=casters"]).stderr).not.toContain("unknown argument");
     expect(script()).toMatch(
-      /^ {4}parts=\([\d ]+\)\n {4}twins=1\n {4}scatter=1\n {4}ladder=1\n {4}parts\+=\(casters reverse\)$/mu,
+      /^ {4}parts=\([\d ]+\)\n {4}twins=1\n {4}scatter=1\n {4}ladder=1\n {4}parts\+=\(casters[ )]/mu,
     );
     const refused = runScriptAtScale("1", ["--part=caster"]);
     expect([refused.status, refused.stderr]).toEqual([
@@ -488,17 +488,23 @@ describe.runIf(process.platform === "linux")("testRender.sh's launch", () => {
     ]);
   });
 
-  it("takes the named part reverse, and runs it after the casters when none is asked for (fix-black-edges-reverse)", () => {
-    expect(runScriptAtScale("1", ["--part=reverse"]).stderr).not.toContain("unknown argument");
+  it("launches the named part reverse once per variant at no setting (fix-black-edges-reverse)", () => {
     expect(asked(["--part=reverse", "--setting=high"])).toEqual([
       "reverse none default",
       "reverse none no-subgroups",
     ]);
+  });
+
+  it("refuses a misspelt reverse part before any run (fix-black-edges-reverse)", () => {
     const refused = runScriptAtScale("1", ["--part=reversed"]);
     expect([refused.status, refused.stderr]).toEqual([
       2,
       "testRender.sh: unknown argument --part=reversed\n",
     ]);
+  });
+
+  it("runs the named part reverse after the casters when none is asked for (fix-black-edges-reverse)", () => {
+    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse\)$/mu);
   });
 
   it("launches the decorative scatter's part once per variant, at no setting (plan R11, R11.T6.b)", () => {

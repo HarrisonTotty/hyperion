@@ -1,10 +1,23 @@
-import type { BodyIdHex } from "@hyperion/protocol";
+import type { BodyIdHex, SurfaceHeaderDto } from "@hyperion/protocol";
 
 import { datumGroundUnder, heldGroundUnder } from "../../view/terrain/grounded";
 import type { BodyFigure } from "../../view/terrain/planet";
 import type { ResidentHeightsView } from "../../view/terrain/residentHeights";
-import type { TerrainSession } from "../../view/terrain/session";
 import type { OrbitGround, ViewRun } from "./viewRun";
+
+/**
+ * What {@link orbitGroundOf} reads of a terrain session (`TerrainSession`'s `pass` and `survey`):
+ * its body's pass's figure and resident heights, and its survey's field header.
+ */
+export interface TerrainGroundSource {
+  pass(body: BodyIdHex): {
+    readonly planet: { readonly figure: Pick<BodyFigure, "equatorialRadiusM" | "polarRadiusM"> };
+    readonly heights: Pick<ResidentHeightsView, "groundHeightAtM" | "ceilingM">;
+  } | null;
+  survey(body: BodyIdHex): {
+    readonly header: Pick<SurfaceHeaderDto, "main_liquid" | "sea_level_m"> | null;
+  } | null;
+}
 
 /**
  * The drawn surface of `heights` over `body` of figure `figure` as an `ORBIT` camera's floor reads
@@ -41,7 +54,7 @@ export function orbitGroundOver(
  */
 export function orbitGroundOf(
   run: ViewRun,
-  terrain: Pick<TerrainSession, "pass" | "survey"> | null,
+  terrain: TerrainGroundSource | null,
 ): OrbitGround | undefined {
   const frame = run.camera.pose.frame;
   const { preset } = run.camera;

@@ -14,8 +14,9 @@
  *
  * The world is the lit-terrain check's (`litTerrain.ts`): the Moon-like fixture's first survey,
  * its 3 × 3 block of level-7 patches blended to their parents, without air, under one Sun-like star
- * overhead and nothing else, so that every texel of the block is lit and a texel drawn as terrain
- * at no light at all is the shading's black, not a shadow's. The views stand 300 m over the centre
+ * at the centre patch's zenith (within about 2° of every texel's) and nothing else, so that every
+ * texel of the block is lit and a texel drawn as terrain at no light at all is the shading's black,
+ * not a shadow's. The views stand 300 m over the centre
  * patch's origin looking 3° below the horizon across the block, then back away along their look to
  * 4 km behind it, rising as they go, as the reverse does; each is read back, at both settings'
  * vertex paths. Each frame must be finite at every texel, draw the block over a quarter of its

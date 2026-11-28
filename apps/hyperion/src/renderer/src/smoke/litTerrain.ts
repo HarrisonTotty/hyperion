@@ -1043,9 +1043,10 @@ export interface BlockFrames {
  * is released whether or not a step throws.
  *
  * @remarks
- * With the star overhead every texel of the block is lit (no slope of a height field faces away
- * from the zenith, and no horizon rises above it), so a texel drawn as terrain at no light at all is
- * the shading's own black, not a shadow's.
+ * With the star at the centre's zenith, within about 2° of every texel's across the block, every
+ * texel is lit (no normal of a radial height field, nor a blend of them, faces away from the zenith,
+ * and no horizon of the block's relief rises within 2° of it), so a texel drawn as terrain at no
+ * light at all is the shading's own black, not a shadow's.
  */
 export async function drawLitBlockViews(
   engine: RenderEngine,

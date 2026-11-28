@@ -1,7 +1,7 @@
 /** `VIEW`'s `FREE` camera held above the drawn ground in a run (fix-black-edges-reverse). */
 import { describe, expect, it } from "vitest";
 
-import { normalise, scale } from "../../geometry/vec3";
+import { normalise, scale, vec3 } from "../../geometry/vec3";
 import { sliceEarthInspection } from "../../test/inspectionFixture";
 import { FIXTURE_EARTH } from "../../test/planetaryFixture";
 import { FREE_CLEARANCE_M } from "../../view/camera/freeCamera";
@@ -9,7 +9,7 @@ import { orbitRadiusM } from "../../view/camera/orbit";
 import { lookAlong } from "../../view/camera/quaternion";
 import { cameraSceneOf } from "../../view/scene/model";
 import { inspectionScene } from "../../view/scenes/inspectionScene";
-import { orbitGroundOver } from "./orbitGround";
+import { orbitGroundOf, orbitGroundOver, type TerrainGroundSource } from "./orbitGround";
 import {
   commandRun,
   type FrameInput,
@@ -122,16 +122,64 @@ describe("the FREE camera over a body's ground", () => {
     expect(last === undefined ? null : aboveDatumM(last)).toBeCloseTo(FREE_CLEARANCE_M, 3);
   });
 
-  it("gives no floor to a camera outside FREE, nor to another body's ground", () => {
+  it("gives no floor to a camera outside FREE", () => {
     const run = freeLow(400, 6);
-    const ground = groundOf(run, 0);
-    const other: OrbitGround = { ...ground, body: `${FIXTURE_EARTH.slice(0, -1)}9` };
     const seat = { ...run.camera, preset: "seat" as const };
-    expect(freeFloorOf(seat, run.scene, ground)).toBeUndefined();
-    const datumFloor = freeFloorOf(run.camera, run.scene, other);
+    expect(freeFloorOf(seat, run.scene, groundOf(run, 0))).toBeUndefined();
+  });
+
+  it("holds a camera over another body's ground at its own datum", () => {
+    const run = freeLow(400, 6);
+    const other: OrbitGround = { ...groundOf(run, 2_000), body: `${FIXTURE_EARTH.slice(0, -1)}9` };
     const position = run.camera.pose.positionM;
-    expect(datumFloor?.floorRadiusM(position)).toBe(
+    expect(freeFloorOf(run.camera, run.scene, other)?.floorRadiusM(position)).toBe(
       orbitRadiusM(earthDatum(run), position) + FREE_CLEARANCE_M,
     );
+  });
+});
+
+/** A terrain session's stand-in holding `groundM` over the slice's Earth, under a sea at `seaM`. */
+function sessionOf(
+  run: ViewRun,
+  groundM: number,
+  ceilingM: number,
+  seaM: number | null,
+): TerrainGroundSource {
+  const figure = earthDatum(run);
+  return {
+    pass: (body) =>
+      body === FIXTURE_EARTH
+        ? { planet: { figure }, heights: { groundHeightAtM: () => groundM, ceilingM } }
+        : null,
+    survey: (body) =>
+      body === FIXTURE_EARTH
+        ? { header: { main_liquid: seaM === null ? null : 0, sea_level_m: seaM ?? -5_000 } }
+        : null,
+  };
+}
+
+describe("the drawn ground handed to the FREE camera (fix-black-edges-reverse)", () => {
+  it("is the session's ground for a FREE camera in its body's frame", () => {
+    const run = freeLow(400, 6);
+    const ground = orbitGroundOf(run, sessionOf(run, 2_000, 2_000, null));
+    expect(ground?.groundAboveDatumM(vec3(0, 0, 6.4e6))).toBeCloseTo(2_000, 6);
+  });
+
+  it("is none for a camera outside FREE and ORBIT", () => {
+    const run = freeLow(400, 6);
+    const seat = { ...run, camera: { ...run.camera, preset: "seat" as const } };
+    expect(orbitGroundOf(seat, sessionOf(run, 2_000, 2_000, null))).toBeUndefined();
+  });
+
+  it("stands its ceiling at a sea's surface above the highest ground", () => {
+    const run = freeLow(400, 6);
+    const ground = orbitGroundOf(run, sessionOf(run, -4_000, 0, 136));
+    expect(ground?.ceilingAboveDatumM).toBe(136);
+  });
+
+  it("stands its ceiling at the datum over ground and a sea wholly below it", () => {
+    const run = freeLow(400, 6);
+    const ground = orbitGroundOf(run, sessionOf(run, -4_000, -300, -1_200));
+    expect(ground?.ceilingAboveDatumM).toBe(0);
   });
 });

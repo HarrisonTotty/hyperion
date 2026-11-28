@@ -174,7 +174,9 @@ export function scriptedFreeCamera(
  * stand at the surface and look up at the clouds, and it stays well clear of the near plane
  * (`NEAR_PLANE_M`, 0.1 m): at the widest field of view, 120° across a 16:9 view, the near plane's
  * corners stand 0.1 × √(1 + tan² 60° + (tan 60° × 9 ÷ 16)²) ≈ 0.22 m from the eye, so the ground
- * under the camera is never cut. The `ORBIT` camera's floor, 10 m (`ORBIT_FLOOR_M`), is the guided
+ * under the camera is not cut: the clearance is along the line from the centre, so that over a
+ * slope β the ground stands 1.7 cos β from the eye, above 0.22 m on slopes under about 82°. The
+ * `ORBIT` camera's floor, 10 m (`ORBIT_FLOOR_M`), is the guided
  * look at the ground; this one is the free flight's own. A choice, not a measured figure: the
  * lane's UX call, made without the web (the pod reached none), which a later call may move.
  */

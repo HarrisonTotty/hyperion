@@ -342,7 +342,7 @@ describe("a free camera held above the ground (fix-black-edges-reverse)", () => 
     expect(fromCentreM(flown) - RADIUS_M).toBeCloseTo(FREE_CLEARANCE_M, 3);
   });
 
-  it("stands the clearance over ground drawn above the datum, and over a sea's surface", () => {
+  it("stands the clearance over ground drawn above the datum", () => {
     const plateau = floorOver(() => 2_000, 2_000);
     let { state, scene } = freeOver(vec3(-(RADIUS_M + 5_000), 0, 0), DOWN, 8);
     for (let frame = 0; frame < 60; frame += 1) {
@@ -356,16 +356,29 @@ describe("a free camera held above the ground (fix-black-edges-reverse)", () => 
     const risen = floorOver(() => 50, 50);
     const lifted = stepFreeCamera(state, NO_FREE_INPUT, 1 / 60, false, scene, risen).state;
     expect(fromCentreM(lifted) - RADIUS_M).toBeCloseTo(50 + FREE_CLEARANCE_M, 6);
+  });
+
+  it("leaves a camera at rest on the floor where it stands", () => {
+    const { state, scene } = freeOver(vec3(-(RADIUS_M + 10), 0, 0), DOWN, 0);
+    const risen = floorOver(() => 50, 50);
+    const lifted = stepFreeCamera(state, NO_FREE_INPUT, 1 / 60, false, scene, risen).state;
     expect(stepFreeCamera(lifted, NO_FREE_INPUT, 1 / 60, false, scene, risen).state.pose).toBe(
       lifted.pose,
     );
   });
 
-  it("holds nothing in another body's frame, nor where no floor is given", () => {
+  it("holds nothing in another body's frame", () => {
     const { state, scene } = freeOver(vec3(-(RADIUS_M + 10), 0, 0), DOWN, 4);
     const elsewhere: FreeFloor = { ...LEVEL, body: FIXTURE_MOON };
-    const free = stepFreeCamera(state, FORWARD, 1, true, scene).state;
-    expect(stepFreeCamera(state, FORWARD, 1, true, scene, elsewhere).state.pose).toEqual(free.pose);
-    expect(fromCentreM(free)).toBeLessThan(RADIUS_M);
+    expect(stepFreeCamera(state, FORWARD, 1, true, scene, elsewhere).state.pose).toEqual(
+      stepFreeCamera(state, FORWARD, 1, true, scene).state.pose,
+    );
+  });
+
+  it("passes under the ground where no floor is given", () => {
+    const { state, scene } = freeOver(vec3(-(RADIUS_M + 10), 0, 0), DOWN, 4);
+    expect(fromCentreM(stepFreeCamera(state, FORWARD, 1, true, scene).state)).toBeLessThan(
+      RADIUS_M,
+    );
   });
 });
