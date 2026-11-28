@@ -21,12 +21,20 @@ export function ellipseOf(orbit: KeplerOrbit): (eccentricAnomalyRad: number) => 
     );
 }
 
-/** An orbit's ellipse's figures and axes ({@link ellipseOf}'s): a, e, b, P and Q. */
+/** An orbit's ellipse's figures and axes ({@link ellipseOf}'s). */
 interface EllipseAxes {
+  /** The semi-major axis a, m. */
   readonly a: number;
+  /** The eccentricity e. */
   readonly e: number;
+  /** The semi-minor axis b = a √(1 − e²), m. */
   readonly b: number;
+  /** The unit vector P towards periapsis, in the axes of the parent's frame. */
   readonly p: Vec3;
+  /**
+   * The unit vector Q square to P in the orbit's plane, along the motion at periapsis, in the same
+   * axes.
+   */
   readonly q: Vec3;
 }
 

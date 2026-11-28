@@ -1,5 +1,6 @@
 import { add, dot, norm, scale, sub, type Vec3 } from "../../geometry/vec3";
 import {
+  type Projected,
   type ProjectedInto,
   type ProjectionCamera,
   projectorInto,
@@ -94,7 +95,10 @@ export type ParameterWindow = readonly [number, number];
 
 /** A parametric curve and where it is drawn. */
 export interface CurveSpec {
-  /** The point at parameter `u`, camera-relative, m. */
+  /**
+   * The point at parameter `u`, camera-relative, m: a pure function of `u`, a new vector each call,
+   * since the sampler takes one sample for every use of the same bits of `u` (`sampleCurve`).
+   */
   point(u: number): Vec3;
   /**
    * The windows of the parameter in which the curve may be drawn, each sampled on its own, so that
@@ -112,8 +116,8 @@ export interface CurveSpec {
   readonly depthSagWithin?: DepthSagWithin;
 }
 
-/** A point of the curve, its projection written into it as it is made. */
-interface Sample extends ProjectedInto {
+/** A point of the curve with its projection (its `depth` the reversed depth, n ÷ w). */
+interface Sample extends Projected {
   readonly u: number;
   readonly p: Vec3;
 }
@@ -147,14 +151,15 @@ function depthSagAllowed(within: DepthSagWithin, m: Sample, a: Sample, b: Sample
  * tests in the same order as over an array of them, with none made (lane perf-long-tasks-5b).
  */
 function allOffOneSide(a: Sample, m: Sample, b: Sample, viewport: Viewport): boolean {
-  const left = -OFF_SCREEN_MARGIN_PX;
-  const right = viewport.widthPx + OFF_SCREEN_MARGIN_PX;
-  const bottom = viewport.heightPx + OFF_SCREEN_MARGIN_PX;
+  const leftPx = -OFF_SCREEN_MARGIN_PX;
+  const topPx = -OFF_SCREEN_MARGIN_PX;
+  const rightPx = viewport.widthPx + OFF_SCREEN_MARGIN_PX;
+  const bottomPx = viewport.heightPx + OFF_SCREEN_MARGIN_PX;
   return (
-    (a.xPx < left && m.xPx < left && b.xPx < left) ||
-    (a.yPx < left && m.yPx < left && b.yPx < left) ||
-    (a.xPx > right && m.xPx > right && b.xPx > right) ||
-    (a.yPx > bottom && m.yPx > bottom && b.yPx > bottom)
+    (a.xPx < leftPx && m.xPx < leftPx && b.xPx < leftPx) ||
+    (a.yPx < topPx && m.yPx < topPx && b.yPx < topPx) ||
+    (a.xPx > rightPx && m.xPx > rightPx && b.xPx > rightPx) ||
+    (a.yPx > bottomPx && m.yPx > bottomPx && b.yPx > bottomPx)
   );
 }
 
@@ -221,7 +226,15 @@ export function sampleCurve(
 ): Polyline[] {
   const project = projectorInto(camera, viewport);
   const sample = (u: number): Sample => {
-    const made: Sample = { u, p: spec.point(u), xPx: 0, yPx: 0, depth: 0, inFront: false };
+    // One object, its projection written into it as it is made.
+    const made: ProjectedInto & { readonly u: number; readonly p: Vec3 } = {
+      u,
+      p: spec.point(u),
+      xPx: 0,
+      yPx: 0,
+      depth: 0,
+      inFront: false,
+    };
     project(made.p, made);
     return made;
   };

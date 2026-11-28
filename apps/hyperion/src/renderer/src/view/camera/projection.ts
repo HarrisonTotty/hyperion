@@ -168,12 +168,7 @@ export function projector(camera: ProjectionCamera, viewport: Viewport): (v: Vec
 }
 
 /** A {@link Projected} a projection writes into ({@link projectorInto}). */
-export interface ProjectedInto {
-  xPx: number;
-  yPx: number;
-  depth: number;
-  inFront: boolean;
-}
+export type ProjectedInto = { -readonly [K in keyof Projected]: Projected[K] };
 
 /**
  * {@link projector}'s projection written into a record the caller holds, so that a curve's sample
