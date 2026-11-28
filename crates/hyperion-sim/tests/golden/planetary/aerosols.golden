@@ -1,26 +1,26 @@
-# generator_version = 35
+# generator_version = 36
 # P14.T24.c's aerosol and absorber inventory, with P14.T24.g's sulphur
 # (hyperion_sim::planetary::hooks::aerosols): the Solar System table's Earth, Venus,
 # Mars and Titan at their own outgassing under a whole sky's coverage, and an Earth at
 # 1 PAL of O2. On the record from generator version 24 (P14.T54.b). The measured
 # Mars, by hand, carries its dust.
 earth deck H2O: Liquid
-earth deck H2O base = 0x40f0b16e7b8e1d0f  # 68374.90516482688
-earth deck H2O base temperature = 0x4071cbc6cb97fedb  # 284.7360340058637
-earth deck H2O top = 0x40ca33ab1e963386  # 13415.33687093273
-earth deck H2O vapour below = 0x3f9470f28c3d4de9  # 0.01996211033777043
-earth deck H2O vapour above = 0x3f1dde07b9a8384a  # 0.0001139347281553248
-earth deck H2O f_sed = 0x4089ac3ea63f500e  # 821.5305905290895
+earth deck H2O base = 0x40f0b16e7b8e1d1f  # 68374.90516482711
+earth deck H2O base temperature = 0x4071cbc6cb97fedf  # 284.7360340058639
+earth deck H2O top = 0x40ca33ab1e963378  # 13415.336870932704
+earth deck H2O vapour below = 0x3f9470f28c3d4dec  # 0.019962110337770442
+earth deck H2O vapour above = 0x3f1dde07b9a83868  # 0.0001139347281553252
+earth deck H2O f_sed = 0x4089ac3ea63f5028  # 821.5305905290925
 earth mode 0 H2O: Liquid sphere of deck H2O
 earth mode 0 H2O size: log-normal
 earth mode 0 H2O r_eff = 0x3f08132366eab19c  # 4.5918958553189964e-5
 earth mode 0 H2O v_eff = 0x3fe3bce158a77154  # 0.6168066722416747
-earth mode 0 H2O column mass = 0x3fb4169a527b0354  # 0.07846989167866286
+earth mode 0 H2O column mass = 0x3fb4169a527b0312  # 0.07846989167866195
 earth mode 0 H2O tau basis: GeometricLimit
-earth mode 0 H2O tau = 0x40048452146b89df  # 2.5646096797292866
-earth mode 0 H2O base = 0x40f0b16e7b8e1d0f  # 68374.90516482688
-earth mode 0 H2O top = 0x40ca33ab1e963386  # 13415.33687093273
-earth mode 0 H2O exponent = 0x4001fa3adff150b0  # 2.2471826072233725
+earth mode 0 H2O tau = 0x40048452146b899b  # 2.5646096797292564
+earth mode 0 H2O base = 0x40f0b16e7b8e1d1f  # 68374.90516482711
+earth mode 0 H2O top = 0x40ca33ab1e963378  # 13415.336870932704
+earth mode 0 H2O exponent = 0x4001fa3adff15060  # 2.247182607223337
 earth mode 0 H2O coverage = 0x3ff0000000000000  # 1.0
 earth mode 1 H2SO4: Liquid sphere of deck H2SO4
 earth mode 1 H2SO4 size: log-normal
@@ -29,13 +29,13 @@ earth mode 1 H2SO4 v_eff = 0x3fd23dcd2f5ef188  # 0.2850220644575292
 earth mode 1 H2SO4 column mass = 0x3eb28847753f5921  # 1.1046135641644161e-6
 earth mode 1 H2SO4 tau basis: Table(Sphere)
 earth mode 1 H2SO4 tau = 0x3f6a86ab129e14d1  # 0.0032380429519799155
-earth mode 1 H2SO4 base = 0x40ca7923f5e81d04  # 13554.280941976707
-earth mode 1 H2SO4 top = 0x40a52db65e534a6a  # 2710.8561883953416
+earth mode 1 H2SO4 base = 0x40ca7923f5e81d01  # 13554.280941976702
+earth mode 1 H2SO4 top = 0x40a52db65e534a68  # 2710.8561883953407
 earth mode 1 H2SO4 exponent = 0x0000000000000000  # 0.0
 earth mode 1 H2SO4 coverage = 0x3ff0000000000000  # 1.0
 earth absorber SO2 column = 0x43c0113095ff3a4d  # 2.3155200000023987e18
-earth absorber SO2 base = 0x40f2cf94ebc8efb6  # 77049.30756467473
-earth absorber SO2 top = 0x40ca7923f5e81d04  # 13554.280941976707
+earth absorber SO2 base = 0x40f2cf94ebc8efb4  # 77049.3075646747
+earth absorber SO2 top = 0x40ca7923f5e81d01  # 13554.280941976702
 earth not formed: N2 BulkGas
 venus deck H2SO4: Liquid
 venus deck H2SO4 base = 0x41147f099d8c9d5a  # 335810.40385671484
@@ -93,22 +93,22 @@ venus absorber SO2 base = 0x415610b5664d1251  # 5784277.598454074
 venus absorber SO2 top = 0x40c58f31036fa577  # 11038.382917362016
 venus not formed: CO2 BulkGas
 mars deck H2O: Solid
-mars deck H2O base = 0x40d3a01cc05e4735  # 20096.449241227663
-mars deck H2O base temperature = 0x406eeeaf89c23e9f  # 247.45892799318696
-mars deck H2O top = 0x40a369d700777744  # 2484.9199254353607
-mars deck H2O vapour below = 0x3f68113f3e12fc8c  # 0.002937911529982856
-mars deck H2O vapour above = 0x3ec53fac880bf918  # 2.5330455745146425e-6
-mars deck H2O f_sed = 0x4070ec9bb2dcca6c  # 270.7880123734128
+mars deck H2O base = 0x40d3a01cc052e635  # 20096.44923851472
+mars deck H2O base temperature = 0x406eeeaf8a2babfc  # 247.45892818956042
+mars deck H2O top = 0x40a369d70046f61e  # 2484.9199239898144
+mars deck H2O vapour below = 0x3f68113f461801f9  # 0.0029379115883332277
+mars deck H2O vapour above = 0x3ec53fac8f8b5f25  # 2.5330456277886564e-6
+mars deck H2O f_sed = 0x4070ec9bb64c3f59  # 270.7880156496445
 mars mode 0 H2O: Solid crystal of deck H2O
 mars mode 0 H2O size: log-normal
-mars mode 0 H2O r_eff = 0x3f00e1ce5718db59  # 3.219996405017548e-5
+mars mode 0 H2O r_eff = 0x3f00e1ce58e7d3b0  # 3.2199964255775495e-5
 mars mode 0 H2O v_eff = 0x3fe3bce158a77154  # 0.6168066722416747
-mars mode 0 H2O column mass = 0x3f92151d8c09c2f7  # 0.0176586739275448
+mars mode 0 H2O column mass = 0x3f92151d8e43e9d8  # 0.017658674057182328
 mars mode 0 H2O tau basis: Table(PhaseTable)
-mars mode 0 H2O tau = 0x3fecc45365e4713c  # 0.8989655485234276
-mars mode 0 H2O base = 0x40d3a01cc05e4735  # 20096.449241227663
-mars mode 0 H2O top = 0x40a369d700777744  # 2484.9199254353607
-mars mode 0 H2O exponent = 0x4004c6f5188def08  # 2.597147170859788
+mars mode 0 H2O tau = 0x3fecc4536658aedc  # 0.8989655493691902
+mars mode 0 H2O base = 0x40d3a01cc052e635  # 20096.44923851472
+mars mode 0 H2O top = 0x40a369d70046f61e  # 2484.9199239898144
+mars mode 0 H2O exponent = 0x4004c6f5180973b8  # 2.5971471670040636
 mars mode 0 H2O coverage = 0x3ff0000000000000  # 1.0
 mars not formed: CO2 BulkGas
 titan deck H2O: Solid

@@ -1,4 +1,4 @@
-# generator_version = 35
+# generator_version = 36
 subgiant 0x42006c9a00000004: OldThinDisc, 1 stars
 fe_h = 0x3fde49a88219f430  # 0.47324574189389335
 age_at_epoch_yr = 0x41fb050328933278  # 7253013129.199821
@@ -2154,7 +2154,7 @@ iron = 0x3fe4b671757a0584  # 0.647270898291183
 rock = 0x3fd6931d150bf4f8  # 0.352729101708817
 water = 0x0000000000000000  # 0.0
 envelope = 0x0000000000000000  # 0.0
-t_eq_k = 0x4048d4488c933db4  # 49.658464023489984
+t_eq_k = 0x404ae70e1cec83b3  # 53.80511819408948
 moons: NotApplicable
 rings: NotApplicable
 population: NotApplicable
@@ -2192,9 +2192,9 @@ figure_pole_y = 0x3fd55af46ccafd57  # 0.33367643951711073
 figure_pole_z = 0xbfd8740966121d62  # -0.3820823189530157
 moment_of_inertia_factor = 0x3fd51eb851eb851f  # 0.33
 photometry: Snowball, provisional true
-geometric_albedo_b = 0x3fe88c982dbcccef  # 0.7671624081907832
-geometric_albedo_v = 0x3fe86b9a812588b3  # 0.7631351969141832
-geometric_albedo_r = 0x3fe831d343d0ce23  # 0.7560821842693638
+geometric_albedo_b = 0x3fe40fb9a865220f  # 0.6269195832219924
+geometric_albedo_v = 0x3fe5bb41742c6db7  # 0.6791083592428809
+geometric_albedo_r = 0x3fe6006b2fe833d2  # 0.6875511108097447
 phase_exponent_b = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_v = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_r = 0x3fe55bee197c94b6  # 0.6674719331537264
@@ -2202,31 +2202,35 @@ phase_integral_b = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_v = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_r = 0x3ff028f5c28f5c29  # 1.01
 lunar_lambert_share = 0x3ff0000000000000  # 1.0
-bond_albedo = 0x3fe8c8e93a7a2765  # 0.7745252744800665
+bond_albedo = 0x3fe60e4a12906f5a  # 0.6892443049032224
 bond_ratio = 0x3fefd83ea50b71d9  # 0.9951470588235295
-surface_state: Snowball, Rock; climate Transitional, Seasonal, N2, EnergyBalance
-mean_surface_temperature_k = 0x404cb2c10060cadc  # 57.39651493765061
-equator_pole_contrast_k = 0x3fd025fd60c31200  # 0.2523187107983915
+surface_state: Snowball, Rock; climate Efficient, Seasonal, N2, Isothermal
+mean_surface_temperature_k = 0x4050f405bcfdc672  # 67.81285023482067
+equator_pole_contrast_k = 0x3fb5443c601f6c00  # 0.08307244631525634
 day_night_contrast_k = 0x0000000000000000  # 0.0
-surface_pressure_pa = 0x40abb51f31c9ffb0  # 3546.560926735365
-sigma_h_m = 0x408e8100d71e0dfe  # 976.1254103038807
+surface_pressure_pa = 0x40db108e39e7cb6e  # 27714.222284268057
+sigma_h_m = 0x408e80f7d909bf4c  # 976.121019436026
 continental_fraction = 0x0000000000000000  # 0.0
 heat_flow_w_m2 = 0x3fb555090484ba28  # 0.08332878456415271
 surface_age_yr = 0x4194c478302cf588  # 87105036.04390538
-ocean_fraction = 0x0000000000000000  # 0.0
-ice_fraction = 0x3fefffffffffffff  # 0.9999999999999999
+ocean_fraction = 0x3fb6577d79835d5c  # 0.08727249352101779
+ice_fraction = 0x3ff0000000000000  # 1.0
 condensate: H2O, Solid, seasonal false
-reservoir_kg_m2 = 0x41551ea3e307e46e  # 5536399.547356708
-reservoir_gel_m = 0x40b7296a412bbf11  # 5929.415056928775
+reservoir_kg_m2 = 0x4154285d03bffb5e  # 5284212.058592645
+reservoir_gel_m = 0x40b61bd10eb3c409  # 5659.816630587921
 area_fraction = 0x3ff0000000000000  # 1.0
 condensate: CO2, Solid, seasonal true
-reservoir_kg_m2 = 0x4125e61cf92e91a1  # 717582.4866834172
-reservoir_gel_m = 0x407a9c9e5def69ac  # 425.78866380234354
-area_fraction = 0x3fcc3d2433ed5666  # 0.22061588798048887
-condensate: N2, Solid, seasonal true
-reservoir_kg_m2 = 0x40e16b21e8defb5a  # 35673.05967663853
-reservoir_gel_m = 0x404272cc31937569  # 36.896856495858465
-area_fraction = 0x3f93938c8a8f35c2  # 0.019117542225833402
+reservoir_kg_m2 = 0x4125abf974846559  # 710140.7275726005
+reservoir_gel_m = 0x407a55f7bae46d27  # 421.3729809687524
+area_fraction = 0x3fcbf22bc037a1b9  # 0.21832796941386137
+condensate: N2, Liquid, seasonal true
+reservoir_kg_m2 = 0x40defb84c2e0367a  # 31726.07439427681
+reservoir_gel_m = 0x4042b48ac290e5bf  # 37.410484619856554
+area_fraction = 0x3fb6577d79835d5c  # 0.08727249352101779
+condensate: CH4, Solid, seasonal false
+reservoir_kg_m2 = 0x40a523e6f370b6ba  # 2705.9510760520034
+reservoir_gel_m = 0x40153e169a013372  # 5.310633093188573
+area_fraction = 0x3f668a928b8b7ce4  # 0.0027516233643464106
 vapour_melt_temperature_k = 0x409934999999999a  # 1613.15
 vapour_pressure_pa = 0x3fcdd44acb94b662  # 0.23304114284967442
 vapour_mole_fraction Na = 0x3fe928325d0d858e  # 0.7861568276822923
@@ -6484,7 +6488,7 @@ iron = 0x3fe4b671757a0584  # 0.647270898291183
 rock = 0x3fd6931d150bf4f8  # 0.352729101708817
 water = 0x0000000000000000  # 0.0
 envelope = 0x0000000000000000  # 0.0
-t_eq_k = 0x4048d448b1042fd5  # 49.6584683676189
+t_eq_k = 0x404ae70e33acf8f5  # 53.80512090631411
 moons: NotApplicable
 rings: NotApplicable
 population: NotApplicable
@@ -6522,9 +6526,9 @@ figure_pole_y = 0x3fd55af46ccafd57  # 0.33367643951711073
 figure_pole_z = 0xbfd8740966121d62  # -0.3820823189530157
 moment_of_inertia_factor = 0x3fd51eb851eb851f  # 0.33
 photometry: Snowball, provisional true
-geometric_albedo_b = 0x3fe88c97e959bfa2  # 0.7671622808102152
-geometric_albedo_v = 0x3fe86b9a3d1e4a29  # 0.7631350702016039
-geometric_albedo_r = 0x3fe831d3006a5a45  # 0.756082058726698
+geometric_albedo_b = 0x3fe40fb939213910  # 0.6269193759742695
+geometric_albedo_v = 0x3fe5bb412eca731b  # 0.679108230007475
+geometric_albedo_r = 0x3fe6006af6e485ab  # 0.6875510046121937
 phase_exponent_b = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_v = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_r = 0x3fe55bee197c94b6  # 0.6674719331537264
@@ -6532,31 +6536,35 @@ phase_integral_b = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_v = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_r = 0x3ff028f5c28f5c29  # 1.01
 lunar_lambert_share = 0x3ff0000000000000  # 1.0
-bond_albedo = 0x3fe8c8e8f56efb07  # 0.7745251458762547
-bond_ratio = 0x3fefd83ea50b71d9  # 0.9951470588235295
-surface_state: Snowball, Rock; climate Transitional, Seasonal, N2, EnergyBalance
-mean_surface_temperature_k = 0x404cb2c13dc5912f  # 57.39652225634415
-equator_pole_contrast_k = 0x3fd025fbd564fd00  # 0.2523183425837061
+bond_albedo = 0x3fe60e49cc255a14  # 0.6892441737389299
+bond_ratio = 0x3fefd83ea50b71d8  # 0.9951470588235294
+surface_state: Snowball, Rock; climate Efficient, Seasonal, N2, Isothermal
+mean_surface_temperature_k = 0x4050f405e4475bfd  # 67.81285960167584
+equator_pole_contrast_k = 0x3fb5443c3cd6bc00  # 0.08307243810007492
 day_night_contrast_k = 0x0000000000000000  # 0.0
-surface_pressure_pa = 0x40abb5226654c7f0  # 3546.567186974913
-sigma_h_m = 0x408e8100df6846be  # 976.1254261156644
+surface_pressure_pa = 0x40db1090d4013333  # 27714.262939739227
+sigma_h_m = 0x408e80f7e15362cb  # 976.1210352434658
 continental_fraction = 0x0000000000000000  # 0.0
 heat_flow_w_m2 = 0x3fb55508d9697da2  # 0.08332877452766366
 surface_age_yr = 0x4194c478aa32a747  # 87105066.54946624
-ocean_fraction = 0x0000000000000000  # 0.0
-ice_fraction = 0x3fefffffffffffff  # 0.9999999999999999
+ocean_fraction = 0x3fb6577d43601745  # 0.08727248091608171
+ice_fraction = 0x3ff0000000000000  # 1.0
 condensate: H2O, Solid, seasonal false
-reservoir_kg_m2 = 0x41551ea3e307e46e  # 5536399.547356708
-reservoir_gel_m = 0x40b7296a413057e4  # 5929.415057202776
+reservoir_kg_m2 = 0x4154285d03bffb58  # 5284212.05859264
+reservoir_gel_m = 0x40b61bd10ebd2576  # 5659.816631147047
 area_fraction = 0x3ff0000000000000  # 1.0
 condensate: CO2, Solid, seasonal true
-reservoir_kg_m2 = 0x4125e61cf92e91a1  # 717582.4866834172
-reservoir_gel_m = 0x407a9c9e5def69ac  # 425.78866380234354
-area_fraction = 0x3fcc3d2433ed5666  # 0.22061588798048887
-condensate: N2, Solid, seasonal true
-reservoir_kg_m2 = 0x40e16b21e07c11fd  # 35673.05865291131
-reservoir_gel_m = 0x404272cc2cd4ddd9  # 36.89685593026997
-area_fraction = 0x3f93938c85865ba1  # 0.01911754193278237
+reservoir_kg_m2 = 0x4125abf97484650e  # 710140.7275725917
+reservoir_gel_m = 0x407a55f7bae46ccc  # 421.37298096874724
+area_fraction = 0x3fcbf22bc037a158  # 0.21832796941385868
+condensate: N2, Liquid, seasonal true
+reservoir_kg_m2 = 0x40defb84562e0c9a  # 31726.06776000243
+reservoir_gel_m = 0x4042b48a8f94478b  # 37.41047854175766
+area_fraction = 0x3fb6577d43601745  # 0.08727248091608171
+condensate: CH4, Solid, seasonal false
+reservoir_kg_m2 = 0x40a523e6f145f239  # 2705.9510595186407
+reservoir_gel_m = 0x40153e169b8dab0b  # 5.310633116266
+area_fraction = 0x3f668a928d3031eb  # 0.0027516233763036266
 vapour_melt_temperature_k = 0x409934999999999a  # 1613.15
 vapour_pressure_pa = 0x3fcdd44acb94b662  # 0.23304114284967442
 vapour_mole_fraction Na = 0x3fe928325d0d858e  # 0.7861568276822923

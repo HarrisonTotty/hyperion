@@ -34805,3 +34805,18 @@ ACTIVE HOST · HOST LEAVING MAIN SEQUENCE · EXTRAPOLATED ZONE · FROZEN SURFACE
   deleted; the 35 tests drop their `under_every_35_hold_`/`under_the_35_hold_` prefixes.
   - _Rider (main's lean, taken):_ a `Tenuous` air's snapshot haze is P14.T55.n's law
     (`surface_mix::tenuous_pass_haze`): 0.0099 at a Pluto, against 1.1 × 10⁻⁴ before.
+- **The 36 hold folded (train 36).** `OUTGASSING_SPECIATION_VERSION`, `OutgassingRules`,
+  `with_outgassing_speciation`, `vented::speciated`, its `HeldRules` line, `with_every_36_hold`,
+  the tripwire and the cost probe deleted; the census is
+  `composition_census_speciates_every_secondary_air`.
+  - _Lean (2026-11-26):_ a hand-built test's held twin is `unvented`, the same inputs with ΔIW not a
+    number: a vent refused at once, P14.T24.f's carriers to the bit. The census's twin bounds went.
+  - _At 35 under the hold (their last run):_ 100,695 bodies, 4,128 vented, 3,985 moved, none astray;
+    55,764 methane-arm bodies to the bit; none published hot; 2,840 thermostat-held, none moved or
+    dried; 826 above CO₂'s saturation, each twin too; Earth 0 K. Bound 1 failed at #5161 alone (CO₂
+    1.0349 times its twin's, against 1.01).
+  - _Deviation:_ ruling C is asserted as no vented air published hot; bound 2 as at most those 826.
+  - _Lean (2026-11-27):_ the shift's H₂ escape is read at no colder than the cosmic background, so
+    a starless body keeps none (its 0.14 bar of H₂ over 7 K, 10⁴ times H₂'s sublimation pressure).
+  - _Deviation:_ R09's spin-up extrapolation test is pinned at 0.21 K, its vented reference Earth
+    0.2064 K from the marched run, against decision-r09-t13i's 0.2 K (twice the stop).
