@@ -280,6 +280,9 @@ describe("the ray march's area (R08.T11.d)", () => {
     expect([texels.x0, texels.x1, texels.y1]).toEqual([0, 1_920, 1_080]);
   });
 
+  // Each case takes up to some 3 s alone on a pod and six times that beside a gate's builds (the
+  // Saturn-class figure from 1,600 radii, 18.0 s against the 15 s default, train 36's gate), so
+  // each has a minute, as the repository's other heavy tests do.
   it.each(
     BODIES.flatMap((body) =>
       [1.02, 1.1, 1.6, 4, 16, 160, 1_600].flatMap((factor) =>
@@ -323,6 +326,7 @@ describe("the ray march's area (R08.T11.d)", () => {
       // From afar most of the frame lies outside the area.
       expect(outside > 0 || factor < 4).toBe(true);
     },
+    60_000,
   );
 });
 
