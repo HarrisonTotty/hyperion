@@ -70,6 +70,10 @@
  * `low`: what that setting's own code makes, made and drawn at it, and found in the catalogue, so
  * that a setting left to rot fails the run; with no part given the page runs it at both.
  *
+ * The `reverse` part (fix-black-edges-reverse; `reverse.ts`) draws the lit terrain from low over the
+ * ground backing away from it, as the free camera's reverse flies, and fails on a terrain texel
+ * drawn black: named, as the casters' is.
+ *
  * With `transfer` in its query (`--smoke-transfer`; plan R10, R10.T15.b) the page runs R03.T15's
  * transfer check instead of every group (`transfer.ts`): no adapter, only the server's socket.
  */
@@ -201,6 +205,7 @@ import { checkInstanceCull, checkInstancesAboveClusters, checkParticleFaces } fr
 import { captureRings, checkRingSlab } from "./rings";
 import { checkRingParticles } from "./ringParticles";
 import { checkPebbles, checkScatterCull } from "./scatter";
+import { checkReverseEdges } from "./reverse";
 import { checkDepthLayers } from "./depthLayers";
 import { captureEclipse, checkEclipse } from "./eclipse";
 import { captureViewLight } from "./viewLight";
@@ -420,7 +425,8 @@ const VARIANTS: Readonly<Record<string, CapabilityOverrides | undefined>> = {
  * (2026-11-18; landed beside the rocks as a named part, its lane's part 31 being the stills').
  * Plan R14's rocks cast into the cascades (R14.T6.c), which streams a high pass and a low one of
  * its own about a grounded craft, took a named part, `casters`, alone (2026-11-25): named, so that
- * the lanes landing beside it, which add numbered parts, take none of the same number.
+ * the lanes landing beside it, which add numbered parts, take none of the same number. The free
+ * camera's reverse over the lit terrain (fix-black-edges-reverse) took one too, `reverse`.
  */
 type PagePart =
   | 1
@@ -464,7 +470,9 @@ type PagePart =
   // Plan R11's decorative scatter (R11.T6.a–b): a part of its own, by name, beside the ladder.
   | "scatter"
   // Plan R14's rocks cast into the cascades (R14.T6.c).
-  | "casters";
+  | "casters"
+  // The free camera's reverse over the lit terrain (fix-black-edges-reverse).
+  | "reverse";
 
 /** The part a run's query names, `all` for none, or `null` for one that is not a part. */
 function partOf(value: string | null): PagePart | "all" | null {
@@ -548,6 +556,8 @@ function partOf(value: string | null): PagePart | "all" | null {
       return "scatter";
     case "casters":
       return "casters";
+    case "reverse":
+      return "reverse";
     default:
       return null;
   }
@@ -610,7 +620,9 @@ async function run(
     setupError,
   });
   if (part === null) {
-    return failed("the part asked for is not 1 to 34, twins, scatter, ladder, casters or all");
+    return failed(
+      "the part asked for is not 1 to 34, twins, scatter, ladder, casters, reverse or all",
+    );
   }
   if (part === "ladder" && ladderSetting === null) {
     return failed("the ladder's part runs at a setting, high or low, and none was given");
@@ -1159,6 +1171,13 @@ async function run(
   // about a grounded craft.
   await group("casters", "R14.T6.c the rocks' casters on the cluster cull", () =>
     checkMeshCasters(engine, checks),
+  );
+  // In its own named part (fix-black-edges-reverse): the lit terrain from low over the ground and
+  // backing away, as the free camera's reverse flies, no terrain texel drawn black.
+  await group(
+    "reverse",
+    "fix-black-edges-reverse the lit terrain backing away from the ground",
+    () => checkReverseEdges(engine, checks),
   );
   await group(10, "R08.T7 several suns, and the sky through the air", () =>
     checkSeveralSuns(engine, checks, twins),

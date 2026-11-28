@@ -10,7 +10,8 @@
  * `graphicsSwitches`, which a test keeps free of the unsafe flag and the adapter override. The
  * page's variant and fixture arrive as `--smoke-variant=` and `--smoke-fixture=`, and the part of
  * its groups to run as `--smoke-part=1` to `34`, `twins` (plan R07's airless twins), `scatter`
- * (plan R11, R11.T6.b), `ladder` or `casters` (plan R14, R14.T6.c; every group without it), the
+ * (plan R11, R11.T6.b), `ladder`, `casters` (plan R14, R14.T6.c) or `reverse`
+ * (fix-black-edges-reverse; every group without it), the
  * ladder's at the quality setting `--smoke-setting=high` or `low` names (plan R12, R12.T7.a), and
  * `--smoke-twin-workers=<n>` the atmosphere twins' workers, at most 4 (a quarter of the hardware
  * threads, at most 4, without it);

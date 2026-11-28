@@ -1017,3 +1017,193 @@ export async function checkLitTerrainAirlessTwins(
     );
   }
 }
+
+/**
+ * A camera over the field's block (fix-black-edges-reverse): `heightM` above the centre patch's
+ * origin along its datum normal, looking `depressionDeg` below the horizon towards the block's
+ * north, and moved `backM` back along its look, so that a sequence of them backs away from the
+ * ground as the free camera's reverse does.
+ */
+export interface BlockView {
+  readonly heightM: number;
+  readonly depressionDeg: number;
+  readonly backM: number;
+}
+
+/** What {@link drawLitBlockViews} gives: each view's frame, four channels a texel, and its size. */
+export interface BlockFrames {
+  readonly frames: ReadonlyArray<Float32Array>;
+  readonly size: { readonly widthPx: number; readonly heightPx: number };
+}
+
+/**
+ * The field's block drawn by the lit material at `setting`'s path from each of `views` in turn,
+ * under one Sun-like star at the centre's zenith and nothing else, read back after each
+ * (fix-black-edges-reverse), into a target `scale` times {@link FRAME} on each side; what it made
+ * is released whether or not a step throws.
+ *
+ * @remarks
+ * With the star overhead every texel of the block is lit (no slope of a height field faces away
+ * from the zenith, and no horizon rises above it), so a texel drawn as terrain at no light at all is
+ * the shading's own black, not a shadow's.
+ */
+export async function drawLitBlockViews(
+  engine: RenderEngine,
+  setting: "high" | "low",
+  field: WorkerFixture,
+  views: ReadonlyArray<BlockView>,
+  scale: number,
+): Promise<BlockFrames> {
+  const settings = { ...TERRAIN_SETTINGS[setting], cacheBytes: CACHE_BYTES };
+  const resources = new TerrainResources(engine, settings, MOON_LIKE, "lit");
+  const air = createAirlessTables(engine, "lit terrain views smoke: no air");
+  const shadow = createShadowPlaceholder(engine);
+  const size = { widthPx: FRAME.widthPx * scale, heightPx: FRAME.heightPx * scale };
+  const target = engine.createRenderTarget({
+    name: `lit terrain views ${setting}`,
+    size,
+    format: "rgba16float",
+    mips: 1,
+    depth: true,
+    category: "render-targets",
+  });
+  let material: MaterialHandle | null = null;
+  try {
+    const { layout } = resources;
+    const children = keys();
+    const parents = parentsOf(children);
+    const baked = await bakeOverField(
+      [...children, ...parents],
+      {
+        vertexPath: layout.vertexPath,
+        normals: TERRAIN_SETTINGS[setting].normals,
+        source: { kind: "body", body: field.body, detailSeed: field.seed, weights: "baked" },
+      },
+      field,
+    );
+    baked.forEach((bake, slot) => {
+      const result = resources.upload({ slot, ...bake });
+      if (result.kind !== "uploaded") {
+        throw new Error(`slot ${String(slot)} refused: ${result.reason}`);
+      }
+    });
+    const bakes = baked.slice(0, children.length);
+    const centre = bakes[0];
+    if (centre === undefined) {
+      throw new Error("no centre patch was baked");
+    }
+    const nu = patchTerms(centre.key, MOON_LIKE, centre.originHeightM).nu0;
+    const reference = Math.abs(nu.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+    const east = unit(cross(reference, nu));
+    const north = cross(nu, east);
+    const a = MOON_LIKE.equatorialRadiusM;
+    resources.setLighting({
+      lights: [
+        {
+          // The Sun-like star of the block's other frames (its distance, radius and illuminance),
+          // overhead.
+          direction: nu,
+          distance: 1.495978707e11 / a,
+          radius: 6.957e8 / a,
+          illuminance: [1.3e5, 1.25e5, 1.2e5],
+          annuli: [annulusEdges(0.6, 0.2, 2), annulusEdges(0.6, 0.2, 2), annulusEdges(0.6, 0.2, 2)],
+        },
+      ],
+      occluders: [],
+      secondaries: [],
+      elsewhere: withTemplateCurve({
+        a: [0.11, 0.11, 0.11],
+        lommelSeeligerShare: 1,
+        template: "moon",
+        phaseExponent: [1, 1, 1],
+      }),
+      exposureScale: 1e-4,
+    });
+    const lit = resources.lit;
+    const classLayers = resources.field("class-layers");
+    const horizonMap = resources.field("horizon-map");
+    const surveyMask = resources.field("survey-mask");
+    if (lit === null || classLayers === null || horizonMap === null || surveyMask === null) {
+      throw new Error("the lit layout has no lit resources");
+    }
+    const storageBuffers: Record<string, BufferHandle> = {
+      slots: resources.slotRecords,
+      instances: resources.instances,
+      contacts: resources.contacts,
+      classLayers,
+      terrainLights: lit.lights,
+      horizonMap,
+      surveyMask,
+    };
+    for (const name of ["heights", "offsets"] as const) {
+      const buffer = resources.field(name);
+      if (buffer !== null) {
+        storageBuffers[name] = buffer;
+      }
+    }
+    material = await engine.createMaterialAsync(
+      terrainLitMaterialSpec(layout.vertexPath),
+      ["rgba16float"],
+      [resources.mesh],
+    );
+    const instances = new InstanceRecords(layout.slots.slotCount);
+    const frames: Float32Array[] = [];
+    for (const view of views) {
+      const d = (view.depressionDeg * Math.PI) / 180;
+      const forward = along(north, Math.cos(d), nu, -Math.sin(d));
+      const upUnit = along(north, Math.sin(d), nu, Math.cos(d));
+      const right = cross(forward, upUnit);
+      const camera = along(along(centre.originM, 1, nu, view.heightM), 1, forward, -view.backM);
+      instances.clear();
+      bakes.forEach((bake, slot) => {
+        const parent = parentKey(bake.key);
+        const index = parents.findIndex((p) => p.i === parent?.i && p.j === parent.j);
+        if (index < 0) {
+          throw new Error(`no parent of slot ${String(slot)} was baked`);
+        }
+        instances.push(
+          slot,
+          {
+            x: bake.originM.x - camera.x,
+            y: bake.originM.y - camera.y,
+            z: bake.originM.z - camera.z,
+          },
+          MORPH_M[0],
+          MORPH_M[1],
+          children.length + index,
+          parentQuadrant(bake.key),
+        );
+      });
+      resources.writeFrame(instances, new ContactRecords());
+      const orientation = quaternionFromRows([
+        { x: right.x, y: upUnit.x, z: -forward.x },
+        { x: right.y, y: upUnit.y, z: -forward.y },
+        { x: right.z, y: upUnit.z, z: -forward.z },
+      ]);
+      // The views run in order, each read back before the next writes its instances.
+      // oxlint-disable-next-line no-await-in-loop
+      const texels = await renderInto(engine, target, {
+        resources,
+        material,
+        air,
+        shadow,
+        lit,
+        storageBuffers,
+        orientation,
+        camera,
+        inverseRadius: 1 / a,
+        patches: bakes.length,
+      });
+      frames.push(texels);
+    }
+    return { frames, size };
+  } finally {
+    if (material !== null) {
+      engine.releaseMaterial(material);
+    }
+    target.dispose();
+    resources.dispose();
+    engine.releaseTexture(air.body);
+    engine.releaseTexture(shadow);
+  }
+}

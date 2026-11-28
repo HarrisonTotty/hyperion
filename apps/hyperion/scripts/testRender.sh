@@ -5,7 +5,7 @@
 # It exits with the code of the first run, in part and then variant order, that does not exit 0: 1
 # a property failed or a request went out, 2 a setup error (no adapter), 3 the watchdog.
 #
-#   testRender.sh [--variant=NAME]... [--part=N|twins|scatter|ladder|casters]... [--setting=high|low]...
+#   testRender.sh [--variant=NAME]... [--part=N|twins|scatter|ladder|casters|reverse]... [--setting=high|low]...
 #                 [--fixture=broken-wgsl|external-fetch] [--drop-adapter-switches] [--captures=DIR]
 #                 [--geometry=FIELD=VALUE[,...]]
 #
@@ -106,7 +106,9 @@
 # R14's rocks cast into the cascades (R14.T6.c), which streams a high pass and a low one of its own
 # about a grounded craft; it is named rather than numbered so that the lanes landing beside it,
 # which add numbered parts, take none of the same number. It runs after the numbered parts when no
-# part is asked for (2026-11-25).
+# part is asked for (2026-11-25). --part=reverse runs the free camera's reverse over the lit terrain
+# (fix-black-edges-reverse; `src/renderer/src/smoke/reverse.ts`), named as the casters' is, after
+# them.
 #
 # --part=twins runs plan R07's airless twins (perf-bodies-pass; `src/renderer/src/smoke/cellPass.ts`,
 # `litTerrain.ts` and `airlessPasses.ts`): their catalogue, and the checks that the lit modules drawn
@@ -189,6 +191,7 @@ for arg in "$@"; do
         --part=twins) twins=1 ;;
         --part=ladder) ladder=1 ;;
         --part=casters) parts+=(casters) ;;
+        --part=reverse) parts+=(reverse) ;;
         --part=scatter) scatter=1 ;;
         --setting=high | --setting=low) settings+=("${arg#--setting=}") ;;
         --fixture=*) fixture="${arg#--fixture=}" ;;
@@ -206,7 +209,7 @@ if [[ ${#parts[@]} -eq 0 && $twins -eq 0 && $scatter -eq 0 && $ladder -eq 0 ]]; 
     twins=1
     scatter=1
     ladder=1
-    parts+=(casters)
+    parts+=(casters reverse)
 fi
 if [[ ${#settings[@]} -eq 0 ]]; then
     settings=(high low)

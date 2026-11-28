@@ -145,8 +145,8 @@ export const TRANSFER_WATCHDOG_MS = 660_000;
 export interface SmokeWatchdogInputs {
   /**
    * `--smoke-part`'s value: `1` to `34`, `twins` (plan R07, perf-bodies-pass), `scatter` (plan
-   * R11, R11.T6.b), `ladder` (plan R12, R12.T7.a) or `casters` (plan R14, R14.T6.c), each of the
-   * base allowance, or `all`.
+   * R11, R11.T6.b), `ladder` (plan R12, R12.T7.a), `casters` (plan R14, R14.T6.c) or `reverse`
+   * (fix-black-edges-reverse), each of the base allowance, or `all`.
    */
   readonly part: string;
   /** Whether `--smoke-captures` asks for the capture frames. */
