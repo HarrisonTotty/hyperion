@@ -1,5 +1,10 @@
 import { add, dot, norm, scale, sub, type Vec3 } from "../../geometry/vec3";
-import { type ProjectionCamera, projector, type Viewport } from "../camera/projection";
+import {
+  type ProjectedInto,
+  type ProjectionCamera,
+  projectorInto,
+  type Viewport,
+} from "../camera/projection";
 
 /**
  * A run of points the wireframe strokes as one polyline: `f64` vectors from the camera, m along the
@@ -107,14 +112,10 @@ export interface CurveSpec {
   readonly depthSagWithin?: DepthSagWithin;
 }
 
-interface Sample {
+/** A point of the curve, its projection written into it as it is made. */
+interface Sample extends ProjectedInto {
   readonly u: number;
   readonly p: Vec3;
-  readonly xPx: number;
-  readonly yPx: number;
-  /** Its reversed depth, n ÷ w. */
-  readonly depth: number;
-  readonly inFront: boolean;
 }
 
 /** The distance from `(x, y)` to the segment from `a` to `b`, px. */
@@ -141,14 +142,19 @@ function depthSagAllowed(within: DepthSagWithin, m: Sample, a: Sample, b: Sample
   return within(m.p, add(a.p, scale(chord, t)), Math.sqrt(lengthSquared) / 2);
 }
 
-/** Whether samples all lie beyond one edge of the viewport, by the margin. */
-function allOffOneSide(samples: readonly Sample[], viewport: Viewport): boolean {
-  const beyond = (test: (s: Sample) => boolean): boolean => samples.every(test);
+/**
+ * Whether a span's three samples all lie beyond one edge of the viewport, by the margin: the same
+ * tests in the same order as over an array of them, with none made (lane perf-long-tasks-5b).
+ */
+function allOffOneSide(a: Sample, m: Sample, b: Sample, viewport: Viewport): boolean {
+  const left = -OFF_SCREEN_MARGIN_PX;
+  const right = viewport.widthPx + OFF_SCREEN_MARGIN_PX;
+  const bottom = viewport.heightPx + OFF_SCREEN_MARGIN_PX;
   return (
-    beyond((s) => s.xPx < -OFF_SCREEN_MARGIN_PX) ||
-    beyond((s) => s.yPx < -OFF_SCREEN_MARGIN_PX) ||
-    beyond((s) => s.xPx > viewport.widthPx + OFF_SCREEN_MARGIN_PX) ||
-    beyond((s) => s.yPx > viewport.heightPx + OFF_SCREEN_MARGIN_PX)
+    (a.xPx < left && m.xPx < left && b.xPx < left) ||
+    (a.yPx < left && m.yPx < left && b.yPx < left) ||
+    (a.xPx > right && m.xPx > right && b.xPx > right) ||
+    (a.yPx > bottom && m.yPx > bottom && b.yPx > bottom)
   );
 }
 
@@ -213,19 +219,16 @@ export function sampleCurve(
   camera: ProjectionCamera,
   viewport: Viewport,
 ): Polyline[] {
-  const project = projector(camera, viewport);
+  const project = projectorInto(camera, viewport);
   const sample = (u: number): Sample => {
-    const p = spec.point(u);
-    const projected = project(p);
-    return {
-      u,
-      p,
-      xPx: projected.xPx,
-      yPx: projected.yPx,
-      depth: projected.depth,
-      inFront: projected.inFront,
-    };
+    const made: Sample = { u, p: spec.point(u), xPx: 0, yPx: 0, depth: 0, inFront: false };
+    project(made.p, made);
+    return made;
   };
+  // The sample at `u`, or `known` where it was made at those very bits: a point is a function of
+  // its parameter alone, and a span's quarter point is mostly its half's midpoint to the bit.
+  const sampleAt = (u: number, known: Sample | undefined): Sample =>
+    known !== undefined && Object.is(known.u, u) ? known : sample(u);
   const boundary = (inside: Sample, outside: Sample): Sample => {
     let drawn = inside;
     let hidden = outside;
@@ -247,9 +250,10 @@ export function sampleCurve(
     }
     run = null;
   };
-  // Emits a drawn span's interior points and its end `b`, `a` having been emitted.
-  const refine = (a: Sample, b: Sample, depth: number): void => {
-    const m = sample((a.u + b.u) / 2);
+  // Emits a drawn span's interior points and its end `b`, `a` having been emitted; `known`, its
+  // parent's quarter point, is taken for its midpoint where it is that point.
+  const refine = (a: Sample, b: Sample, depth: number, known?: Sample): void => {
+    const m = sampleAt((a.u + b.u) / 2, known);
     if (!m.inFront && depth >= MAX_DEPTH) {
       endRun();
       run = [b.p];
@@ -266,7 +270,7 @@ export function sampleCurve(
       refine(returning, b, depth + 1);
       return;
     }
-    if (depth >= MAX_DEPTH || allOffOneSide([a, m, b], viewport)) {
+    if (depth >= MAX_DEPTH || allOffOneSide(a, m, b, viewport)) {
       run?.push(b.p);
       return;
     }
@@ -285,8 +289,8 @@ export function sampleCurve(
       run?.push(b.p);
       return;
     }
-    refine(a, m, depth + 1);
-    refine(m, b, depth + 1);
+    refine(a, m, depth + 1, q1);
+    refine(m, b, depth + 1, q3);
   };
   for (const [u0, u1] of spec.windows) {
     let previous = sample(u0);

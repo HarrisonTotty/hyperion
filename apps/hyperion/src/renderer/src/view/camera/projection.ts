@@ -159,22 +159,44 @@ export function project(v: Vec3, camera: ProjectionCamera, viewport: Viewport): 
  * of a curve (R02.T19.b): the same sums, so the same values.
  */
 export function projector(camera: ProjectionCamera, viewport: Viewport): (v: Vec3) => Projected {
+  const into = projectorInto(camera, viewport);
+  return (v) => {
+    const out: ProjectedInto = { xPx: 0, yPx: 0, depth: 0, inFront: false };
+    into(v, out);
+    return out;
+  };
+}
+
+/** A {@link Projected} a projection writes into ({@link projectorInto}). */
+export interface ProjectedInto {
+  xPx: number;
+  yPx: number;
+  depth: number;
+  inFront: boolean;
+}
+
+/**
+ * {@link projector}'s projection written into a record the caller holds, so that a curve's sample
+ * makes one object, not two (lane perf-long-tasks-5b): {@link projector}'s own sums.
+ */
+export function projectorInto(
+  camera: ProjectionCamera,
+  viewport: Viewport,
+): (v: Vec3, out: ProjectedInto) => void {
   const [r0, r1, r2] = rotationRows(camera.orientation);
   const s = 1 / Math.tan(camera.fovXRad / 2);
   const aspect = viewport.widthPx / viewport.heightPx;
-  return (v) => {
+  return (v, out) => {
     // Rᵀ · v, as `toViewAxes` takes it.
     const x = r0.x * v.x + r1.x * v.y + r2.x * v.z;
     const y = r0.y * v.x + r1.y * v.y + r2.y * v.z;
     const w = -(r0.z * v.x + r1.z * v.y + r2.z * v.z);
     const ndcX = (s * x) / w;
     const ndcY = (s * aspect * y) / w;
-    return {
-      xPx: ((ndcX + 1) / 2) * viewport.widthPx,
-      yPx: ((1 - ndcY) / 2) * viewport.heightPx,
-      depth: NEAR_PLANE_M / w,
-      inFront: w >= NEAR_PLANE_M,
-    };
+    out.xPx = ((ndcX + 1) / 2) * viewport.widthPx;
+    out.yPx = ((1 - ndcY) / 2) * viewport.heightPx;
+    out.depth = NEAR_PLANE_M / w;
+    out.inFront = w >= NEAR_PLANE_M;
   };
 }
 
