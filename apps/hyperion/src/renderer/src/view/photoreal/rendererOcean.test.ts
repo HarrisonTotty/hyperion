@@ -578,6 +578,16 @@ describe("the photorealistic renderer's sea under the frame-rate floor (R11.T8.c
     expect(uniformBytes(step.draws, WORK_FLAGS)).toEqual(uniformBytes(calm.draws, WORK_FLAGS));
   });
 
+  it("sheds the sea's work at the floor's middle air step as at its low one, byte for byte (lane perf-air-mac)", async () => {
+    const low = await drawn(stepped);
+    const middle = await drawn((frame) => ({ ...stepped(frame), atmosphereMiddle: true }));
+    expect([flagsOf(middle.draws), middle.copies.length, uniformBytes(middle.draws)]).toEqual([
+      [0, 0, 0],
+      1,
+      uniformBytes(low.draws),
+    ]);
+  });
+
   it("draws a frame whose floor is calm byte for byte as one with no floor's setting", async () => {
     const own = await drawn((frame) => frame);
     const calm = await drawn((frame) => ({ ...frame, atmosphereSetting: "high" }));
