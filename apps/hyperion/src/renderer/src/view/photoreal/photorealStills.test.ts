@@ -631,6 +631,21 @@ describe("the photorealistic still renderer (R11.T10.b)", () => {
     renderer.dispose();
   });
 
+  it("draws its records by their full forms, making no lean form, whose cuts only its first plan would know (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = await prepared(engine);
+    submitAll(renderer);
+    // The tasks after its batches, where a lean form asked at a plan would be made.
+    await untilNextTask();
+    await untilNextTask();
+    const lean = /Lean|Unkeyed|Unmatured|, lean|, unkeyed|, unmatured/u;
+    expect([
+      engine.compiles.filter(({ name }) => lean.test(name)).map(({ name }) => name),
+      engine.kernelPairs.filter(({ name }) => lean.test(name)).map(({ name }) => name),
+    ]).toEqual([[], []]);
+    renderer.dispose();
+  });
+
   /**
    * A frame of one planet drawn as a mesh, a depth writer standing for its terrain, under a sea of
    * water 4 km deep (plan R11, R11.T8.b), with no air: the airless tables light it.

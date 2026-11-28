@@ -1120,21 +1120,32 @@ export class PhotorealRenderer {
   readonly #unsubscribe: () => void;
   /** The clock the clouds' noise tile is made by within its budget a frame, ms. */
   readonly #nowMs: () => number;
+  /**
+   * Whether its lit bodies draw a record by the lean forms of its cuts once prepared
+   * (perf-bodies-pass-2 and -3), and its cells by their kernels' lean forms.
+   */
+  readonly #leanForms: boolean;
 
   /**
    * @param options - The clock the clouds' noise tile's making reads, ms (`performance.now` if
-   *   absent; a test's own).
+   *   absent; a test's own); and `leanForms` `false` for a renderer whose records are drawn by
+   *   their full forms alone, the same bytes (perf-bodies-pass-3: a still's, which makes every
+   *   pipeline before its batch, while its records' cuts are known only at its first plan); `true`
+   *   by default.
    */
   constructor(
     engine: RenderEngine,
     viewName: string,
-    options: { readonly nowMs?: () => number } = {},
+    options: { readonly nowMs?: () => number; readonly leanForms?: boolean } = {},
   ) {
     this.#engine = engine;
     this.#name = viewName;
     this.#nowMs = options.nowMs ?? ((): number => performance.now());
+    this.#leanForms = options.leanForms ?? true;
     // The bodies' renderer makes its own handles again after a loss, so it lives as long as this.
-    this.#bodies = new LitBodyRenderer(engine, SKY_SPRITE_HDR_MATERIAL);
+    this.#bodies = new LitBodyRenderer(engine, SKY_SPRITE_HDR_MATERIAL, {
+      leanForms: this.#leanForms,
+    });
     this.#clouds = new CloudLayers(engine, viewName);
     this.#volumes = new CloudVolumes(engine, viewName);
     this.#rings = new RingSlabs(engine, viewName);
@@ -3086,7 +3097,9 @@ export class PhotorealRenderer {
       this.#bodies.prepareEmissive(),
       this.#cellsMaking(way, "emissive").made,
       // Its lean form's of the loops' cut (perf-bodies-pass-2).
-      this.#cellsMaking(way, leanKeyOf("emissive", LEAN_CUT.loops)).made,
+      ...(this.#leanForms
+        ? [this.#cellsMaking(way, leanKeyOf("emissive", LEAN_CUT.loops)).made]
+        : []),
     ]);
   }
 
@@ -3140,7 +3153,7 @@ export class PhotorealRenderer {
       ...(way === "packed" ? [this.#cellsMaking(way, "plain").made] : []),
       // The plain kernel's lean form of the loops' cut (perf-bodies-pass-2), which a lean record's
       // cells take; the other cuts' are made at their first record.
-      this.#cellsMaking(way, leanKeyOf("plain", LEAN_CUT.loops)).made,
+      ...(this.#leanForms ? [this.#cellsMaking(way, leanKeyOf("plain", LEAN_CUT.loops)).made] : []),
     ]);
   }
 
@@ -3585,7 +3598,9 @@ export class PhotorealStillRenderer implements StillRenderer {
         this.#failure ??= { error };
       },
     };
-    this.#scene = new PhotorealRenderer(engine, STILL_NAME);
+    // Its records drawn by their full forms, the same bytes (perf-bodies-pass-3): a lean form of
+    // their cuts, known only at the still's first plan, would compile in its batch.
+    this.#scene = new PhotorealRenderer(engine, STILL_NAME, { leanForms: false });
     this.#made.push(() => {
       this.#scene.dispose();
     });
