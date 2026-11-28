@@ -739,7 +739,7 @@ fn the_relief_earth_s_fit_is_a_fold_and_its_correction_closes_on_the_mean() {
 /// the reference Earth's air its vent's (P14.T55.a.c), the worst band lies 0.2064 K apart, pinned as
 /// it stands (train 36's finding).
 #[test]
-fn the_extrapolated_run_lies_within_twice_the_stop_of_the_marched_one() {
+fn the_extrapolated_run_lies_within_0_21_k_of_the_marched_one() {
     let (sea, relief, ocean, _) = era_set_up(&EARTH_HYPSOMETRY_M);
     let ground = Ground::Relief {
         grid: &relief,

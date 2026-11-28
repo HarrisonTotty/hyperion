@@ -82,14 +82,17 @@
 //!    otherwise what the diffusion limit through nitrogen leaves over the age, on
 //!    `methane_outcome`'s pattern ([`diffusion_limited_flux_per_m2_s`], Hunten 1973, J. Atmos. Sci.
 //!    30, 1481, recalled; b [`HYDROGEN_NITROGEN_DIFFUSION`] at the irradiation temperature, the
-//!    homopause's stand-in, at no colder than the cosmic background's, P14.T24.i's night floor, so
-//!    that a body no host lights keeps none: b ÷ kT, ∝ T^−0.25, grows as T falls, where at 0 K
-//!    the limit has no value and the H₂ would stand on a surface of a few kelvin, far above its own
-//!    sublimation pressure, a lean of 2026-11-27). Its background is nitrogen whatever the air (in carbon dioxide the
+//!    homopause's stand-in). Its background is nitrogen whatever the air (in carbon dioxide the
 //!    flux is some 1.4 times more), its mixing ratio the shift's at the start and its loss linear
 //!    at it, not decaying: none changes its outcome while the e-folding time, tens of kyr on an
 //!    Earth, lies far under the age. Escape's own steps (the shoreline, the thin envelope's) then
-//!    read it.
+//!    read it. The temperature is no colder than the cosmic background's (2.725 K; a lean,
+//!    2026-11-27), so that a body no host lights keeps none: at 0 K the limit has no value, and
+//!    there the H₂ stood over a surface of a few kelvin at some 10⁴ times its sublimation
+//!    pressure. b's T^0.75 law is extrapolated far below its range there, b ÷ kT growing as T
+//!    falls: the store it clears stands in for the H₂ freezing out, a frost not modelled. A
+//!    generated body that colder is a high-field neutron star's second-generation planet, which
+//!    the floor moves only while its shift's H₂ outlasts the escape, its vent's first kyr or so.
 //!
 //! The air's H₂O, CH₄, N₂ and CO₂ come from it, with the H₂ escape keeps; no NH₃ or O₂ from the
 //! vent (P14.T24.f's runaway oxygen is a hot air's, and stays). Its surface's water is the water

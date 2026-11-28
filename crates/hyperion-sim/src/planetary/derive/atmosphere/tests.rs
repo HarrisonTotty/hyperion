@@ -705,6 +705,12 @@ fn a_dark_host_leaves_a_body_frozen_and_airless() {
     )
     .unwrap();
     let body = derive_body(&placed, &hosts, &disc, SOLAR_AGE, UniverseTime::EPOCH).unwrap();
+    // From 36 its vent's shift makes H₂, which escape's diffusion limit, read at the cosmic
+    // background's temperature, takes whole (P14.T55.a.c).
+    if let Some(VentRoute::Vented(out)) = body.atmosphere().vent() {
+        assert!(out.hydrogen > Kilograms::ZERO, "{out:?}");
+        assert_eq!(out.hydrogen_kept, Kilograms::ZERO, "{out:?}");
+    }
     assert_eq!(body.atmosphere().state(), SurfaceState::Airless);
     // P14.T24.i's unlit mean: the stand-in's night floor, the cosmic background's (0 K to 23).
     assert_eq!(
@@ -1486,10 +1492,11 @@ fn the_carbon_changes_carrier_only_where_its_insolation_or_crust_does() {
 #[test]
 fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() {
     // Bodies from 0.05 to 39.7 au of a Sun, from a Ceres to 5 M⊕, formed where they lie, under
-    // P14.T24.f's rules: no methane inside the snow line or inside the maximum-greenhouse limit,
-    // and methane the carrier of every solid body formed beyond the snow line and beyond the limit
-    // (science-p14-t24f §5). Methane's retention is nitrogen's (§4); every body's fractions sum to
-    // 1 to 10⁻⁹.
+    // P14.T24.f's rules: methane is the carrier of no body inside the snow line or inside the
+    // maximum-greenhouse limit, where from 36 a vented air holds only its vent's trace of CH₄
+    // beside its CO₂ (P14.T55.a.c), and the carrier of every solid body formed beyond the snow line
+    // and beyond the limit (science-p14-t24f §5). Methane's retention is nitrogen's (§4); every
+    // body's fractions sum to 1 to 10⁻⁹.
     let disc = solar_disc();
     let mut methane_worlds = 0;
     for i in 0..30 {
@@ -1525,9 +1532,12 @@ fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() 
                     // From 36 a vented air holds its vent's CH₄ beside its CO₂ (P14.T55.a.c): the
                     // carrier is still carbon dioxide, and no other air holds methane.
                     if matches!(air.vent(), Some(VentRoute::Vented(_))) {
+                        // Under a tenth of its CO₂, as the carriers' census finds no vent's CH₄
+                        // over a tenth of its carbon.
+                        let carbon_dioxide = air.partial_pressures().of(Gas::CarbonDioxide);
                         assert!(
-                            methane < air.partial_pressures().of(Gas::CarbonDioxide),
-                            "{m} M⊕ at {a} au: {methane:?}"
+                            methane.value() <= 0.1 * carbon_dioxide.value(),
+                            "{m} M⊕ at {a} au: {methane:?} beside {carbon_dioxide:?}"
                         );
                     } else {
                         assert_eq!(methane, Pascals::ZERO, "{m} M⊕ at {a} au");
@@ -1543,7 +1553,10 @@ fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() 
                     air.retention().retains(Gas::Nitrogen),
                     "{m} M⊕ at {a} au"
                 );
-                if methane > Pascals::ZERO && air.keeps_atmosphere() {
+                if air.carbon_carrier() == Some(CarbonCarrier::Methane)
+                    && methane > Pascals::ZERO
+                    && air.keeps_atmosphere()
+                {
                     methane_worlds += 1;
                 }
                 if let Some(total) = air.surface_pressure().filter(|p| p.value() > 0.0) {
