@@ -864,8 +864,15 @@ fn shade_terrain(
   let normal = decoration.normal;
   let ray = normalize(in.fromCameraBf);
   let facing = dot(normal, -ray);
-  let mu = select(facing, abs(facing), reference);
-  if (mu <= 0.0) {
+  // A texel the eye sees on a shading normal that faces away from it takes μ at its grazing limit,
+  // 0, where it drew black (fix-black-edges-reverse, the owner's black at the terrain's edges as
+  // the camera backed away from the ground): a normal tile is finer than the mesh it shades, and a
+  // morph blends a patch's normal and its mesh towards its parent's apart, so that at a grazing look
+  // along a silhouette a texel the triangle shows can face away on its normal. Every texel whose
+  // normal faces the eye is as before, bit for bit, and the reference surface's skirts and fins take
+  // |μ| as before.
+  let mu = select(max(facing, 0.0), abs(facing), reference);
+  if (reference && mu <= 0.0) {
     return out;
   }
   let counts = terrain_row(0u);

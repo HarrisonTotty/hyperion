@@ -233,21 +233,24 @@ const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
   // of the terrain's own detail (R10.T15.b.2): the place a texel is lit at (`ShadePlace`), the
   // horizon map's share and the disc's normal map at 24, which at a share of 1, wherever no fade
   // stands, are the texel's own place, map and normal, bit for bit; the depth and the casters
-  // compose the shared module alone.
+  // compose the shared module alone. Re-pinned by fix-black-edges-reverse: `shade_terrain`'s μ at
+  // its grazing limit where a texel's shading normal faces away from the eye, which drew black,
+  // every texel whose normal faces the eye as before, bit for bit; the depth and the casters again
+  // by the module's text alone.
   ...[
-    ["terrain-lit-baked-offsets", "c998602761177e34"],
-    ["terrain-lit-face-differences", "4a74063830199d1d"],
+    ["terrain-lit-baked-offsets", "2a5d5407a8be8075"],
+    ["terrain-lit-face-differences", "bb58f9ccbc76e258"],
     // Re-pinned by R10.T16.c's grazing fix, whose depth is pushed by its constant fraction alone.
-    ["terrain-depth-baked-offsets", "5929891b87bf05f7"],
-    ["terrain-depth-face-differences", "b287cc3e8fea2f22"],
-    ["terrain-shadow-baked-offsets", "2cd8c661b4301755"],
-    ["terrain-shadow-face-differences", "817350bf7d7ff2f8"],
-    ["terrain-lit-baked-offsets-still", "fdbbca01c702d405"],
-    ["terrain-lit-face-differences-still", "f1f592f1d951828"],
-    ["terrain-depth-baked-offsets-still", "4ae0f118ed4211ac"],
-    ["terrain-depth-face-differences-still", "9b77db2e019555a5"],
-    ["terrain-shadow-baked-offsets-still", "6686db6d53b34e78"],
-    ["terrain-shadow-face-differences-still", "d12bac121c68a901"],
+    ["terrain-depth-baked-offsets", "52165231a290f07c"],
+    ["terrain-depth-face-differences", "f236ca8b1ce388f5"],
+    ["terrain-shadow-baked-offsets", "4885d00029f80ce8"],
+    ["terrain-shadow-face-differences", "d0eebf53f3557e31"],
+    ["terrain-lit-baked-offsets-still", "3e6dccaf3dad731e"],
+    ["terrain-lit-face-differences-still", "c1e5d9478288b89f"],
+    ["terrain-depth-baked-offsets-still", "9a3993ab66fe4269"],
+    ["terrain-depth-face-differences-still", "2e508d1237c7613c"],
+    ["terrain-shadow-baked-offsets-still", "7185190e647e08eb"],
+    ["terrain-shadow-face-differences-still", "16c068461ce8ce46"],
   ].map(([name = "", digest = ""]): readonly [string, string, string] => {
     const still = name.endsWith("-still");
     const spec = [
