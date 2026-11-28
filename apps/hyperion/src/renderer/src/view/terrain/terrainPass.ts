@@ -7494,9 +7494,11 @@ export class TerrainPass {
       });
       if (measured !== null && errors !== null) {
         const most = largest.get(level) ?? [0, 0, 0];
-        errors.largestM.forEach((e, l) => {
-          most[l] = Math.max(most[l] ?? 0, e);
-        });
+        // Each of e₂, e₄ and e₈ in turn, with no closure made a patch (lane perf-long-tasks-5b).
+        const largestM = errors.largestM;
+        for (let l = 0; l < largestM.length; l += 1) {
+          most[l] = Math.max(most[l] ?? 0, largestM[l] ?? 0);
+        }
         largest.set(level, most);
       }
     }
