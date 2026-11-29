@@ -215,6 +215,7 @@ import {
   limbDepths,
   packSmoothClusterRecords,
   packSmoothMeshes,
+  poleAxes,
   rotationColumns,
   type SmoothMesh,
   smoothMeshOf,
@@ -408,6 +409,12 @@ export interface MeshBodyPlan {
   readonly limbDepths: LimbDepths;
   /** How it came to be drawn as a mesh, and with it what its figure leaves to its terrain. */
   readonly role: MeshBodyRole;
+  /**
+   * Whether the camera stands within its figure, over ground its terrain draws below the datum
+   * (fix-black-edges-reverse): a handed-over body's record is kept for its terrain's light, its
+   * sea and its air, and it draws no figure, no limb and no cells from inside; absent otherwise.
+   */
+  readonly inside?: true;
 }
 
 /**
@@ -938,7 +945,11 @@ function drawnSurface(body: LitBodyInput): DrawnDiscSurface {
   return drawn;
 }
 
-/** The disc record of a body drawn as a disc, or `null` where it is off the view or about the camera. */
+/**
+ * The disc record of a body drawn as a disc, or `null` where it is off the view or about the
+ * camera; a body `handedOver` to terrain keeps its record about the camera, whose terrain draws
+ * its ground there (fix-black-edges-reverse).
+ */
 function discRecordOf(
   body: LitBodyInput,
   surface: DrawnDiscSurface,
@@ -947,6 +958,7 @@ function discRecordOf(
   tableRows: ReadonlyArray<number>,
   options: BodyFrameOptions,
   air: DiscAir | undefined,
+  handedOver: boolean,
 ): DiscRecord | null {
   const { equatorialRadiusM: a, polarRadiusM: c } = body.figure;
   const distanceM = norm(body.centreM);
@@ -956,8 +968,11 @@ function discRecordOf(
       ? rotateToBody(surface.rotation, vec3(0, 0, 1))
       : figurePole(body.figure);
   // Seen from inside its figure, which the camera may be within its equatorial sphere and outside
-  // of, low over an oblate body's high latitudes, where its terrain draws it.
-  if (insideFigure(body.centreM, body.figure, pole)) {
+  // of, low over an oblate body's high latitudes, where its terrain draws it. A body handed over
+  // keeps its record from inside too, over a basin or a sea below its datum, where its terrain
+  // draws its ground and the record lights it (fix-black-edges-reverse: without it the terrain,
+  // the sea and the air drew nothing there, the frame black).
+  if (!handedOver && insideFigure(body.centreM, body.figure, pole)) {
     return null;
   }
   // A body wholly off the view draws no pixel. Behind the camera or across its plane its rectangle
@@ -1245,7 +1260,8 @@ export function planLitBodies(
       stars: lightsOf(body, hosts),
       planetshine: planetshineSources(body, neighbours, options.planetshine),
     };
-    const made = discRecordOf(shown, drawn, lit, occluders, rows, options, air);
+    const handedOverNow = regimes.get(body.id) === "terrain";
+    const made = discRecordOf(shown, drawn, lit, occluders, rows, options, air, handedOverNow);
     if (made === null) {
       continue;
     }
@@ -1305,27 +1321,36 @@ export function planLitBodies(
                     ),
             }
           : { kind: "promoted" };
-      steps.push({ kind: "limb", mesh: meshes.length });
+      // From inside its figure a handed-over body's terrain alone draws it: no figure, no limb.
+      const inside = handedOverNow && insideFigure(body.centreM, shown.figure, record.pole);
+      if (!inside) {
+        steps.push({ kind: "limb", mesh: meshes.length });
+      }
       meshes.push({
         index: discs.length,
-        mesh: smoothMeshOf(
-          body.id,
-          body.centreM,
-          shown.figure,
-          record.pole,
-          camera,
-          viewport,
-          options.setting,
-        ),
-        limbDepths: limbDepths(
-          body.centreM,
-          shown.figure,
-          record.pole,
-          record.rect,
-          camera,
-          viewport,
-        ),
+        mesh: inside
+          ? {
+              body: body.id,
+              axes: poleAxes(record.pole),
+              figure: shown.figure,
+              patches: [],
+              limited: false,
+              camera: { orientation: camera.orientation, fovXRad: camera.fovXRad, viewport },
+            }
+          : smoothMeshOf(
+              body.id,
+              body.centreM,
+              shown.figure,
+              record.pole,
+              camera,
+              viewport,
+              options.setting,
+            ),
+        limbDepths: inside
+          ? DISC_LIMB_DEPTHS
+          : limbDepths(body.centreM, shown.figure, record.pole, record.rect, camera, viewport),
         role,
+        ...(inside ? { inside: true as const } : {}),
       });
     } else {
       steps.push({ kind: "disc", index: discs.length });

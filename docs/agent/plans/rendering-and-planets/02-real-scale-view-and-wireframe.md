@@ -2219,3 +2219,8 @@ highest step`, naming the key held back as the field of view's ends name theirs;
     in black at some view sizes, their strokes hidden. An f64 check, 64 points a chord, finds no
     chord before the planet, and a casing and its stroke differ in depth by under 1% there. Pending
     the owner's GPU look.
+- **The free camera held above the ground** (fix-black-edges-reverse, 2026-11-28).
+  `stepFreeCamera` takes `floor?: FreeFloor`; `viewRun.ts`' `freeFloorOf` holds a `FREE` camera in a
+  body's frame `FREE_CLEARANCE_M`, 1.7 m (lean, 2026-11-28), over the drawn surface per tick,
+  sliding, from `orbitGroundOf` (now also for `FREE`; `OrbitGround.ceilingAboveDatumM`;
+  `TerrainGroundSource`). Eased moves between presets and scripted poses are not held.

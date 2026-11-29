@@ -3163,6 +3163,51 @@ describe("the hand-over to terrain (R10.T10.e)", () => {
     expect(planAt(0.5, first.handedOver, "terrain").handedOver.size).toBe(0);
   });
 
+  /** The body handed over to terrain, the camera 50 m under its datum, as over a basin below it. */
+  function planBelowDatum(): BodyFramePlan {
+    const { body, hosts } = scene(6.371e6 - 50, 30, { handoverReliefM: 2_000 });
+    return planLitBodies([body], hosts, OPTIONS, new Map([[body.id, "terrain"]]));
+  }
+
+  it("keeps a body handed over in its plan with the camera under its datum (fix-black-edges-reverse)", () => {
+    expect(planBelowDatum().meshes.map(({ role }) => role.kind)).toEqual(["handed-over"]);
+  });
+
+  it("marks a handed-over body seen from under its datum as seen from inside", () => {
+    expect(planBelowDatum().meshes[0]?.inside).toBe(true);
+  });
+
+  it("keeps a handed-over body's record for its terrain with the camera under its datum", () => {
+    expect(planBelowDatum().discs).toHaveLength(1);
+  });
+
+  it("draws no figure of a handed-over body seen from under its datum", () => {
+    expect(planBelowDatum().meshes[0]?.mesh.patches).toEqual([]);
+  });
+
+  it("puts no limb of a handed-over body seen from under its datum in the sequence", () => {
+    expect(planBelowDatum().steps.filter((step) => step.kind === "limb")).toEqual([]);
+  });
+
+  it("shades none of the cells of a handed-over body seen from under its datum", async () => {
+    const frame: DiscCellFrame = {
+      viewRotation: viewRotation4(CAMERA.orientation),
+      projection: perspectiveReversedInfinite(
+        CAMERA.fovXRad,
+        VIEWPORT.widthPx / VIEWPORT.heightPx,
+        NEAR_PLANE_M,
+      ),
+      size: VIEWPORT,
+    };
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    renderer.dispatchCells(planBelowDatum(), engine.createCompute(BODY_DISC_CELLS_KERNEL), frame);
+    const jobs = engine.writes.findLast((w) => w.buffer === "bodies:disc cell jobs")?.data;
+    renderer.dispose();
+    const values = jobs === undefined ? new Int32Array() : new Int32Array(jobs.buffer);
+    expect(values.filter((_, at) => at % 4 === 0 && values[at] === 0)).toHaveLength(0);
+  });
+
   it("draws a body handed over as a mesh body, its limb in the sequence and its figure the reference surface", () => {
     const { body, hosts } = bodyWithRelief(4);
     const plan = planLitBodies([body], hosts, OPTIONS, new Map([[body.id, "disc"]]));
