@@ -144,6 +144,31 @@ export function deckStretch(
   return t1 > t0 ? [t0, t1] : null;
 }
 
+/**
+ * Where a ray with no surface drawn at its pixel meets the ground, m along it (`cloudVolumeMarch.wgsl`'s
+ * `cloud_march_ground`, its caller's cut as the scene depth's is; fix-black-edges-reverse's
+ * finding): the datum's near crossing from above it; from beneath it, 0 for a ray that goes down
+ * and infinite for one that rises out of it; infinite for a ray that misses the datum. So no ray
+ * marches through the body to its far side's deck.
+ */
+export function marchGroundM(originM: Vec3, direction: Vec3, k: number, datumM: number): number {
+  const so = { x: originM.x, y: originM.y, z: originM.z * k };
+  const sd = { x: direction.x, y: direction.y, z: direction.z * k };
+  const c = so.x * so.x + so.y * so.y + so.z * so.z - datumM * datumM;
+  const b = so.x * sd.x + so.y * sd.y + so.z * sd.z;
+  if (!(c > 0)) {
+    const outward =
+      direction.x * originM.x + direction.y * originM.y + direction.z * originM.z * k * k;
+    return outward < 0 ? 0 : Number.POSITIVE_INFINITY;
+  }
+  const a = sd.x * sd.x + sd.y * sd.y + sd.z * sd.z;
+  const disc = b * b - a * c;
+  if (!(b < 0) || disc < 0) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return c / (-b + Math.sqrt(disc));
+}
+
 /** p of a stretch's warp t₀ + L v^p (the module's remarks): 1 to 8 depths, 2 from 64. */
 export function stepWarp(lengthM: number, depthM: number): number {
   return 1 + clamp01(Math.log2(Math.max(lengthM / (8 * depthM), 1)) / 3);

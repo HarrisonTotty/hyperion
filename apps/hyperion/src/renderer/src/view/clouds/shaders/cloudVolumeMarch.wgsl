@@ -86,6 +86,8 @@ const CLOUD_MARCH_LEAST_TRANSMITTANCE : f32 = 1e-6;
 // The least opacity a pixel draws (`cloudLayer.wgsl`'s CLOUD_LEAST_SHARE).
 const CLOUD_MARCH_LEAST_ALPHA : f32 = 1e-6;
 const CLOUD_MARCH_PI : f32 = 3.14159265358979;
+// A distance past any deck's far end: no ground before it.
+const CLOUD_MARCH_NO_GROUND_M : f32 = 3.0e38;
 
 struct VertexOut {
   @builtin(position) position : vec4f,
@@ -126,6 +128,27 @@ fn cloud_march_azimuth(place : CloudMarchPlace, d : vec3f) -> f32 {
   return cloud_march_atan2(dot(d, place.east), dot(d, place.north));
 }
 
+// Where a ray with no surface drawn at its pixel meets the ground (fix-black-edges-reverse's finding):
+// the datum's near crossing from above it; from beneath it, as from a hole or a camera within the
+// ground, at once for a ray that goes down and nowhere for one that rises out of it; nowhere for a
+// ray that misses the datum. So no ray marches through the body to its far side's deck. The near
+// crossing is c ÷ (−b + √(b² − a c)), which f32 forms near the datum where (−b − √…) ÷ a cancels.
+fn cloud_march_ground(o : vec3f, d : vec3f, k : f32, datum : f32) -> f32 {
+  let so = vec3f(o.xy, o.z * k);
+  let sd = vec3f(d.xy, d.z * k);
+  let c = dot(so, so) - datum * datum;
+  let b = dot(so, sd);
+  if (!(c > 0.0)) {
+    return select(CLOUD_MARCH_NO_GROUND_M, 0.0, dot(d, vec3f(o.xy, o.z * k * k)) < 0.0);
+  }
+  let a = dot(sd, sd);
+  let disc = b * b - a * c;
+  if (!(b < 0.0) || disc < 0.0) {
+    return CLOUD_MARCH_NO_GROUND_M;
+  }
+  return c / (-b + sqrt(disc));
+}
+
 // Rayleigh's phase function, per steradian.
 fn cloud_march_rayleigh(cosine : f32) -> f32 {
   return 0.0596831 * (1.0 + cosine * cosine);
@@ -156,6 +179,8 @@ fn fragmentMain(@builtin(position) position : vec4f) -> @location(0) vec4f {
   let depth = textureLoad(sceneDepth, at, 0);
   if (depth > 0.0) {
     t1 = min(t1, draw.shell.z / depth * length(unnormalised));
+  } else {
+    t1 = min(t1, cloud_march_ground(o, d, k, datum));
   }
   if (draw.march.y > 0.0) {
     t1 = min(t1, t0 + draw.march.y);

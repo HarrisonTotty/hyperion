@@ -17,6 +17,7 @@ import {
   diffuseReflectance,
   marchCloudRay,
   marchEntry,
+  marchGroundM,
   rayShare,
   stepWarp,
 } from "./cloudMarch";
@@ -131,6 +132,25 @@ describe("a ray's stretch of the deck (R11.T7.c)", () => {
     expect(below?.[1]).toBeCloseTo(2_998, 3);
     expect(within).toEqual([0, expect.closeTo(1_000, 3)]);
     expect(deckStretch(over(10_000), UP, K, A, 1_000, 3_000)).toBeNull();
+  });
+
+  it("ends a ray with no surface drawn where it meets the ground from above (fix-black-edges-reverse)", () => {
+    expect(marchGroundM(over(500), DOWN, K, A)).toBeCloseTo(500, 3);
+  });
+
+  it("ends no rising ray and no ray that misses the ground", () => {
+    const level = { x: 0, y: 1, z: 0 };
+    expect([marchGroundM(over(500), UP, K, A), marchGroundM(over(10_000), level, K, A)]).toEqual([
+      Number.POSITIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+    ]);
+  });
+
+  it("ends a ray from beneath the ground at once where it goes down, and not where it rises out", () => {
+    expect([marchGroundM(over(-50), DOWN, K, A), marchGroundM(over(-50), UP, K, A)]).toEqual([
+      0,
+      Number.POSITIVE_INFINITY,
+    ]);
   });
 
   it("warps a long stretch's steps towards the camera, a short one's not", () => {
