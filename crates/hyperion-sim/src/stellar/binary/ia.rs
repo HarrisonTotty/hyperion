@@ -460,3 +460,251 @@ mod tests {
         assert!(checked >= 60, "only {checked} double white dwarfs drawn");
     }
 }
+
+/// P11.T6's redraw re-run at plan 15's fitted yield (P11.T15, slow): the share of the galaxy's
+/// layer D whose first attempt keeps an exploded pair, which the grid redraws.
+#[cfg(test)]
+mod slow {
+    use hyperion_testkit::threads::in_shares;
+
+    use super::super::testing::Mix;
+    use super::*;
+    use crate::coords::GalacticPosition;
+    use crate::galaxy::fields::Component;
+    use crate::galaxy::imf::{MASS_BAND_EDGES, MassBand, MassFunctionKind};
+    use crate::galaxy::params::GalaxyParams;
+    use crate::galaxy::placement::{CellKey, SystemOrigin, SystemRecord, generate_cell};
+    use crate::galaxy::{Galaxy, POPULATIONS};
+    use crate::id::Layer;
+    use crate::stellar::system::{SystemStars, draw_metallicity, grid_multiplicity};
+    use crate::stellar::testing::reference_position;
+    use crate::tables::binary::IA_YIELD;
+
+    /// The seed of the drawn galaxy, and of the records' draws.
+    const SEED: u64 = 0x0b17_0015_0006_0001;
+    /// The layer-D records built from parts, and the placed ones near the Sun.
+    const RECORDS: u32 = 100_000;
+    /// The fixed shares of the work: share k takes the records k, k + `SHARES`, …
+    const SHARES: usize = 64;
+    /// The threads the test runs, which its nextest slot in `.config/nextest.toml` reserves.
+    const THREADS: usize = 8;
+
+    /// What a sample's first attempts came to.
+    #[derive(Debug, Clone, Copy, Default)]
+    struct Tally {
+        records: u64,
+        /// Records whose first attempt keeps an exploded pair, which the grid redraws.
+        redrawn: u64,
+        /// The first attempts' pooled candidates, each pair's first (at or before +H, the age the
+        /// pairs are run to).
+        pooled: u64,
+        /// Those that can detonate.
+        detonatable: u64,
+        /// Those that explode.
+        exploded: u64,
+        /// The records and the redrawn ones by population, in [`POPULATIONS`] order.
+        by_population: [(u64, u64); 7],
+    }
+
+    impl Tally {
+        fn add(mut self, other: Self) -> Self {
+            self.records += other.records;
+            self.redrawn += other.redrawn;
+            self.pooled += other.pooled;
+            self.detonatable += other.detonatable;
+            self.exploded += other.exploded;
+            for (sum, (n, r)) in self.by_population.iter_mut().zip(other.by_population) {
+                sum.0 += n;
+                sum.1 += r;
+            }
+            self
+        }
+
+        /// The redrawn share.
+        fn share(&self) -> f64 {
+            ratio(self.redrawn, self.records)
+        }
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "counts of at most 10⁶, which an f64 holds exactly"
+    )]
+    fn ratio(a: u64, b: u64) -> f64 {
+        a as f64 / b.max(1) as f64
+    }
+
+    /// The drawn galaxy of `SEED` under Kroupa's mass function, as P11.T6's slow tests had it.
+    fn kroupa() -> Galaxy {
+        let seed = Seed::new(SEED);
+        Galaxy::from_params(
+            seed,
+            GalaxyParams::from_seed(seed, MassFunctionKind::Kroupa),
+        )
+        .expect("a drawn galaxy builds")
+    }
+
+    /// `RECORDS` layer-D grid records built from parts, each component's in its share of the
+    /// galaxy's systems (to a record), at its population's reference position: record i's primary
+    /// drawn from the galaxy's mass function on band D and its age from its component's age
+    /// distribution, by a splitmix stream of i, as candidate i of one layer-D cell.
+    fn galaxy_wide(galaxy: &Galaxy) -> Vec<SystemRecord> {
+        let components = galaxy.fields().components();
+        let counts: Vec<f64> = components.iter().map(Component::count).collect();
+        let total: f64 = counts.iter().sum();
+        let cell = CellKey::new(Layer::D, [0, 406, 0]).expect("a cell of the root cube");
+        let band = MassBand::D.index();
+        let (lo, hi) = (MASS_BAND_EDGES[band], MASS_BAND_EDGES[band + 1]);
+        let (mut component, mut below) = (0, counts[0] / total);
+        (0..RECORDS)
+            .map(|i| {
+                // Record i stands at (i + ½) ÷ RECORDS of the systems, counted component by
+                // component, so each component's records are its share to within one.
+                let at = (f64::from(i) + 0.5) / f64::from(RECORDS);
+                while at >= below && component + 1 < counts.len() {
+                    component += 1;
+                    below += counts[component] / total;
+                }
+                let c = &components[component];
+                let mut mix = Mix(SEED ^ u64::from(i).wrapping_mul(0x2545_f491_4f6c_dd1d));
+                let mass = galaxy.mass_function().quantile_in(lo, hi, mix.unit());
+                let age = c.ages().quantile(mix.unit());
+                let point = reference_position(c.population());
+                SystemRecord::from_parts(
+                    cell.candidate_id(i).expect("under the cell's capacity"),
+                    GalacticPosition::from_light_years([point.x, point.y, point.z])
+                        .expect("inside the root cube"),
+                    SystemOrigin::Grid(
+                        galaxy
+                            .fields()
+                            .component_id(component)
+                            .expect("one of the galaxy's components"),
+                    ),
+                    c.population(),
+                    SolarMasses::new(mass),
+                    age,
+                )
+            })
+            .collect()
+    }
+
+    /// `RECORDS` placed layer-D records near the Sun: every record of each layer-D cell about the
+    /// point 26,000 ly out along +y, outwards cell by cell along x and y, until there are as many.
+    fn near_the_sun(galaxy: &Galaxy) -> Vec<SystemRecord> {
+        let size = i32::try_from(Layer::D.cell_size_ly()).expect("a small cell size");
+        let n = usize::try_from(RECORDS).expect("a small count");
+        let (mut records, mut cell) = (Vec::with_capacity(n), Vec::new());
+        'rings: for ring in 0_i32.. {
+            for dx in -ring..=ring {
+                for dy in -ring..=ring {
+                    if dx.abs().max(dy.abs()) != ring {
+                        continue;
+                    }
+                    let key = CellKey::new(Layer::D, [dx, 26_000 / size + dy, 0])
+                        .expect("a cell of the grid");
+                    generate_cell(galaxy, key, &mut cell);
+                    records.append(&mut cell);
+                    if records.len() >= n {
+                        break 'rings;
+                    }
+                }
+            }
+        }
+        records.truncate(n);
+        records
+    }
+
+    /// `records`' first attempts tallied on `THREADS` threads, in fixed shares.
+    fn first_attempts(galaxy: &Galaxy, records: &[SystemRecord]) -> Tally {
+        in_shares(SHARES, THREADS, |k| {
+            let mut t = Tally::default();
+            for record in records.iter().skip(k).step_by(SHARES) {
+                let first = SystemStars::generate_at(
+                    galaxy,
+                    record,
+                    &draw_metallicity(galaxy, record),
+                    grid_multiplicity(record),
+                    RedrawAttempt::FIRST,
+                );
+                let mut exploded_here = false;
+                for pair in first.pairs() {
+                    let Some(event) = pair.timeline().pooled_ia() else {
+                        continue;
+                    };
+                    t.pooled += 1;
+                    if !is_detonatable(&event) {
+                        continue;
+                    }
+                    t.detonatable += 1;
+                    let key = first
+                        .hierarchy()
+                        .pair_key(pair.node())
+                        .expect("a run pair's node is a pair of the hierarchy");
+                    let explodes = IaExplosionMark::of(galaxy.seed(), key, RedrawAttempt::FIRST)
+                        .explodes(&event, &IA_YIELD);
+                    t.exploded += u64::from(explodes);
+                    exploded_here |= explodes;
+                }
+                let redrawn = first.exploded_pair().is_some();
+                assert_eq!(redrawn, exploded_here, "{:?}", record.id());
+                let p = POPULATIONS
+                    .iter()
+                    .position(|&p| p == record.population())
+                    .expect("every population is in POPULATIONS");
+                t.records += 1;
+                t.redrawn += u64::from(redrawn);
+                t.by_population[p].0 += 1;
+                t.by_population[p].1 += u64::from(redrawn);
+            }
+            t
+        })
+        .into_iter()
+        .fold(Tally::default(), Tally::add)
+    }
+
+    /// P11.T6's redraw at plan 15's fitted yield (P11.T15; research's ruling of 2026-11-02, which
+    /// struck the brainstorm's 2–4%): over 10⁵ layer-D records of a drawn Kroupa galaxy, built
+    /// from parts in each component's share of its systems at its population's reference
+    /// position, the share whose first attempt keeps an exploded pair lies in T6's 0.3–4.5%; and
+    /// since η is 1 in every bin (`the_fitted_ia_yield_is_the_scratch_s_one_everywhere`), every
+    /// detonatable candidate a first attempt pools at or before +H explodes, so exploded ÷ pooled
+    /// is exactly 1. The share of 10⁵ placed records near the Sun is printed beside it, and each
+    /// population's.
+    #[test]
+    #[ignore = "slow: 2 × 10⁵ layer-D systems' first attempts, each pair run through the engine"]
+    fn layer_d_redraws_its_detonatable_pool() {
+        let galaxy = kroupa();
+        let wide = first_attempts(&galaxy, &galaxy_wide(&galaxy));
+        let sun = first_attempts(&galaxy, &near_the_sun(&galaxy));
+        for (name, t) in [("galaxy-wide", &wide), ("near the Sun", &sun)] {
+            println!(
+                "{name}: {} of {} layer-D records redrawn, {:.3}%; pooled {}, detonatable {}, \
+                 exploded {}",
+                t.redrawn,
+                t.records,
+                100.0 * t.share(),
+                t.pooled,
+                t.detonatable,
+                t.exploded
+            );
+        }
+        for (population, (n, r)) in POPULATIONS.iter().zip(wide.by_population) {
+            println!(
+                "galaxy-wide {population:?}: {r} of {n} redrawn, {:.3}%",
+                100.0 * ratio(r, n)
+            );
+        }
+        let share = wide.share();
+        assert!(
+            (0.003..=0.045).contains(&share),
+            "layer D's Type Ia redraw share {share} lies outside 0.3–4.5%"
+        );
+        for (name, t) in [("galaxy-wide", &wide), ("near the Sun", &sun)] {
+            assert!(t.detonatable > 0, "{name}: no detonatable candidate pooled");
+            assert_eq!(
+                t.exploded, t.detonatable,
+                "{name}: exploded ÷ pooled is not η's 1"
+            );
+        }
+    }
+}
