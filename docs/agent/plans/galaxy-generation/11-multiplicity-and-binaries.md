@@ -1918,6 +1918,9 @@ keyboard-reachable. Acceptance: `pnpm test`, `just ci`, and a check by eye again
 
 ### P11.T15 Swap in plan 15's tables (version bump)
 
+_Built; `just test-slow` pending (lane `p11-t15-close`, 2026-12-02, at `GENERATOR_VERSION` 36, no
+bump); see "P11.T15 as built" in Risks._
+
 When P15.T9.b and P15.T10.b have landed `tables/binary.rs`: clear the `provisional` flags, bump the
 version, regenerate goldens, and re-run T6's redraw rate (now 2–4%), T8's counts and sampler
 chi-squares at the fitted tolerance, and T9's nova rate. Likewise note P15.T4.b's scale in T12's
@@ -7843,3 +7846,17 @@ a_held_bare_core_beside_a_main_sequence_star_stays_a_helium_star}`.
   it) draws 834 Be/X hosts, 9 active, all in nurseries (849 of their 1,790.42 expected high-mass
   hosts kept after the age thinning): (1,184.0 + 834) × 0.01 × 0.1 = 2.02 a year, or 2.08 with the
   lists' drawn active hosts, inside 1.18–2.96; 2,049.8 high-mass hosts drawn of the 3,000.
+- **P11.T15 as built (lane `p11-t15-close`, 2026-12-02, at 36; no output moves, so no bump).**
+  - _The header._ `tables/binary.rs`'s module doc is plain prose, with no line starting `@`, so
+    `hyperion-fit list` shows no `binary` row. The counts' citations are on `SCRATCH_CLASS_SHARES`
+    and `CLASS_SHARES`.
+  - _The redraw, re-scoped_ (research-galaxy-close-out §2: the 2–4% struck, T6's 0.3–4.5% kept).
+    The slow test is `stellar::binary::ia::slow::layer_d_redraws_its_detonatable_pool`, on 8
+    threads. 910 of 10⁵ layer-D records redraw (0.910%), and 0.823% near the Sun. Exploded ÷
+    pooled is exactly 1.
+  - _P15.T4.b's scale_ s = 0.9201 kept: the generated A–E share below 0.5 M☉ is 69.33%, inside
+    68–70% (measured at 27).
+  - _`CLUSTER_MERGED_BINARY_FATE`_ reviewed and kept at `StaysJudgedOnPairVelocity`: its guard in
+    `retention.rs` and its four retention bands pass.
+  - _The slow re-run_ of T8's counts and K–S tests and T9's nova rate belongs to `slow-tests-36`,
+    under `p11-t15-slow`'s miss rules: a miss is re-pinned by name and logged.

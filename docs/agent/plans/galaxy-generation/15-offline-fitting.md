@@ -1874,6 +1874,9 @@ globular-like ones among them. **Consumer.** Plan 10 (M3). **Format** (`tables::
 
 ### P15.T12 Close-out
 
+_Built; `just test-slow` pending (the tables half with P11.T15, lane `p11-t15-close`, 2026-12-02,
+at `GENERATOR_VERSION` 36); see "P15.T12's tables half" in Risks._
+
 No provisional table remains; `check` treats `provisional: true` as an error from here on; every
 header carries its acceptance figures. `hyperion-fit list` prints name, revision, class, runtime and
 acceptance for every table, pasted into the pull request. **Acceptance:** `just ci` and
@@ -3712,3 +3715,8 @@ basti_helium@339588b7dbb2` and inputs SHA-256 `797e4f51…`. The body is 1,917 b
     header and lock entry (the pool 0.239 of the yield; contacts 0.567 × the Ia rate against 4.5–7).
   - _Run size._ 10⁷ records of C–E, not the body's 10⁷ binaries: 2.96 × 10⁶ pairs that can
     interact by 13.7 Gyr. Every bin is capped either way.
+- **P15.T12's tables half (lane `p11-t15-close`, 2026-12-02, at 36; no output moves).** No table
+  is provisional. `hyperion-fit list` shows the 64 registered tables, all fresh, each header with
+  its acceptance line (`fit-check`: 64 fresh), and no other row now that P11.T15 cleared
+  `binary.rs`'s header. `cli.rs`'s list test asserts it. The listing is the lane's outbox
+  `list.txt`, for the pull request.
