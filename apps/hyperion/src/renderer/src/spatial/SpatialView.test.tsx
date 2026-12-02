@@ -562,6 +562,22 @@ describe("SpatialView from the keyboard", () => {
     expect(edgeRadius(recorder)).toBeCloseTo(118, 9);
   });
 
+  it("fits a new fit radius when the fit is requested before a zoom's frame is drawn", async () => {
+    const { user, recorder, rerender } = setup();
+    await user.keyboard("+");
+
+    rerender({
+      fitRadius: 25,
+      fitRequest: 1,
+      scene: aScene({ spheres: [{ radius: 25, role: "data_edge", label: "QUERY EDGE 25 ly" }] }),
+    });
+    nextFrame();
+
+    // The fit was asked for after the zoom: the new radius fits as 50 ly did, 118 px, and the
+    // zoom, taken about the old fit's scale, does not land on it.
+    expect(edgeRadius(recorder)).toBeCloseTo(118, 9);
+  });
+
   it("fits the view again with Z", async () => {
     const { user, recorder } = setup();
     await user.keyboard("++");
