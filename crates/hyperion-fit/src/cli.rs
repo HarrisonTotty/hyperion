@@ -1329,8 +1329,9 @@ mod tests {
     }
 
     /// `list` prints every registered table's name, revision, class, runtime, state, file and
-    /// acceptance figures, in columns, and then each table file whose header no registered task
-    /// writes: the hand-made `binary`, until P11.T15 registers it (P15.T12).
+    /// acceptance figures, in columns, and nothing else: every table is fresh, none provisional,
+    /// and no table file has a header that no registered task writes, since P11.T15 cleared
+    /// `binary`'s (P15.T12's zero provisional tables).
     #[test]
     fn list_prints_every_tables_revision_class_runtime_and_acceptance() {
         let mut out = Vec::new();
@@ -1369,7 +1370,15 @@ mod tests {
         };
         let rows: Vec<&str> = lines.collect();
         let tasks = task::registry();
-        assert_eq!(rows.len(), tasks.len() + 1, "{text}");
+        assert_eq!(rows.len(), tasks.len(), "{text}");
+        for row in &rows {
+            let row_cells = cells(row);
+            assert_ne!(row_cells[0], "binary", "{text}");
+            assert!(
+                !row_cells[4].contains("provisional") && !row_cells[4].contains("unregistered"),
+                "{row}"
+            );
+        }
         let lock = crate::manifest::LockFile::read(&Workspace::repository().lock_path).unwrap();
         for (row, task) in rows.iter().zip(tasks) {
             let entry = lock.get(task.name()).unwrap();
@@ -1391,19 +1400,6 @@ mod tests {
                 "{row}"
             );
         }
-        assert_eq!(
-            cells(rows[tasks.len()]),
-            [
-                "binary",
-                "-",
-                "-",
-                "-",
-                "unregistered provisional",
-                "binary.rs",
-                "-"
-            ],
-            "{text}"
-        );
     }
 
     #[test]

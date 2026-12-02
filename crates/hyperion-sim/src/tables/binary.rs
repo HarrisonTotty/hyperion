@@ -1,5 +1,8 @@
-//! Plan 11's binary tables (P11.T6–T8): their shapes are plan 11's, their contents plan 15's
-//! (P15.T9.b, P15.T10.b), which P11.T15 swaps in with a version bump.
+//! Plan 11's binary tables (P11.T6–T8). Their shapes are plan 11's. The five blocks below are plan
+//! 15's fits, each under its own `hyperion-fit` header and registered in
+//! [`MANIFEST`](super::MANIFEST): `binary_awd`, `binary_xrb`, `type_ia_yield`, `binary_merger`
+//! and `binary_nsm` (P15.T9.b, P15.T10.b). The rest of the file is code, and the hand-made values
+//! listed last.
 //!
 //! [`IA_YIELD`] (P11.T6) is the Type Ia explosion mark's yield η: the share of the binary engine's
 //! detonatable pooled Type Ia candidates (ruling 129.1's rule) that explode, by delay bin and
@@ -9,15 +12,6 @@
 //! distribution's yield over a Hubble time (mergers 0.056, accretions 0.183; `α_CE` λ = 0.5) and
 //! falls short in every bin, so no generated value moves.
 //!
-//! @provisional: hand-made scratch values (plan 11, Design note 13), not written by
-//! `hyperion-fit`, so not in [`MANIFEST`](super::MANIFEST) until plan 15's task for them exists.
-//! since-generator-version: 26 (the formed mass restated at 26; 16, the batch that lands P11.T7)
-//! source: the brainstorm's counts at Milky Way parameters (plan 11, P11.T7): 9 × 10⁶ accreting
-//!   white dwarfs (Pala et al. 2020, MNRAS 494, 3799; the brainstorm's 6–12 × 10⁶, split in
-//!   halves by design note 12), 10⁴ X-ray binaries (Corral-Santana et al. 2016, A&A 587, A61),
-//!   9 × 10⁴ stellar mergers in the source horizon (0.34 a year, Kochanek et al. 2014, MNRAS 443,
-//!   1319, × 264,144 years) and 10 neutron-star mergers
-//!
 //! [`CLASS_SHARES`] (P11.T7) is the share matrix's row for each carved class: how many hosts a
 //! solar mass formed makes, by population, and which layer gives each host up. Plan 09's
 //! [`FeatureShares::set_class_shares`](crate::galaxy::features::shares::FeatureShares::set_class_shares)
@@ -26,27 +20,39 @@
 //! exactly what P11.T8's catalogue classes hold.
 //!
 //! **Fitted** for the accreting white dwarfs and the X-ray binaries, by plan 15's P15.T10.b against
-//! the engine at generator version 29, and **scratch** for the two merger classes: every
-//! population makes the same hosts per solar mass formed, scaled so that the Milky Way fixture's
-//! formed mass ([`MILKY_WAY_FORMED_MASS`]) gives the counts above, and each class's layers are a
-//! guess from the stars that make it: a neutron-star merger's primary is the first compact star's,
-//! 8 M☉ and up; a stellar merger's is spread over the layers with most of it in C, where the
-//! contact binaries of W Ursae Majoris type lie.
+//! the engine at generator version 29, and for the two merger classes from generator version 31
+//! ([`CLASS_SHARES_31`]). Before 31 the merger classes' rows are hand-made: every population makes
+//! the same hosts per solar mass formed, scaled so that the Milky Way fixture's formed mass
+//! ([`MILKY_WAY_FORMED_MASS`]) gives the brainstorm's counts, and each class's layers are a guess
+//! from the stars that make it: a neutron-star merger's primary is the first compact star's, 8 M☉
+//! and up; a stellar merger's is spread over the layers with most of it in C, where the contact
+//! binaries of W Ursae Majoris type lie.
 //!
 //! [`ClassSamplerTable`] (P11.T8) is a catalogue class's conditional laws of the marks that define
 //! it now and of its history, which plan 11's `stellar::binary::sampler::ClassSampler` draws by
 //! inverse transform. Each mark is a residual given by its quantiles at the 17 ranks k ÷ 16, as
 //! plan 15's `PRIMARY_MASS_CDF` gives its laws, added to a median that follows a condition on a
 //! 17-point grid. [`AWD_FAST_SAMPLER`] and [`AWD_SLOW_SAMPLER`] are the accreting white dwarfs'
-//! and [`XRB_SAMPLER`] the X-ray binaries': P15.T10.b's fits against the engine's own members, a
-//! mark too few members define kept from plan 11's hand-made scratch (Design note 13);
-//! [`MERGER_SAMPLER`] is the stellar mergers' (P11.T8.c) and [`NSM_SAMPLER`] the neutron-star
-//! mergers' (P11.T8.d).
+//! and [`XRB_SAMPLER`] the X-ray binaries': P15.T10.b's fits against the engine's own members.
+//! [`MERGER_SAMPLER_31`] is the stellar mergers' (P11.T8.c) and [`NSM_SAMPLER_31`] the neutron-star
+//! mergers' (P11.T8.d), fitted from 31 in the same way; before 31 a galaxy reads [`MERGER_SAMPLER`]
+//! and [`NSM_SAMPLER`].
 //!
-//! The fitted tables are tasks `binary_awd`'s and `binary_xrb`'s blocks below, refitted at 29 on the
-//! census of the pairs the generator itself draws at a record's first attempt (train 27's finding:
-//! the refit at 27 drew every record's first attempt under `Free` multiplicity on its primary's own
-//! draws, which the generator does not publish).
+//! The fitted tables were drawn on the census of the pairs the generator itself draws at a
+//! record's first attempt (train 27's finding: the refit at 27 drew every record's first attempt
+//! under `Free` multiplicity on its primary's own draws, which the generator does not publish).
+//!
+//! What stays hand-made, each item with its sources in its own doc comment:
+//!
+//! - `SCRATCH_CLASS_SHARES`, the rows that only the census galaxy of `hyperion-fit`'s binary tasks
+//!   reads, so that the field its records come from does not read the rows the tasks fit;
+//! - [`MERGER_SAMPLER`] and [`NSM_SAMPLER`], the merger classes' samplers before 31, whose laws the
+//!   fitted samplers keep for a mark too few members define;
+//! - every mark too few members define, which keeps plan 11's hand-made law (Design note 13; each
+//!   block's acceptance line names them);
+//! - [`MILKY_WAY_FORMED_MASS`], which scales the hand-made rows to their counts;
+//! - the pinned shares: [`BLACK_HOLE_TRANSIENT_SHARE`], and the X-ray binaries' high-mass side,
+//!   which task `binary_xrb`'s manifest pins.
 
 use std::marker::PhantomData;
 
@@ -59,8 +65,9 @@ use crate::stellar::binary::{BinaryClass, CarvedClass, HmxbKind, XrbKind};
 use crate::tables::type_ia_delay::DELAY_EDGES;
 use crate::units::Years;
 
-/// The Milky Way fixture's initial mass formed, M☉, that the scratch rates are scaled to: its
-/// components' systems (with those not yet born) times the mass formed per system.
+/// The Milky Way fixture's initial mass formed, M☉, that the hand-made rows' counts are scaled to
+/// (`SCRATCH_CLASS_SHARES`, and [`CLASS_SHARES`]' merger rows): its components' systems (with those
+/// not yet born) times the mass formed per system, restated at generator version 26.
 pub const MILKY_WAY_FORMED_MASS: f64 = 9.430_766_802_241_24e10;
 
 /// One carved class's row of [`ClassShareTable`].
@@ -146,11 +153,13 @@ const fn uniform(class: CarvedClass, count: f64, layer_shares: [f64; 5]) -> Clas
     }
 }
 
-/// The scratch share rows (P11.T7): 4.5 × 10⁶ fast and 4.5 × 10⁶ slow accreting white dwarfs and
-/// 10⁴ X-ray binaries at Milky Way parameters, every population alike, an accreting white dwarf's
-/// primary its white dwarf's progenitor, 0.75–8 M☉, so in layers C and D, an X-ray binary's the
-/// compact star's, 8 M☉ and up; the merger classes' rows are [`CLASS_SHARES`]' own. Only the
-/// census galaxy of `hyperion-fit`'s binary tasks reads them
+/// The scratch share rows (P11.T7), hand-made: 4.5 × 10⁶ fast and 4.5 × 10⁶ slow accreting white
+/// dwarfs, the brainstorm's 9 × 10⁶ (Pala et al. 2020, MNRAS 494, 3799; its range 6–12 × 10⁶) split
+/// in halves by design note 12, and 10⁴ X-ray binaries (Corral-Santana et al. 2016, A&A 587, A61)
+/// at Milky Way parameters ([`MILKY_WAY_FORMED_MASS`]), every population alike, an accreting white
+/// dwarf's primary its white dwarf's progenitor, 0.75–8 M☉, so in layers C and D, an X-ray
+/// binary's the compact star's, 8 M☉ and up; the merger classes' rows are [`CLASS_SHARES`]' own.
+/// Only the census galaxy of `hyperion-fit`'s binary tasks reads them
 /// (`Galaxy::from_params_for_binary_refit`), so that the field its records come from does not
 /// read the rows the tasks fit.
 #[cfg(any(test, feature = "testing"))]
@@ -1488,9 +1497,11 @@ pub const ACCRETING_WHITE_DWARF_MAX_MASS: f64 = 1.38;
 /// The share rows (P11.T7, P15.T10.b; module documentation): the accreting white dwarfs' rows
 /// fitted against the engine at generator version 29 from task `binary_awd`'s block, each donor
 /// kind scaled to its observed figure, and the X-ray binaries' from task `binary_xrb`'s, on the
-/// census of the pairs the generator itself draws, and the two merger classes' scratch until their
-/// own fits, 9 × 10⁴ stellar mergers and 10 neutron-star mergers in the source horizon at Milky Way
-/// parameters.
+/// census of the pairs the generator itself draws, and the two merger classes' hand-made (since
+/// generator version 16, the batch that lands P11.T7), which [`CLASS_SHARES_31`] replaces with
+/// their fits from 31: 9 × 10⁴ stellar mergers in the source horizon (0.34 a year, Kochanek et al.
+/// 2014, MNRAS 443, 1319, × 264,144 years) and the brainstorm's 10 neutron-star mergers, at Milky
+/// Way parameters ([`MILKY_WAY_FORMED_MASS`]).
 pub const CLASS_SHARES: ClassShareTable = ClassShareTable {
     rows: [
         ClassShareRow {
