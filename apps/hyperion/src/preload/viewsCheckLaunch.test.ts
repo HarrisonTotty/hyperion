@@ -238,6 +238,9 @@ describe("the views check's launch switch", () => {
       { oceanRefraction: "off", oceanWhitecaps: "off" },
       { oceanWhitecaps: "on" },
       { cloudVolume: "full", oceanRefraction: "on" },
+      { cloudVolume: "lowest", cloudVolumeStepped: "coarse" },
+      { cloudVolumeStepped: "levers", cloudMarchReach: "near" },
+      { cloudMarchReach: "deck" },
     ] as const) {
       const launch: ViewsCheckLaunch = { ...profile, atmosphereLevers };
       expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
@@ -254,6 +257,8 @@ describe("the views check's launch switch", () => {
       { floorAir: "high" },
       { oceanRefraction: true },
       { oceanWhitecaps: "partial" },
+      { cloudVolumeStepped: "fine" },
+      { cloudMarchReach: "far" },
       { marchCover: "tiles", strides: true },
     ]) {
       expect(readViewsCheckLaunch({ ...profile, atmosphereLevers })).toBeNull();

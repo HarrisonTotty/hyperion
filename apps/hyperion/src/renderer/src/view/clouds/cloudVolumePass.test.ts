@@ -18,9 +18,15 @@ import {
   CLOUD_VOLUME_PASS,
   CLOUD_VOLUME_WGSL,
   CloudVolumes,
+  COARSE_MARCH_DIVISOR,
   compositeUniforms,
   DrawnFrom,
   heightAboveDeckM,
+  MARCH_DIVISOR,
+  MARCH_NEAR_REACH_M,
+  marchReachM,
+  SHADOW_BAND_SUN_RAD,
+  SHADOW_BANDS,
   OctaveCorrectionBuilder,
   packCloudShape,
   reprojectedUv,
@@ -30,6 +36,7 @@ import {
   VOLUME_REACH_M,
   volumeCameraOf,
   volumeFlatteningAt,
+  volumeFormOf,
   volumeJitter,
   volumeStepOf,
   volumeTargetSize,
@@ -361,6 +368,35 @@ describe("CloudVolumes (R11.T7.c)", () => {
     expect([levers?.[0], levers?.[1], levers?.[3]]).toEqual([40, 4, 0]);
   });
 
+  it("marches at a quarter of each side in the floor's coarse form", async () => {
+    const { engine, volumes, air, draw } = await volumeOn();
+    volumes.draw({ ...draw("A"), divisor: COARSE_MARCH_DIVISOR }, MATERIALS, air, SIZE, PASS, null);
+    const march = engine.targetFrames.findLast((f) => f.label === CLOUD_VOLUME_PASS);
+    expect(march?.draws[0]?.uniforms["view"]?.slice(0, 2)).toEqual(new Float32Array([17, 9]));
+  });
+
+  it("begins its history again where the floor's coarse form changes the march's size", async () => {
+    const { engine, volumes, air, draw } = await volumeOn();
+    volumes.draw(draw("A"), MATERIALS, air, SIZE, PASS, null);
+    volumes.draw({ ...draw("A"), divisor: COARSE_MARCH_DIVISOR }, MATERIALS, air, SIZE, PASS, null);
+    const resolve = engine.targetFrames.findLast((f) => f.label === CLOUD_RESOLVE_PASS);
+    expect(resolve?.draws[0]?.uniforms["camera"]?.[3]).toBe(0);
+  });
+
+  it("marches the whole stretch where no reach is given, its uniform 0", async () => {
+    const { engine, volumes, air, draw } = await volumeOn();
+    volumes.draw(draw("A"), MATERIALS, air, SIZE, PASS, null);
+    const march = engine.targetFrames.findLast((f) => f.label === CLOUD_VOLUME_PASS);
+    expect(march?.draws[0]?.uniforms["march"]?.[1]).toBe(0);
+  });
+
+  it("marches into the deck as far as its reach", async () => {
+    const { engine, volumes, air, draw } = await volumeOn();
+    volumes.draw({ ...draw("A"), reachM: MARCH_NEAR_REACH_M }, MATERIALS, air, SIZE, PASS, null);
+    const march = engine.targetFrames.findLast((f) => f.label === CLOUD_VOLUME_PASS);
+    expect(march?.draws[0]?.uniforms["march"]?.[1]).toBe(MARCH_NEAR_REACH_M);
+  });
+
   it("makes its targets again at a new size, its history dropped", async () => {
     const { engine, volumes, air, draw } = await volumeOn();
     volumes.draw(draw("A"), MATERIALS, air, SIZE, PASS, null);
@@ -480,7 +516,10 @@ describe("the volume's maps held while nothing they read moves (perf-clouds-mac)
     };
     const correction = texture("correction");
     volumes.noisesReady("A", () => 0);
-    const prepare = (sun = SUN): ReadonlyArray<string> => {
+    const prepare = (
+      sun = SUN,
+      shadowBands: 1 | typeof SHADOW_BANDS = 1,
+    ): ReadonlyArray<string> => {
       const from = engine.targetFrames.length;
       volumes.prepare(
         {
@@ -492,13 +531,15 @@ describe("the volume's maps held while nothing they read moves (perf-clouds-mac)
           timeS: 1_000,
           rate: 0,
           sun,
+          shadowBands,
         },
         MATERIALS,
         PASS,
       );
       return engine.targetFrames.slice(from).map((f) => f.label);
     };
-    return { volumes, rows, prepare };
+    const lastShadow = () => engine.targetFrames.findLast((f) => f.label === CLOUD_SHADOW_PASS);
+    return { volumes, rows, prepare, lastShadow };
   }
 
   it("keeps the map and the shadow map while their inputs stand", async () => {
@@ -558,6 +599,92 @@ describe("the volume's maps held while nothing they read moves (perf-clouds-mac)
       CLOUD_MAP_PASS,
       CLOUD_SHADOW_PASS,
     ]);
+  });
+
+  /** The sun turned by `rad` about the z axis from {@link SUN}. */
+  const turned = (rad: number) => ({
+    x: SUN.x * Math.cos(rad) - SUN.y * Math.sin(rad),
+    y: SUN.x * Math.sin(rad) + SUN.y * Math.cos(rad),
+    z: 0,
+  });
+
+  /** The coarse form's frames as the clock turns the sun `radPerFrame` and moves the rows. */
+  async function bandedFrames(frames: number, radPerFrame: number) {
+    const { rows, prepare, lastShadow } = await prepared();
+    const drawn: Array<{ readonly band: number | undefined; readonly load: string | undefined }> =
+      [];
+    for (let i = 0; i < frames; i += 1) {
+      rows[40] = i;
+      prepare(turned(i * radPerFrame), SHADOW_BANDS);
+      const shadow = lastShadow();
+      // A band's first row over its 128, 0 to 3; −1 for every row.
+      const scissor = shadow?.scissor;
+      drawn.push({
+        band: scissor === undefined ? -1 : scissor.y / 128,
+        load: shadow?.colourLoad,
+      });
+    }
+    return { drawn, rows, prepare, lastShadow };
+  }
+
+  it("draws the shadow map a band of rows a frame in the coarse form while the clock turns the sun a little, loading the others", async () => {
+    const { drawn } = await bandedFrames(6, SHADOW_BAND_SUN_RAD / 100);
+    expect(drawn).toEqual([
+      { band: -1, load: undefined },
+      { band: 0, load: "load" },
+      { band: 1, load: "load" },
+      { band: 2, load: "load" },
+      { band: 3, load: "load" },
+      { band: 0, load: "load" },
+    ]);
+  });
+
+  it("draws every row in the coarse form once the sun has turned past its band's reach", async () => {
+    const { drawn } = await bandedFrames(3, 2 * SHADOW_BAND_SUN_RAD);
+    expect(drawn.map(({ band }) => band)).toEqual([-1, -1, -1]);
+  });
+
+  it("draws every row once in the coarse form when the clock stops after a band, then keeps it", async () => {
+    const { prepare, lastShadow } = await bandedFrames(2, 0);
+    const banded = lastShadow();
+    prepare(turned(0), SHADOW_BANDS);
+    const full = lastShadow();
+    prepare(turned(0), SHADOW_BANDS);
+    expect([full === banded, full?.scissor, lastShadow() === full]).toEqual([
+      false,
+      undefined,
+      true,
+    ]);
+  });
+});
+
+describe("the volume's forms at the floor's steps (perf-clouds-mac)", () => {
+  it("keeps R11.T7.c's levers alone at every step by default", () => {
+    expect(
+      (["full", "stepped", "lowest"] as const).map((step) => volumeFormOf(step, "levers")),
+    ).toEqual([
+      { levers: VOLUME_LEVERS.full, divisor: MARCH_DIVISOR, shadowBands: 1 },
+      { levers: VOLUME_LEVERS.stepped, divisor: MARCH_DIVISOR, shadowBands: 1 },
+      { levers: VOLUME_LEVERS.lowest, divisor: MARCH_DIVISOR, shadowBands: 1 },
+    ]);
+  });
+
+  it("marches the floor's steps at a quarter of each side with the shadow map in bands in the coarse form, and the full step as it was", () => {
+    expect(
+      (["full", "stepped", "lowest"] as const).map((step) => volumeFormOf(step, "coarse")),
+    ).toEqual([
+      { levers: VOLUME_LEVERS.full, divisor: MARCH_DIVISOR, shadowBands: 1 },
+      { levers: VOLUME_LEVERS.stepped, divisor: COARSE_MARCH_DIVISOR, shadowBands: SHADOW_BANDS },
+      { levers: VOLUME_LEVERS.lowest, divisor: COARSE_MARCH_DIVISOR, shadowBands: SHADOW_BANDS },
+    ]);
+  });
+
+  it("marches the whole stretch by default", () => {
+    expect(marchReachM("deck")).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("marches 40 km into the deck near", () => {
+    expect(marchReachM("near")).toBe(40_000);
   });
 });
 

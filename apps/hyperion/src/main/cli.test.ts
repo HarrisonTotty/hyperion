@@ -1086,6 +1086,29 @@ describe("the several-views check's options", () => {
     ]);
   });
 
+  it("takes --cloud-volume-stepped and --cloud-march-reach, the cloud volume's floor form and its march's reach (perf-clouds-mac)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect([
+      parse([...profile, "--cloud-volume", "lowest", "--cloud-volume-stepped", "coarse"]).viewsCheck
+        ?.atmosphereLevers,
+      parse([...profile, "--cloud-march-reach", "near"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--cloud-volume-stepped", "levers", "--cloud-march-reach", "deck"])
+        .viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { cloudVolume: "lowest", cloudVolumeStepped: "coarse" },
+      { cloudMarchReach: "near" },
+      { cloudVolumeStepped: "levers", cloudMarchReach: "deck" },
+    ]);
+  });
+
   it.each([
     ["--march-cover", "tiles"],
     ["--limb-rays", "packed"],
@@ -1095,6 +1118,8 @@ describe("the several-views check's options", () => {
     ["--cloud-volume", "lowest"],
     ["--floor-air", "middle"],
     ["--ocean", "refraction=off"],
+    ["--cloud-volume-stepped", "coarse"],
+    ["--cloud-march-reach", "near"],
   ] as const)(
     "refuses %s without the frame profile, or naming no value (R08.T8.d)",
     (flag, value) => {

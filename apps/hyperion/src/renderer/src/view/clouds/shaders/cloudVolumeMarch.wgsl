@@ -44,7 +44,8 @@ struct Draw {
   mapOrigins01 : vec4f,
   mapOrigins23 : vec4f,
   mapOrigins4 : vec4f,
-  // x: φ, the flattening towards the layer's slab.
+  // x: φ, the flattening towards the layer's slab; y: how far into the deck from its entry the
+  // march goes, m, 0 for its whole stretch (`cloudVolumePass.ts`' MARCH_NEAR_REACH_M).
   march : vec4f,
 }
 
@@ -155,6 +156,9 @@ fn fragmentMain(@builtin(position) position : vec4f) -> @location(0) vec4f {
   let depth = textureLoad(sceneDepth, at, 0);
   if (depth > 0.0) {
     t1 = min(t1, draw.shell.z / depth * length(unnormalised));
+  }
+  if (draw.march.y > 0.0) {
+    t1 = min(t1, t0 + draw.march.y);
   }
   if (!(t1 > t0)) {
     return vec4f(0.0);

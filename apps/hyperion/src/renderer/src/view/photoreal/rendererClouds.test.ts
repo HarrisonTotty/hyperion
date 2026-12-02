@@ -15,6 +15,7 @@ import {
   CLOUD_MAP_PASS,
   CLOUD_RESOLVE_PASS,
   CLOUD_VOLUME_PASS,
+  MARCH_NEAR_REACH_M,
   VOLUME_LEVERS,
 } from "../clouds/cloudVolumePass";
 import type { BodyClouds } from "../clouds/condensates";
@@ -247,27 +248,42 @@ describe("the photorealistic renderer's cloud volume (R11.T7.c)", () => {
       readonly heightM?: number;
       readonly noises?: boolean;
       readonly atmosphereSetting?: "low";
+      readonly atmosphereMiddle?: boolean;
       readonly floorLowest?: boolean;
       readonly cloudVolume?: "full" | "lowest";
+      readonly cloudVolumeStepped?: "levers" | "coarse";
+      readonly cloudMarchReach?: "deck" | "near";
     } = {},
   ): Promise<{
     readonly labels: ReadonlyArray<string>;
     readonly levers: Float32Array | undefined;
+    readonly march: Float32Array | undefined;
+    readonly marchView: Float32Array | undefined;
   }> {
     const { engine, view, renderer } = await preparedRenderer();
     renderer.prepareClouds();
     const planet = planetBelow(options.heightM ?? 4_000);
     const tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, EARTH_RADIUS_M);
+    const levers = {
+      ...(options.cloudVolume === undefined ? {} : { cloudVolume: options.cloudVolume }),
+      ...(options.cloudVolumeStepped === undefined
+        ? {}
+        : { cloudVolumeStepped: options.cloudVolumeStepped }),
+      ...(options.cloudMarchReach === undefined
+        ? {}
+        : { cloudMarchReach: options.cloudMarchReach }),
+    };
     const frame = {
       ...frameOf(planet, tables, EARTH_CLOUDS),
       setting,
       ...(options.atmosphereSetting === undefined
         ? {}
         : { atmosphereSetting: options.atmosphereSetting }),
-      ...(options.floorLowest === undefined ? {} : { floorLowest: options.floorLowest }),
-      ...(options.cloudVolume === undefined
+      ...(options.atmosphereMiddle === undefined
         ? {}
-        : { atmosphereLevers: { cloudVolume: options.cloudVolume } }),
+        : { atmosphereMiddle: options.atmosphereMiddle }),
+      ...(options.floorLowest === undefined ? {} : { floorLowest: options.floorLowest }),
+      ...(Object.keys(levers).length === 0 ? {} : { atmosphereLevers: levers }),
     };
     if (options.noises === true) {
       // The noises at once and the correction with them, as a still's first sample takes them.
@@ -279,10 +295,15 @@ describe("the photorealistic renderer's cloud volume (R11.T7.c)", () => {
       renderer.render(view, frame);
     }
     const drawn = engine.targetFrames.slice(from);
-    const levers = drawn.find((f) => f.label === CLOUD_VOLUME_PASS)?.draws[0]?.uniforms["levers"];
+    const uniforms = drawn.find((f) => f.label === CLOUD_VOLUME_PASS)?.draws[0]?.uniforms;
     renderer.dispose();
     tables.dispose();
-    return { labels: drawn.map((f) => f.label), levers };
+    return {
+      labels: drawn.map((f) => f.label),
+      levers: uniforms?.["levers"],
+      march: uniforms?.["march"],
+      marchView: uniforms?.["view"],
+    };
   }
 
   it("draws the nearest body's clouds as the volume on high once its world's noises and correction are made, the layer until then", async () => {
@@ -337,6 +358,58 @@ describe("the photorealistic renderer's cloud volume (R11.T7.c)", () => {
       VOLUME_LEVERS.full.viewSteps,
       VOLUME_LEVERS.lowest.viewSteps,
     ]);
+  });
+
+  it("draws the floor's lowest step at its levers in the coarse form the profile's lever names, a quarter of each side (perf-clouds-mac)", async () => {
+    const lowest = await lastFrame("high", 1, { noises: true, cloudVolume: "lowest" });
+    const coarse = await lastFrame("high", 1, {
+      noises: true,
+      cloudVolume: "lowest",
+      cloudVolumeStepped: "coarse",
+    });
+    const [width = 0, height = 0] = lowest.marchView ?? [];
+    expect([coarse.levers?.[0], ...(coarse.marchView?.slice(0, 2) ?? [])]).toEqual([
+      VOLUME_LEVERS.lowest.viewSteps,
+      Math.ceil((2 * width) / 4),
+      Math.ceil((2 * height) / 4),
+    ]);
+  });
+
+  it("takes the stepped levers, coarse in the coarse form, at the floor's middle air step, whose rest of the frame stands at low's (perf-clouds-mac, perf-air-mac)", async () => {
+    const levers = await lastFrame("high", 1, {
+      noises: true,
+      atmosphereSetting: "low",
+      atmosphereMiddle: true,
+    });
+    const coarse = await lastFrame("high", 1, {
+      noises: true,
+      atmosphereSetting: "low",
+      atmosphereMiddle: true,
+      cloudVolumeStepped: "coarse",
+    });
+    const [width = 0, height = 0] = levers.marchView ?? [];
+    expect([
+      levers.levers?.[0],
+      coarse.levers?.[0],
+      ...(coarse.marchView?.slice(0, 2) ?? []),
+    ]).toEqual([
+      VOLUME_LEVERS.stepped.viewSteps,
+      VOLUME_LEVERS.stepped.viewSteps,
+      Math.ceil((2 * width) / 4),
+      Math.ceil((2 * height) / 4),
+    ]);
+  });
+
+  it("changes nothing at the floor's full step in the coarse form (perf-clouds-mac)", async () => {
+    const full = await lastFrame("high", 1, { noises: true });
+    const coarse = await lastFrame("high", 1, { noises: true, cloudVolumeStepped: "coarse" });
+    expect(coarse.marchView?.slice(0, 2)).toEqual(full.marchView?.slice(0, 2));
+  });
+
+  it("marches 40 km into the deck at the profile's reach near, and the whole stretch without it (perf-clouds-mac)", async () => {
+    const deck = await lastFrame("high", 1, { noises: true });
+    const near = await lastFrame("high", 1, { noises: true, cloudMarchReach: "near" });
+    expect([deck.march?.[1], near.march?.[1]]).toEqual([0, MARCH_NEAR_REACH_M]);
   });
 
   it("draws the layer on low, and on high beyond the deck's reach", async () => {

@@ -729,6 +729,18 @@ export function buildCommand(version: string): Command {
     )
     .addOption(
       new Option(
+        "--cloud-volume-stepped <FORM>",
+        "the frame profile's cloud volume at the frame-rate floor's steps (perf-clouds-mac): their levers alone, or coarse, their march at a quarter of each side and the shadow map a band of rows a frame",
+      ).choices(["levers", "coarse"]),
+    )
+    .addOption(
+      new Option(
+        "--cloud-march-reach <REACH>",
+        "the frame profile's cloud volume's march into the deck (perf-clouds-mac): its whole stretch, or near, 40 km from its entry",
+      ).choices(["deck", "near"]),
+    )
+    .addOption(
+      new Option(
         "--decked-air-surface <GROUND>",
         "the frame profile's decked air's ground over its setting's (R08): departing from the bake's, or the bake's uniform ground",
       ).choices(["departure", "uniform"]),
@@ -966,6 +978,8 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
     ["cloudVolume", "--cloud-volume"],
     ["floorAir", "--floor-air"],
     ["ocean", "--ocean"],
+    ["cloudVolumeStepped", "--cloud-volume-stepped"],
+    ["cloudMarchReach", "--cloud-march-reach"],
   ] as const) {
     if (options[option] !== undefined && options["timing"] !== true) {
       command.error(`error: ${flag} is an option of --timing, which was not given`);
@@ -1295,10 +1309,10 @@ function marchProbeOf(
 
 /**
  * The atmosphere's levers `--march-cover`, `--limb-rays`, `--march-sources`, `--surface-lobes`,
- * `--decked-air-surface`, `--cloud-volume`, `--floor-air` and `--ocean` name where any is given,
- * else nothing (plan R08, R08.T8.d, R08.T8.e's table and fix-r08-decked-air-route; plan R11,
- * R11.T7.c and R11.T8.c; lane perf-air-mac); commander has checked their choices, and `--ocean`'s
- * parser its levers.
+ * `--decked-air-surface`, `--cloud-volume`, `--floor-air`, `--ocean`, `--cloud-volume-stepped` and
+ * `--cloud-march-reach` name where any is given, else nothing (plan R08, R08.T8.d, R08.T8.e's table
+ * and fix-r08-decked-air-route; plan R11, R11.T7.c and R11.T8.c; lanes perf-air-mac and
+ * perf-clouds-mac); commander has checked their choices, and `--ocean`'s parser its levers.
  */
 function atmosphereLeversOf(
   options: Readonly<Record<string, unknown>>,
@@ -1311,6 +1325,8 @@ function atmosphereLeversOf(
   const volume = options["cloudVolume"];
   const floorAir = FLOOR_AIR_NAMES.find((each) => each === options["floorAir"]);
   const ocean = options["ocean"];
+  const stepped = options["cloudVolumeStepped"];
+  const reach = options["cloudMarchReach"];
   const levers: AtmosphereLeversOverride = {
     ...(cover === "area" || cover === "tiles" ? { marchCover: cover } : {}),
     ...(rays === "per-texel" || rays === "packed" ? { limbRays: rays } : {}),
@@ -1322,6 +1338,8 @@ function atmosphereLeversOf(
       : {}),
     ...(floorAir === undefined ? {} : { floorAir }),
     ...(typeof ocean === "string" ? oceanLeversOf(ocean) : {}),
+    ...(stepped === "levers" || stepped === "coarse" ? { cloudVolumeStepped: stepped } : {}),
+    ...(reach === "deck" || reach === "near" ? { cloudMarchReach: reach } : {}),
   };
   return Object.keys(levers).length === 0 ? {} : { atmosphereLevers: levers };
 }

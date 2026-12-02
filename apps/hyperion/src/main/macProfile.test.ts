@@ -213,6 +213,8 @@ describe("the Mac batch's matrix", () => {
       "rocks",
       "mesh-casters",
       "cloud-volume",
+      "cloud-volume-stepped",
+      "cloud-march-reach",
       "ocean",
     ]);
     expect(MAC_PROFILE_DEFAULTS.levers).toEqual(

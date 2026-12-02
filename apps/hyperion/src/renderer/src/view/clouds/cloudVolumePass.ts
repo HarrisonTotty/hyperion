@@ -20,7 +20,8 @@
  *   the volume has become by then ({@link volumeFlatteningAt}), so that the hand-over shows no
  *   switch (the owner's requirement, 2026-11-19: one volumetric field from orbit to the ground).
  *   The frame-rate floor's step no longer sheds the volume for the layer; it takes its coarser
- *   levers ({@link VOLUME_LEVERS}). Until the condensate's correction and the world's noises are
+ *   levers ({@link VOLUME_LEVERS}), and in the coarse form ({@link volumeFormOf}) a coarser march
+ *   and a shadow map drawn in bands. Until the condensate's correction and the world's noises are
  *   made, the layer stands in.
  * - **The maps held** (perf-clouds-mac): the map and the shadow map keep their texels while every
  *   input is the last frame's, bit for bit ({@link DrawnFrom}), as a paused clock's frames with
@@ -438,12 +439,94 @@ export const CLOUD_VOLUME_MATERIALS: ReadonlyArray<WgslMaterialSpec> = [
   CLOUD_SHADOW_MAP_MATERIAL,
 ];
 
-/** The volume's targets' size for a view of `size`: half its width and height, rounded up. */
-export function volumeTargetSize(size: ViewSize): ViewSize {
+/** The divisor of the view's width and height the volume's march takes: half of each. */
+export const MARCH_DIVISOR = 2;
+
+/**
+ * The divisor the floor's coarse form takes ({@link volumeFormOf}; perf-clouds-mac, lean,
+ * 2026-11-26): a quarter of each side, a sixteenth of the view's pixels, a quarter of the march's
+ * at {@link MARCH_DIVISOR}, every march's cost a pixel's.
+ */
+export const COARSE_MARCH_DIVISOR = 4;
+
+/**
+ * The volume's targets' size for a view of `size`: its width and height over `divisor`, rounded up.
+ *
+ * @param divisor - {@link MARCH_DIVISOR}, or the floor's coarse form's {@link COARSE_MARCH_DIVISOR}.
+ */
+export function volumeTargetSize(size: ViewSize, divisor = MARCH_DIVISOR): ViewSize {
   return {
-    widthPx: Math.max(1, Math.ceil(size.widthPx / 2)),
-    heightPx: Math.max(1, Math.ceil(size.heightPx / 2)),
+    widthPx: Math.max(1, Math.ceil(size.widthPx / divisor)),
+    heightPx: Math.max(1, Math.ceil(size.heightPx / divisor)),
   };
+}
+
+/**
+ * The bands the floor's coarse form draws the shadow map's rows in, one band a frame within its
+ * scissor, while only the clock has moved what it reads ({@link volumeFormOf}; lean, 2026-11-26):
+ * 128 rows of its 512 a frame, each row every fourth frame, a quarter of its cost; a frame whose
+ * plane or deck has moved, or whose source has turned {@link SHADOW_BAND_SUN_RAD} from the last
+ * frame that drew every row, draws every row. A scissor's band, not every fourth row, so that a
+ * GPU's SIMD groups, which span rows, skip the rest whole.
+ */
+export const SHADOW_BANDS = 4;
+
+/**
+ * The source's turn, rad, within which the coarse form keeps drawing the shadow map in bands (lean,
+ * 2026-11-26): 10⁻³, a fifth of the Sun's angular radius, over which the shadow of a cloud 2 km up
+ * under a source 35° high moves some 6 m, under a twentieth of the map's finest texel, 160 m. A
+ * world turning at the Earth's 7.3 × 10⁻⁵ rad s⁻¹ turns it in some 14 s of its clock.
+ */
+export const SHADOW_BAND_SUN_RAD = 1e-3;
+
+/**
+ * The form the frame-rate floor's steps take the volume to (perf-clouds-mac; the owner's Mac pair
+ * `cloud-volume-stepped`): `levers`, R11.T7.c's, the step's {@link VOLUME_LEVERS} alone, the
+ * default; or `coarse`, those levers with the march at {@link COARSE_MARCH_DIVISOR} and the shadow
+ * map drawn in {@link SHADOW_BANDS} bands. Either stays the volume, never the layer (the owner's
+ * requirement, 2026-11-19).
+ */
+export type VolumeStepForm = "levers" | "coarse";
+
+/** How a frame draws its volume at the floor's step ({@link volumeFormOf}). */
+export interface VolumeForm {
+  readonly levers: CloudMarchLevers;
+  /** The divisor of the view's width and height its march's target takes. */
+  readonly divisor: number;
+  /** The bands its shadow map draws its rows in while only the clock moves them; 1 for all a frame. */
+  readonly shadowBands: 1 | typeof SHADOW_BANDS;
+}
+
+/**
+ * The volume's form at a step of the floor in a form: `full` its own levers whatever the form;
+ * `stepped` and `lowest` their levers, coarse in the coarse form (the type's remarks).
+ */
+export function volumeFormOf(step: VolumeStep, form: VolumeStepForm): VolumeForm {
+  const coarse = form === "coarse" && step !== "full";
+  return {
+    levers: VOLUME_LEVERS[step],
+    divisor: coarse ? COARSE_MARCH_DIVISOR : MARCH_DIVISOR,
+    shadowBands: coarse ? SHADOW_BANDS : 1,
+  };
+}
+
+/**
+ * How far into the deck the march goes from its entry under the reach `near`, m (perf-clouds-mac,
+ * lean, 2026-11-26; the owner's Mac pair `cloud-march-reach`): 40 km, within the 30–50 km R11.T7.c's
+ * eye check proposed, so that a grazing stretch of 30–300 km, above the tops or within the deck,
+ * takes its steps within it and turns opaque in fewer of them; beyond it, at a deck's τ̄ of 8 over
+ * 2 km and half its cover, the ray has crossed an in-cloud τ of some 80. A cost lever: the
+ * horizon's streaks from the ground are the deck's perspective, not its steps (perf-clouds-mac's
+ * eye check: 256 steps leave them as 64 do). The default, `deck`, marches the whole stretch.
+ */
+export const MARCH_NEAR_REACH_M = 40_000;
+
+/** The march's reach into the deck (`AtmosphereLeversOverride.cloudMarchReach`). */
+export type MarchReach = "deck" | "near";
+
+/** The reach's distance into the deck from the march's entry, m; infinite for the whole stretch. */
+export function marchReachM(reach: MarchReach): number {
+  return reach === "near" ? MARCH_NEAR_REACH_M : Number.POSITIVE_INFINITY;
 }
 
 /** Frame `index`'s jitter of the march's steps, in [0, 1): the golden ratio's recurrence. */
@@ -540,6 +623,10 @@ export interface CloudVolumeDraw {
   readonly rate: number;
   /** The march's levers at the frame-rate floor's step ({@link VOLUME_LEVERS}). */
   readonly levers: CloudMarchLevers;
+  /** The divisor of the view's sides its march takes ({@link volumeFormOf}); {@link MARCH_DIVISOR} if absent. */
+  readonly divisor?: number;
+  /** How far into the deck its march goes, m ({@link marchReachM}); the whole stretch if absent. */
+  readonly reachM?: number;
 }
 
 /** The volume's materials and the full-screen triangle they draw. */
@@ -563,6 +650,8 @@ export interface CloudVolumePrepare {
   readonly rate: number;
   /** The unit direction to the frame's brightest source, body-fixed; `null` for none. */
   readonly sun: Vec3 | null;
+  /** The bands its shadow map draws its rows in ({@link volumeFormOf}); 1, every row, if absent. */
+  readonly shadowBands?: 1 | typeof SHADOW_BANDS;
 }
 
 /** A pass's rotation and projection, which its full-screen draws read none of. */
@@ -764,6 +853,12 @@ export class CloudVolumes {
   /** What the map and the shadow map were last drawn from ({@link DrawnFrom}). */
   readonly #mapDrawn = new DrawnFrom();
   readonly #shadowDrawn = new DrawnFrom();
+  /** The shadow map's plane and deck as last drawn, and its source at its last draw of every row. */
+  readonly #shadowPlaced = new DrawnFrom();
+  #shadowFullSun: Vec3 | null = null;
+  /** The band the shadow map draws next where it draws in bands, and whether its last draw was one. */
+  #shadowBand = 0;
+  #shadowBanded = false;
   /** The map this frame's {@link CloudVolumes.prepare} drew, which its draw takes. */
   #prepared: {
     readonly id: BodyIdHex;
@@ -926,6 +1021,8 @@ export class CloudVolumes {
     const { view, gpu, condensate, sun } = volume;
     if (sun === null) {
       this.#shadowDrawn.forget();
+      this.#shadowPlaced.forget();
+      this.#shadowFullSun = null;
       this.#engine.writeBuffer(rows, 0, packCloudShadow(null, this.#shadowRowsData));
       return { shadowMap: shadow.colour, shadowRows: rows };
     }
@@ -946,25 +1043,44 @@ export class CloudVolumes {
       [CLOUD_SHADOW_TEXTURES.fieldNoise]: gpu.noise,
       [CLOUD_SHADOW_TEXTURES.correction]: volume.correction,
     };
+    const handles = [
+      materials.shadow,
+      materials.triangle,
+      shadow,
+      gpu.layer,
+      mapped.shape,
+      ...Object.values(textures),
+    ];
+    // Its plane and deck the last frame's, its source within a turn of its last draw of every row:
+    // only the clock has moved what it reads.
+    const placed =
+      this.#shadowPlaced.same(
+        [
+          ...CLOUD_MAP_MEMBERS.map((name) => memberOf(uniforms, name)),
+          memberOf(uniforms, "deck"),
+          memberOf(uniforms, "optics"),
+          new Float32Array([view.figure.equatorialRadiusM]),
+        ],
+        handles,
+      ) &&
+      this.#shadowFullSun !== null &&
+      dot(this.#shadowFullSun, sun) >= Math.cos(SHADOW_BAND_SUN_RAD);
     // A map drawn this frame is read afresh; else the shadow map keeps its texels while its own
-    // inputs, its rows' and its shape's values among them, are the last frame's.
+    // inputs, its rows' and its shape's values among them, are the last frame's, unless its last
+    // draw was a band, whose other rows are older.
     if (mapDrawn) {
       this.#shadowDrawn.forget();
     }
     const kept =
       gpu.rows !== undefined &&
-      this.#shadowDrawn.same(
-        [...Object.values(uniforms), this.#shapeRows, gpu.rows],
-        [
-          materials.shadow,
-          materials.triangle,
-          shadow,
-          gpu.layer,
-          mapped.shape,
-          ...Object.values(textures),
-        ],
-      );
-    if (!kept) {
+      this.#shadowDrawn.same([...Object.values(uniforms), this.#shapeRows, gpu.rows], handles);
+    const bands = volume.shadowBands ?? 1;
+    if (!kept || this.#shadowBanded) {
+      // The coarse form's band of rows where only the clock has moved its inputs, within its
+      // scissor, the others loaded as the target held them; else every row.
+      const banded = !kept && placed && bands > 1 && gpu.rows !== undefined;
+      const band = this.#shadowBand % bands;
+      const rowsPerBand = (CLOUD_MAP_SIDE * SHADOW_MAP_LEVELS) / bands;
       shadow.render({
         label: CLOUD_SHADOW_PASS,
         viewRotation: pass.viewRotation,
@@ -983,7 +1099,18 @@ export class CloudVolumes {
           },
         ],
         postProcesses: [],
+        ...(banded
+          ? {
+              colourLoad: "load" as const,
+              scissor: { x: 0, y: band * rowsPerBand, width: CLOUD_MAP_SIDE, height: rowsPerBand },
+            }
+          : {}),
       });
+      this.#shadowBanded = banded;
+      this.#shadowBand = banded ? (band + 1) % bands : 0;
+      if (!banded) {
+        this.#shadowFullSun = sun;
+      }
     }
     this.#engine.writeBuffer(rows, 0, packCloudShadow(frame, this.#shadowRowsData));
     return { shadowMap: shadow.colour, shadowRows: rows };
@@ -1082,7 +1209,7 @@ export class CloudVolumes {
         `the cloud volume of ${volume.id} was drawn before its world's noises were made`,
       );
     }
-    const targets = this.#targetsOf(size);
+    const targets = this.#targetsOf(size, volume.divisor ?? MARCH_DIVISOR);
     const quarter = targets.size;
     const { view, gpu, condensate } = volume;
     const marchView: CloudLayerView = {
@@ -1124,7 +1251,7 @@ export class CloudVolumes {
               size.heightPx,
             ]),
             ...mapUniforms,
-            march: new Float32Array([flat, 0, 0, 0]),
+            march: new Float32Array([flat, reachUniform(volume.reachM), 0, 0]),
           },
           textures: {
             sceneDepth: volume.sceneDepth,
@@ -1249,6 +1376,9 @@ export class CloudVolumes {
     this.#prepared = null;
     this.#mapDrawn.forget();
     this.#shadowDrawn.forget();
+    this.#shadowPlaced.forget();
+    this.#shadowFullSun = null;
+    this.#shadowBanded = false;
     this.#noises.dispose();
     this.#anchor.reset();
     this.#last = null;
@@ -1316,8 +1446,8 @@ export class CloudVolumes {
     return this.#shape;
   }
 
-  #targetsOf(size: ViewSize): VolumeTargets {
-    const quarter = volumeTargetSize(size);
+  #targetsOf(size: ViewSize, divisor: number): VolumeTargets {
+    const quarter = volumeTargetSize(size, divisor);
     const held = this.#targets;
     if (
       held !== null &&
@@ -1369,6 +1499,11 @@ function memberOf(uniforms: Readonly<Record<string, Float32Array>>, name: string
     throw new Error(`the cloud layer's uniforms hold no ${name}`);
   }
   return member;
+}
+
+/** A reach as the march's uniform holds it: its metres, or 0 for the whole stretch. */
+function reachUniform(reachM: number | undefined): number {
+  return reachM !== undefined && Number.isFinite(reachM) && reachM > 0 ? reachM : 0;
 }
 
 /** `v` over its squared length, as a `vec4f`: a ray basis's axis ÷ its tangent. */

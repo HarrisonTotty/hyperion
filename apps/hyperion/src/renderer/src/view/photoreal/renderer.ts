@@ -84,8 +84,10 @@ import {
   CLOUD_VOLUME_MATERIALS,
   CloudVolumes,
   heightAboveDeckM,
+  marchReachM,
   towardsBodyFixed,
-  VOLUME_LEVERS,
+  type VolumeForm,
+  volumeFormOf,
   volumeStepOf,
   volumeWanted,
   withinVolumeReach,
@@ -904,6 +906,21 @@ const BODY_CENTRE = { x: 0, y: 0, z: 0 } as const;
 
 /** The universe clock's zero, for a frame that carries no time. */
 const CLOCK_ZERO = { seconds: 0, nanos: 0 } as const;
+
+/**
+ * A frame's cloud volume's form (plan R11, R11.T7.c; perf-clouds-mac): at the step a profile's
+ * lever names, else the frame-rate floor's, in the form its lever names, else the levers alone
+ * (`cloudVolumePass.ts`' `volumeFormOf`).
+ */
+function frameVolumeForm(
+  frame: Pick<PhotorealFrame, "setting" | "atmosphereSetting" | "floorLowest" | "atmosphereLevers">,
+): VolumeForm {
+  return volumeFormOf(
+    frame.atmosphereLevers?.cloudVolume ??
+      volumeStepOf(frame.setting, frame.atmosphereSetting, frame.floorLowest),
+    frame.atmosphereLevers?.cloudVolumeStepped ?? "levers",
+  );
+}
 
 /** The matrices a cloud volume's full-screen preparation passes take, which read none of them. */
 const PREPARE_MATRICES = {
@@ -2687,6 +2704,7 @@ export class PhotorealRenderer {
         const scissor = area === null ? null : rectWithin(area, resources.size);
         // The volume of the body it draws as one (plan R11, R11.T7.c), else the layer.
         if (own.volume !== undefined && resources.cloudVolume !== null) {
+          const form = frameVolumeForm(frame);
           this.#volumes.draw(
             {
               id: air.id,
@@ -2700,11 +2718,9 @@ export class PhotorealRenderer {
               rate: frame.timeRate ?? 0,
               // The frame-rate floor's step degrades the volume and never sheds it (plan R11,
               // R11.T7.c; the owner's requirement, 2026-11-19); a profile's lever names its step.
-              levers:
-                VOLUME_LEVERS[
-                  frame.atmosphereLevers?.cloudVolume ??
-                    volumeStepOf(frame.setting, frame.atmosphereSetting, frame.floorLowest)
-                ],
+              levers: form.levers,
+              divisor: form.divisor,
+              reachM: marchReachM(frame.atmosphereLevers?.cloudMarchReach ?? "deck"),
             },
             { ...resources.cloudVolume, triangle: resources.triangle },
             target,
@@ -2843,6 +2859,7 @@ export class PhotorealRenderer {
             brightest === undefined
               ? null
               : towardsBodyFixed(volume.air.toBodyFixed, brightest.toStarM),
+          shadowBands: frameVolumeForm(frame).shadowBands,
         },
         { ...materials, triangle: resources.triangle },
         PREPARE_MATRICES,

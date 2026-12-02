@@ -1456,6 +1456,39 @@ describe("the frame profile's timing file (the owner's report)", () => {
     ]);
   });
 
+  it("names and states a run drawn with the cloud volume's levers over its setting's (R11.T7.c, perf-clouds-mac)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const coarse = results(null, null, { cloudVolume: "lowest", cloudVolumeStepped: "coarse" });
+    const near = results(null, null, { cloudMarchReach: "near" });
+    expect([
+      (await writeInspectionTimingResults("/timing", coarse, files)).json,
+      (await writeInspectionTimingResults("/timing", near, files)).json,
+      inspectionTimingMarkdown(coarse)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith(
+          "; atmosphere levers cloud volume lowest, cloud volume stepped coarse over the setting's",
+        ),
+      inspectionTimingMarkdown(near)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith("; atmosphere levers cloud march reach near over the setting's"),
+    ]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-clouds-lowest-clouds-stepped-coarse.json",
+      "/timing/2026-11-01-pod-low-inspection-timing-clouds-reach-near.json",
+      true,
+      true,
+    ]);
+  });
+
   it("names and states a run drawn under the march's probe (R08.T8.d)", async () => {
     const written = new Map<string, string>();
     const files = {

@@ -1790,6 +1790,13 @@ function leversText(levers: AtmosphereLeversOverride | null): string {
       : [`decked air surface ${levers.deckedAirSurface}`]),
     ...(levers.oceanRefraction === undefined ? [] : [`sea refraction ${levers.oceanRefraction}`]),
     ...(levers.oceanWhitecaps === undefined ? [] : [`sea whitecaps ${levers.oceanWhitecaps}`]),
+    ...(levers.cloudVolume === undefined ? [] : [`cloud volume ${levers.cloudVolume}`]),
+    ...(levers.cloudVolumeStepped === undefined
+      ? []
+      : [`cloud volume stepped ${levers.cloudVolumeStepped}`]),
+    ...(levers.cloudMarchReach === undefined
+      ? []
+      : [`cloud march reach ${levers.cloudMarchReach}`]),
   ];
   return `; atmosphere levers ${named.join(", ")} over the setting's`;
 }
@@ -1895,7 +1902,7 @@ export async function writeInspectionTimingResults(
   const levers = results.run.atmosphereLevers;
   const lit = results.run.litProbe;
   const particles = results.run.instanceProbe;
-  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${levers?.floorAir === undefined ? "" : `-floor-air-${levers.floorAir}`}${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${levers?.oceanRefraction === undefined ? "" : `-refraction-${levers.oceanRefraction}`}${levers?.oceanWhitecaps === undefined ? "" : `-whitecaps-${levers.oceanWhitecaps}`}${lit === null ? "" : `-lit-${lit}`}${particles === null ? "" : `-instances-${String(particles)}`}`;
+  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${levers?.floorAir === undefined ? "" : `-floor-air-${levers.floorAir}`}${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${levers?.oceanRefraction === undefined ? "" : `-refraction-${levers.oceanRefraction}`}${levers?.oceanWhitecaps === undefined ? "" : `-whitecaps-${levers.oceanWhitecaps}`}${levers?.cloudVolume === undefined ? "" : `-clouds-${levers.cloudVolume}`}${levers?.cloudVolumeStepped === undefined ? "" : `-clouds-stepped-${levers.cloudVolumeStepped}`}${levers?.cloudMarchReach === undefined ? "" : `-clouds-reach-${levers.cloudMarchReach}`}${lit === null ? "" : `-lit-${lit}`}${particles === null ? "" : `-instances-${String(particles)}`}`;
   const candidates = Array.from({ length: MAX_RUNS_A_DAY }, (_, i) =>
     i === 0 ? stem : `${stem}-${String(i + 1)}`,
   );

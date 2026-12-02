@@ -122,6 +122,8 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     floorAir: floor,
     oceanRefraction: refraction,
     oceanWhitecaps: whitecaps,
+    cloudVolumeStepped: stepped,
+    cloudMarchReach: reach,
     ...rest
   } = value;
   const floorAir = FLOOR_AIR_NAMES.find((each) => each === floor);
@@ -136,7 +138,9 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
       volume === undefined &&
       floor === undefined &&
       refraction === undefined &&
-      whitecaps === undefined) ||
+      whitecaps === undefined &&
+      stepped === undefined &&
+      reach === undefined) ||
     !(marchCover === undefined || marchCover === "area" || marchCover === "tiles") ||
     !(limbRays === undefined || limbRays === "per-texel" || limbRays === "packed") ||
     !(sources === undefined || sources === "table" || sources === "per-step") ||
@@ -144,7 +148,9 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     !(ground === undefined || ground === "departure" || ground === "uniform") ||
     !(volume === undefined || volume === "full" || volume === "stepped" || volume === "lowest") ||
     !(refraction === undefined || refraction === "on" || refraction === "off") ||
-    !(whitecaps === undefined || whitecaps === "on" || whitecaps === "off")
+    !(whitecaps === undefined || whitecaps === "on" || whitecaps === "off") ||
+    !(stepped === undefined || stepped === "levers" || stepped === "coarse") ||
+    !(reach === undefined || reach === "deck" || reach === "near")
   ) {
     return null;
   }
@@ -158,6 +164,8 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     ...(floorAir === undefined ? {} : { floorAir }),
     ...(refraction === undefined ? {} : { oceanRefraction: refraction }),
     ...(whitecaps === undefined ? {} : { oceanWhitecaps: whitecaps }),
+    ...(stepped === undefined ? {} : { cloudVolumeStepped: stepped }),
+    ...(reach === undefined ? {} : { cloudMarchReach: reach }),
   };
 }
 

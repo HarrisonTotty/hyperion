@@ -113,6 +113,24 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: false,
   },
   {
+    name: "cloud-volume-stepped",
+    decides:
+      "perf-clouds-mac, the form the floor's steps take the cloud volume to, both sides held at its lowest step (24 samples, 3 towards the sun, no detail): its levers alone (A) against coarse (B), its march at a quarter of each side and, while the clock runs, its shadow map a quarter of its rows a frame (the batch's paused clock holds the shadow map on both sides); its sides differ only where the view stands within 300 km of a cloudy body's deck",
+    a: ["--cloud-volume", "lowest"],
+    b: ["--cloud-volume", "lowest", "--cloud-volume-stepped", "coarse"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "cloud-march-reach",
+    decides:
+      "perf-clouds-mac, how far the cloud volume's march goes into the deck: its whole stretch (A) against 40 km from its entry (B), a grazing march's steps' cost; its sides differ only where the view stands within 300 km of a cloudy body's deck and a ray's stretch is longer",
+    a: [],
+    b: ["--cloud-march-reach", "near"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "lit-per-fragment",
     decides: "R08.T9.b, the lit fragment's sources: from the table (A) against per fragment (B)",
     a: [],
@@ -427,10 +445,11 @@ export interface MacProfileMatrixOptions {
  * rings were drawn on 2026-11-04, not checked since); rocks (R11.T4), whose sides draw apart
  * only near the ground of a generated world, where finest patches are drawn (a lean, 2026-11-18);
  * mesh-casters (R14.T6.c), whose rocks cast only there too (a lean, 2026-11-25); and cloud-volume
- * (R11.T7.c), on a cloudy body with the view within 300 km of its deck, such as the decked world's
- * from low in its air; and ocean (R11.T8.c), on a wet body whose views draw its sea, such as the
- * served Earth-like world 42002cae00000004.0300 (a lean, 2026-11-26, not checked in a pod: the
- * default body's windows draw no sea, and this one's draw its sea only where they stand over it).
+ * (R11.T7.c), with cloud-volume-stepped and cloud-march-reach (perf-clouds-mac), on a cloudy body
+ * with the view within 300 km of its deck, such as the decked world's from low in its air; and
+ * ocean (R11.T8.c), on a wet body whose views draw its sea, such as the served Earth-like world
+ * 42002cae00000004.0300 (a lean, 2026-11-26, not checked in a pod: the default body's windows draw
+ * no sea, and this one's draw its sea only where they stand over it).
  * `--levers` names each, on such a body's batch.
  */
 export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
@@ -439,6 +458,8 @@ export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
   "rocks",
   "mesh-casters",
   "cloud-volume",
+  "cloud-volume-stepped",
+  "cloud-march-reach",
   "ocean",
 ];
 

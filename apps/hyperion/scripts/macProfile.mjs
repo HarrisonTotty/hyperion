@@ -38,6 +38,13 @@
 //   node --no-warnings scripts/macProfile.mjs --machine <text> --body 42002cae00000004.0300
 //       --out target/mac-profile-wet --settings none --no-sweep --levers ocean
 //
+// The clouds' is the default body's, whose low window stands within 300 km of its deck and draws
+// the cloud volume (plan R11, R11.T7.c; perf-clouds-mac): the cloud-volume pair, the floor's coarse
+// form at its lowest step (cloud-volume-stepped) and the march's reach (cloud-march-reach):
+//
+//   node --no-warnings scripts/macProfile.mjs --machine <text> --out target/mac-profile-clouds
+//       --settings high --dprs 1 --no-sweep --levers cloud-volume-stepped,cloud-march-reach,cloud-volume
+//
 // --out
 // (default target/mac-profile/; a relative path is the shell's, made absolute once as the batch
 // starts, so the server's data and every launch's files land under the one directory) holds the batch: each kept run under runs/<id>/ (its timing file and
@@ -72,14 +79,15 @@
 // too, without the server, which is stopped first: each descent starts its own. --levers takes the
 // names of `MAC_PROFILE_LEVERS` (floor-air-middle, lane perf-air-mac's floor's middle step, and
 // floor-air-own and floor-air-middle-held, its probes of the air's cost, limb-rays, march-sources,
-// surface-lobes, decked-air-surface,
+// surface-lobes, decked-air-surface, cloud-volume, cloud-volume-stepped, cloud-march-reach,
 // lit-per-fragment, composite-per-pixel, occlusion, strides, far-cascades, disc-cells,
 // figure-shading, the lit terrain's probes terrain-unshaded, terrain-no-cascades,
 // terrain-no-horizon and terrain-no-maturity, ring-shadow-on-body, terrain-planetshine,
 // selection-scale, biome-edges, biome-edges-cells, shading, shading-occlusion, decoration-sets,
 // ocean, pacing-120); with
 // none given it runs every pair but `MAC_PROFILE_BODY_LEVERS`' (decked-air-surface,
-// ring-shadow-on-body, rocks, mesh-casters, cloud-volume and ocean), and --levers all runs
+// ring-shadow-on-body, rocks, mesh-casters, cloud-volume, cloud-volume-stepped, cloud-march-reach
+// and ocean), and --levers all runs
 // every pair; --settings none and --levers none drop those runs. pacing-120
 // (R07.T19) runs both sides on a 120 Hz offscreen frame clock (`--frame-rate 120`), frames counted
 // (`--frame-pacing display`) against each view at its own rate (`rate`), each window's callbacks,

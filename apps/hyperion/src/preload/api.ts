@@ -1740,6 +1740,19 @@ export interface AtmosphereLeversOverride {
    * floor's step and the setting's (plan R11, R11.T8.c; `ocean/oceanFloor.ts`), the pair's other lever.
    */
   readonly oceanWhitecaps?: "on" | "off";
+  /**
+   * The form the floor's steps take the cloud volume to (perf-clouds-mac; `cloudVolumePass.ts`'
+   * `VolumeStepForm`): `levers`, R11.T7.c's, the step's levers alone, or `coarse`, those levers with
+   * the march at a quarter of the view's width and height and the shadow map drawn a quarter of its
+   * rows a frame, the owner's Mac pair of the degraded volume's cost. It changes nothing at `full`.
+   */
+  readonly cloudVolumeStepped?: "levers" | "coarse";
+  /**
+   * How far into the deck the cloud volume's march goes (perf-clouds-mac; `cloudVolumePass.ts`'
+   * `MarchReach`): `deck`, its whole stretch, or `near`, 40 km from its entry, the owner's Mac pair of
+   * a grazing march's steps' cost.
+   */
+  readonly cloudMarchReach?: "deck" | "near";
 }
 
 /** The sea's levers a frame profile may name (`--ocean`; plan R11, R11.T8.c). */
