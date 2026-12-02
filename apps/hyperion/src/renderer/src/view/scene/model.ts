@@ -252,6 +252,15 @@ export interface CraftPose {
   readonly attitude: Quaternion;
 }
 
+/**
+ * A pose of a craft's predicted path: a {@link CraftPose} and, where its plan says, the time it is
+ * at (plan R11, R11.T4.d: the rocks' sweep turns it by its body's rotation then).
+ */
+export interface PathPose extends CraftPose {
+  /** The time it is at; absent where the path does not say, as a kept scene's. */
+  readonly time?: UniverseTime;
+}
+
 /** A craft of the scene with its hull and, where it has one, its predicted path. */
 export interface ViewCraft {
   /** The craft. */
@@ -263,7 +272,7 @@ export interface ViewCraft {
   /** Its pose now. */
   readonly pose: CraftPose;
   /** Its predicted path (R03's `predictedPath`), drawn dashed, or `null`. */
-  readonly predictedPath: ReadonlyArray<CraftPose> | null;
+  readonly predictedPath: ReadonlyArray<PathPose> | null;
   /** Its velocity against its frame's reference, m/s along the galactic axes, or `null`. */
   readonly velocityMPerS: Vec3 | null;
 }

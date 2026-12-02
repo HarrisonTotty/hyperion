@@ -7,10 +7,20 @@
 
 import { describe, expect, it } from "vitest";
 
-import { add, cross, norm, normalise, scale, sub, type Vec3, vec3 } from "../../../geometry/vec3";
+import {
+  add,
+  cross,
+  dot,
+  norm,
+  normalise,
+  scale,
+  sub,
+  type Vec3,
+  vec3,
+} from "../../../geometry/vec3";
+import { forcedPatchCount } from "../../../test/forcedPatches";
 import { goldenLevelTable } from "../../../test/terrainFixtures";
 import { SETTINGS } from "../../quality/qualitySetting";
-import { patchBounds } from "../../terrain/bounds";
 import { xyzToFaceUv, uvToSt, vertexDir } from "../../terrain/cube";
 import {
   datumGroundUnder,
@@ -18,7 +28,6 @@ import {
   finestPatchSizeM,
   forcedRadiusM,
   type GroundContact,
-  inForcedRegion,
   isDescending,
 } from "../../terrain/grounded";
 import { type PatchKey, patchKeyString } from "../../terrain/patchKey";
@@ -43,8 +52,12 @@ import { TEST_PLANET_FIGURE } from "../../spike/testPlanetFigure";
 import {
   couldTouch,
   couldTouchContacts,
+  couldTouchSweep,
   extrapolationMargin,
+  finestPatchGridUnder,
+  forcedPatchesAdded,
   LARGEST_ROCK_REACH_M,
+  SWEEP_HORIZON_STEPS,
   type SweptBody,
   type SweptSurface,
   sweptWideningM,
@@ -56,6 +69,7 @@ const EARTH_SURFACE: SweptSurface = {
   figure: TEST_PLANET_FIGURE,
   ground: datumGroundUnder(TEST_PLANET_FIGURE),
   patchSizeM: PATCH_M,
+  patchGrid: finestPatchGridUnder(PLANET),
 };
 
 /** WGS 84's GM, m³/s² (NIMA TR8350.2, 3rd ed., 2000, Table 3.1). */
@@ -297,71 +311,7 @@ describe("the swept region (R11.T4.d)", () => {
     expect(widened.length).toBeGreaterThan(unwidened.length);
   });
 
-  it("stops the chain where its forced patches would pass the cap", () => {
-    const body = descent(300, EARTH_G_MPS2);
-    const whole = couldTouchContacts([body], 30, EARTH_SURFACE);
-    const capped = couldTouchContacts([body], 30, { ...EARTH_SURFACE, maxForcedPatches: 60 });
-    expect(capped.length).toBeLessThan(whole.length);
-    expect(capped).toEqual(whole.slice(0, capped.length));
-  });
-
-  it.each([
-    ["an Earth", TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S],
-    ["a Moon", MOON, MOON_GM_M3_S2, MOON_SPIN_RAD_S],
-  ] as const)(
-    "keeps a descent over %s, widened by its gravity and spin, within the cap by the chain's count and within the selection's budget by the forced rule's",
-    (_, figure, gm, spin) => {
-      const planet = planetGeometry(figure, goldenLevelTable("off"));
-      const patchSizeM = finestPatchSizeM(planet);
-      const site: PatchKey = {
-        face: 2,
-        level: planet.finestLevel,
-        i: Math.floor(0.45 * 2 ** planet.finestLevel),
-        j: Math.floor(0.55 * 2 ** planet.finestLevel),
-      };
-      const gravity = gm / Math.min(figure.equatorialRadiusM, figure.polarRadiusM) ** 2;
-      for (const setting of ["low", "high"] as const) {
-        // The session's budget and cap: half the lit cache's slots, and half that.
-        const maxPatches = Math.floor(
-          terrainSlotLayout(SETTINGS[setting].terrain, "lit").slotCount / 2,
-        );
-        const surface: SweptSurface = {
-          figure,
-          ground: datumGroundUnder(figure),
-          patchSizeM,
-          spinRadPerS: spin,
-          maxForcedPatches: Math.floor(maxPatches / 2),
-        };
-        for (const [speedMps, heightM, downDeg] of [
-          [60, 600, 15],
-          [300, 2_000, 15],
-        ] as const) {
-          const p0 = pointOver(figure, site, heightM);
-          const { east, up } = localFrame(p0);
-          const glide = (downDeg * Math.PI) / 180;
-          const velocityMps = scale(
-            add(scale(east, Math.cos(glide)), scale(up, -Math.sin(glide))),
-            speedMps,
-          );
-          const body: SweptBody = {
-            radiusM: 20,
-            path: { kind: "extrapolated", positionM: p0, velocityMps, gravityMps2: gravity },
-          };
-          const whole = couldTouchContacts([body], FORCED_REGION_RESIDENCY_S, {
-            ...surface,
-            maxForcedPatches: Infinity,
-          });
-          const capped = couldTouchContacts([body], FORCED_REGION_RESIDENCY_S, surface);
-          // Where the cap binds, it cuts the chain in time order.
-          expect(capped.length).toBeGreaterThan(0);
-          expect(capped).toEqual(whole.slice(0, capped.length));
-          expect(forcedBy(planet, capped, patchSizeM)).toBeLessThanOrEqual(maxPatches);
-        }
-      }
-    },
-  );
-
-  it("sweeps a planned path whole, through its poses, without widening", () => {
+  it("sweeps a planned path without times whole, through its poses, without widening", () => {
     const start = pointOver(TEST_PLANET_FIGURE, SITE, 20);
     const { east, north, up } = localFrame(start);
     const positionsM = [
@@ -371,7 +321,7 @@ describe("the swept region (R11.T4.d)", () => {
       add(start, add(scale(east, 650), add(scale(north, 320), scale(up, -18)))),
     ];
     const contacts = couldTouchContacts(
-      [{ radiusM: 20, path: { kind: "planned", positionsM } }],
+      [{ radiusM: 20, path: { kind: "planned", positionsM, timesS: null } }],
       FORCED_REGION_RESIDENCY_S,
       EARTH_SURFACE,
     );
@@ -385,40 +335,286 @@ describe("the swept region (R11.T4.d)", () => {
       }
     }
   });
+
+  /** A planned path with times: 60 s of poses from 10 s before the present, 100 m a pose east. */
+  function timedPlan(): { readonly start: Vec3; readonly east: Vec3; readonly body: SweptBody } {
+    const start = pointOver(TEST_PLANET_FIGURE, SITE, 10);
+    const { east, up } = localFrame(start);
+    // 60 s of poses, from 10 s before the present, 100 m a pose at 10 m/s east.
+    const timesS = Array.from({ length: 7 }, (_, k) => 10 * k - 10);
+    const positionsM = timesS.map((tS) =>
+      add(start, add(scale(east, 10 * tS), scale(up, -0.1 * tS))),
+    );
+    const body: SweptBody = { radiusM: 20, path: { kind: "planned", positionsM, timesS } };
+    return { start, east, body };
+  }
+
+  it("sweeps a planned path with times only over the horizon", () => {
+    const { start, east, body } = timedPlan();
+    const contacts = couldTouchContacts([body], FORCED_REGION_RESIDENCY_S, EARTH_SURFACE);
+    const alongM = contacts.map((c) => dot(sub(c.positionM, start), east));
+    // The present's pose to the horizon's, 300 m east, and nothing before or after.
+    expect(Math.min(...alongM)).toBeGreaterThanOrEqual(-1);
+    expect(Math.max(...alongM)).toBeLessThanOrEqual(301);
+    expect(Math.max(...alongM)).toBeGreaterThan(200);
+  });
+
+  it("cuts a planned path with times at a shorter horizon where the cap binds", () => {
+    const { body } = timedPlan();
+    const capped = couldTouchSweep([body], FORCED_REGION_RESIDENCY_S, {
+      ...EARTH_SURFACE,
+      maxForcedPatches: 60,
+    });
+    expect(capped.horizonS).toBeLessThan(FORCED_REGION_RESIDENCY_S);
+    expect(capped.forcedPatches).toBeLessThanOrEqual(60);
+  });
 });
 
+/** An Earth's and a Moon's figure, gravity at their least radius and spin, for the sweep's count. */
+const WORLDS = [
+  ["an Earth", TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S],
+  ["a Moon", MOON, MOON_GM_M3_S2, MOON_SPIN_RAD_S],
+] as const;
+
+/** Sites of face 0, as shares of its side: its centre, an edge's middle and a cube corner. */
+const SITES = [
+  ["a face's centre", 0.5, 0.5],
+  ["an edge's middle", 0, 0.5],
+  ["a cube corner", 0, 0],
+] as const;
+
+/** A world as a pass holds it, for the sweep: its planet, its gravity and its surface. */
+interface SweptWorld {
+  readonly planet: PlanetGeometry;
+  readonly gravityMps2: number;
+  readonly surface: SweptSurface;
+}
+
+/** `figure` turning at `spinRadPerS` as {@link SweptWorld}, its gravity of `gm` at its least radius. */
+function sweptWorld(figure: BodyFigure, gm: number, spinRadPerS: number): SweptWorld {
+  const planet = planetGeometry(figure, goldenLevelTable("off"));
+  return {
+    planet,
+    gravityMps2: gm / Math.min(figure.equatorialRadiusM, figure.polarRadiusM) ** 2,
+    surface: {
+      figure,
+      ground: datumGroundUnder(figure),
+      patchSizeM: finestPatchSizeM(planet),
+      patchGrid: finestPatchGridUnder(planet),
+      spinRadPerS,
+    },
+  };
+}
+
+/** The datum point `heightM` above the first corner of the finest patch at face 0's shares `s`, `t`. */
+function siteOver(world: SweptWorld, s: number, t: number, heightM: number): Vec3 {
+  const side = 2 ** world.planet.finestLevel;
+  const key: PatchKey = {
+    face: 0,
+    level: world.planet.finestLevel,
+    i: Math.min(side - 1, Math.floor(s * side)),
+    j: Math.min(side - 1, Math.floor(t * side)),
+  };
+  const [x, y, z] = surfacePoint(world.planet.figure, vertexDir(key, 0, 0), heightM);
+  return vec3(x, y, z);
+}
+
 /**
- * The finest patches of `planet` the forced region about `contacts` holds, by the forced rule
- * (`inForcedRegion`), each contact's neighbourhood searched on its face.
+ * A 20 m body at `speedMps`, `downDeg` below the horizontal and heading east, from `heightM` over
+ * the site, under its world's gravity.
  */
-function forcedBy(
-  planet: PlanetGeometry,
+function descentFrom(
+  world: SweptWorld,
+  site: Vec3,
+  heightM: number,
+  speedMps: number,
+  downDeg: number,
+): SweptBody {
+  const positionM = add(site, scale(normalise(site), heightM));
+  const { east, up } = localFrame(positionM);
+  const glide = (downDeg * Math.PI) / 180;
+  const velocityMps = scale(
+    add(scale(east, Math.cos(glide)), scale(up, -Math.sin(glide))),
+    speedMps,
+  );
+  return {
+    radiusM: 20,
+    path: { kind: "extrapolated", positionM, velocityMps, gravityMps2: world.gravityMps2 },
+  };
+}
+
+/** The finest patches `contacts` force beyond `body`'s own contact, by the forced rule exactly. */
+function forcedBeyondOwn(
+  world: SweptWorld,
+  body: SweptBody,
   contacts: ReadonlyArray<GroundContact>,
-  patchSizeM: number,
 ): number {
-  const side = 2 ** planet.finestLevel;
-  const index = (w: number): number =>
-    Math.min(side - 1, Math.max(0, Math.floor(uvToSt(w) * side)));
-  const seen = new Set<string>();
-  for (const contact of contacts) {
-    const dir = datumDirection(planet.figure, contact.positionM);
-    const { face, u, v } = xyzToFaceUv([dir.x, dir.y, dir.z]);
-    const reach = Math.ceil(forcedRadiusM(contact, patchSizeM) / patchSizeM) + 2;
-    for (let di = -reach; di <= reach; di += 1) {
-      for (let dj = -reach; dj <= reach; dj += 1) {
-        const key = { face, level: planet.finestLevel, i: index(u) + di, j: index(v) + dj };
-        const keyString = patchKeyString(key);
-        if (
-          !seen.has(keyString) &&
-          inForcedRegion(patchBounds(planet, key), contacts, patchSizeM)
-        ) {
-          seen.add(keyString);
+  const { path } = body;
+  if (path.kind !== "extrapolated") {
+    throw new Error("an extrapolated path");
+  }
+  const own = { positionM: world.surface.ground(path.positionM).groundPointM, radiusM: 20 };
+  const patchSizeM = world.surface.patchSizeM;
+  return (
+    forcedPatchCount(world.planet, [own, ...contacts], patchSizeM) -
+    forcedPatchCount(world.planet, [own], patchSizeM)
+  );
+}
+
+/** The session's cap on `setting`: half its budget, itself half the lit cache's slots. */
+function capOf(setting: "low" | "high"): number {
+  return Math.floor(
+    Math.floor(terrainSlotLayout(SETTINGS[setting].terrain, "lit").slotCount / 2) / 2,
+  );
+}
+
+/** The descents the cap is held over: 2 m/s straight down from 50 m, and 60 and 300 m/s at 15°. */
+const DESCENTS = [
+  [50, 2, 90],
+  [600, 60, 15],
+  [2_000, 300, 15],
+] as const;
+
+describe("the sweep's count and cap (R11.T4.d)", () => {
+  it.each(WORLDS)(
+    "bounds what a contact forces over %s by the forced rule, never under it and within 1.5 times",
+    (_, figure, gm, spin) => {
+      const world = sweptWorld(figure, gm, spin);
+      const patchSizeM = world.surface.patchSizeM;
+      for (const [, s, t] of SITES) {
+        const groundM = siteOver(world, s, t, 0);
+        for (const radiusM of [20, 40, 80]) {
+          const exact = forcedPatchCount(
+            world.planet,
+            [{ positionM: groundM, radiusM }],
+            patchSizeM,
+          );
+          const bound = forcedPatchesAdded(
+            world.surface.patchGrid(groundM),
+            {
+              positionM: groundM,
+              forcedM: forcedRadiusM({ positionM: groundM, radiusM }, patchSizeM),
+            },
+            null,
+          );
+          expect(bound).toBeGreaterThanOrEqual(exact);
+          expect(bound).toBeLessThanOrEqual(1.5 * exact);
         }
       }
+    },
+  );
+
+  it.each(WORLDS)(
+    "bounds what a descent's chain forces over %s beyond its own contact, never under it and within 1.5 times",
+    (_, figure, gm, spin) => {
+      const world = sweptWorld(figure, gm, spin);
+      for (const [, s, t] of SITES) {
+        for (const [heightM, speedMps, downDeg] of [
+          [300, 20, 15],
+          [600, 60, 15],
+          [2_000, 300, 15],
+        ] as const) {
+          const body = descentFrom(world, siteOver(world, s, t, 0), heightM, speedMps, downDeg);
+          const whole = couldTouchSweep([body], FORCED_REGION_RESIDENCY_S, world.surface);
+          const exact = forcedBeyondOwn(world, body, whole.contacts);
+          expect(whole.horizonS).toBe(FORCED_REGION_RESIDENCY_S);
+          expect(whole.forcedPatches).toBeGreaterThanOrEqual(exact);
+          expect(whole.forcedPatches).toBeLessThanOrEqual(1.5 * exact);
+        }
+      }
+    },
+  );
+
+  it.each(WORLDS)(
+    "forces no more than the cap beyond the craft's own region over %s, its horizon shortened where it binds",
+    (_, figure, gm, spin) => {
+      const world = sweptWorld(figure, gm, spin);
+      for (const setting of ["low", "high"] as const) {
+        const cap = capOf(setting);
+        for (const [, s, t] of SITES) {
+          for (const [heightM, speedMps, downDeg] of DESCENTS) {
+            const body = descentFrom(world, siteOver(world, s, t, 0), heightM, speedMps, downDeg);
+            const capped = couldTouchSweep([body], FORCED_REGION_RESIDENCY_S, {
+              ...world.surface,
+              maxForcedPatches: cap,
+            });
+            const whole = couldTouchSweep([body], FORCED_REGION_RESIDENCY_S, world.surface);
+            expect(capped.forcedPatches).toBeLessThanOrEqual(cap);
+            expect(forcedBeyondOwn(world, body, capped.contacts)).toBeLessThanOrEqual(cap);
+            // The whole horizon where the cap does not bind, a shorter one where it does.
+            expect(capped.horizonS < FORCED_REGION_RESIDENCY_S).toBe(whole.forcedPatches > cap);
+            expect(capped.horizonS).toBeGreaterThanOrEqual(0);
+          }
+        }
+      }
+    },
+  );
+
+  it("keeps a sweep contact under the craft on low for an Earth's 2 m/s descent from 50 m, to 19–25 s by the site", () => {
+    const world = sweptWorld(TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S);
+    const horizons = SITES.map(([, s, t]) => {
+      const site = siteOver(world, s, t, 0);
+      const capped = couldTouchSweep([descentFrom(world, site, 50, 2, 90)], 30, {
+        ...world.surface,
+        maxForcedPatches: capOf("low"),
+      });
+      expect(capped.contacts.length).toBeGreaterThan(0);
+      for (const contact of capped.contacts) {
+        expect(norm(sub(contact.positionM, site))).toBeLessThan(1e-3);
+      }
+      return capped.horizonS;
+    });
+    for (const horizonS of horizons) {
+      expect(horizonS).toBeGreaterThanOrEqual(19);
+      expect(horizonS).toBeLessThanOrEqual(25);
     }
-  }
-  return seen.size;
-}
+    // The face's centre, with the largest patches, keeps the most.
+    expect(horizons[0]).toBe(Math.max(...horizons));
+  });
+
+  it("lays the chain at its horizon t* as the chain of the samples to t* alone, the next 64th passing the cap", () => {
+    const world = sweptWorld(TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S);
+    const cap = capOf("low");
+    for (const [heightM, speedMps, downDeg] of [
+      [50, 2, 90],
+      [300, 20, 15],
+    ] as const) {
+      const body = descentFrom(world, siteOver(world, 0.5, 0.5, 0), heightM, speedMps, downDeg);
+      const capped = couldTouchSweep([body], 30, { ...world.surface, maxForcedPatches: cap });
+      const alone = couldTouchSweep([body], 30, world.surface, capped.horizonS);
+      const next = couldTouchSweep(
+        [body],
+        30,
+        world.surface,
+        capped.horizonS + 30 / SWEEP_HORIZON_STEPS,
+      );
+      expect(capped.horizonS).toBeLessThan(30);
+      expect(alone).toEqual(capped);
+      expect(next.forcedPatches).toBeGreaterThan(cap);
+    }
+  });
+
+  it("stays a function of its inputs: the same bodies and surface give the same chain, whatever came before", () => {
+    const world = sweptWorld(TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S);
+    const site = siteOver(world, 0.5, 0.5, 0);
+    const bodies = [descentFrom(world, site, 600, 60, 15), descentFrom(world, site, 50, 2, 90)];
+    const surface = { ...world.surface, maxForcedPatches: capOf("high") };
+    const first = couldTouchSweep(bodies, 30, surface);
+    couldTouchSweep([descentFrom(world, site, 2_000, 300, 15)], 30, surface);
+    const again = couldTouchSweep(
+      bodies.map((body) => ({ ...body })),
+      30,
+      {
+        ...sweptWorld(TEST_PLANET_FIGURE, EARTH_GM_M3_S2, EARTH_SPIN_RAD_S).surface,
+        maxForcedPatches: capOf("high"),
+      },
+    );
+    expect(again).toEqual(first);
+    // Both bodies are cut at the one horizon.
+    const alone = couldTouchSweep(bodies, 30, world.surface, first.horizonS);
+    expect(alone.contacts).toEqual(first.contacts);
+  });
+});
 
 /** The finest patch of the test planet holding the unit direction `dir`. */
 function finestHolding(dir: Vec3): PatchKey {

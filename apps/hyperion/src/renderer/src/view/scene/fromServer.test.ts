@@ -1167,6 +1167,24 @@ describe("the view's camera reports", () => {
     });
   });
 
+  it("keeps each planned pose's time on the craft's predicted path (plan R11, R11.T4.d)", () => {
+    const model = sceneModelOf(stateNearEarth());
+    const now = model.ship;
+    const later = { ...now, time: { ...now.time, seconds: now.time.seconds + 10 } };
+    const contact = {
+      craft: "ISV-2",
+      hull: "test",
+      state: now,
+      attitude: IDENTITY_QUATERNION,
+      angularVelocityRadPerS: vec3(0, 0, 0),
+      plannedPath: [now, later],
+    };
+    const planned = { ...model, craft: [...model.craft, contact] };
+    const drawn = viewSceneOf(planned, shipFrameOf(planned));
+    const craft = drawn.craft.find((each) => each.id === "ISV-2");
+    expect(craft?.predictedPath?.map((pose) => pose.time)).toEqual([now.time, later.time]);
+  });
+
   it("state a camera held to a craft in a turning body's fixed frame in that body's frame", () => {
     const model = sceneModelOf(stateNearEarth());
     const drawn = viewSceneOf(model, shipFrameOf(model));

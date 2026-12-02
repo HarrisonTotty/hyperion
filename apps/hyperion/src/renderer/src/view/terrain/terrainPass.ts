@@ -769,6 +769,12 @@ export interface TerrainStepInput {
    * `nearGround`); absent, none.
    */
   readonly scatterBodies?: ReadonlyArray<ScatterBox>;
+  /**
+   * The horizon the rocks' sweep covers, s (plan R11, R11.T4.d; `session.ts`' `SceneSweep`): R05's
+   * `FORCED_REGION_RESIDENCY_S` where its cap does not bind, less where it does; `null` or absent
+   * where no body is swept.
+   */
+  readonly sweepHorizonS?: number | null;
 }
 
 /** One step's outcome, which every view's draw of the frame reads. */
@@ -849,9 +855,19 @@ export interface TerrainViewFrame {
   /**
    * Its authoritative rocks (plan R11, R11.T4.b): the finest patches, instances, rocks and
    * triangles its rock draws took, appended to {@link TerrainViewFrame.draws} (or, by the
-   * visibility buffer, to its forward draws); absent where it drew none.
+   * visibility buffer, to its forward draws), and the rocks' sweep's horizon; absent where it drew
+   * none.
    */
-  readonly rocks?: RockFrameCounts;
+  readonly rocks?: TerrainRockCounts;
+}
+
+/** A view-frame's rocks as {@link TerrainViewFrame.rocks} reports them. */
+export interface TerrainRockCounts extends RockFrameCounts {
+  /**
+   * The horizon the rocks' sweep covered at the last step, s (plan R11, R11.T4.d;
+   * {@link TerrainStepInput.sweepHorizonS}), `null` where no body was swept.
+   */
+  readonly sweepHorizonS: number | null;
 }
 
 /**
@@ -2440,6 +2456,8 @@ export class TerrainPass {
   #scatter: ScatterPass | null = null;
   /** The bodies the last step's scatter is culled against, body-fixed ({@link TerrainStepInput}). */
   #scatterBodies: ReadonlyArray<ScatterBox> = [];
+  /** The last step's rocks' sweep horizon ({@link TerrainStepInput.sweepHorizonS}). */
+  #sweepHorizonS: number | null = null;
   /** A view-frame's patches the scatter takes, gathered by `#write`, and their nearest distances. */
   readonly #scatterPatches: ScatterPatchRecord[] = [];
   readonly #scatterReach: ScatterPatchReach[] = [];
@@ -3576,6 +3594,7 @@ export class TerrainPass {
    */
   step(input: TerrainStepInput): TerrainStep {
     this.#scatterBodies = input.scatterBodies ?? [];
+    this.#sweepHorizonS = input.sweepHorizonS ?? null;
     return this.#step(input.views, input);
   }
 
@@ -3775,7 +3794,9 @@ export class TerrainPass {
       overlayDepth,
       visibility: byIds,
       decorated: this.#scattered,
-      ...(rocks.counts === null ? {} : { rocks: rocks.counts }),
+      ...(rocks.counts === null
+        ? {}
+        : { rocks: { ...rocks.counts, sweepHorizonS: this.#sweepHorizonS } }),
     };
   }
 

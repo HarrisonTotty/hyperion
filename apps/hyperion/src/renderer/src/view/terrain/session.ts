@@ -118,6 +118,7 @@ import {
 
 import { add, norm, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import { type KeplerOrbit, meanAnomalyAt } from "../../lib/orbit";
+import { secondsBetween } from "../../lib/scene/lightTime";
 import {
   bodyDetailSeed,
   bodyRecordOrbit,
@@ -157,9 +158,16 @@ import {
   DetailKernelSet,
   type DetailSetSource,
 } from "../surface/decoration/detailTextureBake";
-import { couldTouchContacts, type SweptBody } from "../surface/scatter/rockSelection";
+import {
+  couldTouchSweep,
+  finestPatchGridUnder,
+  type PatchGrid,
+  type SweptBody,
+  type SweptPath,
+} from "../surface/scatter/rockSelection";
 import {
   cameraSceneOf,
+  type PathPose,
   sceneOrigins,
   type ViewBody,
   type ViewCraft,
@@ -918,23 +926,52 @@ export function sceneContacts(
 }
 
 /**
+ * The velocity of the body-fixed point `positionM` in the body's non-rotating frame, along the
+ * body-fixed axes, m/s: ω × r, ω the rotation along the body-fixed pole, +z, at `spinRadPerS`.
+ *
+ * @remarks
+ * The rotation law turns the prime meridian about the pole in the positive sense at its rate
+ * (`bodyFixedAxesAt`: meridian cos W x̂ + sin W ŷ and east −sin W x̂ + cos W ŷ, so their rate is W′
+ * ẑ × each), and the simulation's rates are never negative (`RotationLaw`'s 2π ÷ period, and p n
+ * ÷ q locked): a retrograde spin is an obliquity past 90°. So ω_bf = W′ ẑ, and a velocity v in the
+ * non-rotating frame is v − ω × r in the turning one (the transport theorem; Goldstein, Poole and
+ * Safko 2002, _Classical Mechanics_, 3rd ed., §4.9).
+ */
+export function groundTurningMps(spinRadPerS: number, positionM: Vec3): Vec3 {
+  return vec3(-spinRadPerS * positionM.y, spinRadPerS * positionM.x, 0);
+}
+
+/** `p` turned by `angleRad` about the body-fixed pole, +z. */
+function turnedAboutPole(p: Vec3, angleRad: number): Vec3 {
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+  return vec3(cos * p.x - sin * p.y, sin * p.x + cos * p.y, p.z);
+}
+
+/**
  * The scene's descending craft over `body` as the rocks' sweep takes them (plan R11, T4.d): each
  * craft {@link sceneContacts} passes as descending (`isDescending` over `ground`), at its hull's
  * bounding radius, along its predicted path, R03's `predictedPath`: the planned path's poses where
  * it has one, else the straight line of its pose at its velocity against the body, body-fixed.
  *
  * @remarks
- * The line is widened by `gravityMps2`, the body's bulk surface gravity from its record
- * ({@link TerrainSession.sweepPull}), the most the arc's pull reaches near the ground; `null`,
- * before the record or for a kept scene's body, leaves it unwidened. The velocity is
- * {@link craftVelocityAgainst}'s, which for a craft held in the body's non-rotating frame carries
- * the ground's own ω × r.
+ * - **The pull.** The line is widened by `pull`'s gravity, the body's bulk surface gravity from
+ *   its record ({@link TerrainSession.sweepPull}), the most the arc's pull reaches near the
+ *   ground; `null`, before the record or for a kept scene's body, leaves it unwidened.
+ * - **The turning frame.** Where `pull`'s spin is known, a craft's velocity against the body's
+ *   non-rotating frame ({@link craftVelocityAgainst}), every frame but the body's fixed one, is
+ *   taken against the turning ground, Rᵀv − ω × r ({@link groundTurningMps}); its descent is judged
+ *   as {@link sceneContacts} judges it, ω × r having no part along the normal of a figure of
+ *   revolution. A planned pose with its time is turned by the body's rotation at that time,
+ *   R(t) = R(t₀) R_z(ω (t − t₀)) for the rotation R(t₀) the body is drawn at, t₀ the scene's time,
+ *   over a horizon its rate does not measurably change in. Where the spin is not known, as before
+ *   (lean, 2026-11-18).
  */
 export function sceneSweeps(
   scene: ViewScene,
   body: ViewBody,
   ground: GroundUnderFunction,
-  gravityMps2: number | null,
+  pull: SweepPull,
 ): SweptBody[] {
   const rotation = body.rotation;
   if (rotation === null) {
@@ -944,6 +981,7 @@ export function sceneSweeps(
   const centre = { kind: "body", body: body.id, m: vec3(0, 0, 0) } as const;
   const bodyFixed = (position: ViewPosition): Vec3 =>
     rotateToBodyFixed(rotation, differenceM(position, centre, origins));
+  const spin = pull.spinRadPerS;
   const swept: SweptBody[] = [];
   for (const craft of scene.craft) {
     if (!placeableAgainst(craft.pose.position, body, scene)) {
@@ -961,16 +999,57 @@ export function sceneSweeps(
     if (!isDescending(under.heightM, vertical)) {
       continue;
     }
+    const turning = spin !== null && craft.pose.position.kind !== "body_fixed";
     const planned = craft.predictedPath;
     swept.push({
       radiusM: hullBoundingRadiusM(craft.hull),
+      ownGroundM: under.groundPointM,
       path:
         planned === null
-          ? { kind: "extrapolated", positionM, velocityMps, gravityMps2 }
-          : { kind: "planned", positionsM: planned.map((pose) => bodyFixed(pose.position)) },
+          ? {
+              kind: "extrapolated",
+              positionM,
+              velocityMps: turning
+                ? sub(velocityMps, groundTurningMps(spin, positionM))
+                : velocityMps,
+              gravityMps2: pull.gravityMps2,
+            }
+          : plannedSweep(planned, scene.time, bodyFixed, spin),
     });
   }
   return swept;
+}
+
+/**
+ * A planned path as the sweep takes it ({@link sceneSweeps}): its poses body-fixed, each turned by
+ * the body's rotation at its time where `spinRadPerS` is known and the pose is not already in the
+ * body's fixed frame, with their times from `now` where every pose has one.
+ */
+function plannedSweep(
+  poses: ReadonlyArray<PathPose>,
+  now: UniverseTime,
+  bodyFixed: (position: ViewPosition) => Vec3,
+  spinRadPerS: number | null,
+): SweptPath {
+  const timesS: number[] = [];
+  for (const { time } of poses) {
+    if (time === undefined) {
+      break;
+    }
+    timesS.push(secondsBetween(time, now));
+  }
+  const timed = timesS.length === poses.length;
+  return {
+    kind: "planned",
+    positionsM: poses.map(({ position }, k) => {
+      const at = bodyFixed(position);
+      const tS = timesS[k];
+      return spinRadPerS === null || position.kind === "body_fixed" || !timed || tS === undefined
+        ? at
+        : turnedAboutPole(at, -spinRadPerS * tS);
+    }),
+    timesS: timed ? timesS : null,
+  };
 }
 
 /** The ground a body's pass lays the rocks' sweep on ({@link sceneSweepContacts}). */
@@ -980,33 +1059,45 @@ export interface SweepGround {
   readonly ground: GroundUnderFunction;
   /** The finest patch's edge on the body, metres (`finestPatchSizeM`). */
   readonly patchSizeM: number;
+  /** The finest patch under a ground point, as the chain counts by it (`finestPatchGridUnder`). */
+  readonly patchGrid: (groundM: Vec3) => PatchGrid;
   /** The pass's selection budget, patches (`TerrainPass.maxPatches`). */
   readonly maxPatches: number;
 }
 
+/** The rocks' sweep over a body ({@link sceneSweepContacts}). */
+export interface SceneSweep {
+  /** The chain, beside the craft's own contacts. */
+  readonly contacts: ReadonlyArray<GroundContact>;
+  /**
+   * The horizon t* it covers, s: R05's `FORCED_REGION_RESIDENCY_S` where the cap does not bind,
+   * less where it does (`couldTouchSweep`); `null` where no craft is swept.
+   */
+  readonly horizonS: number | null;
+}
+
 /**
  * The rocks' sweep over `body` as its pass's contacts beside the craft's own (plan R11, T4.d): the
- * chain `couldTouchContacts` lays over R05's `FORCED_REGION_RESIDENCY_S` along
- * {@link sceneSweeps}' paths, widened by `pull`'s gravity and, in the body's turning frame, its
- * spin, its forced patches held to half the budget's.
+ * chain `couldTouchSweep` lays over R05's `FORCED_REGION_RESIDENCY_S` along {@link sceneSweeps}'
+ * paths, widened by `pull`'s gravity and, in the body's turning frame, its spin, the patches it
+ * forces beyond the craft's own held to half the budget's by the horizon it covers.
  */
 export function sceneSweepContacts(
   scene: ViewScene,
   body: ViewBody,
   on: SweepGround,
   pull: SweepPull,
-): GroundContact[] {
-  return couldTouchContacts(
-    sceneSweeps(scene, body, on.ground, pull.gravityMps2),
-    FORCED_REGION_RESIDENCY_S,
-    {
-      figure: on.figure,
-      ground: on.ground,
-      patchSizeM: on.patchSizeM,
-      maxForcedPatches: Math.floor(on.maxPatches / 2),
-      ...(pull.spinRadPerS === null ? {} : { spinRadPerS: pull.spinRadPerS }),
-    },
-  );
+): SceneSweep {
+  const bodies = sceneSweeps(scene, body, on.ground, pull);
+  const { contacts, horizonS } = couldTouchSweep(bodies, FORCED_REGION_RESIDENCY_S, {
+    figure: on.figure,
+    ground: on.ground,
+    patchSizeM: on.patchSizeM,
+    patchGrid: on.patchGrid,
+    maxForcedPatches: Math.floor(on.maxPatches / 2),
+    ...(pull.spinRadPerS === null ? {} : { spinRadPerS: pull.spinRadPerS }),
+  });
+  return { contacts, horizonS: bodies.length === 0 ? null : horizonS };
 }
 
 /**
@@ -1145,7 +1236,10 @@ type SeasonState =
 export interface SweepPull {
   /** Its bulk surface gravity, m/s², or `null` where not known. */
   readonly gravityMps2: number | null;
-  /** Its spin rate, rad/s, or `null` where not known. */
+  /**
+   * Its spin rate, rad/s, about the body-fixed pole in the rotation law's positive sense
+   * ({@link groundTurningMps}), or `null` where not known.
+   */
   readonly spinRadPerS: number | null;
 }
 
@@ -2474,6 +2568,7 @@ export class TerrainSession {
     const seen = this.#sceneWith(body);
     let grounded: GroundContact[] = [];
     let scatterBodies: ScatterBox[] = [];
+    let sweepHorizonS: number | null = null;
     if (seen !== null) {
       const ground = heldGroundUnder(pass.planet.figure, pass.heights);
       const patchSizeM = finestPatchSizeM(pass.planet);
@@ -2482,16 +2577,23 @@ export class TerrainSession {
       const swept = sceneSweepContacts(
         seen.scene,
         seen.body,
-        { figure: pass.planet.figure, ground, patchSizeM, maxPatches: pass.maxPatches },
+        {
+          figure: pass.planet.figure,
+          ground,
+          patchSizeM,
+          patchGrid: finestPatchGridUnder(pass.planet),
+          maxPatches: pass.maxPatches,
+        },
         this.sweepPull(body),
       );
-      grounded = [...own, ...swept].slice(0, MAX_CONTACTS);
+      grounded = [...own, ...swept.contacts].slice(0, MAX_CONTACTS);
+      sweepHorizonS = swept.horizonS;
       // The decorative scatter's culling bodies, those at the ground (R11.T6.a), beside them.
       if (pass.scatter !== null) {
         scatterBodies = sceneScatterBoxes(seen.scene, seen.body, ground);
       }
     }
-    pass.step({ views: passViews, grounded, scatterBodies });
+    pass.step({ views: passViews, grounded, scatterBodies, sweepHorizonS });
   }
 
   /**

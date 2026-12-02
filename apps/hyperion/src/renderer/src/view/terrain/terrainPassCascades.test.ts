@@ -4684,6 +4684,20 @@ describe("the authoritative rocks in the lit pass (plan R11, R11.T4.b; plan R14,
     expect(near.rocks?.rocks ?? 0).toBeGreaterThan(0);
   });
 
+  it("reports the rocks' sweep's horizon beside its rocks, as its step gives it (plan R11, R11.T4.d)", async () => {
+    const craft: GroundContact = { positionM: ground, radiusM: 20 };
+    const made = await rockyPass("low", [craft]);
+    const views = [{ ...passView(PRIMARY, LOW_VIEW), tauPx: 2 }];
+    const unswept = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true)).rocks;
+    made.pass.step({ views, grounded: [craft], sweepHorizonS: 21.5 });
+    const swept = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true)).rocks;
+    expect([unswept?.sweepHorizonS, swept?.sweepHorizonS, swept?.rocks ?? 0]).toEqual([
+      null,
+      21.5,
+      unswept?.rocks,
+    ]);
+  });
+
   it("hands its rocks' pool the could-touch region of its grounded bodies, each resident patch's sphere the patch cache's (R11.T4.b)", async () => {
     const sync = vi.spyOn(RockMeshes.prototype, "sync");
     const craft: GroundContact = { positionM: ground, radiusM: 20 };

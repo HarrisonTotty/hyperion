@@ -62,6 +62,7 @@ import {
   bodyKindSymbol,
   type BodyMarkSymbol,
   type CraftPose,
+  type PathPose,
   sceneOrigins,
   type ViewBody,
   type ViewBodyKind,
@@ -315,9 +316,13 @@ function secondsFrom(from: UniverseTime, to: UniverseTime): number {
   return to.seconds - from.seconds + (to.nanos - from.nanos) / 1e9;
 }
 
-/** A pose of a craft's planned path as the view draws it, with the craft's attitude. */
-function pathPose(pose: SceneKinematics, craft: SceneCraft): CraftPose {
-  return { position: coasted(pose.position, pose.velocityMPerS, 0), attitude: craft.attitude };
+/** A pose of a craft's planned path as the view draws it, with the craft's attitude and its time. */
+function pathPose(pose: SceneKinematics, craft: SceneCraft): PathPose {
+  return {
+    position: coasted(pose.position, pose.velocityMPerS, 0),
+    attitude: craft.attitude,
+    time: pose.time,
+  };
 }
 
 /**
