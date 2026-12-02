@@ -1,8 +1,9 @@
-//! Plan 11's binary tables (P11.T6–T8). Their shapes are plan 11's. The five blocks below are plan
-//! 15's fits, each under its own `hyperion-fit` header and registered in
-//! [`MANIFEST`](super::MANIFEST): `binary_awd`, `binary_xrb`, `type_ia_yield`, `binary_merger`
-//! and `binary_nsm` (P15.T9.b, P15.T10.b). The rest of the file is code, and the hand-made values
-//! listed last.
+//! Plan 11's binary tables (P11.T6–T8), in plan 11's shapes, with plan 15's fits in five blocks.
+//!
+//! The five blocks below are plan 15's fits (P15.T9.b, P15.T10.b), each under its own
+//! `hyperion-fit` header and registered in [`MANIFEST`](super::MANIFEST): `binary_awd`,
+//! `binary_xrb`, `type_ia_yield`, `binary_merger` and `binary_nsm`. The rest of the file is code,
+//! and the hand-made values listed last.
 //!
 //! [`IA_YIELD`] (P11.T6) is the Type Ia explosion mark's yield η: the share of the binary engine's
 //! detonatable pooled Type Ia candidates (ruling 129.1's rule) that explode, by delay bin and

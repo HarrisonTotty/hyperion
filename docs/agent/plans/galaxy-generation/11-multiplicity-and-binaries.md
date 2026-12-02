@@ -7853,7 +7853,7 @@ a_held_bare_core_beside_a_main_sequence_star_stays_a_helium_star}`.
   - _The redraw, re-scoped_ (research-galaxy-close-out §2: the 2–4% struck, T6's 0.3–4.5% kept).
     The slow test is `stellar::binary::ia::slow::layer_d_redraws_its_detonatable_pool`, on 8
     threads. 910 of 10⁵ layer-D records redraw (0.910%), and 0.823% near the Sun. Exploded ÷
-    pooled is exactly 1.
+    detonatable pooled is exactly 1.
   - _P15.T4.b's scale_ s = 0.9201 kept: the generated A–E share below 0.5 M☉ is 69.33%, inside
     68–70% (measured at 27).
   - _`CLUSTER_MERGED_BINARY_FATE`_ reviewed and kept at `StaysJudgedOnPairVelocity`: its guard in

@@ -465,8 +465,6 @@ mod tests {
 /// layer D whose first attempt keeps an exploded pair, which the grid redraws.
 #[cfg(test)]
 mod slow {
-    use hyperion_testkit::threads::in_shares;
-
     use super::super::testing::Mix;
     use super::*;
     use crate::coords::GalacticPosition;
@@ -476,6 +474,7 @@ mod slow {
     use crate::galaxy::placement::{CellKey, SystemOrigin, SystemRecord, generate_cell};
     use crate::galaxy::{Galaxy, POPULATIONS};
     use crate::id::Layer;
+    use crate::planetary::testing::in_shares;
     use crate::stellar::system::{SystemStars, draw_metallicity, grid_multiplicity};
     use crate::stellar::testing::reference_position;
     use crate::tables::binary::IA_YIELD;
@@ -503,7 +502,7 @@ mod slow {
         /// Those that explode.
         exploded: u64,
         /// The records and the redrawn ones by population, in [`POPULATIONS`] order.
-        by_population: [(u64, u64); 7],
+        by_population: [(u64, u64); POPULATIONS.len()],
     }
 
     impl Tally {
@@ -667,9 +666,9 @@ mod slow {
     /// from parts in each component's share of its systems at its population's reference
     /// position, the share whose first attempt keeps an exploded pair lies in T6's 0.3–4.5%; and
     /// since η is 1 in every bin (`the_fitted_ia_yield_is_the_scratch_s_one_everywhere`), every
-    /// detonatable candidate a first attempt pools at or before +H explodes, so exploded ÷ pooled
-    /// is exactly 1. The share of 10⁵ placed records near the Sun is printed beside it, and each
-    /// population's.
+    /// detonatable candidate a first attempt pools at or before +H explodes, so exploded ÷
+    /// detonatable pooled is exactly 1. The share of 10⁵ placed records near the Sun is printed
+    /// beside it, and each population's.
     #[test]
     #[ignore = "slow: 2 × 10⁵ layer-D systems' first attempts, each pair run through the engine"]
     fn layer_d_redraws_its_detonatable_pool() {
@@ -703,7 +702,7 @@ mod slow {
             assert!(t.detonatable > 0, "{name}: no detonatable candidate pooled");
             assert_eq!(
                 t.exploded, t.detonatable,
-                "{name}: exploded ÷ pooled is not η's 1"
+                "{name}: exploded ÷ detonatable pooled is not η's 1"
             );
         }
     }

@@ -5,10 +5,10 @@
 //! with a header in plan 15's grammar (Design note 5): `@generated` by a task at a revision, with
 //! the hash of its inputs and the generator version it took effect at. Most fitted tables are a
 //! file each; some are blocks of a shared file, each under its own header, as [`binary`]'s five
-//! are among plan 11's code and hand-made values. No table is a scratch stand-in (the grammar's
-//! `@provisional`), which `hyperion-fit check` fails (P15.T12). Every table belongs to the
-//! generator version: changing one that generated output reads moves that output, and bumps
-//! [`GENERATOR_VERSION`].
+//! are among plan 11's code and hand-made values. No table is a scratch stand-in (P15.T12): the
+//! grammar's `@provisional` header, which `hyperion-fit check` fails in a registered table and
+//! `hyperion-fit list` shows in any other. Every table belongs to the generator version: changing
+//! one that generated output reads moves that output, and bumps [`GENERATOR_VERSION`].
 //!
 //! [`MANIFEST`] lists the fitted tables. `hyperion-fit` writes it from its lock file, and
 //! `hyperion-fit check` (`just fit-check`) fails if the two disagree, if a table was edited by

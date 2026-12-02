@@ -1382,6 +1382,7 @@ mod tests {
         let lock = crate::manifest::LockFile::read(&Workspace::repository().lock_path).unwrap();
         for (row, task) in rows.iter().zip(tasks) {
             let entry = lock.get(task.name()).unwrap();
+            assert!(entry.acceptance.is_some(), "{row} has no acceptance line");
             let runtime = match task.class() {
                 task::TaskClass::Fast => "< 1 min",
                 task::TaskClass::Slow => "-",

@@ -259,8 +259,8 @@ fn unregistered(
                 .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
                 .next()
                 .unwrap_or_default();
-            // A hand-made header need not be in the grammar (the `binary` one is not): its kind
-            // still shows, and its revision and figures where it parses.
+            // A hand-made header need not be in the grammar: its kind still shows, and its
+            // revision and figures where it parses.
             let header = split.header().ok();
             rows.push(ListRow {
                 name: file.strip_suffix(".rs").unwrap_or(&file).to_owned(),
