@@ -107,8 +107,9 @@
 # about a grounded craft; it is named rather than numbered so that the lanes landing beside it,
 # which add numbered parts, take none of the same number. It runs after the numbered parts when no
 # part is asked for (2026-11-25). --part=reverse runs the free camera's reverse over the lit terrain
-# (fix-black-edges-reverse; `src/renderer/src/smoke/reverse.ts`), named as the casters' is, after
-# them.
+# (fix-black-edges-reverse; `src/renderer/src/smoke/reverse.ts`) and through the live pass over
+# steep ground below the datum (fix-seam-pinholes; `reverseGround.ts`), named as the casters' is,
+# after them: some 150 s alone on a pod (48 vCPU), 120 s of it the live pass's (2026-12-02).
 #
 # --part=twins runs plan R07's airless twins (perf-bodies-pass; `src/renderer/src/smoke/cellPass.ts`,
 # `litTerrain.ts` and `airlessPasses.ts`): their catalogue, and the checks that the lit modules drawn

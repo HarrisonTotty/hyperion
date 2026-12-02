@@ -72,7 +72,9 @@
  *
  * The `reverse` part (fix-black-edges-reverse; `reverse.ts`) draws the lit terrain from low over the
  * ground backing away from it, as the free camera's reverse flies, and fails on a terrain texel
- * drawn black: named, as the casters' is.
+ * drawn black: named, as the casters' is. Then it flies the same reverse through the live pass over
+ * steep ground below the datum (fix-seam-pinholes; `reverseGround.ts`), and fails on a pinhole
+ * through a seam between patches.
  *
  * With `transfer` in its query (`--smoke-transfer`; plan R10, R10.T15.b) the page runs R03.T15's
  * transfer check instead of every group (`transfer.ts`): no adapter, only the server's socket.
@@ -206,6 +208,7 @@ import { captureRings, checkRingSlab } from "./rings";
 import { checkRingParticles } from "./ringParticles";
 import { checkPebbles, checkScatterCull } from "./scatter";
 import { checkReverseEdges } from "./reverse";
+import { checkReverseGround } from "./reverseGround";
 import { checkDepthLayers } from "./depthLayers";
 import { captureEclipse, checkEclipse } from "./eclipse";
 import { captureViewLight } from "./viewLight";
@@ -1173,11 +1176,18 @@ async function run(
     checkMeshCasters(engine, checks),
   );
   // In its own named part (fix-black-edges-reverse): the lit terrain from low over the ground and
-  // backing away, as the free camera's reverse flies, no terrain texel drawn black.
+  // backing away, as the free camera's reverse flies, no terrain texel drawn black; then the same
+  // through the live pass over steep ground below the datum, no pinhole through a seam
+  // (fix-seam-pinholes).
   await group(
     "reverse",
     "fix-black-edges-reverse the lit terrain backing away from the ground",
     () => checkReverseEdges(engine, checks),
+  );
+  await group(
+    "reverse",
+    "fix-seam-pinholes the live pass low over steep ground below the datum, backing away",
+    () => checkReverseGround(engine, checks),
   );
   await group(10, "R08.T7 several suns, and the sky through the air", () =>
     checkSeveralSuns(engine, checks, twins),
