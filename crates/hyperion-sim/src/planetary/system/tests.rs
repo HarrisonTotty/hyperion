@@ -6969,19 +6969,24 @@ const THERMOSTAT_RAISED: [&str; 18] = [
     "01ffeb2c60020000.0400",
 ];
 
-/// The 18 bodies whose partials alone move under P14.T51.l's secant steps, beyond 10⁻⁹ of max(each,
+/// The 24 bodies whose partials alone move under P14.T51.l's secant steps, beyond 10⁻⁹ of max(each,
 /// 10⁻⁶ Pa), with `T_eq` within 3.1 × 10⁻¹⁰, `T_s` within 10⁻⁶ and every discrete member the same:
 /// at jumps across the diagonal or steep crossings, where both roots stop within 2⁻³² of the
-/// crossing, in the walk's order. Re-measured at generator version 28: 41ffecb1ffc00007.0d00,
+/// crossing, in the walk's order. Re-measured at generator version 36 (P11.T15's slow re-run):
+/// eight join 28's 18 (41ffecb200000005.1600 again, 02001b2ba0010000.e405, 02002b2d1ffe0000.e101,
+/// 02002b2bdfff0000.e107, 01ffdb2ce0020000.0800, 41ffecb5ffc00007.e103, 2200365780000000.e102 and
+/// 01ffdb2da0000000.e303) and two leave (41ffecb1ffc00007.e101 and 01fffb2ce0030000.0400).
+/// Re-measured at generator version 28: 41ffecb1ffc00007.0d00,
 /// whose orbit about its pair P14.T9.d's placement margin widens (440 → 453 Gm), an N₂ `Snowball`
 /// on the 100 Pa line from 28, joins them, and 41ffecb200000005.1600's partials stay within the
 /// bound; at 27 the other 17 and 1600. To 26 they were 19, two of which, 01fffb2bdfff0001.0600
 /// and `close_binary`'s 0900, end at 27 at another crossing, and three more still move their
 /// partials, 01ffeb2d20000000.e101, 41ffecb1ffc00007.e101 and 01ffcb2ba0010000.0700: mostly icy
 /// N₂ and methane `Snowball`s and cold airless or tenuous members, bracketed under both roots.
-const SECANT_PARTIALS_ONLY: [&str; 18] = [
+const SECANT_PARTIALS_ONLY: [&str; 24] = [
     "02000b2ca0000000.0800",
     "02001b2ca0000000.0300",
+    "41ffecb200000005.1600",
     "01ffeb2c20000000.0500",
     "02001b2c9ffe0000.0500",
     "01ffdb2c1fff0001.0501",
@@ -6992,18 +6997,25 @@ const SECANT_PARTIALS_ONLY: [&str; 18] = [
     "02003b2c1fff0000.0900",
     "01ffdb2c60020000.0400",
     "02003b2ce0010000.0400",
+    "02001b2ba0010000.e405",
+    "02002b2d1ffe0000.e101",
+    "02002b2bdfff0000.e107",
     "41ffecb1ffc00007.0d00",
-    "41ffecb1ffc00007.e101",
-    "01fffb2ce0030000.0400",
     "01ffeb2d5fff0001.0800",
+    "01ffdb2ce0020000.0800",
+    "41ffecb5ffc00007.e103",
     "01ffdb2d1ffd0001.0400",
     "01ffcb2ba0010000.0700",
+    "2200365780000000.e102",
+    "01ffdb2da0000000.e303",
 ];
 
 /// The bodies whose secant root is another crossing of the diagonal than the halvings', in the
 /// walk's order (P14.T51.l's record; `under_the_secant_root_the_passes_and_movers_are_stated`):
-/// 12 at generator version 28, 27's 11 and 41ffecb1ffc00007.0d01, a moon of the planet 0d00 that
-/// P14.T9.d's placement margin moves out about its pair, which from 28 ends at another fixed point
+/// 11 at generator version 36, 28's but the gas envelope 41ffecb5ffc00004.0400, which at 36 ends
+/// where the halvings do (P11.T15's slow re-run); 12 at generator version 28, 27's 11 and
+/// 41ffecb1ffc00007.0d01, a moon of the planet 0d00 that P14.T9.d's placement margin moves out
+/// about its pair, which from 28 ends at another fixed point
 /// (`T_eq` 45.6 → 62.0 K, `T_s` 46.9 → 81.2 K, its argon no longer capped and its jump gone). At
 /// 27, re-measured, 01fffb2bdfff0001.0600, an N₂ `Snowball`, ends at
 /// another fixed point (`T_eq` 51.1 → 59.6 K, `T_s` 52.1 → 78.1 K, its argon no longer capped and
@@ -7013,11 +7025,10 @@ const SECANT_PARTIALS_ONLY: [&str; 18] = [
 /// them a jump under the secant steps alone. To 26 they were three: 01ffdb2c1fff0001.0b00 and
 /// 02003b2d1ffe0001.0200, which at 27 end where the halvings do, and 41ffecb200000004.0200, gone
 /// from the sample with its system at 27.
-const SECANT_OTHER_CROSSINGS: [&str; 12] = [
+const SECANT_OTHER_CROSSINGS: [&str; 11] = [
     "01fffb2bdfff0001.0600",
     "02001b2ce0020002.0800",
     "21ffd65a7ff80001.0700",
-    "41ffecb5ffc00004.0400",
     "41ffecb1ffc00007.0d01",
     "41ffecb600000005.0500",
     "02003b2c60010001.0600",
@@ -7287,9 +7298,9 @@ fn under_the_secant_root_the_passes_and_movers_are_stated() {
     let slowest = rounds.iter().copied().max().unwrap_or(0);
     assert!(slowest < SECANT_STEPS, "a round took {slowest} steps");
     assert!(halvings.len() > 2_000, "{}", halvings.len());
-    // Pinned as measured (P14.T51.l's record, re-measured at 28). Twelve bodies end at another
-    // crossing of the diagonal (`SECANT_OTHER_CROSSINGS`): two at another fixed point, a gas
-    // envelope on its steep crossing, and nine `Snowball`s on a jump's other side. The rest move
+    // Pinned as measured (P14.T51.l's record, re-measured at 28 and 36). Eleven bodies end at
+    // another crossing of the diagonal (`SECANT_OTHER_CROSSINGS`): two at another fixed point and
+    // nine `Snowball`s on a jump's other side; to 35 a gas envelope on its steep crossing too. The rest move
     // only their partials, at jumps or steep crossings where both roots stop within 2⁻³² of the
     // crossing. To 26 three ended at another crossing: 41ffecb200000004.0200, whose 2-cycle's
     // bracket held another fixed point than the plain passes' (T_eq 0.37 K warmer);
