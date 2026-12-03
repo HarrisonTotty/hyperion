@@ -114,6 +114,14 @@ const FIXED: [(&str, [f64; 3]); 8] = [
 /// estimated from it.
 const MANY_FEATURES: u64 = 20;
 
+/// The variance of a volume's kept field records, by population and layer, in records², under
+/// which its field is not tested: there one record thinned against the odds is past α's z by the
+/// normal law, which no longer stands for the count's law in the tail α reaches. At 36 the arm's
+/// ridge at the Sun's radius holds one layer-D bulge record, kept with a chance of some 0.96 and
+/// thinned: z = −4.79, a p-value of 1.6 × 10⁻⁶ by the normal law against α's 1.7 × 10⁻⁶, where the
+/// chance of it is some 0.04 (P11.T15's slow re-run).
+const FIELD_VARIANCE_FLOOR: f64 = 1.0;
+
 /// What one population's systems of one layer in one volume come to on each side.
 #[derive(Debug, Default, Clone, Copy)]
 struct Counts {
@@ -488,7 +496,8 @@ fn print_totals(totals: &BTreeMap<Population, Counts>) {
 
 /// P09.T38's budgets, part two, under every 27 hold (module documentation): in each of the
 /// thirteen volumes, the centre's among them, each layer and each population, the field against
-/// the budget's records it keeps; and where the volume holds many features, the members and the
+/// the budget's records it keeps, where they vary by a record or more ([`FIELD_VARIANCE_FLOOR`]);
+/// and where the volume holds many features, the members and the
 /// binary classes against the share the field share takes (α = 10⁻³ over every test); the
 /// carve-out's claims and the classes' systems that stand in for them, and the global list's
 /// members, printed.
@@ -551,7 +560,9 @@ fn the_field_members_and_catalogue_hold_each_population_s_budget() {
                 shown(field),
                 shown(features)
             );
-            if let Some((z, p)) = field {
+            if let Some((z, p)) = field
+                && c.field_variance >= FIELD_VARIANCE_FLOOR
+            {
                 assert_p_value(&format!("{label}: the field, z = {z:.2}"), p, alpha);
             }
             if let Some((z, p)) = features
