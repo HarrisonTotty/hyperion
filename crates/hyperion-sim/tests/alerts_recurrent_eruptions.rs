@@ -472,58 +472,72 @@ fn the_sensor_reaches_the_sphere() {
     assert!((reach / 2_000.0 - 1.0).abs() < 1e-12, "{reach}");
 }
 
-/// The production class of the galaxy of seed 9: beside the first host along the disc whose
-/// eruption's light reaches a point a light-year above it inside the clock window, over a year
-/// about its arrival. The walk is the brute force's, the production dispatch the generic walk's,
-/// and the observer sees the eruption. The search starts at the centre's cells: from 27 the
-/// features hold most young stars (P09.T2.c), and of the field's 41 hosts in the disc's 24 × 24 × 2
-/// cells of 4,096 ly about the centre, the one that erupts in the clock window lies in cell
-/// [−1, 0, 0], at +515 years (P12.T13).
-#[test]
-#[ignore = "slow: generates the luminous blue variables' cells within 6,100 ly of a host"]
-fn eruption_alerts_of_the_luminous_blue_variables_are_the_brute_forces() {
-    let galaxy = Galaxy::new(Seed::new(9));
-    let process = LbvProcess::new(&galaxy);
-    let mut noise = NoiseCache::with_capacity(4_096);
-    let h = CLOCK_WINDOW_H.as_seconds_f64() - YEAR;
-    let clock = window(shifted(UniverseTime::EPOCH, -h - YEAR), 2.0 * h);
+/// The first eruption inside `clock` of `galaxy`'s field hosts along the disc, its observer a
+/// light-year above the host: the disc's 31 × 31 × 2 cells of 4,096 ly, in rings outward from the
+/// centre's cells, each ring's cells in a fixed order.
+fn erupting_target(galaxy: &Galaxy, process: &LbvProcess, clock: TimeWindow) -> Option<Target> {
     let mut target = None;
-    'search: for y in 0..12 {
-        for x in [0, -1, 1] {
-            for z in [0, -1] {
-                let key =
-                    CatalogueCellKey::new(ClassId::LUMINOUS_BLUE_VARIABLE, [x, y, z]).unwrap();
-                for entry in CatalogueClassCell::generate(&galaxy, &process, key).entries() {
-                    let host = process.eruption_host(&galaxy, entry.value()).unwrap();
-                    let star = host.star().to_star();
-                    let Some(model) = LbvModel::of(&star) else {
-                        continue;
-                    };
-                    let series = EventSeries::new(
-                        galaxy.seed(),
-                        tags::STAR_LBV_ERUPTION,
-                        host.body().into(),
-                    );
-                    let mut eruptions = Vec::new();
-                    model.eruptions_in(&series, clock, &mut eruptions);
-                    if let Some(eruption) = eruptions.first() {
-                        let [x, y, z] = host
-                            .motion()
-                            .position_at(eruption.onset())
-                            .to_light_years_f64();
-                        target = Some(Target {
-                            position: [x, y, z + 1.0],
-                            event: eruption.id(),
-                            arrival: shifted(eruption.onset(), YEAR),
-                            duration: eruption.duration(),
-                        });
-                        break 'search;
-                    }
+    let rings = (0..16_i32).flat_map(|r| {
+        (-r..=r)
+            .flat_map(move |y| (-r..=r).map(move |x| [x, y]))
+            .filter(move |[x, y]| x.abs().max(y.abs()) == r)
+    });
+    'search: for [x, y] in rings {
+        for z in [0, -1] {
+            let key = CatalogueCellKey::new(ClassId::LUMINOUS_BLUE_VARIABLE, [x, y, z]).unwrap();
+            for entry in CatalogueClassCell::generate(galaxy, process, key).entries() {
+                let host = process.eruption_host(galaxy, entry.value()).unwrap();
+                let star = host.star().to_star();
+                let Some(model) = LbvModel::of(&star) else {
+                    continue;
+                };
+                let series =
+                    EventSeries::new(galaxy.seed(), tags::STAR_LBV_ERUPTION, host.body().into());
+                let mut eruptions = Vec::new();
+                model.eruptions_in(&series, clock, &mut eruptions);
+                if let Some(eruption) = eruptions.first() {
+                    eprintln!("{key:?}: an eruption at {:?}", eruption.onset());
+                    let [x, y, z] = host
+                        .motion()
+                        .position_at(eruption.onset())
+                        .to_light_years_f64();
+                    target = Some(Target {
+                        position: [x, y, z + 1.0],
+                        event: eruption.id(),
+                        arrival: shifted(eruption.onset(), YEAR),
+                        duration: eruption.duration(),
+                    });
+                    break 'search;
                 }
             }
         }
     }
-    let target = target.expect("an eruption along the disc inside the clock window");
+    target
+}
+
+/// The production class of the first galaxy from seed 9 whose disc holds a field host that erupts
+/// inside the clock window ([`erupting_target`]): beside the host, its eruption's light reaching a
+/// point a light-year above it, over a year about its arrival. The walk is the brute force's, the
+/// production dispatch the generic walk's, and the observer sees the eruption. From 27 the
+/// features hold most young stars (P09.T2.c), so the field's hosts are few: at 27 seed 9's 41 in
+/// the disc's 24 × 24 × 2 cells about the centre held one that erupts in the window, in cell
+/// [−1, 0, 0] at +515 years (P12.T13); at 36 its 52 in the whole disc hold none (some 0.14 expected
+/// in the window), nor do seeds 10 to 12's, and seed 13's does (P11.T15's slow re-run).
+#[test]
+#[ignore = "slow: generates the luminous blue variables' cells within 6,100 ly of a host"]
+fn eruption_alerts_of_the_luminous_blue_variables_are_the_brute_forces() {
+    let h = CLOCK_WINDOW_H.as_seconds_f64() - YEAR;
+    let clock = window(shifted(UniverseTime::EPOCH, -h - YEAR), 2.0 * h);
+    let (galaxy, target) = (9..41_u64)
+        .find_map(|seed| {
+            let galaxy = Galaxy::new(Seed::new(seed));
+            let found = erupting_target(&galaxy, &LbvProcess::new(&galaxy), clock);
+            eprintln!("seed {seed}: {found:?}");
+            found.map(|target| (galaxy, target))
+        })
+        .expect("a galaxy whose disc holds an eruption inside the clock window");
+    let process = LbvProcess::new(&galaxy);
+    let mut noise = NoiseCache::with_capacity(4_096);
     let year = query(
         target.position,
         window(shifted(target.arrival, -0.5 * YEAR), YEAR),
