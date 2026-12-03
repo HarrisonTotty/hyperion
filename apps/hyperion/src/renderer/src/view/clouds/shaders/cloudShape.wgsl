@@ -17,7 +17,8 @@
 // w κ; 1 the base noise's drift in its tiles, w its time-rate share; 2 the detail's, w its share; 3
 // x and y the base's and the detail's features for their fades, m, z 1 where the deck may be
 // cumuliform, w a cumulus cell's feature, m; 4 to 24 the normalisation G at w_b = i ÷ 8, w_d = j ÷ 8,
-// at 9 i + j, four a row (`cloudShape.ts`' `normalisationTable`).
+// at 9 i + j, four a row (`cloudShape.ts`' `normalisationTable`), then in 24's y to w the erosion's
+// reading's drift in its tiles (`CloudShapeFrame.billowDrift`).
 const CLOUD_SHAPE_ROW_TILES : u32 = 0u;
 const CLOUD_SHAPE_ROW_BASE : u32 = 1u;
 const CLOUD_SHAPE_ROW_DETAIL : u32 = 2u;
@@ -396,47 +397,80 @@ fn cloud_cell_dome_mean(f_in : f32) -> f32 {
   return select(1.0 - s / (3.0 * f), f / s - f * f / (3.0 * s * s), f <= s);
 }
 
-// `cloudShape.ts`' CELL_TAU_DEPTH_M and CELL_REFLECTANCE_SPREAD.
+// `cloudShape.ts`' CELL_TAU_DEPTH_M, CELL_REFLECTANCE_SPREAD and CELL_COVER_PASSES.
 const CLOUD_CELL_TAU_DEPTH_M : f32 = 300.0;
-const CLOUD_CELL_REFLECTANCE_SPREAD : f32 = 0.87;
+const CLOUD_CELL_REFLECTANCE_SPREAD : f32 = 0.86;
+const CLOUD_CELL_COVER_PASSES : u32 = 3u;
 
-// The conservative two-stream's diffuse reflectance of a slab of τ (`cloudShape.ts`'
-// `slabReflectance`).
+// Eddington's diffuse reflectance of a conservative slab of τ (`cloudShape.ts`' `slabReflectance`).
 fn cloud_cell_slab_reflectance(tau : f32, g : f32) -> f32 {
   let x = 0.75 * (1.0 - g) * max(tau, 0.0);
   return x / (1.0 + x);
 }
 
-// A column's cumulus cell at a place (`cloudShape.ts`' `cellOf` and `cellFieldOf`): x its in-cloud
-// τ, y its excess, z its top share, from the region's column, the local one's share, the cells'
-// noises there and the deck's depth, m.
-fn cloud_cell_of(region : CloudColumn, local_fraction : f32, u : f32, v : f32, depth_m : f32) -> vec3f {
+// A region's cumulus cells (`cloudShape.ts`' CloudCells): its share, 0 where it forms none, its
+// in-cloud τ, the cells' cover over its share, the factor on their depth's τ and their tall cell's
+// top share.
+struct CloudCells {
+  region_fraction : f32,
+  in_cloud : f32,
+  cover_ratio : f32,
+  tau_factor : f32,
+  tall : f32,
+}
+
+fn cloud_no_cells() -> CloudCells {
+  return CloudCells(0.0, 0.0, 1.0, 1.0, CLOUD_LEAST_TOP_SHARE);
+}
+
+// The cells' mean depth's τ at a cover f (`cloudShape.ts`' `cellsDepthTau`).
+fn cloud_cells_depth_tau(depth_m : f32, tall : f32, f : f32) -> f32 {
+  let cells_depth = depth_m * tall * 0.5 * (1.0 + CLOUD_CELL_LEAST_HEIGHT) * cloud_cell_dome_mean(f);
+  return cloud_fine_row(CLOUD_FINE_ROW_SHELL).w * pow(max(cells_depth / CLOUD_CELL_TAU_DEPTH_M, 1e-9), 5.0 / 3.0);
+}
+
+// A region's cumulus cells from its column and the deck's depth, m (`cloudShape.ts`' `cellsOf`).
+fn cloud_cells_of(region : CloudColumn, depth_m : f32) -> CloudCells {
   if (!(region.mean_tau > 0.0)) {
-    return vec3f(0.0, 0.0, CLOUD_LEAST_TOP_SHARE);
+    return cloud_no_cells();
   }
   let lo = CLOUD_CELL_LEAST_SHARE;
   let mean_tau_bar = cloud_fine_row(CLOUD_FINE_ROW_SHELL).w;
   let g = cloud_fine_row(CLOUD_FINE_ROW_OPTICS).x;
   let f_region = clamp(region.fraction, lo, 1.0);
-  let f_cover = clamp(f_region + CLOUD_CELL_MESOSCALE * (local_fraction - f_region), lo, 1.0);
   let in_cloud = region.mean_tau / f_region;
   let excess = region.excess * max(in_cloud, CLOUD_CELL_LEAST_TAU_SHARE * mean_tau_bar) / in_cloud;
   let tall = cloud_dome_top(excess * CLOUD_CELL_TALL_SHARE);
-  let cells_depth = depth_m * tall * 0.5 * (1.0 + CLOUD_CELL_LEAST_HEIGHT) * cloud_cell_dome_mean(f_cover);
-  let cell_mean = max(in_cloud, mean_tau_bar * pow(max(cells_depth / CLOUD_CELL_TAU_DEPTH_M, 1e-9), 5.0 / 3.0));
-  let f = clamp(
-    f_cover * cloud_cell_slab_reflectance(in_cloud, g)
-      / (CLOUD_CELL_REFLECTANCE_SPREAD * cloud_cell_slab_reflectance(cell_mean, g)), lo, f_cover
-  );
-  let du = max(u - (1.0 - f), 0.0);
-  let height = cloud_cell_height(v);
-  let dome = cloud_cell_dome(du);
-  var share = 0.0;
-  if (du > 0.0) {
-    share = dome * height / (cloud_cell_dome_mean(f) * 0.5 * (1.0 + CLOUD_CELL_LEAST_HEIGHT));
+  let reflected = f_region * cloud_cell_slab_reflectance(in_cloud, g);
+  var f = f_region;
+  for (var k = 0u; k < CLOUD_CELL_COVER_PASSES; k = k + 1u) {
+    let tau = max(in_cloud, cloud_cells_depth_tau(depth_m, tall, f));
+    f = clamp(reflected / (CLOUD_CELL_REFLECTANCE_SPREAD * cloud_cell_slab_reflectance(tau, g)), lo, f_region);
   }
-  // `cloudShape.ts`' `cellTopShare`, the tall cell's top taken once.
-  return vec3f(cell_mean * pow(share, 5.0 / 3.0), excess * share, max(tall * height * dome, CLOUD_LEAST_TOP_SHARE));
+  return CloudCells(
+    f_region, in_cloud, f / f_region, max(in_cloud / cloud_cells_depth_tau(depth_m, tall, f), 1.0), tall
+  );
+}
+
+// A column's cumulus cell at a place (`cloudShape.ts`' `cellOf` and `cellCoverAt`): x its in-cloud
+// τ, y its top share, from the region's cells, the local column's share, the cells' noises there
+// and the deck's depth, m.
+fn cloud_cell_of(cells : CloudCells, local_fraction : f32, u : f32, v : f32, depth_m : f32) -> vec2f {
+  if (!(cells.region_fraction > 0.0)) {
+    return vec2f(0.0, CLOUD_LEAST_TOP_SHARE);
+  }
+  let lo = CLOUD_CELL_LEAST_SHARE;
+  let f_region = cells.region_fraction;
+  let f_cover = clamp(f_region + CLOUD_CELL_MESOSCALE * (local_fraction - f_region), lo, 1.0);
+  let f = clamp(f_cover * cells.cover_ratio, lo, f_cover);
+  let du = max(u - (1.0 - f), 0.0);
+  let top = max(cells.tall * cloud_cell_height(v) * cloud_cell_dome(du), CLOUD_LEAST_TOP_SHARE);
+  var tau = 0.0;
+  if (du > 0.0) {
+    tau = cloud_fine_row(CLOUD_FINE_ROW_SHELL).w * pow(depth_m * top / CLOUD_CELL_TAU_DEPTH_M, 5.0 / 3.0)
+      * cells.tau_factor;
+  }
+  return vec2f(tau, top);
 }
 
 // G at (w_b, w_d), bilinear in the table (`cloudShape.ts`' `normalisationAt`).
@@ -526,13 +560,13 @@ const CLOUD_BILLOW_OFFSET : vec3f = vec3f(0.293, 0.851, 0.467);
 
 // The base noise at a body-fixed place, m, as the erosion reads it (`cloudShape.ts`' `baseNoiseAt`).
 fn cloud_base_at(p : vec3f) -> f32 {
-  let row = cloud_shape_row(CLOUD_SHAPE_ROW_BASE);
   let turned = vec3f(
     dot(vec3f(0.0, 0.8, 0.6), p),
     dot(vec3f(-0.8, 0.36, -0.48), p),
     dot(vec3f(-0.6, -0.48, 0.64), p),
   );
-  let u = turned * (CLOUD_BILLOW_SCALE * cloud_shape_row(CLOUD_SHAPE_ROW_TILES).x) + row.xyz + CLOUD_BILLOW_OFFSET;
+  let drift = cloud_shape_row(CLOUD_SHAPE_ROW_TABLE + 20u).yzw;
+  let u = turned * (CLOUD_BILLOW_SCALE * cloud_shape_row(CLOUD_SHAPE_ROW_TILES).x) + drift + CLOUD_BILLOW_OFFSET;
   return textureSampleLevel(cloud_base_noise, cloud_noise_repeat, u, 0.0).r;
 }
 

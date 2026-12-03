@@ -54,17 +54,18 @@ fn vertexMain(@location(0) position : vec3f) -> VertexOut {
 }
 
 // The optical depth from `g` along unit `d` through the deck, `steps` equal steps of its stretch.
-fn cloud_shadow_depth(m : CloudMapPlane, deck : CloudMarchDeck, g : vec3f, d : vec3f, steps : u32, footprint : f32) -> f32 {
+fn cloud_shadow_depth(
+  m : CloudMapPlane, deck : CloudMarchDeck, g : vec3f, d : vec3f, steps : u32, footprint : f32, cells : CloudCells,
+) -> f32 {
   let stretch = cloud_deck_stretch(g, d, deck.k, deck.datum, deck.base_m, deck.top_m);
   if (stretch.y <= 0.0) {
     return 0.0;
   }
   let dt = (stretch.y - stretch.x) / f32(steps);
-  let none = CloudColumn(0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
   var tau = 0.0;
   for (var s = 0u; s < steps; s = s + 1u) {
     let x = g + (stretch.x + (f32(s) + 0.5) * dt) * d;
-    tau = tau + cloud_density_at(m, deck, x, footprint, 1.0, false, false, none, false).sigma * dt;
+    tau = tau + cloud_density_at(m, deck, x, footprint, 1.0, false, false, cells).sigma * dt;
   }
   return tau;
 }
@@ -95,8 +96,10 @@ fn fragmentMain(@builtin(position) position : vec4f) -> @location(0) vec4f {
   );
   let sun = draw.sun.xyz;
   let up = normalize(vec3f(g.xy, g.z * k * k));
-  let tau_sun = cloud_shadow_depth(m, deck, g, sun, CLOUD_SHADOW_SUN_STEPS, size);
-  let tau_column = cloud_shadow_depth(m, deck, g, up, CLOUD_SHADOW_COLUMN_STEPS, size);
+  // The region's cells serve the texel's two paths, a few deck depths within its 40 km.
+  let cells = cloud_cells_at(m, deck, g, size);
+  let tau_sun = cloud_shadow_depth(m, deck, g, sun, CLOUD_SHADOW_SUN_STEPS, size, cells);
+  let tau_column = cloud_shadow_depth(m, deck, g, up, CLOUD_SHADOW_COLUMN_STEPS, size, cells);
   let mu0 = max(dot(up, sun), CLOUD_SHADOW_LEAST_MU_MAP);
   let slab = cloud_delta_eddington(tau_column, draw.optics.x, draw.optics.y, mu0);
   let sky = cloud_delta_eddington(tau_column, draw.optics.x, draw.optics.y, CLOUD_SHADOW_SKY_COSINE);

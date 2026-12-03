@@ -155,7 +155,7 @@ const CLOUD_MARCH_LEAST_VIEW : f32 = 3e-3;
 const CLOUD_SHARE_SD_LEAST : f32 = 0.1;
 const CLOUD_SHARE_SD_MOST : f32 = 0.5;
 const CLOUD_MARCH_LEAST_SHARE : f32 = 1e-4;
-// `cloudMarch.ts`' REGION_BLOCK, the view's samples a read of the cells' region serves.
+// `cloudMarch.ts`' REGION_BLOCK, the view's samples a read of the region's cells serves.
 const CLOUD_MARCH_REGION_BLOCK : u32 = 8u;
 // `cloudMarch.ts`' SKY_MU, the two-stream diffusivity's cosine.
 const CLOUD_MARCH_SKY_COSINE : f32 = 0.6;
@@ -203,9 +203,6 @@ struct CloudSampleDensity {
   sigma : f32,
   column_tau : f32,
   above : f32,
-  // The region's column the cells read, and whether they read one.
-  region : CloudColumn,
-  has_region : bool,
 }
 
 fn cloud_height_of(x : vec3f, deck : CloudMarchDeck) -> f32 {
@@ -226,15 +223,24 @@ fn cloud_field_footprint(footprint : f32) -> f32 {
   return select(footprint, max(footprint, 0.5 * features.w), features.z > 0.5);
 }
 
+// The cumulus cells of the region about a place (`cloudMarch.ts`' `cellsAt`): none for a deck
+// that forms none, an ice deck's or a flattened one's.
+fn cloud_cells_at(m : CloudMapPlane, deck : CloudMarchDeck, x : vec3f, footprint : f32) -> CloudCells {
+  if (!(cloud_shape_row(CLOUD_SHAPE_ROW_FEATURES).z > 0.5) || !(deck.flat < 1.0)) {
+    return cloud_no_cells();
+  }
+  return cloud_cells_of(cloud_column_at(m, deck, x, max(footprint, CLOUD_CELL_REGION_M), false), deck.depth_m);
+}
+
 // The density at a place and footprint (`cloudMarch.ts`' `densityAt`): its column as a sheet,
-// mixed with its cumulus cells by their share, the cells' region `region_in` where `has_region`.
+// mixed with its cumulus cells by their share, the cells those of the region about it.
 fn cloud_density_at(
   m : CloudMapPlane, deck : CloudMarchDeck, x : vec3f, footprint : f32, share : f32, detail : bool,
-  refine : bool, region_in : CloudColumn, has_region : bool,
+  refine : bool, cells : CloudCells,
 ) -> CloudSampleDensity {
   let column = cloud_column_at(m, deck, x, cloud_field_footprint(footprint), refine);
   if (!(column.mean_tau > 0.0)) {
-    return CloudSampleDensity(0.0, 0.0, 0.0, region_in, has_region);
+    return CloudSampleDensity(0.0, 0.0, 0.0);
   }
   let height = cloud_height_of(x, deck);
   let features = cloud_shape_row(CLOUD_SHAPE_ROW_FEATURES);
@@ -261,19 +267,15 @@ fn cloud_density_at(
   let sheet = cloud_density(sheet_tau, sheet_u, sheet_top, deck.depth_m, nb, nd, wb, wd, deck.flat);
   let sheet_above = cloud_share_above(sheet_u, deck.flat);
   if (!(w_cell > 0.0)) {
-    return CloudSampleDensity(sheet, sheet_tau, sheet_above, region_in, has_region);
+    return CloudSampleDensity(sheet, sheet_tau, sheet_above);
   }
-  // The cell's pattern is the cells' noise on the layer's shell above or below the sample, its
-  // cover and τ the region's.
+  // The cell's pattern is the cells' noise on the layer's shell above or below the sample, so that
+  // a cell stands as one column through the deck.
   let on_shell = x * (deck.shell_m / length(vec3f(x.xy, x.z * deck.k)));
-  var region = region_in;
-  if (!has_region) {
-    region = cloud_column_at(m, deck, x, max(footprint, CLOUD_CELL_REGION_M), false);
-  }
   let cell = cloud_cell_of(
-    region, column.fraction, cloud_cell_noise_at(on_shell), cloud_cell_height_noise_at(on_shell), deck.depth_m
+    cells, column.fraction, cloud_cell_noise_at(on_shell), cloud_cell_height_noise_at(on_shell), deck.depth_m
   );
-  let cell_top = cell.z + deck.flat * (1.0 - cell.z);
+  let cell_top = cell.y + deck.flat * (1.0 - cell.y);
   let cell_u = (height - deck.base_m) / (deck.depth_m * cell_top);
   let cell_tau = cell.x / share;
   let cell_sigma = cloud_density(cell_tau, cell_u, cell_top, deck.depth_m, nb, nd, wb, wd, deck.flat);
@@ -281,15 +283,13 @@ fn cloud_density_at(
     sheet + w_cell * (cell_sigma - sheet),
     sheet_tau + w_cell * (cell_tau - sheet_tau),
     sheet_above + w_cell * (cloud_share_above(cell_u, deck.flat) - sheet_above),
-    region,
-    true,
   );
 }
 
 // The sun's optical depth to a sample by the march towards it (`cloudMarch.ts`' `sunDepth`).
 fn cloud_sun_depth(
   m : CloudMapPlane, deck : CloudMarchDeck, x : vec3f, height : f32, mu_sun : f32, sun : vec3f,
-  footprint : f32, share : f32, steps : u32, region : CloudColumn, has_region : bool,
+  footprint : f32, share : f32, steps : u32, cells : CloudCells,
 ) -> f32 {
   let reach = min(
     max(deck.top_m - height, 0.0) / max(mu_sun, CLOUD_LIGHT_LEAST_MU),
@@ -301,7 +301,7 @@ fn cloud_sun_depth(
     let f = (f32(j) + 0.5) / n;
     let step = reach * (2.0 * f32(j) + 1.0) / (n * n);
     tau = tau
-      + cloud_density_at(m, deck, x + reach * f * f * sun, footprint, share, false, false, region, has_region).sigma * step;
+      + cloud_density_at(m, deck, x + reach * f * f * sun, footprint, share, false, false, cells).sigma * step;
   }
   return tau;
 }
@@ -368,11 +368,9 @@ fn cloud_march(
     if (done) {
       break;
     }
-    // The cells' region, read once a block at its first sample (`cloudMarch.ts`' REGION_BLOCK).
+    // A 40 km region barely changes over a block's stretch, so its cells serve all its samples.
     let t_block = t0 + length_m * pow(max((f32(block) + jitter) / n, 1e-9), p);
-    let region = cloud_column_at(
-      m, deck, o + t_block * d, max(max(footprint_per_m * t_block, 1.0), CLOUD_CELL_REGION_M), false
-    );
+    let cells = cloud_cells_at(m, deck, o + t_block * d, max(footprint_per_m * t_block, 1.0));
     let block_end = min(block + CLOUD_MARCH_REGION_BLOCK, levers.view_steps);
     for (var s = block; s < block_end; s = s + 1u) {
       let v = (f32(s) + jitter) / n;
@@ -380,7 +378,7 @@ fn cloud_march(
       let dt = length_m * p * pow(max(v, 0.5 / n), p - 1.0) / n;
       let x = o + t * d;
       let footprint = max(footprint_per_m * t, 1.0);
-      let sample = cloud_density_at(m, deck, x, footprint, share, levers.detail > 0.5, true, region, true);
+      let sample = cloud_density_at(m, deck, x, footprint, share, levers.detail > 0.5, true, cells);
       if (!(sample.sigma > 0.0)) {
         continue;
       }
@@ -406,7 +404,7 @@ fn cloud_march(
         var marched = plane_parallel;
         if (j == 0u && deck.flat < 1.0) {
           marched = cloud_sun_depth(
-            m, deck, x, height, raw_mu, sun, footprint, share, levers.light_steps, region, true
+            m, deck, x, height, raw_mu, sun, footprint, share, levers.light_steps, cells
           );
         }
         let tau_sun = marched + deck.flat * (plane_parallel - marched);

@@ -706,6 +706,9 @@ export function packCloudShape(
     12,
   );
   out.set(normalisationTable(kind.profileExponent), 16);
+  // Row 24's last three, past the table's 81, the erosion's reading's drift.
+  const { billowDrift: w } = frame;
+  out.set([w.x, w.y, w.z], 97);
   return out;
 }
 

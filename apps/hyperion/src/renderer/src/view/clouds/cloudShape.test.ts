@@ -6,14 +6,17 @@ import { cloudNoiseTexels } from "./cloudNoise";
 import {
   baseNoiseAt,
   CELL_LEAST_HEIGHT,
+  BILLOW_SCALE,
+  CELL_COVER_PASSES,
+  CELL_DOME_EXCESS,
   CELL_REFLECTANCE_SPREAD,
-  CELL_TALL_SHARE,
   CELL_TAU_DEPTH_M,
+  cellCoverAt,
   cellDomeMean,
-  cellFieldOf,
   cellHeightNoiseAt,
   cellNoiseAt,
   cellOf,
+  cellsOf,
   cloudColumnAt,
   cloudShapeFrame,
   cloudShapeKindOf,
@@ -23,7 +26,7 @@ import {
   type DensityInputs,
   densityPerM,
   detailNoiseAt,
-  domeTopShare,
+  NO_CELLS,
   normalisationAt,
   normalisationTable,
   noiseShare,
@@ -32,6 +35,7 @@ import {
   STRATIFORM_LEAST_TOP,
 } from "./cloudShape";
 import { cloudShapeNoises } from "./cloudShapeNoise";
+import cloudShapeWgsl from "./shaders/cloudShape.wgsl?raw";
 import type { CoverageGrid } from "./coverage";
 
 const NOISE = cloudNoiseTexels();
@@ -241,103 +245,112 @@ describe("the shape noises' reading", () => {
 /** An Earth's liquid deck as its cells read it: τ̄ 8, 2 km deep, water's asymmetry. */
 const DECK = { meanTauBar: 8, depthM: 2_000, asymmetry: 0.8654 } as const;
 
-/** The conservative two-stream's reflectance at liquid water's asymmetry. */
+/** Eddington's conservative reflectance at liquid water's asymmetry. */
 function reflectance(tau: number): number {
   const x = 0.75 * (1 - DECK.asymmetry) * tau;
   return x / (1 + x);
 }
 
+/** A region of in-cloud τ 8 at `fraction`, its excess 0.8. */
+function regionAt(fraction: number): { fraction: number; meanTau: number; excess: number } {
+  return { fraction, meanTau: 8 * fraction, excess: 0.8 };
+}
+
 describe("a column's cumulus cells (R11.T7.c)", () => {
-  it("cover what keeps the region's reflectance at their depth's τ, over many places", () => {
-    // Measured 2026-12-03 over 2 × 10⁴ places: cover within 0.01 of the cells' field's, and the
-    // cells' own mean reflectance within 2% of the region's by their spread (CELL_REFLECTANCE_SPREAD).
+  it("cover what keeps the region's reflectance, over many places", () => {
+    // Measured 2026-12-03 over 2 × 10⁴ places: cover within 0.01 of the cells' own, and their
+    // realised mean reflectance within 2% of the region's (CELL_REFLECTANCE_SPREAD's fit).
     const frame = cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 0);
     for (const fraction of [0.2, 0.4, 0.7]) {
-      const region = { fraction, meanTau: 8 * fraction, excess: 0.8 };
-      const cells = cellFieldOf(region, region, DECK);
+      const region = regionAt(fraction);
+      const cells = cellsOf(region, DECK);
       let covered = 0;
       let reflected = 0;
       const n = 20_000;
       for (let i = 0; i < n; i += 1) {
         const p = fibonacciPoint(i, n);
-        const cell = cellOf(
-          region,
-          region,
-          cellNoiseAt(SHAPES.base, frame, p),
-          cellHeightNoiseAt(SHAPES.base, frame, p),
-          DECK,
-        );
+        const u = cellNoiseAt(SHAPES.base, frame, p);
+        const cell = cellOf(cells, region, u, cellHeightNoiseAt(SHAPES.base, frame, p), DECK);
         covered += cell.inCloudTau > 0 ? 1 : 0;
         reflected += reflectance(cell.inCloudTau);
       }
-      expect(Math.abs(covered / n - cells.cover)).toBeLessThan(0.01);
-      expect(CELL_REFLECTANCE_SPREAD * cells.cover * reflectance(cells.meanTau)).toBeCloseTo(
-        fraction * reflectance(8),
-        12,
-      );
-      expect(Math.abs(reflected / n / (fraction * reflectance(8)) - 1)).toBeLessThan(0.04);
+      expect(Math.abs(covered / n - cellCoverAt(cells, region))).toBeLessThan(0.01);
+      expect(Math.abs(reflected / n / (fraction * reflectance(8)) - 1)).toBeLessThan(0.02);
     }
   });
 
-  it("take a cumulus's τ by their depth, thicker and fewer than the deck's τ̄ gives", () => {
-    const region = { fraction: 0.6, meanTau: 4.8, excess: 0.8 };
-    const cells = cellFieldOf(region, region, DECK);
-    // Their mean depth: the tall cell's top, the heights' and the domes' means, of the 2 km deck.
+  it("take a cumulus's τ by their own depth, the adiabatic law's 5/3 power", () => {
+    const region = regionAt(0.6);
+    const cells = cellsOf(region, DECK);
+    for (const [u, v] of [
+      [0.8, 0.2],
+      [0.95, 0.9],
+    ] as const) {
+      const cell = cellOf(cells, region, u, v, DECK);
+      expect(cell.inCloudTau).toBeCloseTo(
+        8 * ((2_000 * cell.topShare) / CELL_TAU_DEPTH_M) ** (5 / 3),
+        6,
+      );
+    }
+  });
+
+  it("are thicker and fewer than the deck's τ̄ would draw them", () => {
+    const cells = cellsOf(regionAt(0.6), DECK);
+    expect(cells.tauFactor).toBe(1);
+    expect(cellCoverAt(cells, regionAt(0.6))).toBeLessThan(0.45);
+    // A cell of the region's tall cell's mean height and the cells' mean dome is well past τ̄.
     const depthM =
       2_000 *
-      domeTopShare(0.8 * CELL_TALL_SHARE) *
+      cells.tallShare *
       ((1 + CELL_LEAST_HEIGHT) / 2) *
-      cellDomeMean(0.6);
-    expect(cells.meanTau).toBeCloseTo(8 * (depthM / CELL_TAU_DEPTH_M) ** (5 / 3), 6);
-    expect(cells.meanTau).toBeGreaterThan(20);
-    expect(cells.cover).toBeLessThan(0.6);
-    // A shallower deck's cells are thinner, and cover more of the region.
-    const shallow = cellFieldOf(region, region, { ...DECK, depthM: 500 });
-    expect(shallow.meanTau).toBeLessThan(cells.meanTau);
-    expect(shallow.cover).toBeGreaterThan(cells.cover);
-    // Never thinner than the region's own in-cloud τ, whose cover they then keep.
-    const thin = cellFieldOf(region, region, { ...DECK, depthM: 1 });
-    expect(thin.meanTau).toBeCloseTo(8, 9);
-    expect(thin.cover).toBeCloseTo(0.6, 9);
+      cellDomeMean(cellCoverAt(cells, regionAt(0.6)));
+    expect(8 * (depthM / CELL_TAU_DEPTH_M) ** (5 / 3)).toBeGreaterThan(20);
+  });
+
+  it("keep the region's in-cloud τ and cover where their depth's τ is less", () => {
+    const shallow = { ...DECK, depthM: 100 };
+    const cells = cellsOf(regionAt(0.6), shallow);
+    expect(cells.tauFactor).toBeGreaterThan(1);
+    expect(cellCoverAt(cells, regionAt(0.6))).toBeCloseTo(0.6, 9);
+  });
+
+  it("form none where the region holds no cloud", () => {
+    const cells = cellsOf({ fraction: 0, meanTau: 0, excess: 0 }, DECK);
+    expect(cells).toEqual(NO_CELLS);
+    expect(cellOf(cells, { fraction: 1 }, 0.99, 0.5, DECK).inCloudTau).toBe(0);
   });
 
   it("follow the field's own masses by half, never solid where the region is broken", () => {
-    const region = { fraction: 0.4, meanTau: 3.2, excess: 0.8 };
-    // In a mass the cells cover more than the region's share; in a clearing less.
-    const inMass = cellFieldOf(region, { fraction: 1 }, DECK).cover;
-    const inClearing = cellFieldOf(region, { fraction: 0 }, DECK).cover;
+    const cells = cellsOf(regionAt(0.4), DECK);
+    const inMass = cellCoverAt(cells, { fraction: 1 });
+    const inClearing = cellCoverAt(cells, { fraction: 0 });
     expect(inMass).toBeGreaterThan(inClearing);
     expect(inMass).toBeLessThan(1);
     const between = 1 - (inMass + inClearing) / 2;
-    expect(cellOf(region, { fraction: 1 }, between, 0.5, DECK).inCloudTau).toBeGreaterThan(0);
-    expect(cellOf(region, { fraction: 0 }, between, 0.5, DECK).inCloudTau).toBe(0);
+    expect(cellOf(cells, { fraction: 1 }, between, 0.5, DECK).inCloudTau).toBeGreaterThan(0);
+    expect(cellOf(cells, { fraction: 0 }, between, 0.5, DECK).inCloudTau).toBe(0);
   });
 
-  it("rise from their edges to a rounded crest, never flat before the dome's full excess", () => {
-    const region = { fraction: 0.6, meanTau: 4.8, excess: 0.8 };
-    const threshold = 1 - cellFieldOf(region, region, DECK).cover;
-    const at = (du: number): ReturnType<typeof cellOf> =>
-      cellOf(region, region, threshold + du, 0.5, DECK);
-    const tops = [0.02, 0.1, 0.2, 0.3, 0.4].map((du) => at(du).topShare);
+  it("rise from their edges to a rounded crest, steepest at the edge", () => {
+    const region = regionAt(0.6);
+    const cells = cellsOf(region, DECK);
+    const threshold = 1 - cellCoverAt(cells, region);
+    const tops = [0.02, 0.1, 0.2, 0.3, 0.4].map(
+      (du) => cellOf(cells, region, threshold + du, 0.5, DECK).topShare,
+    );
     for (let i = 1; i < tops.length; i += 1) {
       expect(tops[i] ?? 0).toBeGreaterThan(tops[i - 1] ?? 1);
     }
-    // Steep at the edge, flattening towards the crest.
     expect((tops[1] ?? 0) - (tops[0] ?? 0)).toBeGreaterThan((tops[4] ?? 0) - (tops[3] ?? 0));
-    // Each column's τ grows as its depth's 5/3 power, the adiabatic law's: thin at the edge.
-    expect(at(0.1).inCloudTau / at(0.1).topShare ** (5 / 3)).toBeCloseTo(
-      at(0.4).inCloudTau / at(0.4).topShare ** (5 / 3),
-      6,
-    );
-    expect(cellOf(region, region, threshold - 0.01, 0.5, DECK).inCloudTau).toBe(0);
+    expect(cellOf(cells, region, threshold - 0.01, 0.5, DECK).inCloudTau).toBe(0);
   });
 
-  it("stand at their own heights, 0.4 to 1 of the tall cell's, a taller cell the deeper", () => {
-    const region = { fraction: 0.6, meanTau: 4.8, excess: 0.8 };
-    const low = cellOf(region, region, 0.99, 0, DECK);
-    const tall = cellOf(region, region, 0.99, 1, DECK);
+  it("stand at their own heights, 0.4 to 1 of the tall cell's", () => {
+    const region = regionAt(0.6);
+    const cells = cellsOf(region, DECK);
+    const low = cellOf(cells, region, 0.99, 0, DECK);
+    const tall = cellOf(cells, region, 0.99, 1, DECK);
     expect(low.topShare / tall.topShare).toBeCloseTo(CELL_LEAST_HEIGHT, 12);
-    expect(low.inCloudTau / tall.inCloudTau).toBeCloseTo(CELL_LEAST_HEIGHT ** (5 / 3), 12);
     // Neighbouring cells, a cell's feature apart, stand at different heights.
     const frame = cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 0);
     const heights = Array.from({ length: 64 }, (_, i) =>
@@ -347,26 +360,16 @@ describe("a column's cumulus cells (R11.T7.c)", () => {
   });
 
   it("stand lower where sparse: their excess is at most their cover", () => {
-    const sparse = cellOf(
-      { fraction: 0.1, meanTau: 0.8, excess: 0.8 },
-      { fraction: 0.1 },
-      0.999,
-      0.5,
-      DECK,
-    );
-    const dense = cellOf(
-      { fraction: 0.6, meanTau: 4.8, excess: 0.8 },
-      { fraction: 0.6 },
-      0.999,
-      0.5,
-      DECK,
-    );
-    expect(sparse.topShare).toBeLessThan(dense.topShare);
+    const sparse = { fraction: 0.1, meanTau: 0.8, excess: 0.8 };
+    const dense = { fraction: 0.6, meanTau: 4.8, excess: 0.8 };
+    const top = (region: typeof sparse): number =>
+      cellOf(cellsOf(region, DECK), region, 0.999, 0.5, DECK).topShare;
+    expect(top(sparse)).toBeLessThan(top(dense));
   });
 
-  it("are eroded by a base noise independent of their own, which carves their tops", () => {
+  it("are eroded by a base noise independent of their own", () => {
     // The erosion's reading of the base noise against the cells' at the same places: the same
-    // reading before (2026-11-26), correlated 0.9, so that a cell's top was never eaten.
+    // reading before (2026-11-26), so that a cell's top was never eaten.
     const frame = cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 0);
     const n = 20_000;
     let su = 0;
@@ -389,6 +392,20 @@ describe("a column's cumulus cells (R11.T7.c)", () => {
     expect(Math.abs(r)).toBeLessThan(0.05);
   });
 
+  it("carry their billows with the wind", () => {
+    const wind = { x: 12, y: -7, z: 3 };
+    const later = cloudShapeFrame(2_000, wind, 1_000, 1);
+    const now = cloudShapeFrame(2_000, wind, 0, 1);
+    for (let i = 0; i < 16; i += 1) {
+      const p = fibonacciPoint(i, 16);
+      const moved = { x: p.x + 1_000 * wind.x, y: p.y + 1_000 * wind.y, z: p.z + 1_000 * wind.z };
+      expect(baseNoiseAt(SHAPES.base, later, moved)).toBeCloseTo(
+        baseNoiseAt(SHAPES.base, now, p),
+        6,
+      );
+    }
+  });
+
   it("hide their noise's tile: two readings a tile apart differ", () => {
     const frame = cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 0);
     let same = 0;
@@ -401,5 +418,26 @@ describe("a column's cumulus cells (R11.T7.c)", () => {
           : 0;
     }
     expect(same).toBe(0);
+  });
+});
+
+/** A `const` of `cloudShape.wgsl`, by name. */
+function wgslConst(name: string): number {
+  const found = new RegExp(String.raw`const ${name} : [a-z0-9]+ = ([-0-9.e]+)u?;`, "u").exec(
+    cloudShapeWgsl,
+  );
+  if (found?.[1] === undefined) {
+    throw new Error(`no const ${name}`);
+  }
+  return Number(found[1]);
+}
+
+describe("cloudShape.wgsl", () => {
+  it("holds the CPU's cells' and billows' constants", () => {
+    expect(wgslConst("CLOUD_CELL_DOME_EXCESS")).toBe(CELL_DOME_EXCESS);
+    expect(wgslConst("CLOUD_CELL_TAU_DEPTH_M")).toBe(CELL_TAU_DEPTH_M);
+    expect(wgslConst("CLOUD_CELL_REFLECTANCE_SPREAD")).toBe(CELL_REFLECTANCE_SPREAD);
+    expect(wgslConst("CLOUD_CELL_COVER_PASSES")).toBe(CELL_COVER_PASSES);
+    expect(wgslConst("CLOUD_BILLOW_SCALE")).toBe(BILLOW_SCALE);
   });
 });

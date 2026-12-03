@@ -8,10 +8,11 @@ import {
   coverageTexels,
   thresholdOf,
 } from "./cloudDensity";
-import { cloudShellOf } from "./cloudLayer";
-import { CloudMapAnchor, CloudMapTwin } from "./cloudMap";
+import { cloudShellOf, largestWindMps, seasonCoverage } from "./cloudLayer";
+import { CloudMapAnchor, CloudMapTwin, cloudMapTwinOf } from "./cloudMap";
 import {
   backgroundTransmittance,
+  cellsAt,
   type CloudMarchScene,
   deckStretch,
   diffuseReflectance,
@@ -19,11 +20,14 @@ import {
   marchEntry,
   marchGroundM,
   rayShare,
+  REGION_BLOCK,
   stepWarp,
 } from "./cloudMarch";
 import { cloudNoiseTexels } from "./cloudNoise";
 import {
+  cellCoverAt,
   type CloudColumn,
+  cloudMapTexelAt,
   cloudShapeFrame,
   cloudShapeKindOf,
   normalisationTable,
@@ -31,6 +35,7 @@ import {
 import { cloudShapeNoises } from "./cloudShapeNoise";
 import { marchDeckRay, octaveCorrectionOf } from "./cloudVolume";
 import { STAND_IN_CONDENSATES } from "./condensates";
+import cloudVolumeWgsl from "./shaders/cloudVolume.wgsl?raw";
 
 const A = 6_378_137;
 const C = 6_356_752.3;
@@ -356,5 +361,86 @@ describe("the volume's march through its 3D density (R11.T7.c)", () => {
       expect(result.transmittance).toBeGreaterThanOrEqual(0);
       expect(result.transmittance).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe("the march's cells, read once a block of view samples (r11-clouds-look)", () => {
+  it("holds the CPU's block in cloudVolume.wgsl", () => {
+    const found = /const CLOUD_MARCH_REGION_BLOCK : u32 = (\d+)u;/u.exec(cloudVolumeWgsl);
+    expect(Number(found?.[1])).toBe(REGION_BLOCK);
+  });
+
+  it("serves a block's samples with cells within 0.05 of each one's own, along a grazing ray", () => {
+    // Measured 2026-12-03 along rays 1° and 5° up from the ground at three places: the block's
+    // cells' cover within 0.034 of each sample's own at most, 0.007 on average.
+    const radiusM = 6_371_008.8;
+    const coverage = seasonCoverage({ subsolarLatitudeRad: 0 }, 0.67);
+    const params = cloudFieldParams({
+      seed: cloudSeedOf("0200080020000000.0103"),
+      condensate: WATER,
+      radiusM,
+      time: { seconds: 123_456, nanos: 0 },
+      rate: 1,
+      windMps: largestWindMps(coverage),
+      octaves: 12,
+    });
+    const shell = cloudShellOf({ equatorialRadiusM: radiusM, polarRadiusM: radiusM }, 1_500);
+    const rad = Math.PI / 180;
+    const [lat, lon] = [13.25 * rad, 6.1 * rad];
+    const up = {
+      x: Math.cos(lat) * Math.cos(lon),
+      y: Math.cos(lat) * Math.sin(lon),
+      z: Math.sin(lat),
+    };
+    const originM = { x: up.x * (radiusM + 2), y: up.y * (radiusM + 2), z: up.z * (radiusM + 2) };
+    const scene: CloudMarchScene = {
+      map: cloudMapTwinOf(
+        new CloudMapAnchor().frameFor(originM, shell.equatorialRadiusM),
+        shell,
+        (p, footprintM) => cloudMapTexelAt(coverage, FIELD_NOISE, params, p, footprintM),
+      ),
+      field: { noise: FIELD_NOISE, params },
+      shellRadiusM: shell.equatorialRadiusM,
+      noises: NOISES,
+      frame: cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 1),
+      inputs: {
+        baseM: 1_000,
+        depthM: 2_000,
+        kind: LIQUID,
+        table: normalisationTable(LIQUID.profileExponent),
+        flat: 0,
+      },
+      topM: 3_000,
+      datumRadiusM: radiusM,
+      axisRatio: 1,
+      optics: WATER,
+      correction: CORRECTION,
+    };
+    const east = { x: -Math.sin(lon), y: Math.cos(lon), z: 0 };
+    const e = 1 * rad;
+    const d = {
+      x: Math.cos(e) * east.x + Math.sin(e) * up.x,
+      y: Math.cos(e) * east.y + Math.sin(e) * up.y,
+      z: Math.cos(e) * east.z + Math.sin(e) * up.z,
+    };
+    const stretch = deckStretch(originM, d, 1, radiusM, 1_000, 3_000);
+    if (stretch === null) {
+      throw new Error("the ray misses the deck");
+    }
+    const [t0, t1] = stretch;
+    const p = stepWarp(t1 - t0, 2_000);
+    const n = 64;
+    const at = (s: number): Vec3 => {
+      const t = t0 + (t1 - t0) * ((s + 0.5) / n) ** p;
+      return { x: originM.x + t * d.x, y: originM.y + t * d.y, z: originM.z + t * d.z };
+    };
+    const local = { fraction: 0.5 };
+    let most = 0;
+    for (let s = 0; s < n; s += 1) {
+      const own = cellCoverAt(cellsAt(scene, at(s), 1), local);
+      const block = cellCoverAt(cellsAt(scene, at(s - (s % REGION_BLOCK)), 1), local);
+      most = Math.max(most, Math.abs(own - block));
+    }
+    expect(most).toBeLessThan(0.05);
   });
 });

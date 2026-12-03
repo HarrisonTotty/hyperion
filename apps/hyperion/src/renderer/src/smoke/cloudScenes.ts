@@ -34,7 +34,8 @@ import {
 import { cloudNoiseTexels } from "../view/clouds/cloudNoise";
 import {
   CELL_REGION_M,
-  cellFieldOf,
+  cellCoverAt,
+  cellsOf,
   cloudColumnAt,
   cloudShapeKindOf,
   cumulusShare,
@@ -177,9 +178,9 @@ const FALLBACK_PLACE: Place = { latitudeDeg: 22, longitudeDeg: 8.2 };
  * afternoon, the first latitude from 10° N whose deck is all cumuliform at its coverage
  * (`cloudShape.ts`' `cumulusShare` 1, no stratocumulus sheet blended in) and whose cumulus cells, by
  * the field's twin as the renderer makes it at the scenes' time, cover 0.3–0.6 of their region
- * (`cloudShape.ts`' `cellFieldOf`: the region's share at CELL_REGION_M, less as its cells are
- * thicker than its in-cloud τ, so that it reflects as the layer draws it): 19.75° N, 112.45° E
- * (2026-12-03), where they cover 0.43 at τ 24.
+ * (`cloudShape.ts`' `cellsOf`: the region's share at CELL_REGION_M, less as its cells are
+ * thicker than its in-cloud τ, so that it reflects as the layer draws it): 16.75° N, 6.80° E
+ * (2026-12-03), where they cover 0.32 of a region covered 0.70.
  */
 function scenePlace(): Place {
   const coverage = seasonCoverage({ subsolarLatitudeRad: 0 }, EARTH_CLOUDS.cloudFraction);
@@ -212,7 +213,7 @@ function scenePlace(): Place {
       const place = { latitudeDeg, longitudeDeg };
       const { up } = localFrameAt(place);
       const region = cloudColumnAt(coverage, noise, params, kind, scale(up, shellM), CELL_REGION_M);
-      const cells = region.meanTau > 0 ? cellFieldOf(region, region, deck).cover : 0;
+      const cells = cellCoverAt(cellsOf(region, deck), region);
       if (cumulusShare(region.cover, kind) === 1 && cells >= 0.3 && cells <= 0.6) {
         return place;
       }

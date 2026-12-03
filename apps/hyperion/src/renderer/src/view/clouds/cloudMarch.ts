@@ -43,7 +43,10 @@ import {
   CELL_REGION_M,
   cellHeightNoiseAt,
   cellNoiseAt,
+  type CellDeck,
   cellOf,
+  cellsOf,
+  type CloudCells,
   type CloudColumn,
   type CloudShapeFrame,
   type ColumnField,
@@ -54,6 +57,7 @@ import {
   densityPerM,
   DETAIL_FEATURE_TILES,
   detailNoiseAt,
+  NO_CELLS,
   noiseShare,
   shareAbove,
 } from "./cloudShape";
@@ -93,9 +97,9 @@ export const LEAST_SHARE = 1e-4;
 export const SKY_MU = 0.6;
 
 /**
- * The view's samples a read of the cells' region serves (perf, 2026-12-02): 8, the region read at
- * the first of each 8 at its 40 km footprint ({@link CELL_REGION_M}), which varies little over a
- * block's stretch, where every sample had read it, a map read and the field's octaves a sample.
+ * The view's samples a read of the cells' region serves (perf, 2026-12-02): 8, the region's cells
+ * read at the first of each 8 ({@link cellsAt}), where every sample had read the region, a map read
+ * and the field's octaves a sample; a 40 km region varies little over a block's stretch.
  */
 export const REGION_BLOCK = 8;
 
@@ -383,24 +387,40 @@ function dot3(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-/**
- * A sample's density, its column's in-cloud τ over the share, the share of it above, and the
- * region's column its cells read, `null` where it read none.
- */
+/** A sample's density, its column's in-cloud τ over the share, and the share of it above. */
 interface SampleDensity {
   readonly sigma: number;
   readonly columnTau: number;
   readonly above: number;
-  readonly region: CloudColumn | null;
+}
+
+/** What a scene's cells read of its deck. */
+function cellDeckOf(scene: CloudMarchScene): CellDeck {
+  return {
+    meanTauBar: scene.field.params.meanTau,
+    depthM: scene.inputs.depthM,
+    asymmetry: scene.optics.asymmetry,
+  };
+}
+
+/**
+ * The cumulus cells of the region about a place, at its 40 km footprint ({@link CELL_REGION_M});
+ * none for a deck that forms none, an ice deck's or a flattened one's.
+ */
+export function cellsAt(scene: CloudMarchScene, x: Vec3, footprintM: number): CloudCells {
+  const { inputs } = scene;
+  if (!inputs.kind.cumuliform || !(inputs.flat < 1)) {
+    return NO_CELLS;
+  }
+  return cellsOf(columnAt(scene, x, Math.max(footprintM, CELL_REGION_M), false), cellDeckOf(scene));
 }
 
 /**
  * The density at a place and footprint (the module's remarks): its column, read at the field's
  * footprint and refined to it where `refine` holds, laid through the deck as a sheet, mixed with
  * its cumulus cells by their share (`cloudShape.ts`' `cellOf`, `cumulusShare`), the detail read
- * where its share is above 0 and `detail` holds; the cells' region `regionIn` where given (a march
- * towards the source's, whose path of at most three deck depths the 40 km region does not see),
- * else read at the place from the map alone.
+ * where its share is above 0 and `detail` holds, the cells those of the region about the place
+ * ({@link cellsAt}), read once for the samples within it.
  */
 function densityAt(
   scene: CloudMarchScene,
@@ -409,13 +429,13 @@ function densityAt(
   share: number,
   detail: boolean,
   refine: boolean,
-  regionIn: CloudColumn | null,
+  cells: CloudCells,
 ): SampleDensity {
   const { inputs, frame, noises, map } = scene;
   const { height } = heightAndNormal(x, scene.axisRatio, scene.datumRadiusM);
   const column = columnAt(scene, x, fieldFootprintM(scene, footprintM), refine);
   if (!(column.meanTau > 0)) {
-    return { sigma: 0, columnTau: 0, above: 0, region: regionIn };
+    return { sigma: 0, columnTau: 0, above: 0 };
   }
   const wb = noiseShare(billowFeatureM(frame), footprintM) * frame.baseRateShare;
   const wd = detail
@@ -447,24 +467,19 @@ function densityAt(
   const sheet = densityPerM(sheetTau, sheetPlace, noise, inputs);
   const sheetAbove = shareAbove(sheetPlace, inputs);
   if (!(wCell > 0)) {
-    return { sigma: sheet, columnTau: sheetTau, above: sheetAbove, region: regionIn };
+    return { sigma: sheet, columnTau: sheetTau, above: sheetAbove };
   }
-  // The cell's pattern is the cells' noise on the layer's shell above or below the sample, its
-  // cover and τ the region's.
+  // The cell's pattern is the cells' noise on the layer's shell above or below the sample, so
+  // that a cell stands as one column through the deck.
   const k = scene.axisRatio;
   const onShell = scene.shellRadiusM / Math.hypot(x.x, x.y, x.z * k);
-  const region = regionIn ?? columnAt(scene, x, Math.max(footprintM, CELL_REGION_M), false);
   const shell = { x: x.x * onShell, y: x.y * onShell, z: x.z * onShell };
   const cell = cellOf(
-    region,
+    cells,
     column,
     cellNoiseAt(noises.base, frame, shell),
     cellHeightNoiseAt(noises.base, frame, shell),
-    {
-      meanTauBar: scene.field.params.meanTau,
-      depthM: inputs.depthM,
-      asymmetry: scene.optics.asymmetry,
-    },
+    cellDeckOf(scene),
   );
   const cellPlace = columnPlace(height, cell.topShare, inputs);
   const cellTau = cell.inCloudTau / share;
@@ -473,16 +488,21 @@ function densityAt(
     sigma: sheet + wCell * (cellSigma - sheet),
     columnTau: sheetTau + wCell * (cellTau - sheetTau),
     above: sheetAbove + wCell * (shareAbove(cellPlace, inputs) - sheetAbove),
-    region,
   };
 }
 
 /**
  * σ(550) per metre at a place and footprint as the shadow map reads it (`cloudShadowMap.ts`): the
- * march's density at a share of 1, the detail left out, the map's columns unrefined.
+ * march's density at a share of 1, the detail left out, the map's columns unrefined, the cells
+ * `cells` where given, else the region's about the place ({@link cellsAt}).
  */
-export function densityPerMAt(scene: CloudMarchScene, x: Vec3, footprintM: number): number {
-  return densityAt(scene, x, footprintM, 1, false, false, null).sigma;
+export function densityPerMAt(
+  scene: CloudMarchScene,
+  x: Vec3,
+  footprintM: number,
+  cells: CloudCells = cellsAt(scene, x, footprintM),
+): number {
+  return densityAt(scene, x, footprintM, 1, false, false, cells).sigma;
 }
 
 /** The sun's optical depth to a sample by the march towards it (the module's remarks). */
@@ -495,7 +515,7 @@ function sunDepth(
   footprintM: number,
   share: number,
   lightSteps: number,
-  region: CloudColumn | null,
+  cells: CloudCells,
 ): number {
   const depth = scene.inputs.depthM;
   const reach = Math.min(
@@ -506,8 +526,7 @@ function sunDepth(
   for (let j = 0; j < lightSteps; j += 1) {
     const at = reach * ((j + 0.5) / lightSteps) ** 2;
     const step = (reach * (2 * j + 1)) / (lightSteps * lightSteps);
-    tau +=
-      densityAt(scene, along(x, sun, at), footprintM, share, false, false, region).sigma * step;
+    tau += densityAt(scene, along(x, sun, at), footprintM, share, false, false, cells).sigma * step;
   }
   return tau;
 }
@@ -555,14 +574,9 @@ export function marchCloudRay(
   let weight = 0;
   let done = false;
   for (let block = 0; block < n && !done; block += REGION_BLOCK) {
-    // The cells' region, read once a block at its first sample ({@link REGION_BLOCK}).
+    // A 40 km region barely changes over a block's stretch, so its cells serve all its samples.
     const tBlock = t0 + length * ((block + ray.jitter) / n) ** p;
-    const region = columnAt(
-      scene,
-      along(o, d, tBlock),
-      Math.max(Math.max(footprintPerM * tBlock, 1), CELL_REGION_M),
-      false,
-    );
+    const cells = cellsAt(scene, along(o, d, tBlock), Math.max(footprintPerM * tBlock, 1));
     for (let s = block; s < Math.min(block + REGION_BLOCK, n); s += 1) {
       const v = (s + ray.jitter) / n;
       const t = t0 + length * v ** p;
@@ -576,7 +590,7 @@ export function marchCloudRay(
         share,
         levers.detail,
         true,
-        region,
+        cells,
       );
       if (!(sigma > 0)) {
         continue;
@@ -596,7 +610,7 @@ export function marchCloudRay(
         const planeParallel = (columnTau * above) / muSun;
         const marched =
           j === 0 && flat < 1
-            ? sunDepth(scene, x, height, rawMu, sun, footprint, share, levers.lightSteps, region)
+            ? sunDepth(scene, x, height, rawMu, sun, footprint, share, levers.lightSteps, cells)
             : planeParallel;
         const tauSun = marched + flat * (planeParallel - marched);
         const multiple = octaveCorrectionAt(scene.correction, columnTau, muSun);

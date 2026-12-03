@@ -43,7 +43,12 @@ import {
   volumeWanted,
   windAtM,
 } from "./cloudVolumePass";
-import { cloudShapeFrame, cloudShapeKindOf, normalisationTable } from "./cloudShape";
+import {
+  billowFeatureM,
+  cloudShapeFrame,
+  cloudShapeKindOf,
+  normalisationTable,
+} from "./cloudShape";
 import { type CloudCondensate, STAND_IN_CONDENSATES } from "./condensates";
 
 const FIGURE = { equatorialRadiusM: 6_378_137, polarRadiusM: 6_356_752.3 };
@@ -456,6 +461,18 @@ describe("the volume's shape rows (R11.T7.c)", () => {
     expect(rows[4]).toBeCloseTo(1 - 1_000 / 8_000, 6);
     expect(rows[14]).toBe(1);
     expect(rows.slice(16, 16 + 81)).toEqual(normalisationTable(kind.profileExponent));
+  });
+
+  it("packs the erosion's own reading: its feature for its fade and its drift past the table", () => {
+    const frame = cloudShapeFrame(2_000, { x: 10, y: 0, z: 0 }, 100, 1);
+    const rows = packCloudShape(frame, cloudShapeKindOf(CONDENSATE));
+    expect(rows[12]).toBeCloseTo(billowFeatureM(frame), 3);
+    const { billowDrift: w } = frame;
+    expect([rows[97], rows[98], rows[99]]).toEqual([
+      Math.fround(w.x),
+      Math.fround(w.y),
+      Math.fround(w.z),
+    ]);
   });
 
   it("takes the coverage's wind at the camera along its east", () => {

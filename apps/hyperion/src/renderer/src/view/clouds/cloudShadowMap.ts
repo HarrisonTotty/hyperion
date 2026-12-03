@@ -46,7 +46,7 @@ import {
   onMapPlane,
   texelPlace,
 } from "./cloudMap";
-import { type CloudMarchScene, deckStretch, densityPerMAt } from "./cloudMarch";
+import { cellsAt, type CloudMarchScene, deckStretch, densityPerMAt } from "./cloudMarch";
 import { deltaEddington } from "./cloudOptics";
 import type { CloudGroundLight } from "./cloudShadow";
 import cloudGroundWgsl from "./shaders/cloudGround.wgsl?raw";
@@ -331,6 +331,8 @@ export function shadowTexelAt(
   const n = { x: placeM.x, y: placeM.y, z: placeM.z * k * k };
   const length = Math.hypot(n.x, n.y, n.z);
   const up = { x: n.x / length, y: n.y / length, z: n.z / length };
+  // The region's cells serve the texel's two paths, a few deck depths within its 40 km.
+  const cells = cellsAt(scene, placeM, footprintM);
   const depthOf = (direction: Vec3, steps: number): number => {
     const stretch = deckStretch(
       placeM,
@@ -353,7 +355,7 @@ export function shadowTexelAt(
         y: placeM.y + t * direction.y,
         z: placeM.z + t * direction.z,
       };
-      tau += densityPerMAt(scene, x, footprintM) * dt;
+      tau += densityPerMAt(scene, x, footprintM, cells) * dt;
     }
     return tau;
   };

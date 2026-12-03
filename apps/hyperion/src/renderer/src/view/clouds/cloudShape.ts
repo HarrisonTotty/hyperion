@@ -37,7 +37,7 @@
  * - **Cumulus cells.** Where a liquid deck is broken its columns are mixed with cumulus cells
  *   ({@link cellOf}), domes on the cells' noise ({@link cellNoiseAt}) past the threshold of their
  *   cover, each at its own height, their τ their depth's and their cover such that the region
- *   reflects as the layer draws it ({@link cellFieldOf}).
+ *   reflects as the layer draws it ({@link cellsOf}).
  * - **Flattened for the hand-over.** A flattening φ in [0, 1] takes the density to the layer's
  *   uniform slab, η_top, the profile and the erosion each mixed to 1 by φ, which keeps the column
  *   integral; at φ = 1 the volume marches what the layer draws (`cloudVolumePass.ts`).
@@ -267,7 +267,7 @@ export const CELL_TALL_SHARE = 1.5;
  * The cells' noise's excess past its threshold, Δu = u − (1 − f), at which a cell's dome reaches
  * its full height (lean, 2026-12-02): 0.5, half the noise's range, so that a cell's top rises across
  * most of its width to a rounded crest, steep only at its edge, as a cumulus's "rising mounds,
- * domes or towers" (WMO International Cloud Atlas). At 0.25 (2026-11-19) the noise past it held
+ * domes or towers" (WMO International Cloud Atlas, WMO-No. 407, 2017, "Cumulus"). At 0.25 (2026-11-19) the noise past it held
  * 0.4–0.6 of a cell's area at covers 0.4–0.6, whose tops stood flat on steep walls: the boxes of the
  * eye check of 2026-11-26.
  */
@@ -288,7 +288,7 @@ export function cellTopShare(meanExcess: number, du: number, height: number): nu
 
 /**
  * A cell's dome at its excess Δu, 1 − (1 − x)², x = min(Δu ÷ {@link CELL_DOME_EXCESS}, 1): its top's
- * and its τ's share of the tall cell's, rising from the cell's edge to a rounded crest.
+ * share of the tall cell's, rising from the cell's edge to a rounded crest.
  */
 export function cellDome(du: number): number {
   return 1 - (1 - clamp01(du / CELL_DOME_EXCESS)) ** 2;
@@ -306,23 +306,34 @@ export function cellDomeMean(f: number): number {
 
 /**
  * The depth of a cumulus cell whose in-cloud τ is the condensate's τ̄, m (lean, 2026-12-02): 300 m,
- * so that a cell of depth H takes τ̄ (H ÷ 300 m)^(5/3), the adiabatic law's growth (Brenguier et al.
- * 2000, J. Atmos. Sci. 57, 803): τ_ad = (3/5) π Q_e k^(1/3) N^(1/3) (3 c_w ÷ 4π ρ_w)^(2/3) H^(5/3),
- * 8.55 at H = 200 m for Q_e = 2, k = 0.8, N = 200 cm⁻³ and c_w = 2 g m⁻³ km⁻¹, times f_ad^(2/3) at
- * an adiabatic fraction f_ad. Liquid water's τ̄, 8, is then a cloud 290 m deep at a maritime
- * N = 100 cm⁻³ and half its adiabatic water (f_ad 0.3–0.6 in trade cumulus: Gerber et al. 2008, J.
- * Meteor. Soc. Japan 86A, 87), and a cell 1 km deep τ about 60, the brilliant tops of cumulus,
- * where the deck's τ̄ had held them at 5–8, grey and see-through (the eye checks of 2026-11-19 and
- * 2026-11-26). Another condensate's cells take its τ̄ as water's take 8 (lean).
+ * so that a cell of depth H takes τ̄ (H ÷ 300 m)^(5/3), the adiabatic law's growth.
+ *
+ * @remarks
+ * The adiabatic law (Brenguier et al. 2000, J. Atmos. Sci. 57, 803): τ_ad = (3/5) π Q_e k^(1/3)
+ * N^(1/3) (3 c_w ÷ 4π ρ_w)^(2/3) H^(5/3), 8.55 at H = 200 m for Q_e = 2, k = 0.8, N = 200 cm⁻³ and
+ * c_w = 2 g m⁻³ km⁻¹ (a stratocumulus base's; 2.5–2.7 at a trade cumulus's warmer base), times
+ * f_ad^(2/3) at an adiabatic fraction f_ad. Liquid water's τ̄, 8, is then a cloud 290 m deep at a
+ * maritime N = 100 cm⁻³ and half its adiabatic water (f_ad 0.3–0.6 in trade cumulus: Gerber et al.
+ * 2008, J. Meteor. Soc. Japan 86A, 87), and a cell 1 km deep τ about 60, the brilliant tops of
+ * cumulus, where the deck's τ̄ had held them at 5–8, grey and see-through (the eye checks of
+ * 2026-11-19 and 2026-11-26). Another condensate's cells take its τ̄ as water's take 8 (lean).
  */
 export const CELL_TAU_DEPTH_M = 300;
 
 /**
- * The cells' mean reflectance over their mean depth's (2026-12-03): 0.87, by their spread of τ, each
- * column's its own depth's, its edge thin and its core thick, under R's concavity. Measured over 2 ×
- * 10⁴ places at region covers 0.2–1 and in-cloud τ 3–11 (`cloudShape.test.ts`): 0.855–0.903.
+ * The cells' mean reflectance over their mean depth's (2026-12-03), by their spread of τ under R's
+ * concavity: 0.86.
+ *
+ * @remarks
+ * Each column's τ is its own depth's, its edge thin and its core thick. Fitted so that the cells'
+ * realised mean reflectance is the region's: 0.985–1.017 of it, measured over 2 × 10⁴ places on a
+ * 2 km deck, the cells' excess 0.8, at region covers 0.2, 0.4 and 0.7 and in-cloud τ 8
+ * (`cloudShape.test.ts`).
  */
-export const CELL_REFLECTANCE_SPREAD = 0.87;
+export const CELL_REFLECTANCE_SPREAD = 0.86;
+
+/** The passes {@link cellsOf} takes between the cells' cover and their depth's τ. */
+export const CELL_COVER_PASSES = 3;
 
 /** What a column's cells read of their deck. */
 export interface CellDeck {
@@ -334,96 +345,145 @@ export interface CellDeck {
   readonly asymmetry: number;
 }
 
-/** The conservative two-stream's diffuse reflectance of a slab of τ: ¾(1 − g)τ ÷ (1 + ¾(1 − g)τ). */
+/**
+ * Eddington's diffuse reflectance of a conservative slab of τ over a black surface,
+ * ¾(1 − g)τ ÷ (1 + ¾(1 − g)τ).
+ *
+ * @remarks
+ * Meador and Weaver 1980, J. Atmos. Sci. 37, 630, Table 1, at ϖ₀ = 1, where γ₁ = γ₂ = ¾(1 − g);
+ * δ-scaling leaves it as it is, (1 − g′)τ′ = (1 − g)τ (Joseph, Wiscombe and Weinman 1976). It
+ * stands for the spherical albedo, which keeps a body's Bond albedo; a direct sun's δ-Eddington
+ * reflectance at μ₀ follows it only near μ₀ 0.5–0.6 (the cells reflect some 1.2× the layer with
+ * the sun overhead and 0.8–0.9× at μ₀ 0.5, at in-cloud τ 8).
+ */
 function slabReflectance(tau: number, asymmetry: number): number {
   const x = 0.75 * (1 - asymmetry) * Math.max(tau, 0);
   return x / (1 + x);
 }
 
-/** A column's cells: their cover, mean in-cloud τ and mean excess ({@link cellFieldOf}). */
-export interface CellField {
-  /** f, the share the cells cover. */
-  readonly cover: number;
-  /** Their mean in-cloud τ. */
-  readonly meanTau: number;
-  /** Their mean excess, which sets the tall cell's top. */
-  readonly excess: number;
+/**
+ * A region's cumulus cells ({@link cellsOf}): its share, its in-cloud τ, the cells' cover over its
+ * share, the factor on their depth's τ and their tall cell's top share.
+ */
+export interface CloudCells {
+  /** f_R, the region's covered share; 0 where it holds no cloud, which forms no cells. */
+  readonly regionFraction: number;
+  /** The region's in-cloud τ. */
+  readonly inCloudTau: number;
+  /** The cells' cover over the region's share, in (0, 1]. */
+  readonly coverRatio: number;
+  /** The factor on a cell's depth's τ, at least 1: where the region's in-cloud τ is the floor. */
+  readonly tauFactor: number;
+  /** The region's tall cell's top share ({@link cellTopShare}). */
+  readonly tallShare: number;
+}
+
+/** No cells: a region that holds no cloud. */
+export const NO_CELLS: CloudCells = {
+  regionFraction: 0,
+  inCloudTau: 0,
+  coverRatio: 1,
+  tauFactor: 1,
+  tallShare: LEAST_TOP_SHARE,
+};
+
+/** The cells' mean depth's τ at a cover f: τ̄ (D tall (1 + h₀) ÷ 2 E[dome | f] ÷ 300 m)^(5/3). */
+function cellsDepthTau(deck: CellDeck, tallShare: number, f: number): number {
+  const depthM = deck.depthM * tallShare * ((1 + CELL_LEAST_HEIGHT) / 2) * cellDomeMean(f);
+  return deck.meanTauBar * pow(Math.max(depthM / CELL_TAU_DEPTH_M, 1e-9), 5 / 3);
 }
 
 /**
- * A column's cumulus cells (the module's remarks): over the place's surroundings f_c = f_R + m (f −
- * f_R), f_R the region's share ({@link CELL_REGION_M}), f the field's at the cell's footprint and m
- * {@link CELL_MESOSCALE}; their mean excess, which sets the tall cell's top, the region's at an
- * in-cloud τ of at least {@link CELL_LEAST_TAU_SHARE} τ̄; their mean in-cloud τ their mean depth's
- * ({@link CELL_TAU_DEPTH_M}), at least the region's; and their cover f_c R(τ_R) ÷ (s R(τ_cells)), at
- * most f_c, R the conservative two-stream's reflectance and s their spread's
- * ({@link CELL_REFLECTANCE_SPREAD}), so that the region reflects as the layer draws it (the
- * lean of 2026-12-02, in place of its mean τ): the field's share and in-cloud τ are a satellite's,
- * a cover by its pixels and a plane-parallel τ of the same reflectance (Rossow and Schiffer 1999,
- * Bull. Amer. Meteor. Soc. 80, 2261), and a coarse pixel's cover overstates small cumulus's, by up
- * to 2 (Wielicki and Parker 1992, J. Geophys. Res. 97, 12799).
+ * A region's cumulus cells (the module's remarks), at its 40 km column ({@link CELL_REGION_M}),
+ * read once for every sample within it.
+ *
+ * @remarks
+ * - Their mean excess, which sets the tall cell's top, is the region's at an in-cloud τ of at
+ *   least {@link CELL_LEAST_TAU_SHARE} τ̄.
+ * - Their τ is their depth's ({@link CELL_TAU_DEPTH_M}), at least the region's in-cloud τ.
+ * - Their cover f is f_R R(τ_R) ÷ (s R(τ(f))), at most f_R, R Eddington's reflectance
+ *   ({@link slabReflectance}) and s their spread's ({@link CELL_REFLECTANCE_SPREAD}), its depth's
+ *   τ at the cover itself, found by {@link CELL_COVER_PASSES} passes from f_R.
+ * - So the region reflects as the layer draws it (lean, 2026-12-02, in place of its mean τ): the
+ *   field's share and in-cloud τ are a satellite's, a cover by its pixels and a plane-parallel τ of
+ *   the same reflectance (Rossow and Schiffer 1999, Bull. Amer. Meteor. Soc. 80, 2261), and a
+ *   coarse pixel's cover overstates small cumulus's, by up to 2 (Wielicki and Parker 1992,
+ *   J. Geophys. Res. 97, 12799).
  */
-export function cellFieldOf(
+export function cellsOf(
   region: Pick<CloudColumn, "fraction" | "meanTau" | "excess">,
-  local: Pick<CloudColumn, "fraction">,
   deck: CellDeck,
-): CellField {
+): CloudCells {
+  if (!(region.meanTau > 0)) {
+    return NO_CELLS;
+  }
   const fR = Math.min(Math.max(region.fraction, CELL_LEAST_SHARE), 1);
-  const fC = Math.min(Math.max(fR + CELL_MESOSCALE * (local.fraction - fR), CELL_LEAST_SHARE), 1);
   const inCloud = region.meanTau / fR;
   const excess =
     (region.excess * Math.max(inCloud, CELL_LEAST_TAU_SHARE * deck.meanTauBar)) / inCloud;
-  const depthM =
-    deck.depthM *
-    domeTopShare(excess * CELL_TALL_SHARE) *
-    ((1 + CELL_LEAST_HEIGHT) / 2) *
-    cellDomeMean(fC);
-  const meanTau = Math.max(inCloud, deck.meanTauBar * pow(depthM / CELL_TAU_DEPTH_M, 5 / 3));
-  const cover = Math.min(
-    Math.max(
-      (fC * slabReflectance(inCloud, deck.asymmetry)) /
-        (CELL_REFLECTANCE_SPREAD * slabReflectance(meanTau, deck.asymmetry)),
-      CELL_LEAST_SHARE,
-    ),
-    fC,
-  );
-  return { cover, meanTau, excess };
+  const tallShare = domeTopShare(excess * CELL_TALL_SHARE);
+  const reflected = fR * slabReflectance(inCloud, deck.asymmetry);
+  let f = fR;
+  for (let pass = 0; pass < CELL_COVER_PASSES; pass += 1) {
+    const tau = Math.max(inCloud, cellsDepthTau(deck, tallShare, f));
+    f = Math.min(
+      Math.max(
+        reflected / (CELL_REFLECTANCE_SPREAD * slabReflectance(tau, deck.asymmetry)),
+        CELL_LEAST_SHARE,
+      ),
+      fR,
+    );
+  }
+  return {
+    regionFraction: fR,
+    inCloudTau: inCloud,
+    coverRatio: f / fR,
+    tauFactor: Math.max(inCloud / cellsDepthTau(deck, tallShare, f), 1),
+    tallShare,
+  };
 }
 
 /**
- * A column's cumulus cell at a place (the module's remarks): where the cells' uniform noise u
- * exceeds 1 − f ({@link cellFieldOf}), its excess Δu = u − (1 − f) and its height h
- * ({@link cellHeight}) set its top ({@link cellTopShare}) and its in-cloud τ: the cells' mean
- * times the 5/3 power of its depth over their mean depth, h and its dome over their means over the
- * cells ({@link cellDomeMean}, (1 + h₀) ÷ 2), the adiabatic law's growth ({@link CELL_TAU_DEPTH_M}),
- * so that a cell is thin and translucent at its edge and dense in its core, where a uniform density
- * stood its walls up as curtains seen from the ground (2026-12-03); its excess is the cells' mean
- * times its depth's share.
+ * The cells' cover at a place: over its surroundings f_c = f_R + m (f − f_R), f the field's share
+ * at the cell's footprint and m {@link CELL_MESOSCALE}, times the region's cover ratio, at most
+ * f_c.
+ */
+export function cellCoverAt(cells: CloudCells, local: Pick<CloudColumn, "fraction">): number {
+  const fR = cells.regionFraction;
+  const fC = Math.min(Math.max(fR + CELL_MESOSCALE * (local.fraction - fR), CELL_LEAST_SHARE), 1);
+  return Math.min(Math.max(fC * cells.coverRatio, CELL_LEAST_SHARE), fC);
+}
+
+/**
+ * A column's cumulus cell at a place (the module's remarks): its in-cloud τ and its top share.
+ *
+ * @remarks
+ * Where the cells' uniform noise u exceeds 1 − f ({@link cellCoverAt}), its excess Δu = u − (1 − f)
+ * and its height h ({@link cellHeight}) set its top ({@link cellTopShare}), and its τ is its own
+ * depth's, τ̄ (D η_top ÷ 300 m)^(5/3) times the cells' factor ({@link CELL_TAU_DEPTH_M}), so that a
+ * cell is thin and translucent at its edge and dense in its core, where a uniform density stood its
+ * walls up as curtains seen from the ground (2026-12-03).
  *
  * @param u - The cells' noise at the place, uniform on [0, 1] ({@link cellNoiseAt}).
  * @param v - The cells' heights' noise there, uniform on [0, 1] ({@link cellHeightNoiseAt}).
  */
 export function cellOf(
-  region: Pick<CloudColumn, "fraction" | "meanTau" | "excess">,
+  cells: CloudCells,
   local: Pick<CloudColumn, "fraction">,
   u: number,
   v: number,
   deck: CellDeck,
-): { readonly inCloudTau: number; readonly excess: number; readonly topShare: number } {
-  if (!(region.meanTau > 0)) {
-    return { inCloudTau: 0, excess: 0, topShare: LEAST_TOP_SHARE };
+): { readonly inCloudTau: number; readonly topShare: number } {
+  if (!(cells.regionFraction > 0)) {
+    return { inCloudTau: 0, topShare: LEAST_TOP_SHARE };
   }
-  const cells = cellFieldOf(region, local, deck);
-  const f = cells.cover;
-  const du = Math.max(u - (1 - f), 0);
-  const height = cellHeight(v);
-  const share =
-    du > 0 ? (cellDome(du) * height) / (cellDomeMean(f) * ((1 + CELL_LEAST_HEIGHT) / 2)) : 0;
-  return {
-    inCloudTau: cells.meanTau * pow(share, 5 / 3),
-    excess: cells.excess * share,
-    topShare: cellTopShare(cells.excess, du, height),
-  };
+  const du = Math.max(u - (1 - cellCoverAt(cells, local)), 0);
+  const topShare = Math.max(cells.tallShare * cellHeight(v) * cellDome(du), LEAST_TOP_SHARE);
+  const tau =
+    du > 0
+      ? deck.meanTauBar * pow((deck.depthM * topShare) / CELL_TAU_DEPTH_M, 5 / 3) * cells.tauFactor
+      : 0;
+  return { inCloudTau: tau, topShare };
 }
 
 /**
@@ -784,7 +844,8 @@ export const BASE_FEATURE_TILES = 1 / 8;
  * the layer's shell ({@link cellNoiseAt}); read where they stand, the erosion's base noise was high
  * wherever a cell was, and ate nothing of its top, which stood smooth and flat (the eye check of
  * 2026-11-26). Read turned by `OCTAVE_ROTATION`, offset and at twice the frequency, it is
- * independent of the cells, as the normalisation G assumes ({@link cloudShapeNormalisation}).
+ * independent of the cells, as the normalisation G assumes ({@link cloudShapeNormalisation}), and
+ * as Nubis erodes its clouds by noises read apart from its coverage (Schneider and Vos 2015).
  */
 export const BILLOW_SCALE = 2;
 
@@ -805,6 +866,11 @@ export interface CloudShapeFrame {
   readonly detailTileM: number;
   /** The base noise's drift, in its tiles, each in [0, 1). */
   readonly baseDrift: Vec3;
+  /**
+   * The erosion's reading's drift, in its tiles ({@link baseNoiseAt}): the wind turned by
+   * `OCTAVE_ROTATION` and at {@link BILLOW_SCALE}, so that its billows move with the cells.
+   */
+  readonly billowDrift: Vec3;
   /** The detail noise's drift, in its tiles. */
   readonly detailDrift: Vec3;
   /** Each noise's share left by the time rate, in [0, 1]. */
@@ -828,19 +894,26 @@ export function cloudShapeFrame(
 ): CloudShapeFrame {
   const base = baseTileM(depthM);
   const detail = detailTileM(depthM);
-  const drift = (tile: number): Vec3 => {
-    const fract = (v: number): number => {
-      const x = (-v * timeS) / tile;
+  const drift = (tile: number, v: Vec3): Vec3 => {
+    const fract = (c: number): number => {
+      const x = (-c * timeS) / tile;
       return x - Math.floor(x);
     };
-    return { x: fract(windM.x), y: fract(windM.y), z: fract(windM.z) };
+    return { x: fract(v.x), y: fract(v.y), z: fract(v.z) };
+  };
+  const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = OCTAVE_ROTATION;
+  const turned = {
+    x: BILLOW_SCALE * (m0 * windM.x + m1 * windM.y + m2 * windM.z),
+    y: BILLOW_SCALE * (m3 * windM.x + m4 * windM.y + m5 * windM.z),
+    z: BILLOW_SCALE * (m6 * windM.x + m7 * windM.y + m8 * windM.z),
   };
   const speed = Math.hypot(windM.x, windM.y, windM.z);
   return {
     baseTileM: base,
     detailTileM: detail,
-    baseDrift: drift(base),
-    detailDrift: drift(detail),
+    baseDrift: drift(base, windM),
+    billowDrift: drift(base, turned),
+    detailDrift: drift(detail, windM),
     baseRateShare: timeRateFade(rate, base * BASE_FEATURE_TILES, speed),
     detailRateShare: timeRateFade(rate, detail * DETAIL_FEATURE_TILES, speed),
   };
@@ -923,9 +996,9 @@ export function baseNoiseAt(texels: Uint8Array, frame: CloudShapeFrame, placeM: 
   const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = OCTAVE_ROTATION;
   const k = BILLOW_SCALE / frame.baseTileM;
   return sampleTile(texels, BASE_NOISE_SIZE, {
-    x: (m0 * placeM.x + m1 * placeM.y + m2 * placeM.z) * k + frame.baseDrift.x + BILLOW_OFFSET.x,
-    y: (m3 * placeM.x + m4 * placeM.y + m5 * placeM.z) * k + frame.baseDrift.y + BILLOW_OFFSET.y,
-    z: (m6 * placeM.x + m7 * placeM.y + m8 * placeM.z) * k + frame.baseDrift.z + BILLOW_OFFSET.z,
+    x: (m0 * placeM.x + m1 * placeM.y + m2 * placeM.z) * k + frame.billowDrift.x + BILLOW_OFFSET.x,
+    y: (m3 * placeM.x + m4 * placeM.y + m5 * placeM.z) * k + frame.billowDrift.y + BILLOW_OFFSET.y,
+    z: (m6 * placeM.x + m7 * placeM.y + m8 * placeM.z) * k + frame.billowDrift.z + BILLOW_OFFSET.z,
   });
 }
 
