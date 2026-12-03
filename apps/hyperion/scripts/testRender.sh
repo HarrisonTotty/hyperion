@@ -238,10 +238,13 @@ fi
 
 # Each run's outer limit, s: 120 s (`outer_margin_s`) over its watchdog (`src/smoke/result.ts`'s
 # `SMOKE_WATCHDOG_BASE_MS`, 180 s), and over part 1's with the captures, which gains
-# `CAPTURES_WATCHDOG_MS` (`result.test.ts` holds the allowance equal to it). The scale stretches
-# the watchdog's share of each limit and leaves the margin as it is.
+# `CAPTURES_WATCHDOG_MS` (`result.test.ts` holds the allowance equal to it), and over the named part
+# reverse's, whose watchdog is `REVERSE_WATCHDOG_MS` (`reverse_watchdog_s`; R10.T10.c: some 150 s
+# alone and 215 s beside its other variant on a pod since fix-seam-pinholes, 2026-12-02). The
+# scale stretches the watchdog's share of each limit and leaves the margin as it is.
 outer_limit_s=300
 captures_allowance_s=2400
+reverse_watchdog_s=720
 outer_margin_s=120
 
 # The watchdogs' scale, and its largest (`src/smoke/result.ts`'s `SMOKE_WATCHDOG_SCALE_MAX`).
@@ -334,6 +337,9 @@ for part in "${units[@]}"; do
     limit_s=$(( (outer_limit_s - outer_margin_s) * scale + outer_margin_s ))
     if [[ ${#captures[@]} -gt 0 && "$part" == 1 ]]; then
         limit_s=$((limit_s + captures_allowance_s * scale))
+    fi
+    if [[ "$part" == reverse ]]; then
+        limit_s=$(( reverse_watchdog_s * scale + outer_margin_s ))
     fi
     if [[ "$part" == ladder ]]; then
         unit_settings=("${settings[@]}")

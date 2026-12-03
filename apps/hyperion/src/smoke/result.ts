@@ -53,6 +53,20 @@ export const SMOKE_EXIT = { pass: 0, failed: 1, setup: 2, watchdog: 3 } as const
 export const SMOKE_WATCHDOG_BASE_MS = 180_000;
 
 /**
+ * The named part `reverse`'s watchdog in place of {@link SMOKE_WATCHDOG_BASE_MS}, ms (R10.T10.c):
+ * the free camera's reverse over the lit terrain and, since fix-seam-pinholes, the live pass over
+ * steep ground below the datum.
+ *
+ * @remarks
+ * fix-seam-pinholes measured the part at about 150 s alone on a pod and 215 s beside its other
+ * variant, as `just test-render` runs them (2026-12-02), past the base's 180 s at a scale of 1:
+ * four times the base, as a hang detector's margin, not a budget. `scripts/testRender.sh` holds
+ * the part's outer limit 120 s over it (`reverse_watchdog_s`, times the same scale);
+ * `result.test.ts` holds the two equal.
+ */
+export const REVERSE_WATCHDOG_MS = 720_000;
+
+/**
  * What part 1's watchdog gains when the captures are asked for, ms: twice the capture groups'
  * measured total, rounded up to the minute (the 2026-10-22 infra ruling, item 3). The captures
  * are part 1's, beside its checks, and alone they overran its 180 s.
@@ -170,9 +184,9 @@ export interface SmokeWatchdogInputs {
 }
 
 /**
- * A run's watchdog, ms: {@link SMOKE_WATCHDOG_BASE_MS}, plus {@link CAPTURES_WATCHDOG_MS} where the
- * captures are asked for and {@link GPU_TIMING_WATCHDOG_MS} where timestamp quantization is
- * lifted, with {@link THICK_READ_WATCHDOG_MS} where the thick read is forced too, each where the
+ * A run's watchdog, ms: {@link SMOKE_WATCHDOG_BASE_MS}, or {@link REVERSE_WATCHDOG_MS} for the part
+ * `reverse`, plus {@link CAPTURES_WATCHDOG_MS} where the captures are asked for and
+ * {@link GPU_TIMING_WATCHDOG_MS} where timestamp quantization is lifted, with {@link THICK_READ_WATCHDOG_MS} where the thick read is forced too, each where the
  * run takes part 1, whose groups they are (part 1 or all of them), each of these stretched by the
  * scale; plus the soak's and the child window's seconds, which are the clock's and
  * are not scaled; plus {@link TRANSFER_WATCHDOG_MS} for the transfer check, whose waits are its own
@@ -186,10 +200,9 @@ export function smokeWatchdogMs(inputs: SmokeWatchdogInputs): number {
   const thickMs = thickRead ? THICK_READ_WATCHDOG_MS : 0;
   const timingMs = gpuTiming && partOne ? GPU_TIMING_WATCHDOG_MS + thickMs : 0;
   const transferMs = transfer ? TRANSFER_WATCHDOG_MS : 0;
+  const baseMs = part === "reverse" ? REVERSE_WATCHDOG_MS : SMOKE_WATCHDOG_BASE_MS;
   return (
-    (SMOKE_WATCHDOG_BASE_MS + capturesMs + timingMs) * scale +
-    (soakSeconds + childSeconds) * 1000 +
-    transferMs
+    (baseMs + capturesMs + timingMs) * scale + (soakSeconds + childSeconds) * 1000 + transferMs
   );
 }
 

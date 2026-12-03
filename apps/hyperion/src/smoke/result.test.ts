@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { STILLS_CHANNELS } from "../main/stills";
 import {
   CAPTURES_WATCHDOG_MS,
+  REVERSE_WATCHDOG_MS,
   GPU_TIMING_WATCHDOG_MS,
   isOfflineUrl,
   isUncapturedGpuError,
@@ -246,6 +247,31 @@ describe("smokeWatchdogMs", () => {
     );
     // The page's waits, 60 s for the welcome and 540 s for the answer, and a minute.
     expect(TRANSFER_WATCHDOG_MS).toBe(660_000);
+  });
+
+  it("is the reverse part's own, 720 s, stretched by the scale (R10.T10.c)", () => {
+    expect(REVERSE_WATCHDOG_MS).toBe(720_000);
+    expect(smokeWatchdogMs({ ...plain, part: "reverse" })).toBe(720_000);
+    expect(smokeWatchdogMs({ ...plain, part: "reverse", scale: 3 })).toBe(2_160_000);
+    // Every other part, the named ones too, keeps the base.
+    for (const part of ["casters", "decoration", "twins", "34"]) {
+      expect(smokeWatchdogMs({ ...plain, part })).toBe(SMOKE_WATCHDOG_BASE_MS);
+    }
+  });
+
+  it("keeps testRender.sh's outer limit for the reverse part 120 s over its watchdog at every scale (R10.T10.c)", () => {
+    const reverseS = Number(/^reverse_watchdog_s=(\d+)$/mu.exec(script())?.[1]);
+    const marginS = Number(/^outer_margin_s=(\d+)$/mu.exec(script())?.[1]);
+    expect(reverseS * 1000).toBe(REVERSE_WATCHDOG_MS);
+    expect(script()).toMatch(
+      /^ {4}if \[\[ "\$part" == reverse \]\]; then\n {8}limit_s=\$\(\( reverse_watchdog_s \* scale \+ outer_margin_s \)\)$/mu,
+    );
+    for (let scale = 1; scale <= SMOKE_WATCHDOG_SCALE_MAX; scale++) {
+      // The script's reverse `limit_s` line, evaluated.
+      expect((reverseS * scale + marginS) * 1000).toBe(
+        smokeWatchdogMs({ ...plain, part: "reverse", scale }) + 120_000,
+      );
+    }
   });
 
   it("is the allowance testRender.sh adds to part 1's outer limit", () => {
