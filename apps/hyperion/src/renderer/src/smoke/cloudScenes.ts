@@ -13,8 +13,8 @@
  *
  * @remarks
  * The sun stands over the equator at 60° E, an equinox. The place is the first, from 10° N on the
- * circle where the sun stands 35° up, whose cumulus cells cover 0.3–0.6 of their region by the
- * field's twin ({@link scenePlace}). The views look 110° from the sun's azimuth, side-lit, but the one towards
+ * circle where the sun stands 35° up, whose deck is all cumuliform there and whose cumulus cells
+ * cover 0.3–0.6 of their region by the field's twin ({@link scenePlace}). The views look 110° from the sun's azimuth, side-lit, but the one towards
  * it.
  */
 
@@ -24,7 +24,7 @@ import { lawFor } from "../view/appearance/phase";
 import { R05_EARTH_REFERENCE } from "../view/atmosphere/earth";
 import { AtmosphereTables } from "../view/atmosphere/tables";
 import { lookAlong } from "../view/camera/quaternion";
-import { cloudFieldAt, cloudFieldParams, cloudSeedOf } from "../view/clouds/cloudDensity";
+import { cloudFieldParams, cloudSeedOf } from "../view/clouds/cloudDensity";
 import {
   cloudLayerHeightM,
   largestWindMps,
@@ -32,7 +32,13 @@ import {
   seasonCoverage,
 } from "../view/clouds/cloudLayer";
 import { cloudNoiseTexels } from "../view/clouds/cloudNoise";
-import { CELL_LEAST_TAU_SHARE, CELL_REGION_M } from "../view/clouds/cloudShape";
+import {
+  CELL_REGION_M,
+  cellFieldOf,
+  cloudColumnAt,
+  cloudShapeKindOf,
+  cumulusShare,
+} from "../view/clouds/cloudShape";
 import type { BodyClouds } from "../view/clouds/condensates";
 import type { RenderEngine } from "../view/engine/types";
 import { sunLikeHostDisc } from "../view/lighting/hostDisc";
@@ -168,9 +174,12 @@ const FALLBACK_PLACE: Place = { latitudeDeg: 22, longitudeDeg: 8.2 };
 
 /**
  * The scenes' place (the module's remarks): on the circle 55° from the subsolar point, morning or
- * afternoon, the first latitude from 10° N whose cumulus cells, by the field's twin as the renderer
- * makes it at the scenes' time, cover 0.3–0.6 of their region (`cloudShape.ts`' `cellOf`: the
- * region's share at CELL_REGION_M, shrunk by its in-cloud τ over the cells' least).
+ * afternoon, the first latitude from 10° N whose deck is all cumuliform at its coverage
+ * (`cloudShape.ts`' `cumulusShare` 1, no stratocumulus sheet blended in) and whose cumulus cells, by
+ * the field's twin as the renderer makes it at the scenes' time, cover 0.3–0.6 of their region
+ * (`cloudShape.ts`' `cellFieldOf`: the region's share at CELL_REGION_M, less as its cells are
+ * thicker than its in-cloud τ, so that it reflects as the layer draws it): 19.75° N, 112.45° E
+ * (2026-12-03), where they cover 0.43 at τ 24.
  */
 function scenePlace(): Place {
   const coverage = seasonCoverage({ subsolarLatitudeRad: 0 }, EARTH_CLOUDS.cloudFraction);
@@ -189,7 +198,12 @@ function scenePlace(): Place {
   });
   const noise = cloudNoiseTexels();
   const shellM = EARTH_MEAN_RADIUS_M + cloudLayerHeightM(condensate);
-  const least = CELL_LEAST_TAU_SHARE * condensate.inCloudOpticalDepth550;
+  const kind = cloudShapeKindOf(condensate);
+  const deck = {
+    meanTauBar: condensate.inCloudOpticalDepth550,
+    depthM: condensate.topAltitudeM - condensate.baseAltitudeM,
+    asymmetry: condensate.asymmetry,
+  };
   const cosine = Math.cos((90 - SUN_ELEVATION_DEG) * RAD);
   for (let latitudeDeg = 10; latitudeDeg <= 35; latitudeDeg += 0.25) {
     const c = Math.cos(latitudeDeg * RAD);
@@ -197,9 +211,9 @@ function scenePlace(): Place {
     for (const longitudeDeg of [60 - reach, 60 + reach]) {
       const place = { latitudeDeg, longitudeDeg };
       const { up } = localFrameAt(place);
-      const region = cloudFieldAt(coverage, noise, params, scale(up, shellM), CELL_REGION_M);
-      const cells = (region.fraction * region.inCloudTau) / Math.max(region.inCloudTau, least);
-      if (cells >= 0.3 && cells <= 0.6) {
+      const region = cloudColumnAt(coverage, noise, params, kind, scale(up, shellM), CELL_REGION_M);
+      const cells = region.meanTau > 0 ? cellFieldOf(region, region, deck).cover : 0;
+      if (cumulusShare(region.cover, kind) === 1 && cells >= 0.3 && cells <= 0.6) {
         return place;
       }
     }

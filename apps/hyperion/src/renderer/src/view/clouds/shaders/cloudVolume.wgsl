@@ -271,7 +271,7 @@ fn cloud_density_at(
     region = cloud_column_at(m, deck, x, max(footprint, CLOUD_CELL_REGION_M), false);
   }
   let cell = cloud_cell_of(
-    region, column.fraction, cloud_cell_noise_at(on_shell), cloud_cell_height_noise_at(on_shell)
+    region, column.fraction, cloud_cell_noise_at(on_shell), cloud_cell_height_noise_at(on_shell), deck.depth_m
   );
   let cell_top = cell.z + deck.flat * (1.0 - cell.z);
   let cell_u = (height - deck.base_m) / (deck.depth_m * cell_top);

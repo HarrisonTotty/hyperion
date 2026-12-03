@@ -460,7 +460,11 @@ function densityAt(
     column,
     cellNoiseAt(noises.base, frame, shell),
     cellHeightNoiseAt(noises.base, frame, shell),
-    scene.field.params.meanTau,
+    {
+      meanTauBar: scene.field.params.meanTau,
+      depthM: inputs.depthM,
+      asymmetry: scene.optics.asymmetry,
+    },
   );
   const cellPlace = columnPlace(height, cell.topShare, inputs);
   const cellTau = cell.inCloudTau / share;
