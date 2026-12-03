@@ -184,6 +184,14 @@ export const TERRAIN_LIT_BINDINGS = {
    */
   cloudShadowMap: 29,
   cloudShadowRows: 30,
+  /**
+   * The decorated forms' (plan R11, R11.T2.b; `surface/decoration/terrainDecoration.ts`): the
+   * body's detail sets, their sampler, and the phase table's rows in a storage buffer where a form
+   * is at its texture budget.
+   */
+  decorationSets: 31,
+  decorationSampler: 32,
+  phaseFactorRows: 33,
 } as const;
 
 /**

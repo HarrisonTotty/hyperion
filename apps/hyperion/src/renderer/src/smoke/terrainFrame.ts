@@ -81,7 +81,13 @@ import { viewId } from "../view/camera/state";
 import { IDENTITY_ROTATION } from "../view/coords/rotation";
 import { occluderRadius } from "../view/depth/depth";
 import type { KernelPair } from "../view/engine/kernels";
-import type { DrawItem, RenderEngine, RenderView } from "../view/engine/types";
+import type {
+  DrawItem,
+  MaterialHandle,
+  RenderEngine,
+  RenderView,
+  WgslMaterialSpec,
+} from "../view/engine/types";
 import { DISC_ANNULI_HIGH } from "../view/lighting/annuli";
 import { sunLikeHostDisc } from "../view/lighting/hostDisc";
 import { PLANETSHINE_SOURCES_HIGH } from "../view/lighting/planetshine";
@@ -116,7 +122,6 @@ import type { FrameTerrain, FrameVisibility } from "../view/photoreal/renderer";
 import { handoverTauPx, limbDistanceM, pixelAngleRad } from "../view/terrain/handover";
 import { uvToSt, vertexSpacing, xyzToFaceUv } from "../view/terrain/cube";
 import { type PatchKey, sameKey } from "../view/terrain/patchKey";
-import { planetGeometry } from "../view/terrain/planet";
 import { SurveyedCells } from "../view/terrain/surveyLookup";
 import {
   type RockSource,
@@ -172,6 +177,22 @@ import {
 import { BROKEN_CULL_KERNEL, type SmokeFixture } from "./catalogue";
 import { smokeGeometry } from "./geometry";
 import { type ScatterKernelSource, ScatterKernelSet } from "../view/surface/scatter/scatterKernels";
+import {
+  decorationLevel,
+  decorationSeed,
+  largestCellM,
+  SCAR_LEVEL_OFFSET,
+  scarDiametersM,
+  scarSharesAt,
+} from "../view/surface/decoration/decorationLattice";
+import type { DecorationConditions } from "../view/surface/decoration/terrainDecoration";
+import {
+  type DetailSetSource,
+  DetailKernelSet,
+} from "../view/surface/decoration/detailTextureBake";
+import { WGSL_CATALOGUE } from "../view/engine/catalogue";
+import { stillMaterialSpec } from "../view/terrain/gpu/material";
+import { bandLimitM, planetGeometry } from "../view/terrain/planet";
 import { LaneHold, type LockstepStep, settleInLockstep } from "./lockstep";
 
 /** The passes' cache budget, 32 MiB: a few hundred lit slots, as the survey-edge check takes. */
@@ -464,14 +485,16 @@ function liveFrame(
   nowMs: number,
   grounded: ReadonlyArray<GroundContact> = [],
   occlusion?: FrameOcclusion,
+  floorStepped = false,
 ): LiveFrame {
-  const frame = steppedFrame(pass, mask, pose, nowMs, grounded);
+  const frame = steppedFrame(pass, mask, pose, nowMs, grounded, floorStepped);
   return { ...frame, terrainDraws: frame.terrain.draws(frame.plan, [frame.body], occlusion) };
 }
 
 /**
  * {@link liveFrame}'s frame before its terrain draws, for a renderer that draws them itself with
- * its own occlusion (plan R14, R14.T3.d).
+ * its own occlusion (plan R14, R14.T3.d); with `floorStepped`, the view's frame-rate floor stepped
+ * down, which sheds its decoration (plan R11, R11.T2.b).
  */
 function steppedFrame(
   pass: TerrainPass,
@@ -479,6 +502,7 @@ function steppedFrame(
   pose: Pose,
   nowMs: number,
   grounded: ReadonlyArray<GroundContact> = [],
+  floorStepped = false,
 ): Omit<LiveFrame, "terrainDraws"> {
   const base = bodyOf(pose);
   const view = terrainViewOf(base, pose.camera, VIEWPORT);
@@ -496,6 +520,7 @@ function steppedFrame(
     exposureScale: EXPOSURE,
     occluderSlopePx: emptyDrawList(viewStrokesAt(1)).occluderSlopePx,
     nowMs,
+    floorStepped,
   });
   const coverage = terrain.surveyCoverage(base.id);
   const body: LitBodyInput =
@@ -2245,6 +2270,8 @@ async function partWorld(
   rocks: RockSource | null = null,
   setting: "high" | "low" = "low",
   scatter?: ScatterKernelSource,
+  decoration?: DecorationConditions,
+  detailSets?: DetailSetSource,
 ): Promise<PartWorld> {
   const field = moonLikeFixture("first");
   const pool = new HeightWorkerPool({
@@ -2295,6 +2322,10 @@ async function partWorld(
       survey,
       ...(rocks === null ? {} : { rocks }),
       ...(scatter === undefined ? {} : { scatter }),
+      // Its own decorated forms where given its body's conditions (plan R11, R11.T2.b), and its
+      // detail sets where given their kernels (R11.T2.c).
+      ...(decoration === undefined ? {} : { decoration }),
+      ...(detailSets === undefined ? {} : { detailSets }),
     });
     made = pass;
     pass.setReducedMotion(true);
@@ -3243,5 +3274,252 @@ export async function checkScatterThroughPass(engine: RenderEngine, checks: Chec
     );
   } finally {
     kernels.dispose();
+  }
+}
+
+/** The catalogue's specs by name, the still forms' by the material they stand for. */
+const DECORATION_CATALOGUE: ReadonlyMap<string, WgslMaterialSpec> = new Map(
+  WGSL_CATALOGUE.flatMap((entry) =>
+    entry.kind === "material" ? [[entry.spec.name, entry.spec] as const] : [],
+  ),
+);
+
+/** The spec of a drawn material `name`, a still form's by its material's (`stillMaterialSpec`). */
+function drawnSpecOf(name: string): WgslMaterialSpec | undefined {
+  const still = name.endsWith("-still");
+  const spec = DECORATION_CATALOGUE.get(still ? name.slice(0, -"-still".length) : name);
+  return spec === undefined ? undefined : still ? stillMaterialSpec(spec) : spec;
+}
+
+/** How many of two frames' colour texels differ in any bit. */
+function colourApart(a: DrawnScene, b: DrawnScene): number {
+  const [p, q] = [bitsOf(a.colour), bitsOf(b.colour)];
+  let apart = Math.abs(p.length - q.length);
+  for (let k = 0; k < Math.min(p.length, q.length); k += 1) {
+    apart += p[k] === q[k] ? 0 : 1;
+  }
+  return apart;
+}
+
+/** Whether two frames' depths are the same bits. */
+function sameDepth(a: DrawnScene | null, b: DrawnScene | null): boolean {
+  if (a === null || b === null) {
+    return false;
+  }
+  const [p, q] = [bitsOf(a.depth), bitsOf(b.depth)];
+  return p.length === q.length && p.every((x, k) => x === q[k]);
+}
+
+/**
+ * `draws` with each decorated form's draw drawn by its plain form, made once on `engine` (the engine
+ * the page's wraps) for the scene's target: the frame with its decoration withheld, to draw against
+ * the plain module's (plan R11, R11.T2.b).
+ */
+async function byPlainForms(
+  engine: RenderEngine,
+  draws: ReadonlyArray<DrawItem>,
+): Promise<{ readonly draws: ReadonlyArray<DrawItem>; readonly release: () => void }> {
+  const made = new Map<string, MaterialHandle>();
+  const swapped: DrawItem[] = [];
+  for (const draw of draws) {
+    const name = draw.material.name.replace("-decorated", "");
+    const spec = name === draw.material.name ? undefined : drawnSpecOf(name);
+    if (spec === undefined) {
+      swapped.push(draw);
+      continue;
+    }
+    let material = made.get(spec.name);
+    if (material === undefined) {
+      // Each plain form once, in the draws' order.
+      // oxlint-disable-next-line no-await-in-loop
+      material = await engine.createMaterialAsync(spec, ["rgba16float"], [draw.mesh]);
+      made.set(spec.name, material);
+    }
+    swapped.push({ ...draw, material });
+  }
+  return {
+    draws: swapped,
+    release: () => {
+      for (const material of made.values()) {
+        engine.releaseMaterial(material);
+      }
+    },
+  };
+}
+
+/** Whether a drawn material is a form of the lit terrain. */
+function isLitForm(form: string): boolean {
+  return form.startsWith("terrain-lit");
+}
+
+/**
+ * Plan R11's decoration on the terrain through a lit pass (R11.T2.b; test-render's `decoration`
+ * part): part 15's world on the high setting, its bakes wholly on the datum, by a pass that
+ * compiles its decorated forms, the workers asked for the body's scars and winds as the session
+ * asks them, streamed as the rocks' frame is ({@link checkRocksByIds}: from 1.5 km over a surveyed
+ * point through a field of 8°, then of half a degree), drawn through the frame's terrain as the
+ * renderer draws it. Its frame's ground by its decorated forms, stating its decoration, every
+ * texel finite and some moved by it; its depth the same bits with decoration withheld (the
+ * frame-rate floor's step) and by the plain forms (decoration never moves a vertex); withheld, the
+ * plain forms' bytes; drawn again by its airless twins, the same bytes. The plain forms and the low
+ * setting draw none, which the unit tests hold (`terrainDecoration.test.ts`, `sessionPasses.test.ts`).
+ */
+export async function checkDecorationThroughPass(
+  engine: RenderEngine,
+  checks: Checks,
+): Promise<void> {
+  // The world's generated detail sets (R11.T2.c), from its first patch on: a lunar body's.
+  const kernels = DetailKernelSet.forSetting(SETTINGS.high, engine);
+  if (kernels === null) {
+    checks.check("R11.T2.b the decoration through a lit pass", false, "no detail kernels");
+    return;
+  }
+  try {
+    if (!(await kernels.ready)) {
+      checks.check("R11.T2.b the decoration through a lit pass", false, "no detail kernels");
+      return;
+    }
+    await decorationThroughPass(engine, checks, kernels);
+  } finally {
+    kernels.dispose();
+  }
+}
+
+/** {@link checkDecorationThroughPass}'s world and checks, over the detail sets' `kernels`. */
+async function decorationThroughPass(
+  engine: RenderEngine,
+  checks: Checks,
+  kernels: DetailKernelSet,
+): Promise<void> {
+  const inner = engine instanceof SourceTableEngine ? engine.inner : engine;
+  // From 1.5 km, 70° above the ground's horizon, through a field of half a degree, as the rocks'
+  // frame looks (`checkRocksByIds`): some 0.2 m a pixel of the 64 × 48 frame, within the lattice's
+  // reach, its cells spanning two pixels and more.
+  const target = datumAt(OVER, 32, 32);
+  const pose = poseLookingAt(target.p, target.nu, RAD_70, 1_500, RAD_1 / 2);
+  const fixture = moonLikeFixture("first");
+  const radiusM = MOON_LIKE.equatorialRadiusM;
+  const level = decorationLevel(radiusM, bandLimitM());
+  const world = await partWorld(
+    engine,
+    "decoration high",
+    whollyOnTheDatum,
+    null,
+    "high",
+    undefined,
+    { surfacePressurePa: 0, months: 1, seasonEccentricity: 0 },
+    {
+      kernels,
+      body: {
+        seed: decorationSeed(fixture.seed),
+        radiusM,
+        level,
+        startLevel: 0,
+        surfacePressurePa: 0,
+        surfaceAgeGyr: 3.8,
+        maturity: 0.7,
+        feoByEntry: [],
+        surfaceGravityMps2: 1.62,
+      },
+    },
+  );
+  const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+  const started = performance.now();
+  try {
+    const { pass, pool, mask } = world;
+    // The body's scars and winds, as the session asks the workers for them (R11.T2.b).
+    const coarsestCellM = largestCellM(radiusM, level - SCAR_LEVEL_OFFSET);
+    const answer = await pool.decorationBody(fixture.body, scarDiametersM(coarsestCellM));
+    if (answer !== null) {
+      pass.setDecorationBody({
+        scarShares: scarSharesAt(answer.cumulativePerKm2, coarsestCellM),
+        windSpeedsMps: answer.windSpeedsMps,
+      });
+    }
+    pass.setDecorationSeason(0);
+    await settled(pass, pool, mask, grazingPose(RAD_70, 1_500, RAD_8, 32, 32), [target.p]);
+    const near = await settled(pass, pool, mask, pose, null, [], CRAFT_TIMEOUT_MS);
+    const drawFrame = (draws: ReadonlyArray<DrawItem>): Promise<DrawnScene> =>
+      drawnScene(inner, pose, draws);
+    const frameAt = (floorStepped: boolean): LiveFrame =>
+      liveFrame(pass, mask, pose, performance.now(), [], undefined, floorStepped);
+    // The lattice alone first, then the sets generated, a layer a step, and drawn with it.
+    const latticeFrame = frameAt(false);
+    const lattice = await drawFrame([
+      ...renderer.meshDraws(latticeFrame.plan),
+      ...latticeFrame.terrainDraws,
+    ]);
+    for (let k = 0; k < 16; k += 1) {
+      if (!pass.stepDetailSets()) {
+        break;
+      }
+    }
+    const layers = pass.detailSets?.layers.length ?? 0;
+    const lit = frameAt(false);
+    const decorated = lit.terrain.decorated;
+    const forms = lit.terrainDraws.map((draw) => draw.material.name);
+    const meshes = renderer.meshDraws(lit.plan);
+    const scene = await drawFrame([...meshes, ...lit.terrainDraws]);
+    const shed = frameAt(true);
+    const withheld = await drawFrame([...renderer.meshDraws(shed.plan), ...shed.terrainDraws]);
+    const swapped = await byPlainForms(inner, shed.terrainDraws);
+    let plain: DrawnScene;
+    try {
+      plain = await drawFrame([...renderer.meshDraws(shed.plan), ...swapped.draws]);
+    } finally {
+      swapped.release();
+    }
+    const twins = await framesByTwins(inner, lit.terrainDraws, drawFrame);
+    const bySets = colourApart(scene, lattice);
+    const litForms = forms.filter(isLitForm);
+    const decorationCode = forms.some(
+      (form) => drawnSpecOf(form)?.fragmentWgsl.includes("fn decorate(") === true,
+    );
+    checks.check(
+      "R11.T2.b a lit pass on high draws its ground by its decorated forms at the surface and states its decoration",
+      near.done &&
+        pass.decoration !== null &&
+        litForms.length > 0 &&
+        litForms.every((form) => form.includes("-decorated")) &&
+        decorated &&
+        decorationCode &&
+        !shed.terrain.decorated,
+      `settled ${String(near.done)} (${near.state}); forms ${[...new Set(forms)].join(", ")}; decorated ${String(decorated)}, with the floor's step ${String(shed.terrain.decorated)}; ${((performance.now() - started) / 1_000).toFixed(1)} s`,
+    );
+    const finite = scene.colour.every(Number.isFinite);
+    const moved = colourApart(scene, withheld);
+    const litValues = scene.colour.filter((x, k) => k % 4 !== 3 && x > 0).length;
+    checks.check(
+      "R11.T2.b every texel of the decorated frame is finite, and its decoration moves some",
+      finite && moved > 0 && litValues > 0,
+      `finite ${String(finite)}; ${String(litValues)} lit colour values; ${String(moved)} colour words moved by the decoration; digests ${bytesDigest(scene.colour)} decorated, ${bytesDigest(withheld.colour)} withheld`,
+    );
+    checks.check(
+      "R11.T2.b the world's detail sets drawn on the lattice move the ground's texels, every one finite",
+      layers > 0 && bySets > 0 && finite,
+      `${String(layers)} layers generated; ${String(bySets)} colour words moved by them`,
+    );
+    checks.check(
+      "R11.T2.b decoration never moves a vertex: the decorated frame's depth, its depth with decoration withheld and by the plain forms, bit for bit",
+      sameDepth(scene, withheld) &&
+        sameDepth(withheld, plain) &&
+        sameDepth(scene, lattice) &&
+        new Set(scene.depth).size > 1,
+      `with decoration withheld ${String(sameDepth(scene, withheld))}, by the plain forms ${String(sameDepth(withheld, plain))}; ${String(new Set(scene.depth).size)} depths`,
+    );
+    const plainApart = wordsApart(withheld, plain);
+    checks.check(
+      "R11.T2.b the decorated forms with decoration withheld (the frame-rate floor's step) draw the plain forms' bytes",
+      plainApart === 0,
+      `${String(plainApart)} words apart`,
+    );
+    checks.check(
+      "plan R07: a lit pass's decorated ground drawn by its airless twins draws its modules' bytes",
+      twins.apart === 0 && twins.names.some((name) => name.includes("-decorated")),
+      twinWords("high", twins),
+    );
+  } finally {
+    renderer.dispose();
+    world.release();
   }
 }

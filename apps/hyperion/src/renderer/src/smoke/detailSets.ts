@@ -40,6 +40,7 @@ const MOON: DetailBody = {
   surfaceAgeGyr: 3.8,
   maturity: 0.7,
   feoByEntry: [0.16, 0.06, 0, 0],
+  surfaceGravityMps2: 1.62,
 };
 
 /** A mare basalt's B, V and R albedos, fresh to mature (a lean of R10's law's shape). */

@@ -675,6 +675,8 @@ export interface GeometryOverride {
   readonly decorationSets?: "generated" | "off";
   /** Plan R11's decorative scatter (R11.T6.a): drawn where its setting draws it, or none. */
   readonly scatter?: "drawn" | "off";
+  /** Plan R11's decoration on the terrain (R11.T2.b): drawn where its setting draws it, or none. */
+  readonly decoration?: "on" | "off";
   /** The pixel the lit terrain's τ is counted in: the presented CSS px, or the rendered one too. */
   readonly selectionScale?: "presented" | "rendered";
   /**

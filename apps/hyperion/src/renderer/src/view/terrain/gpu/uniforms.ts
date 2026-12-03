@@ -57,6 +57,12 @@ import type { GraticulePatch } from "../terrainWire";
 export const SLOT_RECORD_BYTES = 496;
 
 /**
+ * The byte of a slot record's two pad words (`_pad`, words 26 and 27), which R11's decoration
+ * reads (plan R11, R11.T2.b; `TerrainResources.writeSlotPad`): {@link writeSlotRecord} writes 0.
+ */
+export const SLOT_PAD_OFFSET_BYTES = 104;
+
+/**
  * Bytes of one instance record, one per drawn patch a frame:
  *
  * ```wgsl

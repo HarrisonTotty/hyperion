@@ -97,7 +97,8 @@ fn rock_fragment(in : RockVertexOut, geometric : vec3f) -> vec4f {
   let cascade_lit = cascade_lit_fraction(rotation * in.fromCameraBf, rotation * geometric, rotation * sun);
   // No patch quad (`quad_st` 0): the rock's classes are its axis's, unshaped, as its lit input's
   // edge weight (`cells.w`'s high half) of 0 holds them out (lane fix-jagged-biome-edges).
-  let shaded = shade_terrain(lit, normal, false, cascade_lit, own_shade_place(lit), 0.0);
+  // No decoration (R11 Design note 3): its identity path, not the reference's (R11.T2.b).
+  let shaded = shade_terrain(lit, normal, false, false, cascade_lit, own_shade_place(lit), 0.0);
   var meter = METER_OTHER;
   if (u32(terrain_row(0u).x) > 0u) {
     meter = select(METER_UNLIT_BODY, METER_LIT_BODY, shaded.lit);

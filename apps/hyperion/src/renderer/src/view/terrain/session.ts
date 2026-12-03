@@ -151,7 +151,13 @@ import {
   TERRAIN_SETTINGS,
   type TerrainSettings,
 } from "../quality/qualitySetting";
-import { decorationLevel } from "../surface/decoration/decorationLattice";
+import {
+  decorationLevelOrNull,
+  largestCellM,
+  SCAR_LEVEL_OFFSET,
+  scarDiametersM,
+  scarSharesAt,
+} from "../surface/decoration/decorationLattice";
 import {
   DETAIL_LAYERS_PER_FRAME,
   detailBodyOf,
@@ -1373,6 +1379,10 @@ export class TerrainSession {
   >();
   /** Each handed-over body's pass (R10.T16.b), from its first hand-over to its field's release. */
   readonly #passes = new Map<BodyIdHex, TerrainPass>();
+  /** The lit passes whose decoration's body the workers have been asked for (plan R11, R11.T2.b). */
+  readonly #decorationAsked = new WeakSet<TerrainPass>();
+  /** The bodies whose decoration's answer was none or failed, asked again at their next block. */
+  readonly #decorationWaiting = new Set<BodyIdHex>();
   /**
    * Each body handed over in the wireframe's pass (R10.T11), from its first hand-over in a
    * wireframe view to its field's release.
@@ -1485,7 +1495,14 @@ export class TerrainSession {
     this.#shadows = new TerrainShadows(options.engine, { cascades: options.setting === "high" });
     // Last, so that nothing before it can throw and leave it compiling, and before any pass, so that
     // its restore listener runs before any pass's resources' (`materialSet.ts`).
-    this.#materials = new TerrainMaterialSet(options.engine, options.setting);
+    // Its lit forms decorated where the setting draws decoration and the geometry's lever leaves it
+    // on (plan R11, R11.T2.b): the low setting's, and the lever's B side's, hold none.
+    this.#materials = new TerrainMaterialSet(
+      options.engine,
+      options.setting,
+      SETTINGS[options.setting].decoration &&
+        (this.#geometry ?? SETTINGS[options.setting].geometry).decoration === "on",
+    );
     // Cannot throw: its compile is asynchronous, and none is made on the low setting (R11.T2.c).
     this.#detailKernels = DetailKernelSet.forSetting(SETTINGS[options.setting], options.engine);
     // The decorative scatter's, on the lit layout's path, compiled after the terrain's materials,
@@ -1898,6 +1915,8 @@ export class TerrainSession {
     this.#classMaps.step(CLASS_MAP_POINT_SLICE_MS, sliceClock);
     // The seas' winds at the scene's season, then their packing in what is left (plan R11, R11.T8.b).
     this.#seasonOceans();
+    // The decorated passes' ripples at it too (R11.T2.b).
+    this.#seasonDecoration();
     this.#oceanMaps.step(
       Math.max(0, CLASS_MAP_POINT_SLICE_MS - (sliceClock() - sliceStartMs)),
       sliceClock,
@@ -1981,6 +2000,80 @@ export class TerrainSession {
   }
 
   /**
+   * Sets each lit pass's decoration's season at its body's scene's time (plan R11, R11.T2.b), as the
+   * seas' ({@link TerrainSession}'s `#seasonOceans`), periapsis where no orbit of it is held; and
+   * asks the workers, once a body, for what its decoration reads of it ({@link TerrainSession}'s
+   * `#askDecoration`).
+   */
+  #seasonDecoration(): void {
+    for (const [body, pass] of this.#passes) {
+      if (pass.decoration === null) {
+        continue;
+      }
+      this.#askDecoration(body, pass);
+      const seen = this.#sceneBody(body);
+      if (seen === null) {
+        continue;
+      }
+      let meanAnomalyRad = 0;
+      try {
+        meanAnomalyRad = this.readoutSeasonRad(body, seen.time) ?? 0;
+      } catch (error: unknown) {
+        // Reported once by the seas' where the body has one; taken at periapsis here.
+        if (!(error instanceof RangeError)) {
+          throw error;
+        }
+      }
+      pass.setDecorationSeason(meanAnomalyRad);
+    }
+  }
+
+  /**
+   * Asks the workers once for what `pass`'s decoration reads of `body` (plan R11, R11.T2.b): its
+   * N(>D) at its scar octaves' diameters (`scarDiametersM` of its coarsest scar lattice's largest
+   * cell) and the winds' speeds, which the pass takes while it is still `body`'s; asked again once
+   * a block of the body lands where no field answered or the query failed ({@link TerrainSession}'s
+   * `#blockTaken`), not at every step.
+   */
+  #askDecoration(body: BodyIdHex, pass: TerrainPass): void {
+    if (this.#decorationAsked.has(pass)) {
+      return;
+    }
+    const header = this.#store.header(body);
+    const level =
+      header === null ? null : decorationLevelOrNull(header.equatorial_radius_m, bandLimitM());
+    if (header === null || level === null) {
+      return;
+    }
+    const coarsestCellM = largestCellM(header.equatorial_radius_m, level - SCAR_LEVEL_OFFSET);
+    this.#decorationAsked.add(pass);
+    void this.#takeDecoration(body, pass, coarsestCellM);
+  }
+
+  /**
+   * Asks the workers for `body`'s N(>D) at the scar octaves' diameters of a coarsest cell of
+   * `coarsestCellM` and the winds' speeds, and gives `pass` them while it is still `body`'s; never
+   * rejects: where no field answers, or the query fails (reported), `body` waits for its next block
+   * to be asked again.
+   */
+  async #takeDecoration(body: BodyIdHex, pass: TerrainPass, coarsestCellM: number): Promise<void> {
+    try {
+      const answer = await this.#pool.decorationBody(body, scarDiametersM(coarsestCellM));
+      if (answer === null) {
+        this.#decorationWaiting.add(body);
+      } else if (!this.#disposed && this.#passes.get(body) === pass) {
+        pass.setDecorationBody({
+          scarShares: scarSharesAt(answer.cumulativePerKm2, coarsestCellM),
+          windSpeedsMps: answer.windSpeedsMps,
+        });
+      }
+    } catch (error: unknown) {
+      this.#decorationWaiting.add(body);
+      console.error(`the decoration of ${body} could not be asked for:`, error);
+    }
+  }
+
+  /**
    * `body`'s sea (plan R11, R11.T8.b; {@link TerrainSession.oceans}): the same object frame after
    * frame until its map, texture, header or bed's albedo changes; `null` where it has none, and for
    * a record the module cannot read, reported once.
@@ -2040,24 +2133,25 @@ export class TerrainSession {
   }
 
   /**
-   * What `header`'s body's detail sets are made from on a lit pass (plan R11, R11.T2.c), or `null`
-   * where the session draws no decoration or the body's lattice would pass its last level.
+   * What `body`'s detail sets are made from on a lit pass (plan R11, R11.T2.c), its `header`'s and
+   * its record's bulk surface gravity's (R11.T2.b), or `null` where the session draws no decoration
+   * or the body's lattice would pass its last level.
    */
-  #detailSetsOf(header: SurfaceHeaderDto, detailSeed: DetailSeedHex): DetailSetSource | null {
+  #detailSetsOf(
+    body: BodyIdHex,
+    header: SurfaceHeaderDto,
+    detailSeed: DetailSeedHex,
+  ): DetailSetSource | null {
     const kernels = this.#detailKernels;
     if (kernels === null) {
       return null;
     }
-    let level: number;
-    try {
-      level = decorationLevel(header.equatorial_radius_m, bandLimitM());
-    } catch (error: unknown) {
-      if (error instanceof RangeError) {
-        return null;
-      }
-      throw error;
+    const level = decorationLevelOrNull(header.equatorial_radius_m, bandLimitM());
+    if (level === null) {
+      return null;
     }
-    return { kernels, body: detailBodyOf(header, detailSeed, level) };
+    const gravity = this.#bodies.get(body)?.surfaceGravityMps2 ?? null;
+    return { kernels, body: detailBodyOf(header, detailSeed, level, gravity) };
   }
 
   /**
@@ -2381,6 +2475,13 @@ export class TerrainSession {
    * `TerrainPass.fieldChanged`), with the block's level table to the pass.
    */
   #blockTaken(change: FieldChange): void {
+    // A body whose decoration found no field, or failed, is asked again now (plan R11, R11.T2.b).
+    if (this.#decorationWaiting.delete(change.body)) {
+      const pass = this.#passes.get(change.body);
+      if (pass !== undefined) {
+        this.#decorationAsked.delete(pass);
+      }
+    }
     const held = this.#bodies.get(change.body);
     if (held === undefined) {
       return;
@@ -2723,7 +2824,7 @@ export class TerrainSession {
     // The workers' latest level bounds: the table, σ by level (R10.T4.b) and the level charge
     // (R09.T8.d (b3)).
     const bounds = this.#pool.fieldBounds(body);
-    const detailSets = shading === "lit" ? this.#detailSetsOf(header, detailSeed) : null;
+    const detailSets = shading === "lit" ? this.#detailSetsOf(body, header, detailSeed) : null;
     let pass: TerrainPass;
     try {
       pass = new TerrainPass({
@@ -2770,6 +2871,16 @@ export class TerrainSession {
           : {}),
         // Its body's generated detail sets, on a setting that draws decoration (R11.T2.c).
         ...(detailSets === null ? {} : { detailSets }),
+        // Its body's conditions for its decoration's ripples, where its forms draw it (R11.T2.b).
+        ...(shading === "lit" && this.#materials.decorated
+          ? {
+              decoration: {
+                surfacePressurePa: header.surface_pressure_pa,
+                months: header.months,
+                seasonEccentricity: header.season_eccentricity,
+              },
+            }
+          : {}),
         // The finest patches' rocks, lit or in the wireframe (plan R11, R11.T4.b).
         ...(this.#rockSource === null ? {} : { rocks: this.#rockSource }),
         // The decorative scatter's handles, compiled with the session's, where it draws scatter
@@ -2844,6 +2955,7 @@ export class TerrainSession {
    */
   #drop(body: BodyIdHex, held: SessionBody): void {
     this.#disposePasses(body);
+    this.#decorationWaiting.delete(body);
     this.#bodies.delete(body);
     if (held.seed.kind === "asking") {
       held.seed.cancel();

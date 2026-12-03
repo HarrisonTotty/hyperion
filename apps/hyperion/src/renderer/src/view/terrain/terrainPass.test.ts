@@ -1,7 +1,11 @@
 import type { DiscSecondary } from "../bodies/discShading";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { countingRenderEngine, type CountingRenderEngine } from "../../test/countingRenderEngine";
+import {
+  countingRenderEngine,
+  type CountingRenderEngine,
+  type RecordedWrite,
+} from "../../test/countingRenderEngine";
 import { viewId } from "../camera/state";
 import { SCATTER_PATCH_BYTES } from "../surface/scatter/pebblePlace";
 import type { ScatterBox } from "../surface/scatter/scatterCull";
@@ -36,6 +40,8 @@ import {
   MIX_STEPS,
   mixStep,
   NO_PARENT_SLOT,
+  SLOT_PAD_OFFSET_BYTES,
+  SLOT_RECORD_BYTES,
   subPatchOf,
 } from "./gpu/uniforms";
 import { FADE_STEPS, fadeByte, fadedMorph } from "./coarseFineHolds";
@@ -54,7 +60,7 @@ import {
   patchKeyString,
 } from "./patchKey";
 import { MORPH_IN_MS, MORPH_MAX_MS, MORPH_MS_PER_PX } from "./timeMorph";
-import { planetGeometry, surfacePoint } from "./planet";
+import { bandLimitM, planetGeometry, surfacePoint } from "./planet";
 import {
   type PatchRequest,
   screenSpaceErrorPx,
@@ -109,6 +115,15 @@ import {
   DetailKernelSet,
   type DetailKernelSource,
 } from "../surface/decoration/detailTextureBake";
+import { decorationLevel, decorationSeed } from "../surface/decoration/decorationLattice";
+import {
+  type DecorationConditions,
+  DECORATION_TEXTURE,
+  materialIndexOfWords,
+  NO_DECORATION_MATERIAL,
+  PHASE_FACTOR_ROWS,
+  rippleOfWords,
+} from "../surface/decoration/terrainDecoration";
 import {
   type BakedPatch,
   type BakeSettings,
@@ -1670,6 +1685,7 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
       surfaceAgeGyr: 4,
       maturity: null,
       feoByEntry: [],
+      surfaceGravityMps2: null,
     };
     const { pass, pool, engine } = await passOn("low", {
       source: BODY,
@@ -1719,6 +1735,7 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
       surfaceAgeGyr: 4,
       maturity: null,
       feoByEntry: [],
+      surfaceGravityMps2: null,
     };
     // The pass's own engine: the kernels' handles are the set's, of another fake engine.
     const made = await passOn("low", { source: BODY, detailSets: { kernels: set, body } });
@@ -2014,6 +2031,7 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
           surfaceAgeGyr: 4,
           maturity: null,
           feoByEntry: [],
+          surfaceGravityMps2: null,
         },
       },
     });
@@ -2464,7 +2482,205 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
     const frame = pass.frame({ ...inputAt(view), lighting: LIGHTING });
     expect(frame.drawSet.count).toBe(0);
   });
+
+  /** A year of twelve months under air, of which the ripples are made (R11.T2.b). */
+  const AIRY: DecorationConditions = {
+    surfacePressurePa: 600,
+    months: 12,
+    seasonEccentricity: 0.09,
+  };
+
+  /** Twelve months of a wind towards the east at speed code 40, in the ocean map's codes. */
+  const EASTERLY = Uint8Array.from({ length: 24 }, (_, k) => (k % 2 === 0 ? 64 : 40));
+
+  /**
+   * A high lit pass of {@link BODY} compiling its own decorated forms under `conditions` (R11.T2.b),
+   * its bakes Sand on its first slot and carrying {@link EASTERLY}, and a view `heightM` over the
+   * fake pool's bake origin looking down, streamed until a frame draws (200 steps a second apart).
+   */
+  async function decoratingPass(
+    heightM: number,
+    conditions: DecorationConditions = AIRY,
+  ): Promise<{
+    readonly pass: TerrainPass;
+    readonly engine: CountingRenderEngine;
+    readonly frameOf: (extra?: Partial<TerrainViewFrameInput>) => TerrainViewFrame;
+  }> {
+    const engine = await countingRenderEngine({
+      maxStorageBufferBindingSize: MAX_REQUESTED_BUFFER_BYTES,
+      maxBufferSize: MAX_REQUESTED_BUFFER_BYTES,
+    });
+    const pools: FakePool[] = [];
+    const pass = new TerrainPass({
+      engine,
+      setting: "high",
+      planet: PLANET,
+      source: BODY,
+      createPool: (bake) => {
+        const pool = new FakePool(bake);
+        pools.push(pool);
+        return pool;
+      },
+      decoration: conditions,
+    });
+    await pass.ready();
+    const view: TerrainView = {
+      rotation: IDENTITY_ROTATION,
+      cameraM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + heightM },
+      orientation: lookAlong({ x: 0.2, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }),
+      fovXRad: Math.PI / 3,
+      viewport: { widthPx: 640, heightPx: 360 },
+    };
+    const id = viewId("decoration view");
+    let nowMs = 0;
+    const frameOf = (extra: Partial<TerrainViewFrameInput> = {}): TerrainViewFrame => {
+      nowMs += 1_000;
+      pass.step({ views: [{ id, view, tauPx: 1, weight: 1 }], grounded: [] });
+      return pass.drawFor(id, { ...inputAt(view, nowMs), lighting: LIGHTING, ...extra });
+    };
+    const layers = bodyLayers();
+    // Sand on the first slot, its ripples drawn where the wind blows.
+    layers.palette.set([3, 0]);
+    // Streamed to the finest patches about the camera, off the face's centre, where east has a
+    // direction for the ripples.
+    for (let n = 0; n < 200; n += 1) {
+      const pool = pools.at(-1);
+      if (pool === undefined) {
+        throw new Error("no pool was made");
+      }
+      pool.layers = { ...layers, winds: EASTERLY };
+      const frame = frameOf();
+      const baked = pool.bakeDemand(pass);
+      if (frame.draws.length > 0 && pass.refining === 0 && baked === 0) {
+        break;
+      }
+    }
+    return { pass, engine, frameOf };
+  }
+
+  it("draws its ground by its decorated forms and states its decoration within its reach; with the floor's step, none (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(1.5);
+    expect(pass.decoration).not.toBeNull();
+    const frame = frameOf();
+    const lit = frame.draws
+      .map((draw) => draw.material.name)
+      .filter((n) => n.startsWith("terrain-lit"));
+    expect(lit.length).toBeGreaterThan(0);
+    expect(lit.every((name) => name.includes("-decorated"))).toBe(true);
+    expect(frame.decorated).toBe(true);
+    // The body's row: its seed's halves, its level, the frame's leave.
+    const body = frame.draws.find((d) => d.material.name.includes("-decorated"))?.uniforms[
+      "decorationBody"
+    ];
+    const seed = decorationSeed(BODY.detailSeed);
+    expect(Array.from(body ?? [])).toEqual([
+      seed & 0xffff,
+      seed >>> 16,
+      decorationLevel(PLANET.figure.equatorialRadiusM, bandLimitM()),
+      1,
+    ]);
+    const shed = frameOf({ decoration: false });
+    expect(shed.decorated).toBe(false);
+    expect(Array.from(shed.draws[0]?.uniforms["decorationBody"] ?? []).at(3)).toBe(0);
+    pass.dispose();
+  });
+
+  it("states no decoration past its reach, its forms drawing the plain module's texels there (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(50_000);
+    const frame = frameOf();
+    expect(frame.draws.length).toBeGreaterThan(0);
+    expect(frame.decorated).toBe(false);
+    pass.dispose();
+  });
+
+  it("binds the body's detail sets, the normals atlas in their place before them, and the phase table's rows (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(1.5);
+    const draw = frameOf().draws.find((d) => d.material.name.includes("-decorated"));
+    expect(draw?.textures[DECORATION_TEXTURE]?.name).toBe(draw?.textures["normals"]?.name);
+    expect(draw?.storageBuffers?.[PHASE_FACTOR_ROWS]?.name).toBe("terrain phase table rows");
+    pass.dispose();
+  });
+
+  it("writes each bake's materials and its ripples into its slot record's pad words, and none without decoration (R11.T2.b)", async () => {
+    const { pass, engine } = await decoratingPass(1.5);
+    const written = padWords(engine.writes);
+    expect(written.size).toBeGreaterThan(0);
+    for (const words of written.values()) {
+      // Slot 0's Sand (code 3, entry 0) and slot 1's code 2, both in the table; the rest none.
+      expect(materialIndexOfWords(words, 0)).toBe(0);
+      expect(materialIndexOfWords(words, 1)).toBe(NO_DECORATION_MATERIAL);
+      expect([2, 3, 4, 5, 6, 7].map((k) => materialIndexOfWords(words, k))).toEqual(
+        Array(6).fill(NO_DECORATION_MATERIAL),
+      );
+    }
+    // No season set yet: no ripples. Set, the easterly's are written where they change.
+    expect([...written.values()].every((words) => rippleOfWords(words) === null)).toBe(true);
+    pass.setDecorationBody({
+      scarShares: [0, 0, 0, 0],
+      windSpeedsMps: Float64Array.from({ length: 256 }, (_, k) => k / 8),
+    });
+    pass.setDecorationSeason(0);
+    const before = engine.writes.length;
+    pass.drawFor(viewId("decoration view"), {
+      ...inputAt({
+        rotation: IDENTITY_ROTATION,
+        cameraM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + 1.5 },
+        orientation: lookAlong({ x: 0.2, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }),
+        fovXRad: Math.PI / 3,
+        viewport: { widthPx: 640, heightPx: 360 },
+      }),
+      lighting: LIGHTING,
+    });
+    const rippled = padWords(engine.writes.slice(before));
+    expect(rippled.size).toBeGreaterThan(0);
+    expect([...rippled.values()].every((words) => rippleOfWords(words) !== null)).toBe(true);
+    pass.dispose();
+    const plain = await passOn("high", { source: BODY });
+    expect(plain.pass.decoration).toBeNull();
+    expect([...padWords(plain.engine.writes).values()].flat().every((w) => w === 0)).toBe(true);
+    plain.pass.dispose();
+  });
+
+  it("draws no ripple on an airless body (R11.T2.b)", async () => {
+    const { pass, engine } = await decoratingPass(1.5, { ...AIRY, surfacePressurePa: 0 });
+    pass.setDecorationBody({
+      scarShares: [0, 0, 0, 0],
+      windSpeedsMps: Float64Array.from({ length: 256 }, (_, k) => k / 8),
+    });
+    pass.setDecorationSeason(0);
+    expect(
+      [...padWords(engine.writes).values()].every((words) => rippleOfWords(words) === null),
+    ).toBe(true);
+    pass.dispose();
+  });
 });
+
+/**
+ * The slot records' pad words among `writes` (R11.T2.b), by slot, the last written: a whole record's
+ * at an upload's, or the two words alone where the ripples move.
+ */
+function padWords(writes: ReadonlyArray<RecordedWrite>): Map<number, readonly [number, number]> {
+  const words = new Map<number, readonly [number, number]>();
+  for (const write of writes) {
+    if (!write.buffer.endsWith("slot records")) {
+      continue;
+    }
+    const data = new Uint32Array(write.data.slice().buffer);
+    const padAt = SLOT_PAD_OFFSET_BYTES / 4;
+    if (write.bytes === SLOT_RECORD_BYTES && write.offsetBytes % SLOT_RECORD_BYTES === 0) {
+      words.set(write.offsetBytes / SLOT_RECORD_BYTES, [data[padAt] ?? 0, data[padAt + 1] ?? 0]);
+    } else if (
+      write.bytes === 8 &&
+      (write.offsetBytes - SLOT_PAD_OFFSET_BYTES) % SLOT_RECORD_BYTES === 0
+    ) {
+      words.set((write.offsetBytes - SLOT_PAD_OFFSET_BYTES) / SLOT_RECORD_BYTES, [
+        data[0] ?? 0,
+        data[1] ?? 0,
+      ]);
+    }
+  }
+  return words;
+}
 
 /** Each of a frame's draws' mesh, material, instance buffer and indirect buffer, by name. */
 function named(frame: TerrainFrame): string[][] {

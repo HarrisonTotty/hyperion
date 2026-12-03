@@ -138,6 +138,8 @@ import { BLOOM_DOWN_MATERIAL, BLOOM_UP_MATERIAL } from "../post/bloomChain";
 import { HISTOGRAM_KERNEL } from "../post/histogram";
 import { DECORATION_TWIN_KERNEL } from "../surface/decoration/decorationTwin";
 import { DETAIL_KERNELS } from "../surface/decoration/detailTextureBake";
+import { decoratedMaterialSpec } from "../surface/decoration/terrainDecoration";
+import { TERRAIN_DECORATION_TWIN_KERNEL } from "../surface/decoration/terrainDecorationTwin";
 import { PEBBLE_MATERIALS } from "../surface/scatter/pebbleMaterial";
 import { PEBBLE_KERNELS } from "../surface/scatter/pebblePlace";
 import { SCATTER_CULL_TWIN_KERNEL } from "../surface/scatter/scatterCull";
@@ -704,6 +706,55 @@ export const DECORATION_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 ];
 
 /**
+ * Plan R11's decoration on the terrain (R11.T2.b; `terrainDecoration.ts`' `decoratedMaterialSpec`):
+ * each form that shades the lit terrain on both vertex paths, decorated, which a session compiles
+ * in the plain forms' place where its setting draws decoration: R10's lit material and its emissive
+ * form, their interior patches' forms, both on the cluster path (plan R14, R14.T1.a, T2.a) and as
+ * the edge patches' fins (R14.T1.g), the cloudy forms (R11.T7.b–c) and the visibility buffer's
+ * resolve and its emissive form (R14.T2.d). Each draws its plain form's effect, its display name the
+ * plain form's. The smoke page compiles them in its `decoration` part, alone, beside their checks.
+ */
+export const DECORATED_TERRAIN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...TERRAIN_LIT_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_MATERIALS,
+  ...TERRAIN_LIT_INTERIOR_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_INTERIOR_MATERIALS,
+  ...TERRAIN_LIT_CLUSTER_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_CLUSTER_MATERIALS,
+  ...TERRAIN_LIT_FIN_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_FIN_MATERIALS,
+  ...TERRAIN_LIT_CLOUD_MATERIALS,
+  ...TERRAIN_RESOLVE_MATERIALS,
+].map((spec): CatalogueEntry => ({ kind: "material", spec: decoratedMaterialSpec(spec) }));
+
+/**
+ * The decorated forms' twins (R11.T2.b): each one's airless twin (plan R07, perf-bodies-pass) and
+ * table-only twin (R08.T9.b's lever), which `SourceTableEngine` makes beside it as it does beside a
+ * plain form, catalogued apart from {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES} so that
+ * the smoke page compiles them in the `decoration` part, not in the twins' part or part 16.
+ */
+export const DECORATED_TWIN_ENTRIES: ReadonlyArray<CatalogueEntry> =
+  DECORATED_TERRAIN_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind !== "material") {
+      return [];
+    }
+    return [airlessMaterial(entry.spec), tableOnlyMaterial(entry.spec)].flatMap(
+      (spec): ReadonlyArray<CatalogueEntry> => (spec === null ? [] : [{ kind: "material", spec }]),
+    );
+  });
+
+/**
+ * Plan R11's decoration on the terrain (R11.T2.b) as the smoke page's `decoration` part compiles it:
+ * the decorated forms, their twins, and the decorated hook's twin kernel
+ * (`terrainDecorationTwin.ts`), which holds the hook to its reference.
+ */
+export const TERRAIN_DECORATION_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...DECORATED_TERRAIN_ENTRIES,
+  ...DECORATED_TWIN_ENTRIES,
+  { kind: "compute", spec: TERRAIN_DECORATION_TWIN_KERNEL },
+];
+
+/**
  * The engine's ID target's own forms (plan R14, R14.T2.b; `idTarget.ts`): the writer into
  * `r32uint`, and the reader of a `texture_2d<u32>` into the scene's `rgba16float`.
  */
@@ -907,4 +958,5 @@ export const WGSL_CATALOGUE: ReadonlyArray<CatalogueEntry> = [
   ...INSTANCE_ENTRIES,
   ...ROCK_ENTRIES,
   ...SCATTER_ENTRIES,
+  ...TERRAIN_DECORATION_ENTRIES,
 ];

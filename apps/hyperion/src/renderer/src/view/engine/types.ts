@@ -365,7 +365,7 @@ export interface PointSplatHandle {
 /** A uniform a material or post-process declares. */
 export interface UniformSpec {
   readonly name: string;
-  readonly type: "f32" | "vec2f" | "vec3f" | "vec4f" | "mat4x4f" | "u32";
+  readonly type: "f32" | "vec2f" | "vec3f" | "vec4f" | "mat4x4f" | "u32" | "vec4u";
 }
 
 /** A sampler a material or post-process declares. */

@@ -280,6 +280,7 @@ const GEOMETRY_SETTINGS = {
   terrainPlanetshine: "record",
   decorationSets: "generated",
   scatter: "drawn",
+  decoration: "on",
   selectionScale: "presented",
   classEdges: "shaped",
   meshCasters: "cast",

@@ -217,6 +217,18 @@
 //!   code; `windSpeedsMps()`, a `Float64Array` of 256, speed code c's speed at c, m/s
 //!   ([`Wind::speed`]), which decodes them; and `complete`, `false` where some surveyed cell's
 //!   climate is not held yet.
+//! - `patchWinds(system, body, face, level, i, j)` returns a `Uint8Array` of 24, the twelve monthly
+//!   10 m winds of the field's cell that holds the patch's centre vertex, in `winds()`' codes for
+//!   one cell ([`WorkerFields::patch_winds`], plan R11, R11.T2.b), which R11's ripples are oriented
+//!   by; empty where the field holds no climate record over that cell, and `undefined` where no
+//!   field of the body is held. `windSpeedsMps()` on the fields themselves is the speed codes'
+//!   table, as an ocean map's.
+//! - `craterDensities(system, body, diametersM)` takes a `Float64Array` of diameters, metres, and
+//!   returns a `Float64Array` of N(>D), the cumulative crater density per square kilometre, at
+//!   each, in their order ([`WorkerFields::crater_densities`], plan R11, R11.T2.b), from the field
+//!   header's crater contract, which the client's page does not hold: R11's decoration's scar
+//!   shares take them; `undefined` where no field of the body is held. It throws for a diameter
+//!   that is not finite and positive.
 //!
 //! `monthBlend(months, seasonEccentricity, meanAnomalyRad)` returns a `MonthBlendAnswer`, R09's
 //! blend of the two nearest months (`from`, `to`, `weight`; [`month_blend_of`]), and throws for a
@@ -224,7 +236,7 @@
 //! finite.
 
 use hyperion_base::rng::DetailSeed;
-use hyperion_base::units::{Kelvin, Metres, Pascals, Radians};
+use hyperion_base::units::{Kelvin, Metres, Pascals, PerSquareKilometre, Radians};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -244,8 +256,9 @@ use crate::test_planet::{Ridges, TEST_PLANET};
 use crate::worker::{
     BodyBake, CLASS_MAP_LEVEL, ClassMap, DrawnPhotometry, FineLattice, FineTexel, GroundAtSight,
     GroundProperties, GroundReadout, GroundReadoutQuery, LEVEL_TABLE_ROWS, NormalMap,
-    OCEAN_MAP_MONTHS, OceanMap, QueryBodyError, RefinedTexel, ResolveAbundanceError, SeasonAnomaly,
-    SigmaSurvey, SlopeBaseline, SurveyChange, SurveyedMaterial, WorkerFields,
+    OCEAN_MAP_MONTHS, OceanMap, QueryBodyError, RefinedTexel, ResolveAbundanceError,
+    ResolveCraterDensityError, SeasonAnomaly, SigmaSurvey, SlopeBaseline, SurveyChange,
+    SurveyedMaterial, WorkerFields,
 };
 
 /// A refined texel's readings as `map`'s lattice holds them: its cells' at their centres, or its
@@ -2130,6 +2143,93 @@ impl JsSurfaceFields {
         let answer = self.fields.ocean_map(body_ref(system, body)?);
         Ok(unless_unsurveyed(answer).map(|map| OceanMapAnswer { map }))
     }
+
+    /// The twelve monthly 10 m winds over the patch (`face`, `level`, `i`, `j`) of the body, those
+    /// of the field's cell that holds the patch's centre (plan R11, R11.T2.b;
+    /// [`WorkerFields::patch_winds`]), which R11's ripples are oriented by: 24 bytes in an ocean
+    /// map's `winds()` codes, month k's azimuth code at 2k and its speed code at 2k + 1; empty
+    /// where the field holds no climate record over that cell; `undefined` where no field of the
+    /// body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` naming the problem if the body index is above 65,535 or the key names no patch.
+    #[wasm_bindgen(js_name = patchWinds)]
+    pub fn patch_winds(
+        &self,
+        system: u64,
+        body: u32,
+        face: u32,
+        level: u32,
+        i: u32,
+        j: u32,
+    ) -> Result<Option<Vec<u8>>, JsError> {
+        let body = body_ref(system, body)?;
+        let key = patch_key(face, level, i, j)?;
+        let answer = self.fields.patch_winds(body, key);
+        Ok(unless_unsurveyed(answer)
+            .map(|winds| winds.map_or_else(Vec::new, |months| wind_bytes(&months).collect())))
+    }
+
+    /// N(>D), the cumulative crater density of the body per square kilometre, at each of
+    /// `diameters_m`, metres, in their order (plan R11, R11.T2.b;
+    /// [`WorkerFields::crater_densities`]): R11's decoration's scar shares
+    /// (`decorationLattice.ts`' `scarShares`) take N(>D) at four diameters below the band limit,
+    /// and the header the client's page holds carries no crater parameters; `undefined` where no
+    /// field of the body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` naming the problem if the body index is above 65,535 or a diameter is not
+    /// finite and positive, whether or not a field of the body is held.
+    #[wasm_bindgen(js_name = craterDensities)]
+    pub fn crater_densities(
+        &self,
+        system: u64,
+        body: u32,
+        diameters_m: &[f64],
+    ) -> Result<Option<Vec<f64>>, JsError> {
+        let body = body_ref(system, body)?;
+        let diameters: Vec<Metres> = diameters_m.iter().copied().map(Metres::new).collect();
+        match self.fields.crater_densities(body, &diameters) {
+            Ok(densities) => Ok(Some(
+                densities
+                    .into_iter()
+                    .map(PerSquareKilometre::value)
+                    .collect(),
+            )),
+            Err(ResolveCraterDensityError::NotStarted(_)) => Ok(None),
+            Err(e @ ResolveCraterDensityError::Diameter(_)) => Err(JsError::new(&e.to_string())),
+        }
+    }
+
+    /// The speed of each of [`Wind`]'s 256 speed codes, m/s, code c's at c ([`Wind::speed`]), as
+    /// an ocean map's `windSpeedsMps()`: the table the page's thread, which runs no WebAssembly,
+    /// decodes `patchWinds`' speed codes by (plan R11, R11.T2.b).
+    #[wasm_bindgen(js_name = windSpeedsMps)]
+    #[must_use]
+    #[expect(
+        clippy::unused_self,
+        reason = "a method of the fields, so that the worker, whose module interface names the \
+                  fields' methods, reads the table beside the queries it answers"
+    )]
+    pub fn wind_speeds_mps(&self) -> Vec<f64> {
+        wind_speed_table()
+    }
+}
+
+/// A climate record's twelve winds as the client reads them, 24 bytes: month k's azimuth code at
+/// 2k, then its speed code at 2k + 1 (a cell's of [`OceanMapAnswer::winds`]).
+fn wind_bytes(months: &[Wind; OCEAN_MAP_MONTHS]) -> impl Iterator<Item = u8> + '_ {
+    months.iter().flat_map(|w| [w.azimuth, w.speed])
+}
+
+/// The speed of each of [`Wind`]'s 256 speed codes, m/s, code c's at c ([`Wind::speed`]).
+#[must_use]
+fn wind_speed_table() -> Vec<f64> {
+    (0..=u8::MAX)
+        .map(|speed| Wind { azimuth: 0, speed }.speed().value())
+        .collect()
 }
 
 /// A material's photometry as the `photometry` and `classMap` exports give it: `A_N` in B, V and
@@ -2477,11 +2577,7 @@ impl OceanMapAnswer {
     pub fn winds(&self) -> Vec<u8> {
         let winds = self.map.winds();
         let mut bytes = Vec::with_capacity(2 * OCEAN_MAP_MONTHS * winds.len());
-        bytes.extend(
-            winds
-                .iter()
-                .flat_map(|months| months.iter().flat_map(|w| [w.azimuth, w.speed])),
-        );
+        bytes.extend(winds.iter().flat_map(wind_bytes));
         bytes
     }
 
@@ -2495,9 +2591,7 @@ impl OceanMapAnswer {
                   answer's getters, reads the table beside the winds it decodes"
     )]
     pub fn wind_speeds_mps(&self) -> Vec<f64> {
-        (0..=u8::MAX)
-            .map(|speed| Wind { azimuth: 0, speed }.speed().value())
-            .collect()
+        wind_speed_table()
     }
 
     /// Whether every surveyed cell was answered ([`OceanMap::is_complete`]).

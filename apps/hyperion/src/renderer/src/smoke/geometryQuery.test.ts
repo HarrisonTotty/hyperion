@@ -38,6 +38,14 @@ describe("the smoke page's geometry override (plan R14, Design note 17)", () => 
     });
   });
 
+  it("reads the decoration's lever from the query (plan R11, R11.T2.b)", () => {
+    expect([
+      queryOverride(new URLSearchParams("geometry-decoration=off")),
+      queryOverride(new URLSearchParams("geometry-decoration=on")),
+      queryOverride(new URLSearchParams("geometry-decoration=drawn")),
+    ]).toEqual([{ decoration: "off" }, { decoration: "on" }, {}]);
+  });
+
   it("reads the classes' edges from the query (fix-jagged-biome-edges)", () => {
     expect([
       queryOverride(new URLSearchParams("geometry-classEdges=off")),

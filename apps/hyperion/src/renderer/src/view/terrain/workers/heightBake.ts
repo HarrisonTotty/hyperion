@@ -38,6 +38,7 @@ import type {
   BakedPatch,
   BakeSettings,
   ClassMapAnswer,
+  DecorationBodyAnswer,
   FacePoint,
   FieldBlockAnswer,
   FieldForm,
@@ -65,6 +66,7 @@ import {
   bakeTransferables,
   blockTransferables,
   classMapTransferables,
+  decorationBodyTransferables,
   oceanMapTransferables,
   refinedTransferables,
 } from "./messages";
@@ -437,6 +439,30 @@ export interface WasmSurfaceFields {
     i: number,
     j: number,
   ): Float32Array | undefined;
+  /**
+   * The twelve monthly 10 m winds of the field's cell at the patch (`face`, `level`, `i`, `j`)'s
+   * centre (plan R11, R11.T2.b; `TerrainLayers.winds`), `OCEAN_MAP_WIND_BYTES` bytes, or none
+   * where the field holds no climate record there; `undefined` where no field of the body is held.
+   *
+   * @throws Error for a body index above 65,535 or a key that names no patch.
+   */
+  patchWinds(
+    system: bigint,
+    body: number,
+    face: number,
+    level: number,
+    i: number,
+    j: number,
+  ): Uint8Array | undefined;
+  /**
+   * N(>D), km⁻², at each of `diametersM`, metres, in their order (plan R11, R11.T2.b;
+   * `DecorationBodyAnswer.cumulativePerKm2`); `undefined` where no field of the body is held.
+   *
+   * @throws Error for a body index above 65,535 or a diameter that is not finite and positive.
+   */
+  craterDensities(system: bigint, body: number, diametersM: Float64Array): Float64Array | undefined;
+  /** Each wind speed code's speed, m/s, code c's at c (`DecorationBodyAnswer.windSpeedsMps`). */
+  windSpeedsMps(): Float64Array;
   /**
    * The albedo nodes of each slot of a bake's palette at band level `level` and at its parent's
    * (R10.T1.c's client half; `TerrainMaturity.nodes`), 8 × 2 × K × 3; each node repeating the
@@ -841,6 +867,18 @@ export class WorkerFields {
       if (rockAbundances === undefined) {
         throw new Error(`the field of ${source.body} went before its bake's rock abundances`);
       }
+      // The month-by-month winds of the field's cell at the patch's centre, which R11's ripples are
+      // oriented by (plan R11, R11.T2.b), from the same field; none where it holds no climate there.
+      const winds = this.#module.patchWinds(
+        ...bodyArgs(source.body),
+        key.face,
+        key.level,
+        key.i,
+        key.j,
+      );
+      if (winds === undefined) {
+        throw new Error(`the field of ${source.body} went before its bake's winds`);
+      }
       // The maturity layer's codes, and only with them its palette's nodes at the patch's level
       // and its parent's (R10.T1.c's client half), from the same field.
       const codes = baked.maturity();
@@ -869,6 +907,7 @@ export class WorkerFields {
         horizonFar: baked.horizonFar(),
         horizonComplete: baked.horizonComplete,
         horizonRefusedCells: baked.horizonRefusedCells(),
+        ...(winds.length === 0 ? {} : { winds }),
         ...(maturity === null ? {} : { maturity }),
         ...(rocks === undefined ? {} : { rocks: rockLayerOf(rocks) }),
       });
@@ -1065,6 +1104,25 @@ export class WorkerFields {
     } finally {
       map.free();
     }
+  }
+
+  /**
+   * What R11's decoration takes of `body` over its field (plan R11, R11.T2.b): N(>D) at each of
+   * `diametersM`, metres, in their order (`WorkerFields::crater_densities`), and the module's wind
+   * speed table, which the page's thread decodes its bakes' winds by; `null` where no payload field
+   * of it is held (none, or a stand-in's, which holds no ground).
+   *
+   * @throws Error naming the module's refusal of a diameter that is not finite and positive.
+   */
+  decorationBody(body: BodyIdHex, diametersM: Float64Array): DecorationBodyAnswer | null {
+    if (this.#forms.get(body) !== "payload") {
+      return null;
+    }
+    const cumulativePerKm2 = this.#module.craterDensities(...bodyArgs(body), diametersM);
+    if (cumulativePerKm2 === undefined) {
+      return null;
+    }
+    return { cumulativePerKm2, windSpeedsMps: this.#module.windSpeedsMps() };
   }
 
   /**
@@ -1362,8 +1420,8 @@ export interface HeightAnswer {
  * blocks go to `fields` (R10.T6.b: decoded into the module's field, or held undecoded for a
  * stand-in), each answered with what the worker then holds and what a payload's block changed. A
  * class-map query is answered over the body's field (R10.T10.d), with its normal map (R10.T10.g),
- * and a ground-readout query
- * likewise (R10.T12), or refused with the module's message.
+ * and a ground-readout query (R10.T12), an ocean-map query (R11.T8.b) and a decoration-body query
+ * (R11.T2.b) likewise, or refused with the module's message.
  */
 export function answerRequest(
   module: HeightModule,
@@ -1396,6 +1454,8 @@ export function answerRequest(
       return answerClassMap(request, fields);
     case "ocean-map":
       return answerOceanMap(request, fields);
+    case "decoration-body":
+      return answerDecorationBody(request, fields);
     case "ground-readout":
       return answerGroundReadout(request, fields);
   }
@@ -1469,6 +1529,32 @@ function answerOceanMap(
     }
     return {
       reply: { kind: "ocean-map-failed", id, body, message: messageOf(error) },
+      transfer: [],
+    };
+  }
+}
+
+/**
+ * Answers a decoration-body query (R11.T2.b): what R11's decoration takes of the body, `null` where
+ * no payload field of it is held, or the module's refusal; a trap is rethrown, as a bake's is.
+ */
+function answerDecorationBody(
+  request: Extract<HeightWorkerRequest, { kind: "decoration-body" }>,
+  fields: WorkerFields,
+): HeightAnswer {
+  const { id, body } = request;
+  try {
+    const answer = fields.decorationBody(body, request.diametersM);
+    return {
+      reply: { kind: "decoration-body", id, body, answer },
+      transfer: decorationBodyTransferables(answer),
+    };
+  } catch (error: unknown) {
+    if (isTrap(error)) {
+      throw error;
+    }
+    return {
+      reply: { kind: "decoration-body-failed", id, body, message: messageOf(error) },
       transfer: [],
     };
   }

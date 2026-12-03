@@ -114,12 +114,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hyperion_base::rng::DetailSeed;
-use hyperion_base::units::{Kelvin, Metres, Pascals, Radians, SquareMetres};
+use hyperion_base::units::{Kelvin, Metres, Pascals, PerSquareKilometre, Radians, SquareMetres};
 
 use crate::bake::{
     RefinedNormals, TerrainBake, TerrainBakeOptions, UNSURVEYED, bake_terrain, encode_maturity,
     refine_normals,
 };
+use crate::craters::cumulative_density;
+use crate::craters::density::diameter_in_range;
 use crate::cube::{
     Edge, FaceUv, MAX_LEVEL, PATCH_QUADS, PatchKey, face_uv_to_xyz, st_to_uv, unit_dir,
 };
@@ -809,6 +811,36 @@ impl std::error::Error for ResolveAbundanceError {
         }
     }
 }
+
+/// Why [`WorkerFields::crater_densities`] gave no densities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ResolveCraterDensityError {
+    /// A diameter, metres, that is not finite and positive, in kilometres too (one below about
+    /// 2.5 × 10⁻³²¹ m rounds to 0 km), at which [`cumulative_density`] gives no density.
+    Diameter(Metres),
+    /// No field of the body is held.
+    NotStarted(BodyRef),
+}
+
+impl std::fmt::Display for ResolveCraterDensityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diameter(d) => write!(
+                f,
+                "a crater diameter must be finite and positive, got {} m",
+                d.value()
+            ),
+            Self::NotStarted(body) => write!(
+                f,
+                "no field of body {} of system {:#x} is held",
+                body.body_index(),
+                body.raw_system_id()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ResolveCraterDensityError {}
 
 /// A patch baked over a body's field, with the cells its survey mask holds unsurveyed.
 #[derive(Debug, Clone, PartialEq)]
@@ -3147,6 +3179,78 @@ impl WorkerFields {
             map.winds.push(climate.wind);
         }
         Ok(map)
+    }
+
+    /// The twelve monthly 10 m winds over the patch `key` of `body` (plan R11, R11.T2.b): those of
+    /// the climate record over the field's cell, at the header's level, that holds the patch's
+    /// centre vertex, months from periapsis, calm past the header's months
+    /// ([`ClimateCell::wind`](crate::field::ClimateCell::wind)); [`OceanMap::winds`]' of the same
+    /// cell, read from the records alone with no synthesis, as the ocean map reads them.
+    ///
+    /// R11's ripples are oriented by the patch's month-blended 10 m wind
+    /// ([`month_blend_of`](crate::field::month_blend_of)). The centre is read alone: a field cell
+    /// is many finest patches wide, so that its record holds over the whole of one (R11.T2.b's
+    /// lean, as [`rock_abundance`](Self::rock_abundance)'s ejecta are read at the centre). A margin
+    /// cell's record is answered as a surveyed cell's is: every block carries the climate over its
+    /// cells, margin and all (`wire.rs`, item 4).
+    ///
+    /// It is `None` where the field holds no climate record over that cell: a cell not held, or
+    /// one whose record is still to come in a later block.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryBodyError::NotStarted`] if no field of `body` is held.
+    ///
+    /// # Panics
+    ///
+    /// Never: a field's level, 5 to 8, is below the cube's deepest.
+    pub fn patch_winds(
+        &self,
+        body: BodyRef,
+        key: PatchKey,
+    ) -> Result<Option<[Wind; OCEAN_MAP_MONTHS]>, QueryBodyError> {
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(QueryBodyError::NotStarted(body))?
+            .field;
+        let centre = key.vertex_dir(PATCH_CENTRE_VERTEX, PATCH_CENTRE_VERTEX);
+        let cell = PatchKey::containing(field.header().level().get(), centre)
+            .expect("a coarse level is below the cube's deepest");
+        Ok(field.climate(cell).map(|climate| climate.wind))
+    }
+
+    /// The cumulative crater density N(>D) of `body` at each of `diameters`, per square kilometre,
+    /// in their order (plan R11, R11.T2.b): [`cumulative_density`] of the field header's crater
+    /// contract ([`FieldHeader::craters`]) at each.
+    ///
+    /// R11's decoration's scar shares (`decorationLattice.ts`' `scarShares`) take N(>D) at four
+    /// diameters below the band limit, and the header the client's page holds carries no crater
+    /// parameters: the worker's field alone does.
+    ///
+    /// # Errors
+    ///
+    /// [`ResolveCraterDensityError::Diameter`] for the first diameter that is not finite and
+    /// positive, checked before the field is looked for, and
+    /// [`ResolveCraterDensityError::NotStarted`] if no field of `body` is held.
+    pub fn crater_densities(
+        &self,
+        body: BodyRef,
+        diameters: &[Metres],
+    ) -> Result<Vec<PerSquareKilometre>, ResolveCraterDensityError> {
+        if let Some(&d) = diameters.iter().find(|d| !diameter_in_range(d.value())) {
+            return Err(ResolveCraterDensityError::Diameter(d));
+        }
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(ResolveCraterDensityError::NotStarted(body))?
+            .field;
+        let craters = field.header().craters();
+        Ok(diameters
+            .iter()
+            .map(|&d| cumulative_density(craters, d))
+            .collect())
     }
 
     /// A class map's classes on `body`, the materials `kept`, each with its photometry and its

@@ -311,7 +311,7 @@ describe("the lit terrain's material (R10.T10.b)", () => {
 
   it("states the hooks R11 fills, each with no effect", () => {
     for (const hook of [
-      "fn terrain_decoration(p : vec3f, normal : vec3f) -> TerrainDecoration",
+      "fn terrain_decoration(in : LitVertexOut, sets : ptr<function, ClassSets>, normal : vec3f) -> TerrainDecoration",
       "fn terrain_shadow_factor(p : vec3f) -> f32",
       "fn terrain_ring_shadow(p : vec3f, sun : vec3f) -> vec3f",
       "fn terrain_sky_factor(p : vec3f) -> vec3f",
@@ -454,7 +454,7 @@ describe("the lit terrain's shadow receiver (R10.T9.b)", () => {
     expect(derivatives).toBeGreaterThan(0);
     expect(derivatives).toBeLessThan(code.indexOf("discard"));
     expect(code).toContain("var cascade_lit = 1.0;");
-    expect(code).toContain("shade_terrain(in, normal, reference, cascade_lit, at, quad_st)");
+    expect(code).toContain("shade_terrain(in, normal, reference, true, cascade_lit, at, quad_st)");
     expect(terrainLitWgsl).toContain("cascade_lit : f32,");
   });
 

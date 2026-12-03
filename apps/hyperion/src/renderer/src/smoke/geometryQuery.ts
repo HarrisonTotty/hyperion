@@ -57,6 +57,9 @@ export function queryOverride(parameters: URLSearchParams): GeometryOverride {
   const decorationSets = setsText === "generated" || setsText === "off" ? setsText : undefined;
   const scatterText = parameters.get("geometry-scatter");
   const scatter = scatterText === "drawn" || scatterText === "off" ? scatterText : undefined;
+  const decorationText = parameters.get("geometry-decoration");
+  const decoration =
+    decorationText === "on" || decorationText === "off" ? decorationText : undefined;
   const selectionText = parameters.get("geometry-selectionScale");
   const selectionScale =
     selectionText === "presented" || selectionText === "rendered" ? selectionText : undefined;
@@ -101,6 +104,7 @@ export function queryOverride(parameters: URLSearchParams): GeometryOverride {
     ...(terrainPlanetshine === undefined ? {} : { terrainPlanetshine }),
     ...(decorationSets === undefined ? {} : { decorationSets }),
     ...(scatter === undefined ? {} : { scatter }),
+    ...(decoration === undefined ? {} : { decoration }),
     ...(selectionScale === undefined ? {} : { selectionScale }),
     ...(classEdges === undefined ? {} : { classEdges }),
     ...(meshCasters === undefined ? {} : { meshCasters }),

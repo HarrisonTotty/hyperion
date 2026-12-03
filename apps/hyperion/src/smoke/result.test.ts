@@ -368,6 +368,16 @@ describe.runIf(process.platform !== "win32")("testRender.sh's parts", () => {
     );
   });
 
+  it("takes the named part decoration, and runs it after reverse when none is asked for (plan R11, R11.T2.b)", () => {
+    expect(runScriptAtScale("1", ["--part=decoration"]).stderr).not.toContain("unknown argument");
+    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse decoration\)$/mu);
+    const refused = runScriptAtScale("1", ["--part=decorations"]);
+    expect([refused.status, refused.stderr]).toEqual([
+      2,
+      "testRender.sh: unknown argument --part=decorations\n",
+    ]);
+  });
+
   it("takes the decorative scatter's part by name, --part=scatter (plan R11, R11.T6.b)", () => {
     expect(runScriptAtScale("1", ["--part=scatter"]).stderr).not.toContain("unknown argument");
   });
@@ -504,7 +514,14 @@ describe.runIf(process.platform === "linux")("testRender.sh's launch", () => {
   });
 
   it("runs the named part reverse after the casters when none is asked for (fix-black-edges-reverse)", () => {
-    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse\)$/mu);
+    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse[ )]/mu);
+  });
+
+  it("launches the named part decoration once per variant at no setting (plan R11, R11.T2.b)", () => {
+    expect(asked(["--part=decoration", "--setting=low"])).toEqual([
+      "decoration none default",
+      "decoration none no-subgroups",
+    ]);
   });
 
   it("launches the decorative scatter's part once per variant, at no setting (plan R11, R11.T6.b)", () => {

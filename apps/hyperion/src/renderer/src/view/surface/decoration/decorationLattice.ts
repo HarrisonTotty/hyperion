@@ -203,6 +203,23 @@ export function decorationLevel(equatorialRadiusM: number, bandLimitM: number): 
 }
 
 /**
+ * {@link decorationLevel}, or `null` for a body whose lattice would pass {@link MAX_LATTICE_LEVEL},
+ * which draws no decoration (plan R11, R11.T2.b): an expected answer, not an error.
+ */
+export function decorationLevelOrNull(
+  equatorialRadiusM: number,
+  bandLimitM: number,
+): number | null {
+  const level = Math.max(
+    SCAR_LEVEL_OFFSET,
+    Math.ceil(Math.log2((FACE_ARC_PER_S * equatorialRadiusM) / (bandLimitM / 2))),
+  );
+  return level + Math.max(DECORATION_OCTAVES - 1, RIPPLE_LEVEL_OFFSET) <= MAX_LATTICE_LEVEL
+    ? level
+    : null;
+}
+
+/**
  * The largest cell, m, of the lattice at `level` on a body of equatorial radius a, anywhere on a
  * face: {@link FACE_ARC_PER_S} a ÷ 2^level.
  */
@@ -473,6 +490,31 @@ const SATURATION_PER_KM2_AT_1_KM = 0.079;
 export const SCARS_PER_CELL = 12 * SATURATION_PER_KM2_AT_1_KM;
 
 /**
+ * The scar octaves' middle diameters, m, coarsest first, at which {@link scarShares} reads a body's
+ * N(>D): 3c ÷ 8 of each octave's cell c, the coarsest's `coarsestCellM`, halving an octave (R11.T2.b's
+ * worker query asks the body's density at these).
+ */
+export function scarDiametersM(coarsestCellM: number): readonly [number, number, number, number] {
+  const at = (octave: number): number => (3 * coarsestCellM) / 8 / 2 ** octave;
+  return [at(0), at(1), at(2), at(3)];
+}
+
+/**
+ * {@link scarShares} of the densities N(>D), km⁻², a body's workers answered at
+ * {@link scarDiametersM}' four diameters, in their order; a density not given counts as none.
+ */
+export function scarSharesAt(
+  cumulativePerKm2: ArrayLike<number>,
+  coarsestCellM: number,
+): readonly [number, number, number, number] {
+  const diameters = scarDiametersM(coarsestCellM);
+  return scarShares((diameterM) => {
+    const octave = diameters.indexOf(diameterM);
+    return octave < 0 ? 0 : (cumulativePerKm2[octave] ?? 0);
+  }, coarsestCellM);
+}
+
+/**
  * Each scar octave's share of saturation, coarsest first: the body's cumulative crater density at
  * the octave's middle diameter, 3c ÷ 8 for its cell c, over Trask's equilibrium there, in [0, 1]
  * (R09's `craters::cumulative_density` against `craters::saturation`, extended below the band
@@ -486,8 +528,9 @@ export function scarShares(
   cumulativePerKm2: (diameterM: number) => number,
   coarsestCellM: number,
 ): readonly [number, number, number, number] {
+  const diameters = scarDiametersM(coarsestCellM);
   const share = (octave: number): number => {
-    const diameterM = (3 * coarsestCellM) / 8 / 2 ** octave;
+    const diameterM = diameters[octave] ?? Number.NaN;
     const dKm = diameterM / 1_000;
     const saturation = SATURATION_PER_KM2_AT_1_KM / (dKm * dKm);
     const ratio = cumulativePerKm2(diameterM) / saturation;

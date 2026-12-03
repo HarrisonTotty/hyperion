@@ -214,6 +214,18 @@ describe("the geometry override's hand-off (plan R14, Design note 17)", () => {
     }
   });
 
+  it("reads and writes the decoration's lever, after the decorative scatter's in the fields' order (plan R11, R11.T2.b)", () => {
+    const override = parseGeometryOverride("decoration=off,scatter=off");
+    expect([override, geometryText(override), parseGeometryOverride("decoration=on")]).toEqual([
+      { decoration: "off", scatter: "off" },
+      "scatter=off,decoration=off",
+      { decoration: "on" },
+    ]);
+    for (const text of ["decoration=drawn", "decoration=false", "decoration="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("decoration is on or off");
+    }
+  });
+
   it("reads and writes the lit terrain's selection scale, after the detail sets and the scatter in the fields' order (perf-terrain-selection-scale)", () => {
     const override = parseGeometryOverride("selectionScale=rendered,terrainPlanetshine=brightest");
     expect([

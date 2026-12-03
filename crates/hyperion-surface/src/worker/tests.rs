@@ -4777,3 +4777,142 @@ fn worker_rock_abundance_is_the_rocks_site_law_at_the_patch_centre() {
         Err(ResolveAbundanceError::NotSurveyed(_))
     ));
 }
+
+/// R11.T2.b: a patch's winds are the climate record's over the field's cell that holds its
+/// centre: the ocean map's winds of that cell for a surveyed one, at the cell's own level as at a
+/// finest patch within it, and a margin cell's own record's too. The Earth-like coast has wind, so
+/// that the comparison is not of calm alone.
+#[test]
+fn worker_patch_winds_are_the_climate_record_s_of_the_centre_s_cell() {
+    let field = world(SyntheticWorld::EarthLike);
+    let (cells, _) = coast_cells();
+    let fields = worker_over(field, &cells);
+    let body = field.header().body();
+    let map = fields.ocean_map(body).unwrap();
+    assert_ne!(map.cells().len(), 0);
+    for (k, &index) in map.cells().iter().enumerate() {
+        let cell = cell_at_index(map.level(), index).unwrap();
+        let finest = PatchKey::containing(map.level() + 6, cell.vertex_dir(32, 32)).unwrap();
+        for key in [cell, finest] {
+            assert_eq!(
+                fields.patch_winds(body, key),
+                Ok(Some(map.winds()[k])),
+                "{key:?}"
+            );
+        }
+    }
+    assert!(
+        map.winds().iter().flatten().any(|w| w.speed > 0),
+        "the coast has wind"
+    );
+    let held = fields.field(body).unwrap();
+    let level = held.header().level();
+    let mut margin = 0;
+    for index in 0..level.cell_count() {
+        let cell = cell_at_index(level.get(), index).unwrap();
+        if held.resolution(cell).is_none() || held.is_surveyed(cell) {
+            continue;
+        }
+        margin += 1;
+        assert_eq!(
+            fields.patch_winds(body, cell),
+            Ok(Some(field.climate(cell).unwrap().wind)),
+            "{cell:?}"
+        );
+    }
+    assert!(margin > 0, "the survey has a margin");
+}
+
+/// R11.T2.b: a patch whose centre's cell the field does not hold has no winds, and a body not held
+/// is refused.
+#[test]
+fn worker_patch_winds_are_none_off_the_survey_and_not_started_without_a_field() {
+    let f = fixture();
+    let fields = f.worker();
+    let level = fields.field(f.body).unwrap().header().level().get();
+    let far = PatchKey::containing(level + 6, unit_dir([-1.0, -0.2, 0.3])).unwrap();
+    assert_eq!(fields.patch_winds(f.body, far), Ok(None));
+    let first = *f.first.first().unwrap();
+    assert!(matches!(fields.patch_winds(f.body, first), Ok(Some(_))));
+    let other = BodyRef::new(f.body.raw_system_id(), f.body.body_index() ^ 1);
+    assert_eq!(
+        fields.patch_winds(other, first),
+        Err(QueryBodyError::NotStarted(other))
+    );
+    assert_eq!(
+        WorkerFields::new().patch_winds(f.body, first),
+        Err(QueryBodyError::NotStarted(f.body))
+    );
+}
+
+/// R11.T2.b: a body's crater densities are its header's contract's N(>D) at each diameter, in the
+/// caller's order, bit for bit, fewer at each wider diameter.
+#[test]
+fn worker_crater_densities_are_the_header_s_cumulative_density() {
+    let f = fixture();
+    let fields = f.worker();
+    let craters = fields.field(f.body).unwrap().header().craters();
+    let diameters = [0.25, 1.0, 4.0, 16.0, 1e3].map(Metres::new);
+    let densities = fields.crater_densities(f.body, &diameters).unwrap();
+    assert_eq!(densities.len(), diameters.len());
+    for (&d, n) in diameters.iter().zip(&densities) {
+        assert_eq!(
+            bits(n.value()),
+            bits(crate::craters::cumulative_density(craters, d).value()),
+            "{d:?}"
+        );
+    }
+    assert!(densities[0].value() > 0.0, "{densities:?}");
+    assert!(
+        densities.windows(2).all(|w| w[1].value() < w[0].value()),
+        "{densities:?}"
+    );
+    // The same diameters reversed answer the same densities reversed.
+    let mut reversed = diameters;
+    reversed.reverse();
+    let mut back = fields.crater_densities(f.body, &reversed).unwrap();
+    back.reverse();
+    assert_eq!(back, densities);
+    assert_eq!(fields.crater_densities(f.body, &[]), Ok(Vec::new()));
+}
+
+/// R11.T2.b: a diameter that is not finite and positive, in kilometres too, is refused before the
+/// field is looked for, the first such named; a body not held is refused with good diameters.
+#[test]
+fn worker_crater_densities_refuse_a_diameter_out_of_range_and_a_body_not_held() {
+    let f = fixture();
+    let fields = f.worker();
+    for bad in [
+        0.0,
+        -0.0,
+        -1.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        // Positive in metres, but 0 km.
+        1e-322,
+    ] {
+        let diameters = [Metres::new(1.0), Metres::new(bad), Metres::new(f64::NAN)];
+        let refused = fields.crater_densities(f.body, &diameters).unwrap_err();
+        let ResolveCraterDensityError::Diameter(d) = refused else {
+            panic!("{bad} m was refused as {refused:?}");
+        };
+        if bad.is_nan() {
+            assert!(d.value().is_nan(), "{d:?}");
+        } else {
+            assert_eq!(bits(d.value()), bits(bad), "{bad} m");
+        }
+        assert!(matches!(
+            WorkerFields::new().crater_densities(f.body, &diameters),
+            Err(ResolveCraterDensityError::Diameter(_))
+        ));
+    }
+    assert_eq!(
+        WorkerFields::new().crater_densities(f.body, &[Metres::new(1.0)]),
+        Err(ResolveCraterDensityError::NotStarted(f.body))
+    );
+    assert_eq!(
+        ResolveCraterDensityError::Diameter(Metres::new(0.0)).to_string(),
+        "a crater diameter must be finite and positive, got 0 m"
+    );
+}

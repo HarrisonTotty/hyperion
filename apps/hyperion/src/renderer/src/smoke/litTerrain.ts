@@ -210,6 +210,9 @@ export async function bakeOverField(
           // No ocean map is asked here (R11.T8.b).
           case "ocean-map":
           case "ocean-map-failed":
+          // No decoration body is asked here (R11.T2.b).
+          case "decoration-body":
+          case "decoration-body-failed":
           // No readout is asked here (R10.T12).
           case "ground-readout":
           case "ground-readout-failed":

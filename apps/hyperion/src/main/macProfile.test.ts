@@ -129,13 +129,13 @@ describe("the Mac batch's matrix", () => {
       "limb-rays-high-dpr1-a2",
       "limb-rays-high-dpr1-b2",
     ]);
-    // Four own runs, 30 pairs at DPR 1 (the terrain's four probes, its selection scale, the
+    // Four own runs, 31 pairs at DPR 1 (the terrain's four probes, its selection scale, the
     // classes' edges and their edges in the disc cells pass, the decoration sets' pair, R11.T6.a's
-    // scatter, the composite's five, R14.T5.d's instances and the floor's air's middle step and two
-    // probes among them) and the two shading pairs at 1 and 2, four runs each; then two counted
-    // settings and the occlusion's, the instances', figure-shading's and both shading pairs' two
-    // counted sides each.
-    expect(matrix).toHaveLength(4 + 30 * 4 + 2 * 2 * 4 + 2 + 5 * 2);
+    // scatter, R11.T2.b's decoration, the composite's five, R14.T5.d's instances and the floor's
+    // air's middle step and two probes among them) and the two shading pairs at 1 and 2, four runs
+    // each; then two counted settings and the occlusion's, the instances', figure-shading's and
+    // both shading pairs' two counted sides each.
+    expect(matrix).toHaveLength(4 + 31 * 4 + 2 * 2 * 4 + 2 + 5 * 2);
     expect(new Set(matrix.map((run) => run.id)).size).toBe(matrix.length);
   });
 
@@ -195,6 +195,16 @@ describe("the Mac batch's matrix", () => {
       "ocean-high-dpr1-a1",
       "ocean-high-dpr1-b1",
     ]);
+  });
+
+  it("pairs the decoration drawn (A) against the plain forms (B) at DPR 1 (R11.T2.b)", () => {
+    expect(leverNamed("decoration")).toMatchObject({
+      a: [],
+      b: ["--geometry", "decoration=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).toContain("decoration");
   });
 
   it("pairs the decorative scatter drawn (A) against none (B) at DPR 1 (R11.T6.a)", () => {
@@ -648,7 +658,7 @@ describe("a lever's pair", () => {
     });
     const text = lines.join("\n");
     expect(lines[0]).toBe("# The Mac batch: Apple M5, 16 GiB");
-    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 152 runs kept");
+    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 156 runs kept");
     expect(text).toContain("| high-dpr1 | high | 1 | — | not kept |");
     // A run kept with its windows though its views check failed after them.
     expect(text).toContain(

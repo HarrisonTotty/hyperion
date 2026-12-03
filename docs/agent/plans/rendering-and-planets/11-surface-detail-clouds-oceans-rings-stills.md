@@ -957,7 +957,7 @@ Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T2.md](11-sur
   renders one patch's depth with decoration on and off and asserts the read-backs equal bit for bit;
   every texel finite; the low setting's pipeline contains no decoration code. Bench: GPU time added
   to the terrain pass on the high setting, at 1080p on the development machine and, by the owner,
-  at 720p on the UHD 620.
+  at 720p on the UHD 620. _Built 2026-11-27._
 - **R11.T2.c Generated for the world.** Follows T2.a. T2.b may land first and sample the sets once
   they exist. The work, in `detailTextureBake.ts` and `detailTextureBake.wgsl` (Design note 21):
   - For each material the body's field names, a compute pass generates the material's detail set

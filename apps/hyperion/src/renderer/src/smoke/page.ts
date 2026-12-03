@@ -105,6 +105,7 @@ import {
   LEANER_TWIN_ENTRIES,
   ROCK_ENTRIES,
   SCATTER_ENTRIES,
+  TERRAIN_DECORATION_ENTRIES,
   WGSL_CATALOGUE,
 } from "../view/engine/catalogue";
 import { loadRenderEngine } from "../view/engine/loadEngine";
@@ -252,7 +253,7 @@ import { captureTerrain, checkTerrainFrames, checkTerrainResources } from "./ter
 import { checkTonemap } from "./tonemap";
 import { TwinPool, twinWorkerCount } from "./twinPool";
 import { checkTwins } from "./twins";
-import { checkDecorationTwin } from "./decoration";
+import { checkDecorationTwin, checkTerrainDecorationTwin } from "./decoration";
 import { checkDetailSets } from "./detailSets";
 import { checkSpatialStrokeContrast } from "./spatial";
 import { checkStrokeContrast } from "./strokeContrast";
@@ -268,6 +269,7 @@ import {
   checkOcclusionByIds,
   checkRocksByIds,
   checkStridesUnderCraft,
+  checkDecorationThroughPass,
   checkScatterThroughPass,
   checkTerrainFrame,
   checkTerrainFrameSymbology,
@@ -430,6 +432,11 @@ const VARIANTS: Readonly<Record<string, CapabilityOverrides | undefined>> = {
  * its own about a grounded craft, took a named part, `casters`, alone (2026-11-25): named, so that
  * the lanes landing beside it, which add numbered parts, take none of the same number. The free
  * camera's reverse over the lit terrain (fix-black-edges-reverse) took one too, `reverse`.
+ * Plan R11's
+ * decoration on the terrain (R11.T2.b) took a named part, `decoration`, alone (2026-11-26): its
+ * decorated forms', their twins' and its hook's twin's catalogue, the hook against its reference,
+ * and a decorated pass over a generated world with its sets, drawn against itself with decoration
+ * withheld, by the plain forms and by its airless twins.
  */
 type PagePart =
   | 1
@@ -475,7 +482,9 @@ type PagePart =
   // Plan R14's rocks cast into the cascades (R14.T6.c).
   | "casters"
   // The free camera's reverse over the lit terrain (fix-black-edges-reverse).
-  | "reverse";
+  | "reverse"
+  // Plan R11's decoration on the terrain (R11.T2.b).
+  | "decoration";
 
 /** The part a run's query names, `all` for none, or `null` for one that is not a part. */
 function partOf(value: string | null): PagePart | "all" | null {
@@ -561,6 +570,8 @@ function partOf(value: string | null): PagePart | "all" | null {
       return "casters";
     case "reverse":
       return "reverse";
+    case "decoration":
+      return "decoration";
     default:
       return null;
   }
@@ -624,7 +635,7 @@ async function run(
   });
   if (part === null) {
     return failed(
-      "the part asked for is not 1 to 34, twins, scatter, ladder, casters, reverse or all",
+      "the part asked for is not 1 to 34, twins, scatter, ladder, casters, reverse, decoration or all",
     );
   }
   if (part === "ladder" && ladderSetting === null) {
@@ -721,6 +732,7 @@ async function run(
       !LEANER_TWIN_ENTRIES.tableOnly.includes(entry) &&
       !ROCK_ENTRIES.includes(entry) &&
       !SCATTER_ENTRIES.includes(entry) &&
+      !TERRAIN_DECORATION_ENTRIES.includes(entry) &&
       !ATMOSPHERE_THICK_LEVER_ENTRIES.includes(entry) &&
       !RING_ENTRIES.includes(entry) &&
       !OCEAN_ENTRIES.includes(entry),
@@ -1104,6 +1116,17 @@ async function run(
   });
   await group("scatter", "R11.T6.a the scatter through a lit pass at the surface", () =>
     checkScatterThroughPass(engine, checks),
+  );
+  // Plan R11's decoration on the terrain (R11.T2.b) in the `decoration` part, alone: its forms',
+  // their twins' and its hook's twin's catalogue, the hook against its reference, and the passes.
+  await group("decoration", "T9.b catalogue: the terrain's decorated forms and their twins", () =>
+    checkCatalogue(engine, status, TERRAIN_DECORATION_ENTRIES, checks),
+  );
+  await group("decoration", "R11.T2.b the decorated hook against its reference", () =>
+    checkTerrainDecorationTwin(engine, checks),
+  );
+  await group("decoration", "R11.T2.b the decoration through a lit pass at the surface", () =>
+    checkDecorationThroughPass(engine, checks),
   );
   await group(17, "R08.T8.d the far limb's node rays packed in the general forms", () =>
     checkMarchPackedGeneral(engine, checks, summary.fallback),

@@ -224,7 +224,13 @@ import {
 import { MAX_LEVEL, type PatchKey, parentKey, patchKeyString } from "./patchKey";
 import { type StrideEdgePatch, StrideEdges } from "./strideEdges";
 import { StrideHoldFades } from "./strideHoldFades";
-import { lowestHeightM, type PlanetGeometry, planetGeometry, surfacePoint } from "./planet";
+import {
+  bandLimitM,
+  lowestHeightM,
+  type PlanetGeometry,
+  planetGeometry,
+  surfacePoint,
+} from "./planet";
 import { type MorphSpans, TimeMorph } from "./timeMorph";
 import {
   finestPatchSizeM,
@@ -331,7 +337,20 @@ import { draftVertexBits, mergeRefinedNormals } from "./workers/draftNormals";
 import type { RefinedDraft, RefineRequest } from "./workers/pool";
 import { needsRebake, type RebakeLayers } from "./workers/rebake";
 import { DetailSetBake, type DetailSetSource } from "../surface/decoration/detailTextureBake";
-import { decorationPxPerRad, decorationSeed } from "../surface/decoration/decorationLattice";
+import {
+  decorationLevelOrNull,
+  decorationPxPerRad,
+  decorationSeed,
+} from "../surface/decoration/decorationLattice";
+import {
+  type DecorationBodyInputs,
+  type DecorationConditions,
+  DECORATION_TEXTURE,
+  decorationUniformArrays,
+  type DecorationUniformArrays,
+  PHASE_FACTOR_ROWS,
+  TerrainDecoration,
+} from "../surface/decoration/terrainDecoration";
 import {
   PEBBLE_FADE_PX,
   PEBBLE_LARGEST_DIAMETER_M,
@@ -1033,6 +1052,14 @@ export interface TerrainPassOptions {
    */
   readonly detailSets?: DetailSetSource;
   /**
+   * The body's conditions R11's decoration reads on a lit pass (plan R11, R11.T2.b): its surface
+   * pressure and its year, by which its patches' ripples are made. Where the session's materials
+   * draw decoration ({@link TerrainMaterialSource.decorated}) the pass decorates its ground, these
+   * or, absent, an airless year of one month, with no ripples; where it compiles its own, given
+   * these it compiles and draws the decorated forms, and absent the plain ones.
+   */
+  readonly decoration?: DecorationConditions;
+  /**
    * The decorative scatter's density on a lit pass (plan R11, R11.T6.a; `R11Ladder.scatterDensity`),
    * [0, 1]; absent, its setting's (`SETTINGS[setting].scatterDensity`). At 0, and wherever the
    * setting draws no decoration, the pass makes no scatter, no kernel and no material of it.
@@ -1543,7 +1570,8 @@ interface ViewState {
     readonly bodyRotation: Float32Array;
     readonly cameraBodyFixedM: Float32Array;
     readonly atlas: Float32Array;
-  } & Readonly<Record<keyof CascadeUniforms, Float32Array>>;
+  } & Readonly<Record<keyof CascadeUniforms, Float32Array>> &
+    DecorationUniformArrays;
   /**
    * The casters' `Draw` (`terrainShadow.wgsl`, R10.T9.b): the lit `Draw`'s own three fields, the
    * same arrays, so that a caster places its vertices as the lit draw does.
@@ -1655,6 +1683,11 @@ interface ViewState {
   drawnDiscNormals: TextureHandle | null;
   /** The clouds the lit draw binds (plan R11, R11.T7.b), or `null` for none. */
   drawnClouds: CloudBodyGpu | null;
+  /**
+   * The detail sets the lit draw binds (plan R11, R11.T2.b), or the normals atlas in their place,
+   * and the phase table's rows; `null` where its forms draw no decoration.
+   */
+  drawnDecoration: DecorationBinding | null;
   /** The wireframe's `Draw` (`terrainWire.wgsl`), rewritten in place each frame (R10.T11). */
   readonly wireUniforms: {
     readonly bodyRotation: Float32Array;
@@ -2463,6 +2496,15 @@ export class TerrainPass {
   readonly #scatterReach: ScatterPatchReach[] = [];
   /** Whether the view-frame `#write` last wrote drew the scatter over a patch. */
   #scattered = false;
+  /**
+   * Whether its lit forms draw R11's decoration (plan R11, R11.T2.b): the session's materials',
+   * or, compiling its own, whether it was given {@link TerrainPassOptions.decoration}.
+   */
+  readonly #decorates: boolean;
+  /** The body's decoration (plan R11, R11.T2.b) where its lit forms draw it, or `null`. */
+  readonly #decoration: TerrainDecoration | null;
+  /** Whether the view-frame `#write` last wrote drew a patch within the decoration's reach. */
+  #decoratedNear = false;
   /** Whether it is the occlusion's variant, which binds the pyramid and the visibility (R14.T3.d). */
   readonly #cullOccludes: boolean;
   /** Why the cluster path was refused on the current device, `null` while it stands. */
@@ -2555,6 +2597,9 @@ export class TerrainPass {
       (this.#shading === "lit" ? CLUSTER_CULL_OCCLUSION_KERNEL : CLUSTER_CULL_KERNEL);
     this.#cullOccludes = this.#cullKernel === CLUSTER_CULL_OCCLUSION_KERNEL;
     this.#detailSource = this.#shading === "lit" ? (options.detailSets ?? null) : null;
+    this.#decorates =
+      this.#shading === "lit" && (this.#materials?.decorated ?? options.decoration !== undefined);
+    this.#decoration = this.#decorates ? this.#makeDecoration(options.decoration) : null;
     this.#rockSource =
       this.#shading === "lit" || this.#shading === "wire" ? (options.rocks ?? null) : null;
     this.#scatterDensity = options.scatterDensity ?? SETTINGS[options.setting].scatterDensity;
@@ -2625,6 +2670,49 @@ export class TerrainPass {
       return null;
     }
     return new DetailSetBake(this.#engine, source.kernels, source.body, this.#source.body);
+  }
+
+  /**
+   * The body's decoration (plan R11, R11.T2.b) on a lit pass of a body whose forms draw it, at its
+   * `decorationLevel` of the band limit; `null` for a source that is not a body, or a body whose
+   * lattice would pass its last level, whose decorated forms then draw nothing of it.
+   */
+  #makeDecoration(conditions: DecorationConditions | undefined): TerrainDecoration | null {
+    if (this.#source.kind !== "body") {
+      return null;
+    }
+    const radiusM = this.#planet.figure.equatorialRadiusM;
+    const level = decorationLevelOrNull(radiusM, bandLimitM());
+    if (level === null) {
+      return null;
+    }
+    return new TerrainDecoration(
+      decorationSeed(this.#source.detailSeed),
+      level,
+      radiusM,
+      conditions ?? { surfacePressurePa: 0, months: 1, seasonEccentricity: 0 },
+    );
+  }
+
+  /** The body's decoration (plan R11, R11.T2.b), or `null` where its lit forms draw none. */
+  get decoration(): TerrainDecoration | null {
+    return this.#decoration;
+  }
+
+  /**
+   * Takes the workers' answer of the body for its decoration (plan R11, R11.T2.b): its scar shares
+   * and the winds' speeds, from which its ripples are drawn; nothing where it draws none.
+   */
+  setDecorationBody(inputs: DecorationBodyInputs): void {
+    this.#decoration?.setBody(inputs);
+  }
+
+  /**
+   * Sets the scene's season for the decoration's ripples (plan R11, R11.T2.b): the body's seasonal
+   * orbit's mean anomaly, rad, at the scene's time; nothing where it draws none.
+   */
+  setDecorationSeason(meanAnomalyRad: number): void {
+    this.#decoration?.setSeason(meanAnomalyRad);
   }
 
   /**
@@ -3056,7 +3144,13 @@ export class TerrainPass {
     } else {
       // The device's capabilities at each making: a caster made again after a restore onto
       // another adapter takes that adapter's `depth-clip-control` (decision-r10-t9b-design D1).
-      const { spec, targets } = terrainMaterialOf(kind, path, this.#engine.capabilities, still);
+      const { spec, targets } = terrainMaterialOf(
+        kind,
+        path,
+        this.#engine.capabilities,
+        still,
+        this.#decorates,
+      );
       made = this.#engine.createMaterialAsync(spec, targets, [device.resources.mesh]);
     }
     return still
@@ -3728,6 +3822,7 @@ export class TerrainPass {
     // The rocks laid out before the casters, which cull them with the cascades they render.
     const rockPlan = this.#rockPlan(input, mask);
     this.#scattered = false;
+    this.#decoratedNear = false;
     const {
       draws,
       patches,
@@ -3793,7 +3888,9 @@ export class TerrainPass {
       cascades: set === null ? null : { set, received: state.farPlan?.received ?? set, ...cast },
       overlayDepth,
       visibility: byIds,
-      decorated: this.#scattered,
+      // What was drawn: the pebbles, or the decorated forms over a patch within their reach
+      // (R11.T2.b; a lean, 2026-11-26: the lattice is decoration, a set drawn or not).
+      decorated: this.#drewDecoration(),
       ...(rocks.counts === null
         ? {}
         : { rocks: { ...rocks.counts, sweepHorizonS: this.#sweepHorizonS } }),
@@ -4611,6 +4708,8 @@ export class TerrainPass {
         // A lit pass's interior patches cast and give the overlay its depth on the cluster path, and
         // the wireframe's draw on it (plan R14, R14.T4.c).
         this.#shading === "lit" || this.#shading === "wire",
+        // The phase table's rows in a buffer too, which its decorated cloudy forms read (R11.T2.b).
+        this.#decorates,
       );
     made.setClassEdges(this.#geometry.classEdges);
     const { layout } = made;
@@ -4709,6 +4808,8 @@ export class TerrainPass {
     // The lost device's sets went with it; the patches that land again name their materials again.
     this.#detailSets?.dispose();
     this.#detailSets = this.#makeDetailSets();
+    // Its slots are written anew as their bakes land again (R11.T2.b).
+    this.#decoration?.forgetAll();
     // The lost device's scatter went with it too; the new device's is made after it.
     this.#scatter?.dispose();
     this.#scatter = null;
@@ -4793,9 +4894,25 @@ export class TerrainPass {
       device.morph.rebake(keyString, retired, changeM);
       this.#releaseRetired(device);
     }
+    // Its materials' indices and its ripples in its record's pad words, written with it (R11.T2.b).
+    const decoration = this.#decoration;
+    const padWords =
+      decoration === null || bake.layers === null
+        ? undefined
+        : decoration.slotWords(
+            stored.slot,
+            bake.key,
+            bake.layers.palette,
+            bake.layers.photometry,
+            bake.layers.winds,
+          );
     let upload: ReturnType<TerrainResources["upload"]>;
     try {
-      upload = device.resources.upload({ slot: stored.slot, ...bake });
+      upload = device.resources.upload({
+        slot: stored.slot,
+        ...bake,
+        ...(padWords === undefined ? {} : { padWords }),
+      });
     } catch (error: unknown) {
       if (!(error instanceof EngineUnavailable)) {
         throw error;
@@ -4805,6 +4922,7 @@ export class TerrainPass {
       upload = { kind: "refused", reason: "slot-outside-layout" };
     }
     if (upload.kind !== "uploaded") {
+      this.#decoration?.forget(stored.slot);
       device.cache.remove(keyString);
       this.#forget(device, keyString);
       return;
@@ -5039,7 +5157,14 @@ export class TerrainPass {
         sunRadiance: new Float32Array(4),
         atlas,
       },
-      litUniforms: { bodyRotation, cameraBodyFixedM, atlas, ...cascadeUniforms() },
+      litUniforms: {
+        bodyRotation,
+        cameraBodyFixedM,
+        atlas,
+        ...cascadeUniforms(),
+        // The decorated forms' row and table (R11.T2.b), zeros where none is drawn.
+        ...decorationUniformArrays(),
+      },
       casterUniforms: { bodyRotation, cameraBodyFixedM, atlas },
       centres: null,
       farHolds: new FarCascadeHolds(),
@@ -5070,6 +5195,7 @@ export class TerrainPass {
       drawnShadow: null,
       drawnDiscNormals: null,
       drawnClouds: null,
+      drawnDecoration: null,
       wireUniforms: {
         bodyRotation,
         atlas: new Float32Array(4),
@@ -5594,6 +5720,8 @@ export class TerrainPass {
   #releaseRetired(device: Device): void {
     for (const slot of device.morph.takeReleased()) {
       device.cache.releaseRetired(slot);
+      // Its decoration's words are not written again (R11.T2.b).
+      this.#decoration?.forget(slot);
     }
   }
 
@@ -5759,6 +5887,12 @@ export class TerrainPass {
     const scatterReachM =
       lit && this.#scatter?.ready === true && input.decoration !== false
         ? (PEBBLE_LARGEST_DIAMETER_M * decorationPxPerRad(input.view)) / PEBBLE_FADE_PX
+        : 0;
+    // The decoration's reach (plan R11, R11.T2.b): where its lattice's coarsest octave spans more
+    // than a pixel, on a lit pass whose forms draw it and a frame that may; 0 for none.
+    const decorationReachM =
+      lit && this.#decoration !== null && input.decoration !== false
+        ? this.#decoration.reachM(decorationPxPerRad(input.view))
         : 0;
     if (strides && drawSet !== undefined) {
       this.#sharedStridesOf(device, state, input, drawSet, mask, holds);
@@ -5938,6 +6072,15 @@ export class TerrainPass {
           const flags = classSets.morph ? CLASS_MORPH : 0;
           target.setCells(ancestorSlot, place, fade, flags);
           cells = [ancestorSlot, place, f32Bits(fade), flags];
+        }
+        if (decorationReachM > 0 && !this.#decoratedNear) {
+          const near =
+            Math.hypot(
+              r0.x * o.x + r0.y * o.y + r0.z * o.z - cameraM.x,
+              r1.x * o.x + r1.y * o.y + r1.z * o.z - cameraM.y,
+              r2.x * o.x + r2.y * o.y + r2.z * o.z - cameraM.z,
+            ) - patch.boundingRadiusM;
+          this.#decoratedNear = near < decorationReachM;
         }
         if (
           scatterReachM > 0 &&
@@ -6568,6 +6711,23 @@ export class TerrainPass {
     // The body's clouds, bound where the frame gives them (plan R11, R11.T7.b), which the cloudy
     // forms read and the plain ones leave unread.
     const clouds = lighting?.clouds ?? null;
+    // The decoration's sets, or the normals atlas, a 2D array of floats, unread before a layer is
+    // drawn; its row and table packed for the view; and its slots' words where their ripples moved
+    // (plan R11, R11.T2.b).
+    const decoration = this.#decorates ? this.#decorationBinding(device) : null;
+    const decorating = this.#decoration;
+    if (decorating !== null) {
+      decorating.refresh((slot, words) => {
+        resources.writeSlotPad(slot, words);
+      });
+      const sets = this.#detailSets;
+      decorating.pack(
+        state.litUniforms,
+        decorationPxPerRad(input.view),
+        input.decoration !== false,
+        (classCode, entry) => sets?.layerOf(classCode, entry) ?? null,
+      );
+    }
     if (
       state.draw === null ||
       state.drawDevice !== device ||
@@ -6576,6 +6736,7 @@ export class TerrainPass {
       state.drawnShadow !== shadow ||
       state.drawnDiscNormals !== discNormals ||
       !sameClouds(state.drawnClouds, clouds) ||
+      !sameDecoration(state.drawnDecoration, decoration) ||
       state.draw.material !== material
     ) {
       state.draw = this.#drawItem(device, state, material, {
@@ -6584,6 +6745,7 @@ export class TerrainPass {
         shadow,
         discNormals,
         clouds,
+        decoration,
       });
       state.drawDevice = device;
       state.drawnTable = table;
@@ -6591,6 +6753,7 @@ export class TerrainPass {
       state.drawnShadow = shadow;
       state.drawnDiscNormals = discNormals;
       state.drawnClouds = clouds;
+      state.drawnDecoration = decoration;
     }
     const draw = state.draw;
     const interior = state.interior.count > 0 ? this.#interiorDrawOf(device, state, forms) : null;
@@ -8183,6 +8346,26 @@ export class TerrainPass {
   }
 
   /**
+   * Whether the view-frame `#write` last wrote drew decoration: the pebbles, or the decorated forms
+   * over a patch within their reach (plan R11, R11.T2.b).
+   */
+  #drewDecoration(): boolean {
+    return this.#scattered || this.#decoratedNear;
+  }
+
+  /**
+   * What `device`'s lit draws bind of R11's decoration (R11.T2.b): the body's detail sets once
+   * made, the normals atlas before, and the phase table's rows.
+   */
+  #decorationBinding(device: Device): DecorationBinding {
+    const { resources } = device;
+    return {
+      sets: this.#detailSets?.texture ?? resources.normals,
+      tableRows: resources.phaseTableRows,
+    };
+  }
+
+  /**
    * View `state`'s draw of `device`'s resources with `material`, its uniforms the view's arrays and
    * its frame buffers the view's own; a lit terrain's binds its class weights, laws, the view's
    * lights, the `phase` table and atmosphere tables too.
@@ -8200,6 +8383,8 @@ export class TerrainPass {
       readonly discNormals: TextureHandle;
       /** The body's clouds (plan R11, R11.T7.b), or `null` for none. */
       readonly clouds: CloudBodyGpu | null;
+      /** The decoration's sets and rows (plan R11, R11.T2.b), or `null` where none is drawn. */
+      readonly decoration: DecorationBinding | null;
     } | null = null,
   ): DrawItem {
     const { resources } = device;
@@ -8253,10 +8438,13 @@ export class TerrainPass {
     storageBuffers["terrainLights"] = buffers.lights;
     storageBuffers["horizonMap"] = horizonMap;
     storageBuffers["surveyMask"] = surveyMask;
-    const { clouds } = phase;
+    const { clouds, decoration } = phase;
     if (clouds !== null) {
       storageBuffers[CLOUD_TEXTURES.layer] = clouds.layer;
       storageBuffers[CLOUD_TEXTURES.shadowRows] = clouds.shadowRows;
+    }
+    if (decoration?.tableRows !== null && decoration?.tableRows !== undefined) {
+      storageBuffers[PHASE_FACTOR_ROWS] = decoration.tableRows;
     }
     return {
       mesh: resources.mesh,
@@ -8276,6 +8464,7 @@ export class TerrainPass {
               [CLOUD_TEXTURES.noise]: clouds.noise,
               [CLOUD_TEXTURES.shadowMap]: clouds.shadowMap,
             }),
+        ...(decoration === null ? {} : { [DECORATION_TEXTURE]: decoration.sets }),
       },
       storageBuffers,
       indirect: { buffer: buffers.indirect, offsetBytes: 0 },
@@ -8312,6 +8501,19 @@ function sameClouds(a: CloudBodyGpu | null, b: CloudBodyGpu | null): boolean {
       a.shadowMap === b.shadowMap &&
       a.shadowRows === b.shadowRows)
   );
+}
+
+/** What a lit draw binds of R11's decoration (R11.T2.b). */
+interface DecorationBinding {
+  /** The body's detail sets, or the normals atlas, a 2D array of floats, before the first layer. */
+  readonly sets: TextureHandle;
+  /** The phase table's rows in a storage buffer, or `null` where the resources keep none. */
+  readonly tableRows: BufferHandle | null;
+}
+
+/** Whether two frames' decoration binds the same texture and buffer. */
+function sameDecoration(a: DecorationBinding | null, b: DecorationBinding | null): boolean {
+  return a === b || (a !== null && b !== null && a.sets === b.sets && a.tableRows === b.tableRows);
 }
 
 /** The edge patches' fin forms (plan R14, R14.T1.g), as the session's material kinds name them. */

@@ -29,6 +29,7 @@ import type {
   RenderEngine,
   WgslMaterialSpec,
 } from "../view/engine/types";
+import { stillMaterialSpec } from "../view/terrain/gpu/material";
 import { checkCloudLayerDraw, checkCloudVolumeDraw } from "./clouds";
 import { Checks } from "./harness";
 import { checkOceanCloudShadow, checkOceanNear, checkOceanPass } from "./ocean";
@@ -143,6 +144,23 @@ const CATALOGUE_MATERIALS: ReadonlyMap<string, WgslMaterialSpec> = new Map(
   ),
 );
 
+/**
+ * The catalogue's material of `name`, or its still form's (plan R10, R10.T16.i;
+ * `stillMaterialSpec`), which the catalogue holds by the material it stands for (a decorated form's
+ * among them, plan R11, R11.T2.b); `undefined` for any other.
+ */
+function catalogueSpecOf(name: string): WgslMaterialSpec | undefined {
+  const own = CATALOGUE_MATERIALS.get(name);
+  if (own !== undefined || !name.endsWith(STILL_SUFFIX)) {
+    return own;
+  }
+  const material = CATALOGUE_MATERIALS.get(name.slice(0, -STILL_SUFFIX.length));
+  return material === undefined ? undefined : stillMaterialSpec(material);
+}
+
+/** The suffix of a material's still form's name (`stillMaterialSpec`). */
+const STILL_SUFFIX = "-still";
+
 /** A frame's draws by their airless twins ({@link byAirlessTwins}). */
 export interface TwinnedDraws {
   /** The draws, each over a body's airless tables by its material's airless twin where it has one. */
@@ -157,9 +175,9 @@ export interface TwinnedDraws {
 
 /**
  * `draws` with each draw whose body's tables are `createAirlessTables`' zeros, and whose material is
- * the catalogue's and has an airless twin, drawn by that twin, made once on `engine` (the engine the
- * page's wraps, which swaps nothing itself) for its `rgba16float` scene: a frame as written, to draw
- * against its twins' (plan R07, perf-bodies-pass).
+ * the catalogue's, or the still form of one, and has an airless twin, drawn by that twin, made once
+ * on `engine` (the engine the page's wraps, which swaps nothing itself) for its `rgba16float`
+ * scene: a frame as written, to draw against its twins' (plan R07, perf-bodies-pass).
  */
 export async function byAirlessTwins(
   engine: RenderEngine,
@@ -169,7 +187,7 @@ export async function byAirlessTwins(
   const swapped: DrawItem[] = [];
   let twinned = 0;
   for (const draw of draws) {
-    const spec = CATALOGUE_MATERIALS.get(draw.material.name);
+    const spec = catalogueSpecOf(draw.material.name);
     const twin =
       spec === undefined || !isAirlessTable(draw.textures[BODY_TABLE_DRAW_TEXTURE])
         ? null

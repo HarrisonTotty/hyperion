@@ -156,7 +156,8 @@ fn fragmentMain(in : PebbleVertexOut) -> @location(0) vec4f {
     let sun = terrain_row(FIRST_TERRAIN_LIGHT_ROW).xyz;
     cascade_lit = cascade_lit_fraction(rotation * in.fromCameraBf, rotation * normal, rotation * sun);
   }
-  let shaded = shade_terrain(ground, normal, false, cascade_lit, own_shade_place(ground), in.quadSt);
+  // A pebble takes no decoration of its ground's (R11.T2.b), as a rock takes none.
+  let shaded = shade_terrain(ground, normal, false, false, cascade_lit, own_shade_place(ground), in.quadSt);
   var meter = METER_OTHER;
   if (u32(terrain_row(0u).x) > 0u) {
     meter = select(METER_UNLIT_BODY, METER_LIT_BODY, shaded.lit);

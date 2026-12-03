@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   AIRLESS_ENTRIES,
+  DECORATED_TERRAIN_ENTRIES,
+  DECORATED_TWIN_ENTRIES,
   LEAN_BODY_ENTRIES,
   LEANER_BODY_ENTRIES,
   LEANER_TWIN_ENTRIES,
@@ -45,8 +47,9 @@ function displayNameOf(entry: CatalogueEntry): string | null {
 
 /**
  * Every material's and post-process's display name but the table-only twins' (R08.T9.b's lever),
- * the airless twins' (plan R07, perf-bodies-pass) and the lean forms' (perf-bodies-pass-2), which a
- * refusal names by their originals' effects.
+ * the airless twins' (plan R07, perf-bodies-pass), the lean forms' (perf-bodies-pass-2) and the
+ * decorated forms' and their twins' (plan R11, R11.T2.b), which a refusal names by their originals'
+ * effects.
  */
 const DISPLAY_NAMES: ReadonlyArray<string> = WGSL_CATALOGUE.flatMap((entry) => {
   const name =
@@ -55,7 +58,9 @@ const DISPLAY_NAMES: ReadonlyArray<string> = WGSL_CATALOGUE.flatMap((entry) => {
     LEAN_BODY_ENTRIES.includes(entry) ||
     LEANER_BODY_ENTRIES.includes(entry) ||
     LEANER_TWIN_ENTRIES.airless.includes(entry) ||
-    LEANER_TWIN_ENTRIES.tableOnly.includes(entry)
+    LEANER_TWIN_ENTRIES.tableOnly.includes(entry) ||
+    DECORATED_TERRAIN_ENTRIES.includes(entry) ||
+    DECORATED_TWIN_ENTRIES.includes(entry)
       ? null
       : displayNameOf(entry);
   return name === null ? [] : [name];
@@ -217,14 +222,18 @@ describe("the airless twins (plan R07, perf-bodies-pass)", () => {
     // bound: all but the air forms, whose records carry their air, and the table-only twins, bound
     // to a body of one band's sources' table, wherever the catalogue holds them (the decorative
     // scatter's beside its pebbles): the engine twins a material as written, never a twin; and
-    // perf-bodies-pass-3's other cuts' twins apart (`LEANER_TWIN_ENTRIES`).
+    // perf-bodies-pass-3's other cuts' twins apart (`LEANER_TWIN_ENTRIES`). The decorated forms'
+    // twins are catalogued apart, for the smoke's `decoration` part (R11.T2.b).
     const twinned = new Set(
-      [...AIRLESS_ENTRIES, ...LEANER_TWIN_ENTRIES.airless].map((entry) => entry.spec.name),
+      [...AIRLESS_ENTRIES, ...LEANER_TWIN_ENTRIES.airless, ...DECORATED_TWIN_ENTRIES].map(
+        (entry) => entry.spec.name,
+      ),
     );
     const missing = WGSL_CATALOGUE.flatMap((entry) => {
       if (
         entry.kind !== "material" ||
         AIRLESS_ENTRIES.includes(entry) ||
+        DECORATED_TWIN_ENTRIES.includes(entry) ||
         TABLE_ONLY_ENTRIES.includes(entry) ||
         entry.spec.name.endsWith(" (table only)") ||
         LEANER_TWIN_ENTRIES.airless.includes(entry) ||
@@ -236,6 +245,25 @@ describe("the airless twins (plan R07, perf-bodies-pass)", () => {
       return twin === null || twinned.has(twin.name) ? [] : [entry.spec.name];
     });
     expect(missing).toEqual([]);
+  });
+});
+
+describe("the terrain's decorated forms (plan R11, R11.T2.b)", () => {
+  it("catalogues each lit form on both paths decorated, with its airless and table-only twins, each the plain form's effect", () => {
+    const names = DECORATED_TERRAIN_ENTRIES.map((entry) => entry.spec.name);
+    expect(names).toHaveLength(28);
+    expect(names.every((name) => name.endsWith("-decorated"))).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+    const twins = new Set(DECORATED_TWIN_ENTRIES.map((entry) => entry.spec.name));
+    expect(names.filter((name) => !twins.has(`${name} (airless)`))).toEqual([]);
+    expect(names.filter((name) => !twins.has(`${name} (table only)`))).toEqual([]);
+    const displayed = new Set(DISPLAY_NAMES);
+    expect(
+      DECORATED_TERRAIN_ENTRIES.flatMap((entry) => {
+        const name = displayNameOf(entry);
+        return name === null || displayed.has(name) ? [] : [name];
+      }),
+    ).toEqual([]);
   });
 });
 

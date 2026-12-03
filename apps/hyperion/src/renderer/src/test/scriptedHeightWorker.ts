@@ -122,6 +122,14 @@ export class ScriptedHeightWorker implements WorkerLike {
     return this.received.flatMap((m) => (m.kind === "ocean-map" && !answered.has(m.id) ? [m] : []));
   }
 
+  /** The decoration's body queries still awaiting an answer, oldest first (plan R11, R11.T2.b). */
+  get pendingDecorationBodies(): Extract<HeightWorkerRequest, { kind: "decoration-body" }>[] {
+    const answered = new Set(this.answered);
+    return this.received.flatMap((m) =>
+      m.kind === "decoration-body" && !answered.has(m.id) ? [m] : [],
+    );
+  }
+
   /** The ground-readout queries still awaiting an answer, oldest first (R10.T12). */
   get pendingGroundReadouts(): Extract<HeightWorkerRequest, { kind: "ground-readout" }>[] {
     const answered = new Set(this.answered);

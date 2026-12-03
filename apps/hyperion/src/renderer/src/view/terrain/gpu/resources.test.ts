@@ -75,6 +75,7 @@ import {
 import {
   ContactRecords,
   InstanceRecords,
+  SLOT_PAD_OFFSET_BYTES,
   SLOT_RECORD_BYTES,
   WIRE_PHASE_RECORD_BYTES,
   WirePhaseRecords,
@@ -1261,6 +1262,62 @@ describe("the terrain's resources", () => {
     expect(resources.phaseRows.laws).toHaveLength(rows);
     const remade = engine.textureWritten.findLast((w) => w.texture === "terrain phase table");
     expect(remade?.size).toEqual({ width: PHASE_TABLE_SAMPLES, height: rows });
+    resources.dispose();
+  });
+
+  it("keep a decorated pass's phase table's rows in a storage buffer too, the table's texels, grown and released with it (R11.T2.b)", async () => {
+    const engine = await countingRenderEngine();
+    const released = vi.spyOn(engine, "releaseBuffer");
+    expect(new TerrainResources(engine, LOW, WGS84, "lit").phaseTableRows).toBeNull();
+    const resources = new TerrainResources(engine, LOW, WGS84, "lit", false, true);
+    const first = resources.phaseTableRows;
+    expect(first?.name).toBe("terrain phase table rows");
+    for (let k = 0; k < 6; k += 1) {
+      resources.phaseRows.rowOf(1, 0.5 + 0.05 * k);
+    }
+    resources.setLighting({
+      lights: [],
+      occluders: [],
+      secondaries: [],
+      elsewhere: lawFor([0.2, 0.2, 0.2], [0.6, 0.6, 0.6], "moon"),
+      exposureScale: 1,
+    });
+    const grown = resources.phaseTableRows;
+    expect(grown).not.toBe(first);
+    expect(released).toHaveBeenCalledWith(first);
+    const table = engine.textureWritten.findLast((w) => w.texture === "terrain phase table");
+    const rows = engine.writes.findLast((w) => w.buffer === "terrain phase table rows");
+    expect(rows?.data).toEqual(table?.data);
+    expect(rows?.bytes).toBe(7 * PHASE_TABLE_SAMPLES * 16);
+    resources.dispose();
+    expect(released).toHaveBeenCalledWith(grown);
+  });
+
+  it("write a slot record's pad words with its upload, and alone in a staged scope, refusing a slot outside the layout (R11.T2.b)", async () => {
+    const engine = await countingRenderEngine();
+    const resources = new TerrainResources(engine, LOW, WGS84, "lit");
+    resources.upload({
+      ...upload(3, 65, false),
+      layers: mappedLayers(),
+      padWords: [5, 0x8000_0001],
+    });
+    const record = engine.writes.findLast((w) => w.buffer === "terrain slot records");
+    const words = new Uint32Array(record?.data.slice().buffer ?? new ArrayBuffer(0));
+    expect([record?.offsetBytes, words[26], words[27]]).toEqual([
+      3 * SLOT_RECORD_BYTES,
+      5,
+      0x8000_0001,
+    ]);
+    const staged = engine.staged.length;
+    resources.writeSlotPad(4, [7, 8]);
+    const pad = engine.writes.at(-1);
+    expect([pad?.offsetBytes, Array.from(new Uint32Array(pad?.data.slice().buffer ?? []))]).toEqual(
+      [4 * SLOT_RECORD_BYTES + SLOT_PAD_OFFSET_BYTES, [7, 8]],
+    );
+    expect(engine.staged.length).toBe(staged + 1);
+    expect(() => {
+      resources.writeSlotPad(resources.layout.slots.slotCount, [0, 0]);
+    }).toThrow(RangeError);
     resources.dispose();
   });
 

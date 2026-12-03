@@ -185,6 +185,14 @@ export interface TerrainLayers {
    */
   readonly rockAbundances?: Float32Array;
   /**
+   * The twelve monthly 10 m winds of the field's cell at the patch's centre (plan R11, R11.T2.b;
+   * `src/wasm.rs`' `patchWinds`, `WorkerFields::patch_winds`), {@link OCEAN_MAP_WIND_BYTES} bytes
+   * in {@link OceanMapAnswer.winds}' codes, month k's azimuth code at `2 k` and its speed code at
+   * `2 k + 1`, which R11's ripples are oriented by. Absent where the bake carries none (a
+   * fixture's) or the field holds no climate record there.
+   */
+  readonly winds?: Uint8Array;
+  /**
    * The ground's maturity at the patch's band level and its parent's, with the albedo nodes it is
    * drawn through (R10.T1.c's client half); absent where the bake has no maturity layer: a body
    * whose header carries no maturity, or a bake without weights.
@@ -508,6 +516,26 @@ export interface OceanMapReplied {
   readonly mask: OceanMask;
 }
 
+/**
+ * What R11's decoration takes of a body once, as a worker answers it (plan R11, R11.T2.b;
+ * `src/wasm.rs`' `craterDensities` and `windSpeedsMps`): the crater densities its scar shares are
+ * made from (`decorationLattice.ts`' `scarShares`), from the field header's crater contract, which
+ * the page's thread does not hold, and the table its bakes' winds are decoded by.
+ */
+export interface DecorationBodyAnswer {
+  /**
+   * N(>D), the cumulative crater density, km⁻², at each diameter the query asked, in its order
+   * (`WorkerFields::crater_densities`).
+   */
+  readonly cumulativePerKm2: Float64Array;
+  /**
+   * Each wind speed code's speed, m/s, code c's at c: 256 values (`Wind::speed`, the module's
+   * table), which decodes {@link TerrainLayers.winds}' speed codes on the page's thread, which runs
+   * no WebAssembly.
+   */
+  readonly windSpeedsMps: Float64Array;
+}
+
 /** A point of a face, in the cube's face coordinates (`hyperion_surface::cube::FaceUv`). */
 export interface FacePoint {
   readonly face: Face;
@@ -719,6 +747,16 @@ export type HeightWorkerRequest =
     }
   /** Answer `body`'s sea for R11's ocean over the field the worker holds of it (R11.T8.b). */
   | { readonly kind: "ocean-map"; readonly id: number; readonly body: BodyIdHex }
+  /**
+   * Answer what R11's decoration takes of `body` over the field the worker holds of it: N(>D) at
+   * each of `diametersM`, metres, and the wind speeds' table (R11.T2.b).
+   */
+  | {
+      readonly kind: "decoration-body";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly diametersM: Float64Array;
+    }
   | GroundReadoutRequest;
 
 /** A message from a height worker to the pool. */
@@ -792,6 +830,23 @@ export type HeightWorkerReply =
       readonly body: BodyIdHex;
       readonly message: string;
     }
+  /**
+   * Decoration-body query `id`'s answer: what R11's decoration takes of `body`, or `null` where the
+   * worker holds no payload field of it.
+   */
+  | {
+      readonly kind: "decoration-body";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly answer: DecorationBodyAnswer | null;
+    }
+  /** Decoration-body query `id` was refused by the module, which names why. */
+  | {
+      readonly kind: "decoration-body-failed";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly message: string;
+    }
   /** Ground-readout query `id`'s answer, `body`'s readout. */
   | {
       readonly kind: "ground-readout";
@@ -855,6 +910,10 @@ export function bakeTransferables(bake: BakedPatch): Transferable[] {
     }
     if (rockAbundances !== undefined) {
       buffers.push(rockAbundances.buffer);
+    }
+    const { winds } = bake.layers;
+    if (winds !== undefined) {
+      buffers.push(winds.buffer);
     }
   }
   return buffers;
@@ -926,4 +985,9 @@ export function oceanMapTransferables(sea: OceanMapReplied | null): Transferable
     mask.places.buffer,
     mask.open.buffer,
   ];
+}
+
+/** The buffers a worker transfers with what R11's decoration takes of a body. */
+export function decorationBodyTransferables(answer: DecorationBodyAnswer | null): Transferable[] {
+  return answer === null ? [] : [answer.cumulativePerKm2.buffer, answer.windSpeedsMps.buffer];
 }

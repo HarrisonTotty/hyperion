@@ -724,6 +724,8 @@ describe("the terrain session's detail sets (plan R11, R11.T2.c; Design note 21)
     const radiusM = moonLikeHeader(MOON).equatorial_radius_m;
     expect(sets?.body.level).toBe(decorationLevel(radiusM, 2));
     expect(sets?.body.startLevel).toBe(finestLevel(radiusM));
+    // A kept scene's body has no record, and so no gravity term (R11.T2.b).
+    expect(sets?.body.surfaceGravityMps2).toBeNull();
   });
 
   it("generates a layer a step, and none while a view's frame-rate floor has stepped it down", async () => {
@@ -745,6 +747,61 @@ describe("the terrain session's detail sets (plan R11, R11.T2.c; Design note 21)
     h.session.step();
     expect([sets.waiting, sets.layers.length]).toEqual([0, 2]);
     expect(h.tally.liveBytes("decoration")).toBe(sets.memoryBytes);
+  });
+
+  it("asks the workers once for a decorated pass's body's scars and winds, and gives them to its pass (R11.T2.b)", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const pass = h.session.pass(MOON);
+    expect(pass?.decoration).not.toBeNull();
+    h.session.step();
+    h.session.step();
+    const queries = h.workers.flatMap((w) => w.pendingDecorationBodies.map((q) => ({ w, q })));
+    expect(queries.map(({ q }) => q.body)).toEqual([MOON]);
+    const [first] = queries;
+    expect(first?.q.diametersM).toHaveLength(4);
+    first?.w.reply({
+      kind: "decoration-body",
+      id: first.q.id,
+      body: MOON,
+      answer: {
+        cumulativePerKm2: Float64Array.from(first.q.diametersM, (dM) => 0.079 / (dM / 1_000) ** 2),
+        windSpeedsMps: new Float64Array(256),
+      },
+    });
+    await settle();
+    expect(pass?.decoration?.scarShares).toEqual([1, 1, 1, 1]);
+    h.session.step();
+    expect(h.workers.flatMap((w) => w.pendingDecorationBodies)).toEqual([]);
+    h.session.dispose();
+  });
+
+  it("asks again for a decorated pass's body only once a block of it lands where none answered, and sets its season each step (R11.T2.b)", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const pass = h.session.pass(MOON);
+    if (pass === null) {
+      throw new Error("no pass of the moon");
+    }
+    const season = vi.spyOn(pass, "setDecorationSeason");
+    h.session.step();
+    expect(season).toHaveBeenCalled();
+    const pending = (): number => h.workers.flatMap((w) => w.pendingDecorationBodies).length;
+    const [first] = h.workers.flatMap((w) => w.pendingDecorationBodies.map((q) => ({ w, q })));
+    first?.w.reply({ kind: "decoration-body", id: first.q.id, body: MOON, answer: null });
+    await settle();
+    h.session.step();
+    h.session.step();
+    expect(pending()).toBe(0);
+    // A block of the body lands: the next step asks again.
+    h.session.noteSurfaceRevisions([{ body: MOON, revision: 2 }]);
+    await answerField(h, 2, [2]);
+    for (const worker of h.workers.filter((w) => w.fieldMessages.length > 1)) {
+      answerBlock(worker, 1, blockChange(FIELD_LEVEL, runsOf([2])));
+    }
+    h.session.step();
+    expect(pending()).toBe(1);
+    h.session.dispose();
   });
 
   it("frees a body's sets with its pass, and the kernels with the session", async () => {
@@ -1506,7 +1563,7 @@ describe("each view's frame terrain through the session (R10.T16.c)", () => {
       ["terrain-id-cluster-baked-offsets-still"],
       false,
     ]);
-    expect(forward).toContain("terrain-lit-cluster-baked-offsets-still");
+    expect(forward).toContain("terrain-lit-cluster-baked-offsets-decorated-still");
   });
 
   it("gives the terrain's depth for the symbology of each body it draws", async () => {
@@ -2082,14 +2139,15 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
    * (R14.T4.c) and the edge patches' fin forms (R14.T1.g) among them.
    */
   const HIGH = [
-    "terrain-lit-baked-offsets",
-    "terrain-lit-cluster-baked-offsets",
-    "terrain-lit-fin-baked-offsets",
+    // The lit forms decorated, where the high setting draws decoration (plan R11, R11.T2.b).
+    "terrain-lit-baked-offsets-decorated",
+    "terrain-lit-cluster-baked-offsets-decorated",
+    "terrain-lit-fin-baked-offsets-decorated",
     "terrain-cluster-shadow-baked-offsets",
     "terrain-fin-shadow-baked-offsets",
     "terrain-cluster-depth-baked-offsets",
     "terrain-fin-depth-baked-offsets",
-    "terrain-lit-interior-baked-offsets",
+    "terrain-lit-interior-baked-offsets-decorated",
     "terrain-shadow-baked-offsets",
     "terrain-depth-baked-offsets",
     "terrain-wire-baked-offsets",
@@ -2108,7 +2166,7 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
    * still form, the frames mixing no heights (R10.T16.i).
    */
   const HIGH_DRAWN = [
-    "terrain-lit-fin-baked-offsets-still",
+    "terrain-lit-fin-baked-offsets-decorated-still",
     "terrain-depth-baked-offsets-still",
     "terrain-wire-baked-offsets-still",
   ];
@@ -2134,6 +2192,20 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
       true,
       [...HIGH_FORMS, ...SCATTER],
     ]);
+  });
+
+  it("compiles the plain lit forms on high where the geometry's decoration is off, the lever's B side (plan R11, R11.T2.b)", async () => {
+    const h = await harness("high", undefined, undefined, undefined, undefined, {
+      ...SETTINGS.high.geometry,
+      decoration: "off",
+    });
+    await h.session.compiled;
+    const plain = [...HIGH, ...HIGH.map((name) => `${name}-still`)].map((name) =>
+      name.replace("-decorated", ""),
+    );
+    expect(compiled(h).slice(0, plain.length)).toEqual(plain);
+    expect(compiled(h).some((name) => name.includes("-decorated"))).toBe(false);
+    h.session.dispose();
   });
 
   it("compiles the low setting's on face differences", async () => {

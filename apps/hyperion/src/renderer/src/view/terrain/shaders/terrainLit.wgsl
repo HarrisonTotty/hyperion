@@ -163,13 +163,18 @@ const BODY_POLE : vec3f = vec3f(0.0, 0.0, 1.0);
 // both body-fixed.
 
 // R11's decoration (R11.T2.b): detail below the band limit, zero-mean about the class albedo, as a
-// factor per channel on the texel's reflectance and its shading normal; the texel's own here.
+// factor per channel on the texel's reflectance and its shading normal, of the texel `in` with its
+// class sets `sets` and its shading normal `normal`; the texel's own here. A material that draws
+// decoration takes `surface/decoration/terrainDecoration.wgsl`'s in its place
+// (`terrainDecoration.ts`' `decoratedMaterialSpec`), so that a pipeline of this one holds no
+// decoration code: the low setting's, the wireframe's, and the high setting's with
+// `GeometrySettings.decoration` off.
 struct TerrainDecoration {
   albedo : vec3f,
   normal : vec3f,
 }
 
-fn terrain_decoration(p : vec3f, normal : vec3f) -> TerrainDecoration {
+fn terrain_decoration(in : LitVertexOut, sets : ptr<function, ClassSets>, normal : vec3f) -> TerrainDecoration {
   return TerrainDecoration(vec3f(1.0), normal);
 }
 
@@ -842,12 +847,16 @@ fn own_shade_place(in : LitVertexOut) -> ShadePlace {
 // `at`; with `reference`, a skirt's or a fin's in the reference surface's appearance (R10.T10.c):
 // law 0 alone under `terrain_normal`, the datum's, seen from either side, with no decoration and no
 // horizon map. A skirt's lip (`skirt_lip`) is shaded as the grid, with `reference` false.
-// `cascade_lit` is the shadow cascades' lit fraction c′ of star 0's direct light (R10.T9.b), 1 for a
-// reference fragment and where no cascades were drawn.
+// `decorated` takes R11's decoration (`terrain_decoration`; R11.T2.b) where `reference` is false:
+// the terrain's own fragments; a rock and a pebble, shaded by their material alone (R11 Design note
+// 3), take none, by this identity path rather than the reference's. `cascade_lit` is the shadow
+// cascades' lit fraction c′ of star 0's direct light (R10.T9.b), 1 for a reference fragment and
+// where no cascades were drawn.
 fn shade_terrain(
   in : LitVertexOut,
   terrain_normal : vec3f,
   reference : bool,
+  decorated : bool,
   cascade_lit : f32,
   at : ShadePlace,
   quad_st : f32,
@@ -857,22 +866,16 @@ fn shade_terrain(
   out.lit = false;
   // The texel from the body's centre ÷ a.
   let q = at.place;
-  var decoration = TerrainDecoration(vec3f(1.0), terrain_normal);
-  if (!reference) {
-    decoration = terrain_decoration(q, terrain_normal);
-  }
-  let normal = decoration.normal;
   let ray = normalize(in.fromCameraBf);
-  let facing = dot(normal, -ray);
+  let facing = dot(terrain_normal, -ray);
   // A texel the eye sees on a shading normal that faces away from it takes μ at its grazing limit,
   // 0, where it drew black (fix-black-edges-reverse, the owner's black at the terrain's edges as
   // the camera backed away from the ground): a normal tile is finer than the mesh it shades, and a
   // morph blends a patch's normal and its mesh towards its parent's apart, so that at a grazing look
   // along a silhouette a texel the triangle shows can face away on its normal. Every texel whose
   // normal faces the eye is as before, bit for bit, and the reference surface's skirts and fins take
-  // |μ| as before.
-  let mu = select(max(facing, 0.0), abs(facing), reference);
-  if (reference && mu <= 0.0) {
+  // |μ| as before (μ below, after the decoration's normal).
+  if (reference && abs(facing) <= 0.0) {
     return out;
   }
   let counts = terrain_row(0u);
@@ -880,6 +883,21 @@ fn shade_terrain(
   // No annuli under the lit probe's eclipse form (`surfaceLighting.wgsl`'s `LIT_PROBE`).
   let annulus_count = select(u32(counts.w), 0u, LIT_PROBE == 3u);
   var sets = class_sets(in, reference, quad_st);
+  // R11's decoration (R11.T2.b), its one call, over the texel's class sets; its own texel where it
+  // draws none, the plain module's and the reference's, whose μ is then the terrain normal's, bit
+  // for bit.
+  var decoration = TerrainDecoration(vec3f(1.0), terrain_normal);
+  if (decorated && !reference) {
+    decoration = terrain_decoration(in, &sets, terrain_normal);
+    // A decorated normal turned from the camera, at a grazing view, is shaded by the terrain's,
+    // so that its detail takes no texel the terrain's normal shows to the grazing limit.
+    if (!(dot(decoration.normal, -ray) > 0.0)) {
+      decoration.normal = terrain_normal;
+    }
+  }
+  let normal = decoration.normal;
+  let decorated_facing = dot(normal, -ray);
+  let mu = select(max(decorated_facing, 0.0), abs(decorated_facing), reference);
   // The texel's mean A, for R08's sky light on the Lambert share's flat term: each set's by its
   // weight.
   var mean_a = vec3f(0.0);

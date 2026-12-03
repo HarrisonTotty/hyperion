@@ -70,6 +70,7 @@ import {
   terrainLitFinCloudMaterialSpec,
   terrainLitInteriorCloudMaterialSpec,
 } from "./cloudLight";
+import { decoratedMaterialSpec } from "../surface/decoration/terrainDecoration";
 import { stillMaterialSpec } from "./gpu/material";
 import { fittedTerrainLayout, type TerrainLimits, terrainMeshSpec } from "./gpu/resources";
 import type { TerrainShading } from "./slotLayout";
@@ -158,8 +159,41 @@ export interface TerrainMaterialMaking {
 }
 
 /**
+ * Whether each kind's forms shade the lit terrain, and so take R11's decoration where it is drawn
+ * (plan R11, R11.T2.b): a kind added is classified here, or the module does not compile.
+ */
+const SHADES_LIT_TERRAIN: Readonly<Record<TerrainMaterialKind, boolean>> = {
+  lit: true,
+  "lit-emissive": true,
+  "lit-interior": true,
+  "lit-emissive-interior": true,
+  "lit-cluster": true,
+  "lit-emissive-cluster": true,
+  "lit-fin": true,
+  "lit-emissive-fin": true,
+  "lit-clouds": true,
+  "lit-interior-clouds": true,
+  "lit-cluster-clouds": true,
+  "lit-fin-clouds": true,
+  depth: false,
+  "depth-cluster": false,
+  "depth-fin": false,
+  wire: false,
+  "wire-cluster": false,
+  shadow: false,
+  "shadow-cluster": false,
+  "shadow-fin": false,
+  "id-cluster": false,
+  "id-cluster-primitive": false,
+  resolve: true,
+  "resolve-emissive": true,
+};
+
+/**
  * What a material of `kind` on `path` is compiled as, or its still form (`still`; plan R10,
- * R10.T16.i, `stillMaterialSpec`), drawn on a frame whose instances mix no heights.
+ * R10.T16.i, `stillMaterialSpec`), drawn on a frame whose instances mix no heights; with
+ * `decorated`, a form that shades the lit terrain draws R11's decoration (plan R11, R11.T2.b;
+ * `decoratedMaterialSpec`), and the rest are as they were.
  *
  * @remarks
  * The lit material draws into the photorealistic scene target (`rgba16float`); its depth material
@@ -177,6 +211,7 @@ export function terrainMaterialOf(
   path: TerrainVertexPath,
   capabilities: Pick<GpuCapabilities, "depthClipControl">,
   still = false,
+  decorated = false,
 ): TerrainMaterialMaking {
   let made: TerrainMaterialMaking;
   switch (kind) {
@@ -297,6 +332,9 @@ export function terrainMaterialOf(
       };
       break;
   }
+  if (decorated && SHADES_LIT_TERRAIN[kind]) {
+    made = { ...made, spec: decoratedMaterialSpec(made.spec) };
+  }
   return still ? { ...made, spec: stillMaterialSpec(made.spec) } : made;
 }
 
@@ -358,6 +396,11 @@ export function sessionMaterials(
 
 /** What the terrain's passes ask of a session's materials. */
 export interface TerrainMaterialSource {
+  /**
+   * Whether its forms that shade the lit terrain draw R11's decoration (plan R11, R11.T2.b): a pass
+   * that draws them binds the decoration's sets, rows and table.
+   */
+  readonly decorated: boolean;
   /**
    * The material of `kind` on `path`, or its still form (`still`; {@link terrainMaterialOf}), once
    * compiled: the one handle every pass that asks shares, which the source owns and no pass
@@ -422,6 +465,7 @@ function keyOf(kind: TerrainMaterialKind, path: TerrainVertexPath, still: boolea
 export class TerrainMaterialSet implements TerrainMaterialSource {
   readonly #engine: TerrainMaterialEngine;
   readonly #setting: QualitySetting;
+  readonly #decorated: boolean;
   readonly #entries = new Map<string, Entry>();
   readonly #offRestored: () => void;
   /** The asks of passes waiting for a compile, in the order asked, each before the setting's. */
@@ -443,16 +487,24 @@ export class TerrainMaterialSet implements TerrainMaterialSource {
 
   /**
    * Starts compiling `setting`'s materials ({@link sessionMaterials}) on `engine`'s device, in
-   * their order, {@link TERRAIN_COMPILES_IN_FLIGHT} at a time, and again after each restore.
+   * their order, {@link TERRAIN_COMPILES_IN_FLIGHT} at a time, and again after each restore; with
+   * `decorated`, the forms that shade the lit terrain draw R11's decoration in the plain forms'
+   * place (plan R11, R11.T2.b): the session's setting draws it and its geometry's `decoration` is
+   * `on`.
    */
-  constructor(engine: TerrainMaterialEngine, setting: QualitySetting) {
+  constructor(engine: TerrainMaterialEngine, setting: QualitySetting, decorated = false) {
     this.#engine = engine;
     this.#setting = setting;
+    this.#decorated = decorated;
     this.#offRestored = engine.onRestored(() => {
       this.#restored();
     });
     this.startedAtMs = globalThis.performance.now();
     this.compiled = this.#compileSetting();
+  }
+
+  get decorated(): boolean {
+    return this.#decorated;
   }
 
   /** The materials it compiles on its setting on the current device ({@link sessionMaterials}). */
@@ -618,6 +670,7 @@ export class TerrainMaterialSet implements TerrainMaterialSource {
       path,
       this.#engine.capabilities,
       still,
+      this.#decorated,
     );
     const mesh = this.#engine.createMesh({ ...terrainMeshSpec(shading), name: COMPILE_MESH_NAME });
     try {

@@ -9,6 +9,7 @@ import type { TerrainLayers } from "../../terrain/workers/messages";
 import { PALETTE_NONE } from "../../terrain/workers/messages";
 import {
   AIRLESS_PRESSURE_PA,
+  cohesiveDiameterM,
   DETAIL_BODY_BYTES_MAX,
   DETAIL_FORMS,
   DETAIL_KERNELS,
@@ -19,6 +20,7 @@ import {
   DETAIL_TEXELS,
   type DetailBody,
   type DetailMaterial,
+  detailFeatureM,
   detailMaterialsOf,
   DetailKernelSet,
   detailParams,
@@ -36,6 +38,7 @@ const MOON: DetailBody = {
   surfaceAgeGyr: 3.8,
   maturity: 0.7,
   feoByEntry: [0.16, 0.06],
+  surfaceGravityMps2: 1.62,
 };
 
 const MARS: DetailBody = { ...MOON, surfacePressurePa: 600, maturity: null };
@@ -144,6 +147,72 @@ describe("a material's generator (Design note 21)", () => {
       expect(Number.isInteger(Math.log2(params.cells))).toBe(true);
       expect(params.cells).toBeLessThanOrEqual(DETAIL_TEXELS);
       expect(params.texelM).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("the gravity term (plan R11, R11.T2.b)", () => {
+  /** A body like `MOON` but of gravity `g` under `pressurePa`. */
+  const bodyOf = (g: number | null, pressurePa = 0): DetailBody => ({
+    ...MOON,
+    surfaceGravityMps2: g,
+    surfacePressurePa: pressurePa,
+  });
+  const REGOLITH: DetailMaterial = BASALT;
+  const DUST: DetailMaterial = { ...BASALT, classCode: 14 };
+  const SAND: DetailMaterial = { ...BASALT, classCode: 3 };
+
+  it("gives d* = 2 [3 × 0.036 S² ÷ (4π ρ g)]^½ at ρ 3,000 kg/m³, S 1 airless and 0.1 under air", () => {
+    for (const [g, pressurePa, s] of [
+      [1.62, 0, 1],
+      [9.81, 101_325, 0.1],
+      [1e-4, 0, 1],
+    ] as const) {
+      const expected = 2 * Math.sqrt((3 * 0.036 * s * s) / (4 * Math.PI * 3_000 * g));
+      expect(cohesiveDiameterM(g, pressurePa)).toBeCloseTo(expected, 15);
+    }
+  });
+
+  it("reproduces the ruling's figures: 0.11 mm on the Earth, 2.7 mm on the Moon, 13 mm on Mimas, 45 mm on Phobos, 0.34 m at 10⁻⁴ m/s²", () => {
+    expect(cohesiveDiameterM(9.81, 101_325)).toBeCloseTo(0.11e-3, 5);
+    expect(cohesiveDiameterM(1.62, 0)).toBeCloseTo(2.7e-3, 4);
+    expect(cohesiveDiameterM(0.064, 0)).toBeCloseTo(13e-3, 3);
+    expect(cohesiveDiameterM(0.0057, 0)).toBeCloseTo(45e-3, 3);
+    expect(cohesiveDiameterM(1e-4, 0)).toBeCloseTo(0.34, 2);
+  });
+
+  it("leaves an Earth-, a Moon-, a Ceres- and a Mimas-like body's generators as they were without g, byte for byte", () => {
+    for (const [g, pressurePa] of [
+      [9.81, 101_325],
+      [1.62, 0],
+      [0.28, 0],
+      [0.064, 0],
+    ] as const) {
+      for (const material of [REGOLITH, DUST, SAND, { ...BASALT, classCode: 0 }]) {
+        expect(detailParams(material, bodyOf(g, pressurePa))).toEqual(
+          detailParams(material, bodyOf(null, pressurePa)),
+        );
+      }
+    }
+  });
+
+  it("gives a Phobos-like body's Regolith and Dust clods of d*, their relief by the form's ratio, and its Sand none", () => {
+    const phobos = bodyOf(0.0057);
+    const dStar = cohesiveDiameterM(0.0057, 0);
+    expect(detailFeatureM(1, phobos)).toBe(dStar);
+    expect(detailFeatureM(14, phobos)).toBe(dStar);
+    expect(detailFeatureM(3, phobos)).toBe(DETAIL_FORMS[3]?.featureM);
+    expect(detailFeatureM(1, bodyOf(null))).toBe(DETAIL_FORMS[1]?.featureM);
+    const withG = detailParams(REGOLITH, phobos);
+    const without = detailParams(REGOLITH, bodyOf(null));
+    expect(withG?.cells).toBeLessThan(without?.cells ?? 0);
+    expect(withG?.reliefM).toBeGreaterThan(without?.reliefM ?? Number.POSITIVE_INFINITY);
+    expect(detailParams(SAND, phobos)).toEqual(detailParams(SAND, bodyOf(null)));
+  });
+
+  it("takes no term where the gravity is unknown or not positive", () => {
+    for (const g of [null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(detailParams(REGOLITH, bodyOf(g))).toEqual(detailParams(REGOLITH, bodyOf(null)));
     }
   });
 });

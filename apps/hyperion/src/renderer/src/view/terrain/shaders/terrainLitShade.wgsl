@@ -236,7 +236,7 @@ fn fragmentMain(in : LitVertexOut) -> @location(0) vec4f {
   // normal and c′, stand in for its light, so that the profile's time is the shading's less.
   var shaded = TerrainShaded(1e-3 * (normal + vec3f(cascade_lit)), false);
   if (LIT_PROBE != 5u) {
-    shaded = shade_terrain(in, normal, reference, cascade_lit, at, quad_st);
+    shaded = shade_terrain(in, normal, reference, true, cascade_lit, at, quad_st);
   }
   var meter = METER_OTHER;
   if (u32(terrain_row(0u).x) > 0u) {

@@ -87,6 +87,54 @@ export type DetailFamily = keyof typeof DETAIL_FAMILY;
 export const AIRLESS_PRESSURE_PA = 100;
 
 /**
+ * The van der Waals cohesion between two grains of radius r, per metre of r at a cleanliness S of
+ * 1, N/m: F_c = 3.6 × 10⁻² S² r, r in m (Scheeres, Hartzell, Sánchez and Swift 2010, "Scaling forces
+ * to asteroid surfaces: the role of cohesion", Icarus 210, 968, eq. 28, as arXiv:1002.2478 numbers
+ * it; checked 2026-11-27). Its eq. 27, A S² r ÷ (48 Ω²) with A = 4.3 × 10⁻²⁰ J and Ω = 1.5 × 10⁻¹⁰ m,
+ * gives 0.0398; the paper's eq. 29 works with 0.036, as here. r is taken as the grain's radius, as
+ * the paper's eq. 29 takes it, not its eq. 26's reduced radius of a pair.
+ */
+const COHESION_PER_RADIUS_N_PER_M = 0.036;
+
+/**
+ * The cleanliness S of an airless body's grains, 1, and of grains under air, 0.1, whose adsorbed
+ * gas lowers their surface energy: S → 1 for clean lunar regolith and S ∼ 0.1 in terrestrial
+ * settings (Scheeres et al. 2010, §3.1.4, after Perko, Nelson and Sadeh 2001, "Surface Cleanliness
+ * Effect on Lunar Soil Shear Strength", J. Geotech. Geoenviron. Eng. 127, 371; checked 2026-11-27
+ * in Scheeres et al., Perko's abstract stating no figure).
+ */
+const CLEANLINESS = { airless: 1, air: 0.1 } as const;
+
+/**
+ * The grains' density in the gravity term, kg/m³: a silicate grain's, the ruling's own figure
+ * (a lean, 2026-11-26: the client holds no grain density, `PaletteEntryDto` leaving it to the
+ * payload; Scheeres et al. 2010 take 3,500, which would narrow d* 7%; an ice's 917–930 kg/m³ would
+ * widen an icy body's clods 1.8 times, a finding).
+ */
+const GRAIN_DENSITY_KG_M3 = 3_000;
+
+/** The forms that take the gravity term: `Regolith` and `Dust`, by their class codes. */
+const COHESIVE_FORMS: ReadonlySet<number> = new Set([1, 14]);
+
+/**
+ * The diameter, m, below which a grain's cohesion outweighs its weight on a body of surface gravity
+ * `gravityMps2` (m/s², finite and positive), its Bond number 1 (Scheeres et al. 2010, eqs. 1–2):
+ * 0.036 S² r = (4 ÷ 3) π r³ ρ g, so d* = 2 [3 × 0.036 S² ÷ (4π ρ g)]^½, S by the pressure
+ * ({@link CLEANLINESS}) and ρ {@link GRAIN_DENSITY_KG_M3}: 0.11 mm on the Earth, 2.7 mm on the
+ * Moon, 13 mm on a Mimas, 45 mm on a Phobos and 0.34 m at 10⁻⁴ m/s². Below it a regolith's grains
+ * stand in clods of its size, the slopes held by the angle of repose.
+ */
+export function cohesiveDiameterM(gravityMps2: number, surfacePressurePa: number): number {
+  const s = surfacePressurePa < AIRLESS_PRESSURE_PA ? CLEANLINESS.airless : CLEANLINESS.air;
+  return (
+    2 *
+    Math.sqrt(
+      (3 * COHESION_PER_RADIUS_N_PER_M * s * s) / (4 * Math.PI * GRAIN_DENSITY_KG_M3 * gravityMps2),
+    )
+  );
+}
+
+/**
  * The V albedo above which a `VolcanicRock` is felsic and flow-banded rather than mafic and
  * vesicular: a lean, since the client holds no mechanics family; basalts lie near 0.05–0.15 and
  * rhyolites above 0.25 (from memory, not re-checked), though a dark obsidian is felsic too.
@@ -187,17 +235,28 @@ export interface DetailBody {
   readonly maturity: number | null;
   /** Each palette entry's `FeO_T`, mass fraction, `null` where not modelled. */
   readonly feoByEntry: ReadonlyArray<number | null>;
+  /**
+   * Its surface gravity g, m/s² (plan R11, R11.T2.b): its record's bulk `surface_gravity_m_s2`, the
+   * acceleration at the mean radius, G M ÷ R² of the served mass (the session's
+   * `surfaceGravityMps2`); `null` where the record withholds it or the scene is kept, when no
+   * gravity term is taken ({@link detailParams}).
+   */
+  readonly surfaceGravityMps2: number | null;
 }
 
 /**
  * A body's {@link DetailBody} from its field header and detail seed.
  *
  * @param level - Its `decorationLevel`.
+ * @param surfaceGravityMps2 - Its record's bulk surface gravity, m/s², or `null` for none
+ *   ({@link DetailBody.surfaceGravityMps2}). A lean (2026-11-26) against Design note 21's
+ *   G M ÷ a² of the header's radius: it differs by (a ÷ R)², under 1% but on a fast rotator.
  */
 export function detailBodyOf(
   header: SurfaceHeaderDto,
   detailSeed: string,
   level: number,
+  surfaceGravityMps2: number | null,
 ): DetailBody {
   return {
     seed: decorationSeed(detailSeed),
@@ -208,6 +267,7 @@ export function detailBodyOf(
     surfaceAgeGyr: header.surface_age_gyr,
     maturity: header.maturity ?? null,
     feoByEntry: header.palette.map((entry) => entry.feo_mass_fraction ?? null),
+    surfaceGravityMps2,
   };
 }
 
@@ -247,6 +307,28 @@ export function detailTileM(body: Pick<DetailBody, "radiusM" | "level">): number
 }
 
 /**
+ * The features' size, m, of a form on a body (plan R11, R11.T2.b): the form's own
+ * ({@link DETAIL_FORMS}), but a `Regolith`'s and a `Dust`'s no smaller than the body's cohesive
+ * grains' ({@link cohesiveDiameterM}), where its gravity is known; so every planet, dwarf planet
+ * and large moon keeps the form's own, its d* below 2 cm wherever g is above 0.0286 m/s² airless
+ * and 2.9 × 10⁻⁴ m/s² under air. `NaN` for a code no form has.
+ */
+export function detailFeatureM(
+  classCode: number,
+  body: Pick<DetailBody, "surfaceGravityMps2" | "surfacePressurePa">,
+): number {
+  const form = DETAIL_FORMS[classCode];
+  if (form === undefined || form === null) {
+    return Number.NaN;
+  }
+  const g = body.surfaceGravityMps2;
+  if (!COHESIVE_FORMS.has(classCode) || g === null || !(g > 0) || !Number.isFinite(g)) {
+    return form.featureM;
+  }
+  return Math.max(form.featureM, cohesiveDiameterM(g, body.surfacePressurePa));
+}
+
+/**
  * A material's generator on a body (Design note 21; the module's remarks), or `null` for a form
  * that takes none (`Seabed`) or a code past `MaterialClass`'s.
  */
@@ -261,9 +343,13 @@ export function detailParams(material: DetailMaterial, body: DetailBody): Detail
     form.family === "vesicular" && albedoV > FELSIC_ALBEDO_V ? "flowBanded" : form.family;
   const tileM = detailTileM(body);
   const texelM = tileM / DETAIL_TEXELS;
-  const cells = cellsOf(tileM / form.featureM);
+  const featureM = detailFeatureM(material.classCode, body);
+  // The form's relief-to-feature ratio held, its slopes the angle of repose's.
+  const formReliefM =
+    featureM === form.featureM ? form.reliefM : (form.reliefM * featureM) / form.featureM;
+  const cells = cellsOf(tileM / featureM);
   // The same feature sizes on every body: the relief is the form's at its own size.
-  const reliefM = form.reliefM * Math.min(1, tileM / cells / form.featureM);
+  const reliefM = formReliefM * Math.min(1, tileM / cells / featureM);
   // Darker ground shows more contrast among its grains, relative: a lean, bounded.
   const albedoSpread =
     form.albedoSpread * Math.min(2, Math.max(0.5, 0.15 / Math.max(albedoV, 0.01)) ** 0.5);

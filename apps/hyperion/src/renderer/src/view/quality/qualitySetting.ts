@@ -304,6 +304,13 @@ export interface GeometrySettings {
    */
   readonly scatter: "drawn" | "off";
   /**
+   * Whether a lit terrain on a setting that draws decoration draws it (plan R11, R11.T2.b): `on`,
+   * its decorated forms, compiled at the session's making; or `off`, the plain forms, byte for
+   * byte, the Mac pair `decoration`'s B side, which measures what it costs. `on` on both settings;
+   * the low setting draws no decoration, and compiles none.
+   */
+  readonly decoration: "on" | "off";
+  /**
    * The pixel the lit terrain's τ is counted in (perf-terrain-selection-scale, the owner's Mac):
    * `presented`, as before, the presented size's CSS px (`selectionViewport`); `rendered`, the
    * larger of that and the pixel its photorealistic image is rendered at, the render resolution
@@ -375,6 +382,7 @@ export const GEOMETRY_BEFORE_R14: GeometrySettings = {
   terrainPlanetshine: "record",
   decorationSets: "generated",
   scatter: "drawn",
+  decoration: "on",
   selectionScale: "presented",
   classEdges: "shaped",
   meshCasters: "off",
@@ -566,6 +574,7 @@ export const SETTINGS: Readonly<Record<QualitySetting, ViewSettings>> = {
       terrainPlanetshine: "record",
       decorationSets: "generated",
       scatter: "drawn",
+      decoration: "on",
       selectionScale: "presented",
       classEdges: "shaped",
       meshCasters: "cast",
@@ -627,6 +636,7 @@ export const SETTINGS: Readonly<Record<QualitySetting, ViewSettings>> = {
       terrainPlanetshine: "record",
       decorationSets: "generated",
       scatter: "drawn",
+      decoration: "on",
       selectionScale: "presented",
       classEdges: "shaped",
       meshCasters: "cast",

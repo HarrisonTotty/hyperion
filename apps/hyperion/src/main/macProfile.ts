@@ -356,6 +356,15 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     body: "42002cae00000004.0300",
   },
   {
+    name: "decoration",
+    decides:
+      "R11.T2.b, the decoration on the terrain at the surface on high: the lattice's octaves, ripples and scars and the detail sets sampled (A) against the plain forms (B)",
+    a: [],
+    b: ["--geometry", "decoration=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "pacing-120",
     decides:
       "R07.T19, the frame pacing on a 120 Hz clock: frames counted, up to 120 Hz (A), against each view at its own rate (B)",

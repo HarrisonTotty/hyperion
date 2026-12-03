@@ -215,6 +215,7 @@ describe("the spike report's check", () => {
         terrainPlanetshine: "record",
         decorationSets: "generated",
         scatter: "drawn",
+        decoration: "on",
         selectionScale: "presented",
         classEdges: "shaped",
         meshCasters: "off",

@@ -1,7 +1,8 @@
 /**
- * The smoke harness's decoration twin (plan R11, R11.T2.a): `decoration.wgsl` and
+ * The smoke harness's decoration twins (plan R11, R11.T2.a and T2.b): `decoration.wgsl` and
  * `detailTextures.wgsl` on the real device against `decorationLattice.ts` and `detailTextures.ts`,
- * their references.
+ * their references; and the terrain's decorated hook against `decorateTerrainTexel`
+ * ({@link checkTerrainDecorationTwin}).
  *
  * @remarks
  * The lattice's hashes of 10⁴ points and each texel case's places on three lattices, one coarser
@@ -41,6 +42,14 @@ import {
   detailSidePlace,
   triplanarWeights,
 } from "../view/surface/decoration/detailTextures";
+import { decorateTerrainTexel } from "../view/surface/decoration/terrainDecoration";
+import {
+  packTwinCases,
+  TERRAIN_DECORATION_TWIN_CASES,
+  TERRAIN_DECORATION_TWIN_KERNEL,
+  TERRAIN_DECORATION_TWIN_WORKGROUP,
+  terrainDecorationTwinCases,
+} from "../view/surface/decoration/terrainDecorationTwin";
 import type { Checks } from "./harness";
 
 /** The texel cases the twin decorates. */
@@ -236,6 +245,103 @@ export async function checkDecorationTwin(engine: RenderEngine, checks: Checks):
         `largest relative difference ${worst.value.toExponential(2)} (${worst.where}) against ${TEXEL_TOLERANCE}`,
       );
     }
+  } finally {
+    for (const buffer of Object.values(buffers)) {
+      engine.releaseBuffer(buffer);
+    }
+    engine.releaseCompute(kernel);
+  }
+}
+
+/** The decorated hook's cases' largest difference from the reference, as {@link TEXEL_TOLERANCE}. */
+const HOOK_TOLERANCE = 2e-4;
+
+/**
+ * R11.T2.b: the decorated hook's twin (`terrainDecorationTwin.ts`) on the device against
+ * `decorateTerrainTexel`: each case's albedo factor and perturbed normal within
+ * {@link HOOK_TOLERANCE} of the reference's, `f32`'s rounding; a case past the reach, or whose frame
+ * withholds decoration, its inputs to the bit; and enough of each kind that the check can fail.
+ */
+export async function checkTerrainDecorationTwin(
+  engine: RenderEngine,
+  checks: Checks,
+): Promise<void> {
+  const cases = terrainDecorationTwinCases(TERRAIN_DECORATION_TWIN_CASES);
+  const packed = packTwinCases(cases);
+  const kernel = await engine.createComputeAsync(TERRAIN_DECORATION_TWIN_KERNEL);
+  const buffers = {
+    draws: storage(
+      engine,
+      "hook twin draws",
+      packed.draws.byteLength,
+      new Uint8Array(packed.draws),
+    ),
+    slots: storage(
+      engine,
+      "hook twin slots",
+      packed.slots.byteLength,
+      new Uint8Array(packed.slots),
+    ),
+    cases: storage(
+      engine,
+      "hook twin cases",
+      packed.cases.byteLength,
+      new Uint8Array(packed.cases),
+    ),
+    layer_deviations: storage(engine, "hook twin layers", packed.layers.byteLength, packed.layers),
+    results: storage(engine, "hook twin results", cases.length * 32, null),
+  };
+  try {
+    engine.dispatch(
+      kernel,
+      { uniforms: {}, buffers, sampled: {}, storage: {} },
+      [Math.ceil(cases.length / TERRAIN_DECORATION_TWIN_WORKGROUP), 1, 1],
+      TERRAIN_DECORATION_TWIN_KERNEL.name,
+    );
+    const results = new Float32Array(await engine.readBuffer(buffers.results));
+    const albedo = new Worst();
+    const normal = new Worst();
+    let decorated = 0;
+    let layered = 0;
+    const unchanged: string[] = [];
+    const f32 = new Float32Array(3);
+    cases.forEach((c, k) => {
+      const expected = decorateTerrainTexel(c.input);
+      const own = expected.albedo.every((x) => x === 1) && expected.normal === c.input.normal;
+      expected.albedo.forEach((value, i) => {
+        albedo.note(results[8 * k + i], value, `case ${k} channel ${i}`);
+      });
+      expected.normal.forEach((value, i) => {
+        normal.note(results[8 * k + 4 + i], value, `case ${k} component ${i}`);
+      });
+      if (own) {
+        // Its inputs to the bit: an albedo of 1 and the normal it was given, narrowed.
+        f32.set(c.input.normal);
+        const same =
+          [0, 1, 2].every((i) => results[8 * k + i] === 1) &&
+          [0, 1, 2].every((i) => results[8 * k + 4 + i] === f32[i]);
+        if (!same) {
+          unchanged.push(`case ${k}`);
+        }
+      } else {
+        decorated += 1;
+        // A hue axis drawn: its channels' factors apart.
+        layered += expected.albedo.some((x) => x !== expected.albedo[0]) ? 1 : 0;
+      }
+    });
+    checks.check(
+      "R11.T2.b the decorated hook's albedo and normal equal its reference's to f32's rounding",
+      albedo.value <= HOOK_TOLERANCE &&
+        normal.value <= HOOK_TOLERANCE &&
+        decorated > cases.length / 4 &&
+        layered > 0,
+      `largest relative differences ${albedo.value.toExponential(2)} (${albedo.where}) and ${normal.value.toExponential(2)} (${normal.where}) against ${HOOK_TOLERANCE}; ${String(decorated)} of ${String(cases.length)} cases decorated, ${String(layered)} by a hue axis`,
+    );
+    checks.check(
+      "R11.T2.b the decorated hook returns its inputs bit for bit past its reach and where the frame withholds decoration",
+      unchanged.length === 0 && decorated < cases.length,
+      `${String(cases.length - decorated)} cases undecorated, ${String(unchanged.length)} moved (${unchanged.slice(0, 3).join(", ")})`,
+    );
   } finally {
     for (const buffer of Object.values(buffers)) {
       engine.releaseBuffer(buffer);

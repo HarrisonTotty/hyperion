@@ -56,6 +56,7 @@ import type {
   BakedPatch,
   BakeSettings,
   ClassMapAnswer,
+  DecorationBodyAnswer,
   FieldBlockAnswer,
   FieldForm,
   GroundReadoutQuery,
@@ -326,8 +327,8 @@ interface InFlight {
 }
 
 /**
- * A query posted to a worker and not yet answered: a class map, an ocean map, or a view's terrain
- * readout.
+ * A query posted to a worker and not yet answered: a class map, an ocean map, what R11's decoration
+ * takes of a body, or a view's terrain readout.
  */
 type PendingQuery =
   | {
@@ -341,6 +342,14 @@ type PendingQuery =
       readonly kind: "ocean-map";
       readonly body: BodyIdHex;
       readonly resolve: (map: OceanMapReplied | null) => void;
+      readonly reject: (error: Error) => void;
+    }
+  | {
+      readonly kind: "decoration-body";
+      readonly body: BodyIdHex;
+      /** The diameters N(>D) is asked at, m; cloned, never transferred, with each post. */
+      readonly diametersM: Float64Array;
+      readonly resolve: (answer: DecorationBodyAnswer | null) => void;
       readonly reject: (error: Error) => void;
     }
   | {
@@ -1021,6 +1030,33 @@ export class HeightWorkerPool {
   }
 
   /**
+   * What R11's decoration takes of `body` (plan R11, R11.T2.b): N(>D), km⁻², at each of
+   * `diametersM`, metres, from the field header's crater contract, and the module's wind speed
+   * table, answered by one worker over the field it holds of the body, as
+   * {@link HeightWorkerPool.oceanMap} is: the least loaded running bake worker, posted after every
+   * block posted so far, and asked again of a failed worker's replacement.
+   *
+   * @returns The answer, or `null` where the pool keeps no field of `body`, no worker runs, the
+   *   worker holds no payload field of it, or the pool is terminated before the answer; rejected
+   *   with the module's message where the module refused the query, as for a diameter that is not
+   *   finite and positive.
+   * @throws Error once the pool is terminated.
+   */
+  decorationBody(
+    body: BodyIdHex,
+    diametersM: ReadonlyArray<number>,
+  ): Promise<DecorationBodyAnswer | null> {
+    this.assertLive();
+    if (!this.fields.has(body)) {
+      return Promise.resolve(null);
+    }
+    const asked = Float64Array.from(diametersM);
+    return new Promise((resolve, reject) => {
+      this.postQuery({ kind: "decoration-body", body, diametersM: asked, resolve, reject });
+    });
+  }
+
+  /**
    * A view's terrain readout of `body` where `query`'s line of sight meets its ground (plan R10,
    * T12), answered by one worker over the field it holds of the body with the body's detail seed
    * `detailSeed`, as {@link HeightWorkerPool.classMap} is: the readout worker where the pool runs one
@@ -1544,6 +1580,22 @@ export class HeightWorkerPool {
         }
         return;
       }
+      case "decoration-body": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "decoration-body") {
+          query.resolve(reply.answer);
+        }
+        return;
+      }
+      case "decoration-body-failed": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "decoration-body") {
+          query.reject(
+            new Error(`the decoration body of ${reply.body} was refused: ${reply.message}`),
+          );
+        }
+        return;
+      }
       case "class-map-failed": {
         const query = this.answered(slot, reply);
         if (query?.kind === "class-map") {
@@ -1590,6 +1642,8 @@ export class HeightWorkerPool {
           | "class-map-failed"
           | "ocean-map"
           | "ocean-map-failed"
+          | "decoration-body"
+          | "decoration-body-failed"
           | "ground-readout"
           | "ground-readout-failed";
       }
@@ -1649,10 +1703,10 @@ export class HeightWorkerPool {
   }
 
   /**
-   * Posts a class-map, ocean-map or readout query, or answers `null` with no worker running: a
-   * readout to the running readout worker where there is one (R10.T12.c), else, as a class map and
-   * an ocean map always, to the least loaded running bake worker; the readout worker where it alone
-   * runs.
+   * Posts a class-map, ocean-map, decoration-body or readout query, or answers `null` with no worker
+   * running: a readout to the running readout worker where there is one (R10.T12.c), else, as a
+   * class map, an ocean map and a decoration body always, to the least loaded running bake worker;
+   * the readout worker where it alone runs.
    */
   private postQuery(query: PendingQuery): void {
     const running = this.slots.filter((each) => !each.lost);
@@ -1679,6 +1733,13 @@ export class HeightWorkerPool {
         return;
       case "ocean-map":
         slot.worker.postMessage({ kind: "ocean-map", id, body }, []);
+        return;
+      case "decoration-body":
+        // Cloned, not transferred: a failed worker's query is posted again with the same diameters.
+        slot.worker.postMessage(
+          { kind: "decoration-body", id, body, diametersM: query.diametersM },
+          [],
+        );
         return;
       case "ground-readout":
         slot.worker.postMessage(

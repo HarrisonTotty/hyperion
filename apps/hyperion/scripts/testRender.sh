@@ -5,7 +5,8 @@
 # It exits with the code of the first run, in part and then variant order, that does not exit 0: 1
 # a property failed or a request went out, 2 a setup error (no adapter), 3 the watchdog.
 #
-#   testRender.sh [--variant=NAME]... [--part=N|twins|scatter|ladder|casters|reverse]... [--setting=high|low]...
+#   testRender.sh [--variant=NAME]... [--part=N|twins|scatter|ladder|casters|reverse|decoration]...
+#                 [--setting=high|low]...
 #                 [--fixture=broken-wgsl|external-fetch] [--drop-adapter-switches] [--captures=DIR]
 #                 [--geometry=FIELD=VALUE[,...]]
 #
@@ -110,6 +111,12 @@
 # (fix-black-edges-reverse; `src/renderer/src/smoke/reverse.ts`) and through the live pass over
 # steep ground below the datum (fix-seam-pinholes; `reverseGround.ts`), named as the casters' is,
 # after them: some 150 s alone on a pod (48 vCPU), 120 s of it the live pass's (2026-12-02).
+# --part=decoration runs the named part of plan R11's decoration on the terrain (R11.T2.b;
+# `src/renderer/src/smoke/decoration.ts` and `terrainFrame.ts`): its decorated forms', their twins'
+# and its hook's twin's catalogue, the hook against its reference, and a decorated pass over a
+# generated world with its sets, drawn against itself with decoration withheld, by the plain forms
+# and by its airless twins, about 130 s on a pod; named for the same reason, it runs after reverse
+# when no part is asked for (2026-11-26).
 #
 # --part=twins runs plan R07's airless twins (perf-bodies-pass; `src/renderer/src/smoke/cellPass.ts`,
 # `litTerrain.ts` and `airlessPasses.ts`): their catalogue, and the checks that the lit modules drawn
@@ -193,6 +200,7 @@ for arg in "$@"; do
         --part=ladder) ladder=1 ;;
         --part=casters) parts+=(casters) ;;
         --part=reverse) parts+=(reverse) ;;
+        --part=decoration) parts+=(decoration) ;;
         --part=scatter) scatter=1 ;;
         --setting=high | --setting=low) settings+=("${arg#--setting=}") ;;
         --fixture=*) fixture="${arg#--fixture=}" ;;
@@ -210,7 +218,7 @@ if [[ ${#parts[@]} -eq 0 && $twins -eq 0 && $scatter -eq 0 && $ladder -eq 0 ]]; 
     twins=1
     scatter=1
     ladder=1
-    parts+=(casters reverse)
+    parts+=(casters reverse decoration)
 fi
 if [[ ${#settings[@]} -eq 0 ]]; then
     settings=(high low)

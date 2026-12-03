@@ -157,6 +157,11 @@ interface FakeBake {
   readonly nodesAsked: Array<{ readonly level: number; readonly palette: Uint8Array }>;
   /** The weights and horizon layers each bake was asked with, as the module's enum values. */
   readonly layersAsked: Array<{ readonly weights: number; readonly horizon: number }>;
+  /**
+   * The winds at the bake's centre as the module answers them (R11.T2.b): 24 bytes counting up by
+   * default, or none, for a cell with no climate record.
+   */
+  readonly winds?: Uint8Array;
 }
 
 /** A body's bake of the fake module: zeros of a patch's sizes, a palette of one slot, `codes`. */
@@ -259,6 +264,25 @@ function fakeModule(
       bake !== undefined && held.has(key(system, body)) ? new Float32Array(40) : undefined,
     rockAbundances: (system, body) =>
       bake !== undefined && held.has(key(system, body)) ? new Float32Array(8) : undefined,
+    patchWinds: (system, body) =>
+      bake !== undefined && held.has(key(system, body))
+        ? (bake.winds ?? Uint8Array.from({ length: 24 }, (_, k) => k)).slice()
+        : undefined,
+    // A held body's N(>D) on the inverse square of a lunar 0.018 km⁻² at 1 km; body 3 the module's
+    // refusal, body 4 a trap.
+    craterDensities: (system, body, diametersM) => {
+      if (body === 3) {
+        throw new Error("a crater diameter must be finite and positive, got 0 m");
+      }
+      if (body === 4) {
+        throw new WebAssembly.RuntimeError("unreachable");
+      }
+      return held.has(key(system, body))
+        ? diametersM.map((d) => 0.018 / (d / 1000) ** 2)
+        : undefined;
+    },
+    windSpeedsMps: () =>
+      Float64Array.from({ length: 256 }, (_, c) => (c === 0 ? 0 : 0.01 * 2 ** ((c - 1) / 16))),
     maturityNodes: (system, body, palette, level) => {
       bake?.nodesAsked.push({ level, palette });
       return held.has(key(system, body)) ? new Float32Array(8 * 2 * 16 * 3) : undefined;
@@ -833,6 +857,69 @@ describe("a height worker's fields", () => {
     });
   });
 
+  describe("a decoration-body query (R11.T2.b)", () => {
+    /** A decoration-body query of `body` at `diametersM`, the worker holding `held`'s fields. */
+    function askDecorationBody(
+      held: ReadonlyArray<readonly [string, "stand-in" | "payload"]>,
+      body: string,
+      diametersM: Float64Array = Float64Array.of(1, 2, 4, 8),
+    ): ReturnType<typeof answerRequest> {
+      const { module } = fakeModule();
+      const fields = new WorkerFields(module);
+      held.forEach(([each, form], n) => {
+        answerRequest(
+          module,
+          {
+            kind: "field-init",
+            id: n + 1,
+            body: each,
+            block: new ArrayBuffer(8),
+            form,
+            sigma: "skipped",
+          },
+          fields,
+        );
+      });
+      return answerRequest(module, { kind: "decoration-body", id: 6, body, diametersM }, fields);
+    }
+
+    it("answers the module's N(>D) at each diameter asked, in order, and its speed table, both transferred", () => {
+      const { reply, transfer } = askDecorationBody([[MOON, "payload"]], MOON);
+      if (reply.kind !== "decoration-body" || reply.answer === null) {
+        throw new Error(`no decoration body: ${JSON.stringify(reply)}`);
+      }
+      const { cumulativePerKm2, windSpeedsMps } = reply.answer;
+      expect([...cumulativePerKm2]).toEqual([18_000, 4_500, 1_125, 281.25]);
+      expect(windSpeedsMps).toHaveLength(256);
+      expect(transfer).toEqual([cumulativePerKm2.buffer, windSpeedsMps.buffer]);
+    });
+
+    it("answers none of a body with no field, or a stand-in's", () => {
+      expect(askDecorationBody([], MOON)).toEqual({
+        reply: { kind: "decoration-body", id: 6, body: MOON, answer: null },
+        transfer: [],
+      });
+      expect(askDecorationBody([[PLANET, "stand-in"]], PLANET).reply).toMatchObject({
+        kind: "decoration-body",
+        answer: null,
+      });
+    });
+
+    it("answers the module's refusal as decoration-body-failed, and rethrows a trap", () => {
+      const refused = keptBody(3);
+      expect(askDecorationBody([[refused, "payload"]], refused).reply).toEqual({
+        kind: "decoration-body-failed",
+        id: 6,
+        body: refused,
+        message: "a crater diameter must be finite and positive, got 0 m",
+      });
+      const trapped = keptBody(4);
+      expect(() => askDecorationBody([[trapped, "payload"]], trapped)).toThrow(
+        WebAssembly.RuntimeError,
+      );
+    });
+  });
+
   /** A ground-readout query of `body` by `detailSeed`, the worker holding `held`'s fields. */
   function askReadout(
     held: ReadonlyArray<readonly [string, "stand-in" | "payload"]>,
@@ -1012,12 +1099,18 @@ describe("a height worker's fields", () => {
     function bakedWith(
       codes: Uint16Array,
       source: Partial<Extract<HeightSourceSetting, { kind: "body" }>> = {},
+      winds?: Uint8Array,
     ): {
       readonly answer: ReturnType<typeof answerRequest>;
       readonly asked: FakeBake["nodesAsked"];
       readonly layers: FakeBake["layersAsked"];
     } {
-      const bake: FakeBake = { codes, nodesAsked: [], layersAsked: [] };
+      const bake: FakeBake = {
+        codes,
+        nodesAsked: [],
+        layersAsked: [],
+        ...(winds === undefined ? {} : { winds }),
+      };
       const { module } = fakeModule(bake);
       const fields = new WorkerFields(module);
       answerRequest(
@@ -1092,6 +1185,24 @@ describe("a height worker's fields", () => {
       }
       expect(Object.hasOwn(answer.reply.bake.layers ?? {}, "maturity")).toBe(false);
       expect(asked).toEqual([]);
+    });
+
+    it("posts the winds of the field's cell at the patch's centre, transferred (R11.T2.b)", () => {
+      const { answer } = bakedWith(new Uint16Array());
+      if (answer.reply.kind !== "baked") {
+        throw new Error(`not baked: ${JSON.stringify(answer.reply)}`);
+      }
+      const winds = answer.reply.bake.layers?.winds;
+      expect([...(winds ?? [])]).toEqual(Array.from({ length: 24 }, (_, k) => k));
+      expect(answer.transfer).toContain(winds?.buffer);
+    });
+
+    it("posts no winds where the field holds no climate record at the patch's centre (R11.T2.b)", () => {
+      const { answer } = bakedWith(new Uint16Array(), {}, new Uint8Array());
+      if (answer.reply.kind !== "baked") {
+        throw new Error(`not baked: ${JSON.stringify(answer.reply)}`);
+      }
+      expect(Object.hasOwn(answer.reply.bake.layers ?? {}, "winds")).toBe(false);
     });
   });
 });

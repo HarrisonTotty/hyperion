@@ -239,20 +239,23 @@ const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
   // by the module's text alone. Re-pinned by fix-seam-pinholes: `lit_place`'s skirt foot at
   // min(h − max(d, 1 m), 0) (`skirt_foot_m`), every patch whose bake's skirt depth is a metre or
   // more hanging as before, bit for bit.
+  // Every terrain one re-pinned again by plan R11's decoration hook (R11.T2.b): `terrain_decoration`
+  // over the texel's class sets, called after them, its texel's own here, and `shade_terrain`'s
+  // `decorated`, μ then the terrain normal's as before.
   ...[
-    ["terrain-lit-baked-offsets", "144877d9fd0b27cd"],
-    ["terrain-lit-face-differences", "47af4cf753879a0"],
+    ["terrain-lit-baked-offsets", "ea714cd450b9232d"],
+    ["terrain-lit-face-differences", "b42139ad5367bec0"],
     // Re-pinned by R10.T16.c's grazing fix, whose depth is pushed by its constant fraction alone.
-    ["terrain-depth-baked-offsets", "9cbcb47080538ed4"],
-    ["terrain-depth-face-differences", "652a4d0a1d71cfd"],
-    ["terrain-shadow-baked-offsets", "cbdd2415a9c725c0"],
-    ["terrain-shadow-face-differences", "5aed1537cd4d2719"],
-    ["terrain-lit-baked-offsets-still", "251f7f675c46a4d6"],
-    ["terrain-lit-face-differences-still", "74fba27b8b499767"],
-    ["terrain-depth-baked-offsets-still", "f649e731989c5de1"],
-    ["terrain-depth-face-differences-still", "e3ae7463c3055944"],
-    ["terrain-shadow-baked-offsets-still", "ed86240802850703"],
-    ["terrain-shadow-face-differences-still", "9c2eb64b61b021ae"],
+    ["terrain-depth-baked-offsets", "ae737fba2d55aa00"],
+    ["terrain-depth-face-differences", "a57d35409b0286d9"],
+    ["terrain-shadow-baked-offsets", "319d5d1458143a9c"],
+    ["terrain-shadow-face-differences", "c1c59890ccc18155"],
+    ["terrain-lit-baked-offsets-still", "1df6a0b0e4dd2ba"],
+    ["terrain-lit-face-differences-still", "e98951efd6cab4cb"],
+    ["terrain-depth-baked-offsets-still", "f42fa5653f380755"],
+    ["terrain-depth-face-differences-still", "8965f2bc7073e2f8"],
+    ["terrain-shadow-baked-offsets-still", "33b109557e514347"],
+    ["terrain-shadow-face-differences-still", "c7e0cb58fde56232"],
   ].map(([name = "", digest = ""]): readonly [string, string, string] => {
     const still = name.endsWith("-still");
     const spec = [
