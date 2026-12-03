@@ -447,8 +447,9 @@ fn alerts_galaxy_scan_walks_the_x_ray_binaries_occupied_cells_as_built() {
 
 /// As the X-ray binaries' fast test, for both accreting white dwarf classes' novae and the
 /// luminous blue variables' giant eruptions, over the whole cube: through a V limit of twelfth
-/// magnitude over the first decade (the sim's own example of the novae), 63 fast novae, 7 slow
-/// and no eruption (re-measured at 27, P12.T13; 91, 11 and one at 26, measured 2026-11-01).
+/// magnitude over the first decade (the sim's own example of the novae), 55 fast novae, 4 slow
+/// and no eruption (re-measured at 36, P11.T15's slow re-run; 63, 7 and none at 27, P12.T13; 91,
+/// 11 and one at 26, measured 2026-11-01).
 #[test]
 #[ignore = "slow: scans every cell of the three classes across the cube twice, some 6 minutes"]
 fn alerts_galaxy_scan_walks_the_novae_and_eruptions_occupied_cells_as_built() {
@@ -467,5 +468,5 @@ fn alerts_galaxy_scan_walks_the_novae_and_eruptions_occupied_cells_as_built() {
         assert_eq!(first_difference(&cut, &built), None, "{class}");
         built.len()
     });
-    assert_eq!(seen, [63, 7, 0]);
+    assert_eq!(seen, [55, 4, 0]);
 }
