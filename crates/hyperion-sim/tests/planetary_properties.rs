@@ -738,12 +738,61 @@ mod satellites {
     }
 
     /// What the checks counted.
-    #[derive(Debug, Default)]
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     pub(super) struct Counts {
         pub(super) moons: usize,
         pub(super) irregulars: usize,
         pub(super) rings: usize,
         pub(super) planets_with_moons: usize,
+    }
+
+    impl Counts {
+        /// The counts of two disjoint sets of systems together.
+        fn plus(self, other: Self) -> Self {
+            Self {
+                moons: self.moons + other.moons,
+                irregulars: self.irregulars + other.irregulars,
+                rings: self.rings + other.rings,
+                planets_with_moons: self.planets_with_moons + other.planets_with_moons,
+            }
+        }
+
+        /// Chunk `index`'s checkpoint line: `chunk <index> <moons> <irregulars> <rings>
+        /// <planets with moons> end`.
+        #[cfg(not(target_family = "wasm"))]
+        fn line(self, index: usize) -> String {
+            format!(
+                "chunk {index} {} {} {} {} end",
+                self.moons, self.irregulars, self.rings, self.planets_with_moons
+            )
+        }
+
+        /// The chunk of a checkpoint line, with its index; `None` for a line cut short.
+        #[cfg(not(target_family = "wasm"))]
+        fn parse(line: &str) -> Option<(usize, Self)> {
+            let words: Vec<&str> = line.split(' ').collect();
+            let [
+                "chunk",
+                index,
+                moons,
+                irregulars,
+                rings,
+                planets_with_moons,
+                "end",
+            ] = words[..]
+            else {
+                return None;
+            };
+            Some((
+                index.parse().ok()?,
+                Self {
+                    moons: moons.parse().ok()?,
+                    irregulars: irregulars.parse().ok()?,
+                    rings: rings.parse().ok()?,
+                    planets_with_moons: planets_with_moons.parse().ok()?,
+                },
+            ))
+        }
     }
 
     /// The times the properties hold at: −H, the epoch and +H.
@@ -912,11 +961,154 @@ mod satellites {
     }
 
     /// Checks every planet's satellites of the first `count` systems of [`each_system`] at −H,
-    /// the epoch and +H, on [`SLOW_THREADS`] threads.
+    /// the epoch and +H, on [`SLOW_THREADS`] threads; under [`CHECKPOINT`], in checkpointed chunks
+    /// of [`CHECKPOINT_CELLS`] cells ([`check_checkpointed`]).
     pub(super) fn check_all(seed: Seed, count: usize) -> Counts {
         let galaxy = galaxy(seed);
         let plan = plan(&galaxy, count);
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(path) = std::env::var_os(CHECKPOINT) {
+            let header = checkpoint_header(seed, count, &plan, CHECKPOINT_CELLS);
+            return check_checkpointed(
+                &galaxy,
+                &plan,
+                CHECKPOINT_CELLS,
+                std::path::Path::new(&path),
+                &header,
+            );
+        }
         check_shares(&galaxy, &plan, SLOW_THREADS)
+    }
+
+    /// The environment variable naming [`check_all`]'s checkpoint file: a header naming the run,
+    /// then one line per finished chunk of [`CHECKPOINT_CELLS`] cells, appended as each finishes,
+    /// which a run whose header is the same reads first and whose chunks it skips (LANE-RULES,
+    /// "Long runs": the million-system run passed four hours on a pod); a run of another header
+    /// refuses the file. Unset, nothing is written or read.
+    #[cfg(not(target_family = "wasm"))]
+    const CHECKPOINT: &str = "HYPERION_SATELLITES_CHECKPOINT";
+
+    /// The plan's cells per checkpointed chunk.
+    #[cfg(not(target_family = "wasm"))]
+    const CHECKPOINT_CELLS: usize = 64;
+
+    /// The header of a checkpoint of the first `count` systems of `seed` in chunks of `cells`
+    /// cells: the version, the seed, the count, the chunks' size and the plan's length and digest
+    /// (FNV-1a of its debug form), so that a checkpoint is read back only by its own run.
+    #[cfg(not(target_family = "wasm"))]
+    fn checkpoint_header(
+        seed: Seed,
+        count: usize,
+        plan: &[(CellKey, usize)],
+        cells: usize,
+    ) -> String {
+        let digest = format!("{plan:?}")
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            });
+        format!(
+            "satellites v{} seed {:#x} count {count} chunk {cells} cells {} {digest:#018x}",
+            hyperion_sim::GENERATOR_VERSION.get(),
+            seed.get(),
+            plan.len()
+        )
+    }
+
+    /// [`check_shares`] over `plan` in chunks of `cells` cells, taken in turn by the threads:
+    /// each finished chunk's counts are appended to the checkpoint at `path`, and the chunks it
+    /// already holds under `header` are read back, not checked again. Each chunk's counts are a
+    /// pure function of its cells and the sum is of integers, so the result is the uninterrupted
+    /// run's exactly.
+    #[cfg(not(target_family = "wasm"))]
+    fn check_checkpointed(
+        galaxy: &Galaxy,
+        plan: &[(CellKey, usize)],
+        cells: usize,
+        path: &std::path::Path,
+        header: &str,
+    ) -> Counts {
+        use std::collections::BTreeMap;
+        use std::io::Write as _;
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let chunks: Vec<&[(CellKey, usize)]> = plan.chunks(cells).collect();
+        let mut done: BTreeMap<usize, Counts> = BTreeMap::new();
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if !text.is_empty() {
+            let mut lines = text.lines();
+            assert_eq!(
+                lines.next(),
+                Some(header),
+                "the checkpoint {} is another run's",
+                path.display()
+            );
+            done.extend(lines.filter_map(Counts::parse));
+        }
+        let todo: Vec<usize> = (0..chunks.len())
+            .filter(|i| !done.contains_key(i))
+            .collect();
+        eprintln!(
+            "satellites: {} cells in {} chunks, {} from the checkpoint, {} to check",
+            plan.len(),
+            chunks.len(),
+            done.len(),
+            todo.len()
+        );
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("the checkpoint opens");
+        if text.is_empty() {
+            writeln!(file, "{header}").expect("the checkpoint writes");
+        } else if !text.ends_with('\n') {
+            // A line cut short by a stopped run ends here, so that the next chunk's starts afresh.
+            writeln!(file).expect("the checkpoint writes");
+        }
+        let file = Mutex::new(file);
+        let next = AtomicUsize::new(0);
+        let granted = hyperion_testkit::threads::granted(SLOW_THREADS);
+        let threads =
+            std::thread::available_parallelism().map_or(granted, |n| n.get().min(granted));
+        let started = std::time::Instant::now();
+        let checked: Vec<(usize, Counts)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut mine = Vec::new();
+                        loop {
+                            let n = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(&index) = todo.get(n) else {
+                                break;
+                            };
+                            let counts = check_share(galaxy, chunks[index], 0, 1);
+                            let mut file = file.lock().expect("no writer panicked");
+                            writeln!(file, "{}", counts.line(index))
+                                .expect("the checkpoint writes");
+                            file.flush().expect("the checkpoint flushes");
+                            drop(file);
+                            eprintln!(
+                                "satellites: chunk {index} done ({} of {}) at {:.0} s",
+                                n + 1,
+                                todo.len(),
+                                started.elapsed().as_secs_f64()
+                            );
+                            mine.push((index, counts));
+                        }
+                        mine
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().expect("a worker's checks hold"))
+                .collect()
+        });
+        done.extend(checked);
+        assert_eq!(done.len(), chunks.len(), "every chunk checked or read back");
+        done.into_values().fold(Counts::default(), Counts::plus)
     }
 
     /// The threads [`check_all`] checks its systems on: the slots `.config/nextest.toml` reserves
@@ -996,13 +1188,7 @@ mod satellites {
                 .map(|k| scope.spawn(move || check_share(galaxy, plan, k, threads)))
                 .collect();
             workers.into_iter().fold(Counts::default(), |sum, worker| {
-                let part = worker.join().expect("a worker's checks hold");
-                Counts {
-                    moons: sum.moons + part.moons,
-                    irregulars: sum.irregulars + part.irregulars,
-                    rings: sum.rings + part.rings,
-                    planets_with_moons: sum.planets_with_moons + part.planets_with_moons,
-                }
+                sum.plus(worker.join().expect("a worker's checks hold"))
             })
         })
     }
@@ -1152,5 +1338,46 @@ mod satellites {
         let counts = check_all(Seed::new(0x5eed_0000_0014_2022), 1_000_000);
         eprintln!("{counts:?}");
         assert!(counts.moons > 100_000, "{counts:?}");
+    }
+
+    /// [`check_checkpointed`] in chunks of one cell gives [`check_shares`]'s counts, written to its
+    /// checkpoint, and again when resumed from the checkpoint cut short mid-line, checking only
+    /// the chunks it lost; a checkpoint of another run is refused.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn a_checkpointed_check_resumes_to_the_uninterrupted_counts() {
+        let galaxy = galaxy(SEED);
+        let plan = plan(&galaxy, 60);
+        assert!(plan.len() >= 3, "{} cells", plan.len());
+        let whole = check_shares(&galaxy, &plan, CHUNK_THREADS);
+        let path = std::env::temp_dir().join(format!(
+            "hyperion-satellites-checkpoint-{}.txt",
+            std::process::id()
+        ));
+        // A file left by an earlier run under this process's ID is stale; none is the usual case.
+        let _ = std::fs::remove_file(&path);
+        let header = checkpoint_header(SEED, 60, &plan, 1);
+        let first = check_checkpointed(&galaxy, &plan, 1, &path, &header);
+        let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+        assert_eq!(text.lines().count(), plan.len() + 1, "{text}");
+        // Keep the header and the first chunk's line whole, and cut the next one short.
+        let mut kept: Vec<&str> = text.lines().take(2).collect();
+        let cut = text.lines().nth(2).expect("a third line");
+        kept.push(&cut[..cut.len() - 2]);
+        std::fs::write(&path, kept.join("\n")).expect("the checkpoint is cut");
+        let resumed = check_checkpointed(&galaxy, &plan, 1, &path, &header);
+        let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+        let other = checkpoint_header(SEED, 61, &plan, 1);
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            check_checkpointed(&galaxy, &plan, 1, &path, &other)
+        }));
+        std::fs::remove_file(&path).expect("the checkpoint is removed");
+        assert_eq!((first, resumed), (whole, whole));
+        assert_eq!(
+            text.lines().filter_map(Counts::parse).count(),
+            plan.len(),
+            "{text}"
+        );
+        assert!(refused.is_err());
     }
 }
