@@ -249,6 +249,34 @@ describe("the clusters' measured errors (plan R14, R14.T3.a)", () => {
     );
   });
 
+  it("bound a strip whose feet hang their least depth, a metre, at no skirt depth (fix-seam-pinholes)", () => {
+    // A finest level's bake hangs no skirt (its depth 0), so its feet hang min(h − 1 m, 0): along
+    // edge 0, h₀ runs 0.1, 0.55, 1, 0.55 m and repeats and h₁ is 1.5 m throughout, so that at
+    // k = ½ a foot between two stride-2 feet stands at the datum while its neighbours' mean is
+    // 0.1 m below it, the bend at the metre that the measured error must take.
+    const key: PatchKey = { face: 2, level: 19, i: 300_000, j: 524_287 };
+    const heights = new Float32Array(2 * 65 * 65);
+    for (let x = 0; x <= 64; x += 1) {
+      heights[2 * x] = [0.1, 0.55, 1, 0.55][x % 4] ?? 0;
+      heights[2 * x + 1] = 1.5;
+    }
+    const bake: OracleBake = {
+      key,
+      figure: WGS84_FIGURE,
+      heights,
+      offsets: null,
+      originHeightM: 0,
+      skirtDepthM: 0,
+    };
+    const errors = clusterErrors(bake, key, planetGeometry(WGS84_FIGURE, null));
+    const place = gpuPlacement(bake);
+    const strip = TERRAIN_BLOCKS;
+    expect(strideDistanceM(place, strip, 2, 0.5, 8)).toBeGreaterThan(0.09);
+    expect(clusterErrorM(errors, strip, 2)).toBeGreaterThanOrEqual(
+      strideDistanceM(place, strip, 2, 0.5, 8),
+    );
+  });
+
   it("round up into half floats, each the least at or above its error, +∞ past the largest (R14.T3.b)", () => {
     const next = seededRandom(9);
     const errors = Float64Array.from({ length: 4000 }, (_, n) =>

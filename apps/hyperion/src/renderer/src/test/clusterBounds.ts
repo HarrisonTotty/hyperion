@@ -30,6 +30,7 @@ import {
 } from "../view/terrain/gpu/vertexEmulation";
 import type { PatchKey } from "../view/terrain/patchKey";
 import { type BodyFigure, planetGeometry } from "../view/terrain/planet";
+import { skirtFootM } from "../view/terrain/skirtFoot";
 
 const MESH = terrainClusterMesh();
 
@@ -85,9 +86,10 @@ function local(v: number): readonly [number, number, number] {
 /**
  * The largest distance, m, by which any vertex the GPU places of `patch` lies outside the sphere of
  * a cluster that draws it at stride 1, at its own height, its morph target and three mixes between,
- * as a skirt foot (`lit_place`'s min(h − d, 0) along the datum's normal), and, of a fin cluster the
- * survey draws (plan R14, R14.T1.g), as a skirt head (max(h, 0)) or a fin's datum end (0): below 0
- * where every vertex is inside. A cluster that is none (a negative radius) is not checked.
+ * as a skirt foot (`lit_place`'s min(h − f, 0) along the datum's normal, f `skirtFootM`'s), and, of
+ * a fin cluster the survey draws (plan R14, R14.T1.g), as a skirt head (max(h, 0)) or a fin's datum
+ * end (0): below 0 where every vertex is inside. A cluster that is none (a negative radius) is not
+ * checked.
  */
 export function worstOutsideClusters(patch: ClusterBoundsPatch): number {
   const { figure, key, own, morph, heightRangeM, skirtDepthM, surveyMask } = patch;
@@ -105,6 +107,7 @@ export function worstOutsideClusters(patch: ClusterBoundsPatch): number {
     0,
   );
   const rec = termsF32(key, figure, patch.originHeightM);
+  const footM = skirtFootM(skirtDepthM);
   let worst = -Infinity;
   const check = (cluster: number, p: Vec3): void => {
     const at = cluster * CLUSTER_RECORD_BYTES;
@@ -151,9 +154,9 @@ export function worstOutsideClusters(patch: ClusterBoundsPatch): number {
           check(cluster, q);
         } else {
           const h = h0 * (1 - k) + h1 * k;
-          // A foot hangs to min(h − d, 0), a head rises to max(h, 0), a fin's datum end stands at 0
-          // (`lit_place`).
-          const to = code === 1 ? Math.min(h - skirtDepthM, 0) : code === 2 ? Math.max(h, 0) : 0;
+          // A foot hangs to min(h − f, 0), f the bake's skirt depth or 1 m (`skirtFootM`), a head
+          // rises to max(h, 0), a fin's datum end stands at 0 (`lit_place`).
+          const to = code === 1 ? Math.min(h - footM, 0) : code === 2 ? Math.max(h, 0) : 0;
           const drop = to - h;
           check(cluster, { x: q.x + drop * nu.x, y: q.y + drop * nu.y, z: q.z + drop * nu.z });
         }

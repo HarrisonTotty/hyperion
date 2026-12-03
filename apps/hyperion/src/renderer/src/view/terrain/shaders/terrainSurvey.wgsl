@@ -158,10 +158,23 @@ fn parent_drawn_at(parent : vec2u, patch_uv : vec2f) -> bool {
   return parent.x != NO_PARENT_SLOT && survey_surveyed(parent.x, parentPlaceOf(parent.y, patch_uv * 64.0));
 }
 
+// The least depth a skirt's foot hangs below its edge, metres (`skirtFoot.ts`' MIN_SKIRT_FOOT_M).
+const MIN_SKIRT_FOOT_M : f32 = 1.0;
+
+// The depth below its edge to which a skirt's foot of slot record `rec` hangs at least, metres
+// (fix-seam-pinholes; `skirtFoot.ts`' `skirtFootM`): its bake's skirt depth, or MIN_SKIRT_FOOT_M
+// where that is more. Below the datum the foot hangs no further, and every crack along its patch's
+// edge must lie above it: a T-junction between two clusters drawn at different strides, and a
+// stand-in's edge beside a measured patch's that the strides move by up to its level's stride error
+// (plan R14, R14.T3.c), which the bake's depth, 0 at the finest level, never covered.
+fn skirt_foot_m(rec : SlotRecord) -> f32 {
+  return max(rec.skirtDepthM, MIN_SKIRT_FOOT_M);
+}
+
 // Where a vertex of the lit mesh stands (R10.T10.c): its grid vertex's (`patchVertexOf`), moved
 // along the datum's normal to the height its part stands at, a skirt's foot at
-// min(h − skirt depth, 0), its head at max(h, 0), a fin's datum end at 0 on a cell's edge and at h,
-// collapsed, elsewhere.
+// min(h − its foot's depth (`skirt_foot_m`), 0), its head at max(h, 0), a fin's datum end at 0 on a
+// cell's edge and at h, collapsed, elsewhere.
 struct LitPlace {
   // The grid vertex's: its offset, height, datum normal, place, slot and morph.
   vertex : PatchVertex,
@@ -182,7 +195,7 @@ fn lit_place(grid : vec3f, instance : u32) -> LitPlace {
   var height = v.heightM;
   switch code {
     case LIT_SKIRT_FOOT: {
-      height = min(v.heightM - rec.skirtDepthM, 0.0);
+      height = min(v.heightM - skirt_foot_m(rec), 0.0);
     }
     case LIT_SKIRT_HEAD: {
       height = max(v.heightM, 0.0);

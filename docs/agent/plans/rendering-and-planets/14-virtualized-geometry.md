@@ -3003,3 +3003,6 @@ pages are assets and presentation; collision never reads them. No domain tag is 
   - Smoke: the named part `--part=casters` (`checkMeshCasters`, `smoke/sharedPass.ts`, a 256 MiB
     cache for the craft's forced region), run after the numbered parts. NOT RUN: the owner's Mac pair
     `mesh-casters` and RTX caster passes timed (pending: the owner's RTX run); Windows.
+- **R14.T3.c's edge cracks below the datum** (fix-seam-pinholes, 2026-12-02): a lit foot hangs at
+  least 1 m (R10.T10.c's record), so Design note 2's strip floor is min(h_min − f, 0) and T3.a's
+  e_s takes the feet and their bend at f, f = `skirtFootM` of the skirt depth.

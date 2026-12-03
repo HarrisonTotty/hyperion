@@ -42,7 +42,7 @@ import type { GraticulePatch } from "../terrainWire";
  *   scale : vec3f, v0 : f32,        // M's diagonal (a, a, c), metres; v₀
  *   m0 : vec3f, step : f32,         // m₀ = M⁻¹ d₀, per metre; the vertex step in s, 2^−(n + 6)
  *   nu0 : vec3f, h0M : f32,         // ν₀; h₀, the origin's height, metres
- *   skirtDepthM : f32,              // how far the skirts hang along ν, metres
+ *   skirtDepthM : f32,              // how far the skirts hang along ν, metres (a lit foot at least 1 m)
  *   straddles : u32,                // 1 for a level-0 patch, which straddles s = ½
  *   _pad : vec2u,
  *   blockErrors : array<vec4u, 24>, // each block's e₂, e₄ and e₈, metres, half floats in pairs,

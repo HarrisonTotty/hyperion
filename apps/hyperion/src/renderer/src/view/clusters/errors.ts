@@ -7,7 +7,9 @@
  * - **What is drawn.** The lit mesh places a grid vertex at mix(q₀, q₁, k), its own offset from the
  *   patch origin and its morph target's (`terrainPatch.wgsl`' `patchVertexOf`), and hangs a skirt
  *   foot from it along the datum's normal ν to the height min(h − d, 0), h = mix(h₀, h₁, k) and d
- *   the slot's skirt depth (`terrainSurvey.wgsl`' `lit_place`). With the bake's offsets, q₀ and q₁
+ *   the depth its foot hangs to, the slot's skirt depth or 1 m where that is more
+ *   (`terrainSurvey.wgsl`' `lit_place` and `skirt_foot_m`; `terrain/skirtFoot.ts`, fix-seam-pinholes).
+ *   With the bake's offsets, q₀ and q₁
  *   are those, formed in `f64` by the bake and narrowed (the height worker asks for them on every
  *   path, T3.b); without, they are the bake's heights placed in `f64` by the bake's own rule
  *   (`hyperion_surface::patch`): P = M·d + h ν at each vertex's own height, and for q₁ at its morph
@@ -49,6 +51,7 @@
 import { PATCH_QUADS, vertexDir } from "../terrain/cube";
 import type { PatchKey } from "../terrain/patchKey";
 import { type PlanetGeometry, spheroidNormal, surfacePoint } from "../terrain/planet";
+import { skirtFootM } from "../terrain/skirtFoot";
 import {
   CLUSTER_PAD_FRACTION,
   CLUSTER_PAD_M,
@@ -69,7 +72,7 @@ export interface ClusterErrorBake {
   readonly heights: Float32Array;
   /** On `baked-offsets`, q₀ then q₁ per vertex from the patch origin, metres; else `null`. */
   readonly offsets: Float32Array | null;
-  /** How far the skirts hang below the edge vertices, metres. */
+  /** The bake's skirt depth, metres: its lit feet hang `skirtFootM` of it below its edge vertices. */
   readonly skirtDepthM: number;
 }
 
@@ -387,7 +390,8 @@ export function clusterErrors(
       }
     }
   }
-  const { heights, skirtDepthM: d } = bake;
+  const { heights } = bake;
+  const d = skirtFootM(bake.skirtDepthM);
   const figure = planet.figure;
   const edge = new Float64Array(3 * (CLUSTER_QUADS + 1));
   const feet = new Float64Array(3 * (CLUSTER_QUADS + 1));

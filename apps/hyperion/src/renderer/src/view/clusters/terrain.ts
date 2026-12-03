@@ -14,8 +14,9 @@
  * conservative by R05's Design note 8, over every point of the block's surface at every height in
  * the range, and so over its vertices, their morph targets (a mean of two of them) and every mix
  * between, the sphere being convex (plan R14's design note on the cluster format). A strip's is
- * the block its feet hang from, its range's floor lowered to min(h_min − d, 0), d the slot's skirt
- * depth, where the feet hang, and by h_max − h_min more: a foot hangs along its own vertex's normal
+ * the block its feet hang from, its range's floor lowered to min(h_min − f, 0), f the depth its feet
+ * hang below their edges (`terrain/skirtFoot.ts`' `skirtFootM`, the slot's skirt depth or 1 m), where
+ * the feet hang, and by h_max − h_min more: a foot hangs along its own vertex's normal
  * from its morphed place, a mean of its neighbours' at their heights, which a foot of theirs at a
  * height that much lower bounds. Each radius is then padded by {@link CLUSTER_PAD_M} and
  * {@link CLUSTER_PAD_FRACTION} of the sphere's reach from the origin, for the `f32` arithmetic that
@@ -56,6 +57,7 @@
 import { type PatchKey, patchKeyString } from "../terrain/patchKey";
 import { patchBounds } from "../terrain/bounds";
 import type { PlanetGeometry } from "../terrain/planet";
+import { skirtFootM } from "../terrain/skirtFoot";
 import type { Vec3 } from "../../geometry/vec3";
 import { CLUSTER_RECORD_BYTES, type ClusterShape, packClusterRecord } from "./record";
 import {
@@ -779,7 +781,7 @@ export function writeTerrainClusterRecords(
       ? null
       : new Uint16Array(clusterErrors.buffer, clusterErrors.byteOffset, clusterErrors.length);
   const [low, high] = heightRangeM;
-  const floor = Math.min(low - skirtDepthM, 0) - (high - low);
+  const floor = Math.min(low - skirtFootM(skirtDepthM), 0) - (high - low);
   const blocks: Array<{ readonly centreM: Vec3; readonly radiusM: number }> = [];
   for (let n = 0; n < TERRAIN_BLOCKS; n += 1) {
     blocks.push(

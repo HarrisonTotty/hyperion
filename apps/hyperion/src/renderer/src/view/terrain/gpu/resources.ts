@@ -147,11 +147,11 @@ export const INDIRECT_ARGS_BYTES = 20;
 /**
  * What each vertex of the lit material's mesh is ({@link litPatchMeshData}), carried in its
  * `position` attribute's z and, for the first vertex of each triangle, its draw's flat `kind`
- * (`terrainLit.wgsl`): a grid vertex; the foot of an edge's skirt, at min(h − skirt depth, 0)
- * above the datum, R05's skirt hung to the datum as well; the head of an edge's skirt, at
- * max(h, 0), which rises to the datum from ground below it; and the datum's foot of a fin along a
- * column (x constant) or a row (y constant) inside the patch, at the datum (R10.T10.c, Design
- * note 12).
+ * (`terrainLit.wgsl`): a grid vertex; the foot of an edge's skirt, at min(h − f, 0), f the skirt
+ * depth or 1 m where that is more (`skirtFoot.ts`), R05's skirt hung to the datum as well above
+ * the datum; the head of an edge's skirt, at max(h, 0), which rises to the datum from ground below
+ * it; and the datum's foot of a fin along a column (x constant) or a row (y constant) inside the
+ * patch, at the datum (R10.T10.c, Design note 12).
  */
 export const LIT_VERTEX_CODE = {
   grid: 0,
