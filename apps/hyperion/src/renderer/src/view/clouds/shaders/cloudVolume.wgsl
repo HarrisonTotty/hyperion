@@ -155,6 +155,8 @@ const CLOUD_MARCH_LEAST_VIEW : f32 = 3e-3;
 const CLOUD_SHARE_SD_LEAST : f32 = 0.1;
 const CLOUD_SHARE_SD_MOST : f32 = 0.5;
 const CLOUD_MARCH_LEAST_SHARE : f32 = 1e-4;
+// `cloudMarch.ts`' REGION_BLOCK, the view's samples a read of the cells' region serves.
+const CLOUD_MARCH_REGION_BLOCK : u32 = 8u;
 // `cloudMarch.ts`' SKY_MU, the two-stream diffusivity's cosine.
 const CLOUD_MARCH_SKY_COSINE : f32 = 0.6;
 
@@ -361,72 +363,83 @@ fn cloud_march(
   var view = 1.0;
   var weighed = 0.0;
   var weight = 0.0;
-  for (var s = 0u; s < levers.view_steps; s = s + 1u) {
-    let v = (f32(s) + jitter) / n;
-    let t = t0 + length_m * pow(max(v, 1e-9), p);
-    let dt = length_m * p * pow(max(v, 0.5 / n), p - 1.0) / n;
-    let x = o + t * d;
-    let footprint = max(footprint_per_m * t, 1.0);
-    let sample = cloud_density_at(
-      m, deck, x, footprint, share, levers.detail > 0.5, true, CloudColumn(0.0, 0.0, 1.0, 0.0, 0.0, 0.0), false
-    );
-    if (!(sample.sigma > 0.0)) {
-      continue;
+  var done = false;
+  for (var block = 0u; block < levers.view_steps; block = block + CLOUD_MARCH_REGION_BLOCK) {
+    if (done) {
+      break;
     }
-    let column_tau = sample.column_tau;
-    let height = cloud_height_of(x, deck);
-    let normal = normalize(vec3f(x.xy, x.z * deck.k * deck.k));
-    let view_step = sample.sigma * dt;
-    let scattered = view * sample.sigma * dt * cloud_escape(view_step);
-    let horizon = -sqrt(2.0 * max(height, 0.0) / deck.datum);
-    for (var j = 0u; j < suns; j = j + 1u) {
-      var sun = sun0;
-      var cos_theta = cos0;
-      if (j == 1u) {
-        sun = sun1;
-        cos_theta = cos1;
-      }
-      let raw_mu = dot(normal, sun);
-      if (raw_mu < horizon) {
+    // The cells' region, read once a block at its first sample (`cloudMarch.ts`' REGION_BLOCK).
+    let t_block = t0 + length_m * pow(max((f32(block) + jitter) / n, 1e-9), p);
+    let region = cloud_column_at(
+      m, deck, o + t_block * d, max(max(footprint_per_m * t_block, 1.0), CLOUD_CELL_REGION_M), false
+    );
+    let block_end = min(block + CLOUD_MARCH_REGION_BLOCK, levers.view_steps);
+    for (var s = block; s < block_end; s = s + 1u) {
+      let v = (f32(s) + jitter) / n;
+      let t = t0 + length_m * pow(max(v, 1e-9), p);
+      let dt = length_m * p * pow(max(v, 0.5 / n), p - 1.0) / n;
+      let x = o + t * d;
+      let footprint = max(footprint_per_m * t, 1.0);
+      let sample = cloud_density_at(m, deck, x, footprint, share, levers.detail > 0.5, true, region, true);
+      if (!(sample.sigma > 0.0)) {
         continue;
       }
-      let mu_sun = max(raw_mu, CLOUD_VOLUME_LEAST_MU);
-      let plane_parallel = column_tau * sample.above / mu_sun;
-      var marched = plane_parallel;
-      if (j == 0u && deck.flat < 1.0) {
-        marched = cloud_sun_depth(
-          m, deck, x, height, raw_mu, sun, footprint, share, levers.light_steps, sample.region, sample.has_region
-        );
+      let column_tau = sample.column_tau;
+      let height = cloud_height_of(x, deck);
+      let normal = normalize(vec3f(x.xy, x.z * deck.k * deck.k));
+      let view_step = sample.sigma * dt;
+      let scattered = view * sample.sigma * dt * cloud_escape(view_step);
+      let horizon = -sqrt(2.0 * max(height, 0.0) / deck.datum);
+      for (var j = 0u; j < suns; j = j + 1u) {
+        var sun = sun0;
+        var cos_theta = cos0;
+        if (j == 1u) {
+          sun = sun1;
+          cos_theta = cos1;
+        }
+        let raw_mu = dot(normal, sun);
+        if (raw_mu < horizon) {
+          continue;
+        }
+        let mu_sun = max(raw_mu, CLOUD_VOLUME_LEAST_MU);
+        let plane_parallel = column_tau * sample.above / mu_sun;
+        var marched = plane_parallel;
+        if (j == 0u && deck.flat < 1.0) {
+          marched = cloud_sun_depth(
+            m, deck, x, height, raw_mu, sun, footprint, share, levers.light_steps, region, true
+          );
+        }
+        let tau_sun = marched + deck.flat * (plane_parallel - marched);
+        let multiple = cloud_octave_correction_at(column_tau, mu_sun);
+        var a = 1.0;
+        var b = 1.0;
+        var c = 1.0;
+        var source = 0.0;
+        for (var i = 0u; i < CLOUD_OCTAVE_COUNT; i = i + 1u) {
+          let octave_weight = select(multiple, 1.0, i == 0u);
+          source = source + octave_weight * b * albedo * cloud_two_lobe(cos_theta, deck.asymmetry, c) * exp(-a * tau_sun);
+          a = a * CLOUD_OCTAVE_EXTINCTION;
+          b = b * CLOUD_OCTAVE_SCATTERING;
+          c = c * CLOUD_OCTAVE_PHASE;
+        }
+        if (j == 0u) {
+          light.x = light.x + scattered * source;
+        } else {
+          light.y = light.y + scattered * source;
+        }
       }
-      let tau_sun = marched + deck.flat * (plane_parallel - marched);
-      let multiple = cloud_octave_correction_at(column_tau, mu_sun);
-      var a = 1.0;
-      var b = 1.0;
-      var c = 1.0;
-      var source = 0.0;
-      for (var i = 0u; i < CLOUD_OCTAVE_COUNT; i = i + 1u) {
-        let octave_weight = select(multiple, 1.0, i == 0u);
-        source = source + octave_weight * b * albedo * cloud_two_lobe(cos_theta, deck.asymmetry, c) * exp(-a * tau_sun);
-        a = a * CLOUD_OCTAVE_EXTINCTION;
-        b = b * CLOUD_OCTAVE_SCATTERING;
-        c = c * CLOUD_OCTAVE_PHASE;
+      let reflect = cloud_diffuse_reflectance(column_tau, deck.asymmetry);
+      let slab_r = reflect + deck.flat * (entry_slab.x - reflect);
+      let slab_t = 1.0 - reflect + deck.flat * (entry_slab.y - (1.0 - reflect));
+      let opacity = 1.0 - exp(-view_step);
+      sky = sky + view * opacity * (slab_r + sample.above * (slab_t - slab_r));
+      weighed = weighed + view * opacity * t;
+      weight = weight + view * opacity;
+      view = view * exp(-view_step);
+      if (view < CLOUD_MARCH_LEAST_VIEW) {
+        done = true;
+        break;
       }
-      if (j == 0u) {
-        light.x = light.x + scattered * source;
-      } else {
-        light.y = light.y + scattered * source;
-      }
-    }
-    let reflect = cloud_diffuse_reflectance(column_tau, deck.asymmetry);
-    let slab_r = reflect + deck.flat * (entry_slab.x - reflect);
-    let slab_t = 1.0 - reflect + deck.flat * (entry_slab.y - (1.0 - reflect));
-    let opacity = 1.0 - exp(-view_step);
-    sky = sky + view * opacity * (slab_r + sample.above * (slab_t - slab_r));
-    weighed = weighed + view * opacity * t;
-    weight = weight + view * opacity;
-    view = view * exp(-view_step);
-    if (view < CLOUD_MARCH_LEAST_VIEW) {
-      break;
     }
   }
   result.sun = light;

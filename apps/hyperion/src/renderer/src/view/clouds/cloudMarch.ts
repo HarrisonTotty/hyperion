@@ -92,6 +92,13 @@ export const LEAST_SHARE = 1e-4;
  */
 export const SKY_MU = 0.6;
 
+/**
+ * The view's samples a read of the cells' region serves (perf, 2026-12-02): 8, the region read at
+ * the first of each 8 at its 40 km footprint ({@link CELL_REGION_M}), which varies little over a
+ * block's stretch, where every sample had read it, a map read and the field's octaves a sample.
+ */
+export const REGION_BLOCK = 8;
+
 function clamp01(x: number): number {
   return Math.min(Math.max(x, 0), 1);
 }
@@ -542,70 +549,82 @@ export function marchCloudRay(
   let view = 1;
   let weighed = 0;
   let weight = 0;
-  for (let s = 0; s < n; s += 1) {
-    const v = (s + ray.jitter) / n;
-    const t = t0 + length * v ** p;
-    const dt = (length * p * Math.max(v, 0.5 / n) ** (p - 1)) / n;
-    const x = along(o, d, t);
-    const footprint = Math.max(footprintPerM * t, 1);
-    const { sigma, columnTau, above, region } = densityAt(
+  let done = false;
+  for (let block = 0; block < n && !done; block += REGION_BLOCK) {
+    // The cells' region, read once a block at its first sample ({@link REGION_BLOCK}).
+    const tBlock = t0 + length * ((block + ray.jitter) / n) ** p;
+    const region = columnAt(
       scene,
-      x,
-      footprint,
-      share,
-      levers.detail,
-      true,
-      null,
+      along(o, d, tBlock),
+      Math.max(Math.max(footprintPerM * tBlock, 1), CELL_REGION_M),
+      false,
     );
-    if (!(sigma > 0)) {
-      continue;
-    }
-    const { height, normal } = heightAndNormal(x, scene.axisRatio, scene.datumRadiusM);
-    const viewStep = sigma * dt;
-    const scattered = view * sigma * dt * escape(viewStep);
-    for (const [j, sun] of suns.entries()) {
-      if (sun === null) {
+    for (let s = block; s < Math.min(block + REGION_BLOCK, n); s += 1) {
+      const v = (s + ray.jitter) / n;
+      const t = t0 + length * v ** p;
+      const dt = (length * p * Math.max(v, 0.5 / n) ** (p - 1)) / n;
+      const x = along(o, d, t);
+      const footprint = Math.max(footprintPerM * t, 1);
+      const { sigma, columnTau, above } = densityAt(
+        scene,
+        x,
+        footprint,
+        share,
+        levers.detail,
+        true,
+        region,
+      );
+      if (!(sigma > 0)) {
         continue;
       }
-      const rawMu = dot3(normal, sun);
-      if (rawMu < -Math.sqrt((2 * Math.max(height, 0)) / scene.datumRadiusM)) {
-        continue;
+      const { height, normal } = heightAndNormal(x, scene.axisRatio, scene.datumRadiusM);
+      const viewStep = sigma * dt;
+      const scattered = view * sigma * dt * escape(viewStep);
+      for (const [j, sun] of suns.entries()) {
+        if (sun === null) {
+          continue;
+        }
+        const rawMu = dot3(normal, sun);
+        if (rawMu < -Math.sqrt((2 * Math.max(height, 0)) / scene.datumRadiusM)) {
+          continue;
+        }
+        const muSun = Math.max(rawMu, CLOUD_VOLUME_LEAST_MU);
+        const planeParallel = (columnTau * above) / muSun;
+        const marched =
+          j === 0 && flat < 1
+            ? sunDepth(scene, x, height, rawMu, sun, footprint, share, levers.lightSteps, region)
+            : planeParallel;
+        const tauSun = marched + flat * (planeParallel - marched);
+        const multiple = octaveCorrectionAt(scene.correction, columnTau, muSun);
+        let a = 1;
+        let b = 1;
+        let c = 1;
+        let source = 0;
+        for (let i = 0; i < CLOUD_OCTAVES.count; i += 1) {
+          source +=
+            (i === 0 ? 1 : multiple) *
+            b *
+            albedo *
+            twoLobePhase(cosines[j] ?? 0, lobes, c) *
+            Math.exp(-a * tauSun);
+          a *= CLOUD_OCTAVES.extinction;
+          b *= CLOUD_OCTAVES.scattering;
+          c *= CLOUD_OCTAVES.phase;
+        }
+        light[j] = (light[j] ?? 0) + scattered * source;
       }
-      const muSun = Math.max(rawMu, CLOUD_VOLUME_LEAST_MU);
-      const planeParallel = (columnTau * above) / muSun;
-      const marched =
-        j === 0 && flat < 1
-          ? sunDepth(scene, x, height, rawMu, sun, footprint, share, levers.lightSteps, region)
-          : planeParallel;
-      const tauSun = marched + flat * (planeParallel - marched);
-      const multiple = octaveCorrectionAt(scene.correction, columnTau, muSun);
-      let a = 1;
-      let b = 1;
-      let c = 1;
-      let source = 0;
-      for (let i = 0; i < CLOUD_OCTAVES.count; i += 1) {
-        source +=
-          (i === 0 ? 1 : multiple) *
-          b *
-          albedo *
-          twoLobePhase(cosines[j] ?? 0, lobes, c) *
-          Math.exp(-a * tauSun);
-        a *= CLOUD_OCTAVES.extinction;
-        b *= CLOUD_OCTAVES.scattering;
-        c *= CLOUD_OCTAVES.phase;
+      const reflect = diffuseReflectance(columnTau, g);
+      const slabR = reflect + flat * (entrySlab.reflectance - reflect);
+      const slabT = 1 - reflect + flat * (entrySlab.diffuseTransmittance - (1 - reflect));
+      const opacity = 1 - Math.exp(-viewStep);
+      sky += view * opacity * (slabR + above * (slabT - slabR));
+      weighed += view * opacity * t;
+      weight += view * opacity;
+      view *= Math.exp(-viewStep);
+      if (view < LEAST_TRANSMITTANCE) {
+        done = true;
+        break;
       }
-      light[j] = (light[j] ?? 0) + scattered * source;
-    }
-    const reflect = diffuseReflectance(columnTau, g);
-    const slabR = reflect + flat * (entrySlab.reflectance - reflect);
-    const slabT = 1 - reflect + flat * (entrySlab.diffuseTransmittance - (1 - reflect));
-    const opacity = 1 - Math.exp(-viewStep);
-    sky += view * opacity * (slabR + above * (slabT - slabR));
-    weighed += view * opacity * t;
-    weight += view * opacity;
-    view *= Math.exp(-viewStep);
-    if (view < LEAST_TRANSMITTANCE) {
-      break;
     }
   }
   return {
