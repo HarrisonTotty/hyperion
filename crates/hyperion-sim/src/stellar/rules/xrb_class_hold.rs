@@ -102,8 +102,9 @@ const CITED_BEX_SHARE: f64 = 0.65;
 /// 2014, Nature 505, 378), is too faint in X-rays to be catalogued as one.
 const CITED_BLACK_HOLE_SHARE: f64 = 0.01;
 
-/// The young disc's high-mass hosts under the version's rules, as measured at 28 on the census
-/// that draws each record's pairs at the generator's first attempt ([`PINNED_KINDS`]; 324, 3 and
+/// The young disc's high-mass hosts under the version's rules, as measured at 36, a Be/X fewer
+/// than at 28 to 30 ([`PINNED_KINDS`]), and at 28 on the census that draws each record's pairs at
+/// the generator's first attempt, 280, 1 and 0 (324, 3 and
 /// 0 at 27 before that census, 373, 4 and 2 as pinned on 2026-11-02): Be/X and supergiant neutron
 /// stars and black holes. No black hole is one (0.005 of all as pinned), within
 /// [`CITED_BLACK_HOLE_SHARE`], since a Be star beside one makes no X-ray binary (main's ruling of
@@ -114,11 +115,12 @@ const CITED_BLACK_HOLE_SHARE: f64 = 0.01;
 /// the supergiant one some 10–100 times, so the Galaxy hides thousands of quiescent Be/X beside
 /// its tens of supergiant systems, Meurs and van den Heuvel 1989, A&A 226, 88, recalled; the
 /// spun-up Be/X's orbits are the observed ones, 301 of 360 at 10–330 days as pinned).
-const PINNED_HIGH_MASS: [usize; 3] = [280, 1, 0];
+const PINNED_HIGH_MASS: [usize; 3] = [279, 1, 0];
 
 /// The census's members of each kind under the version's rules, in [`XrbHostKind::ALL`]'s order,
-/// in the slab and in the young disc, as measured at 30 on v30's refitted binary rows (landing round
-/// 4): 1,043 and 678 members, the slab's neutron-star transients 995 → 986 and ultracompacts
+/// in the slab and in the young disc, as measured at 36: 1,043 and 677 members, the slab's as at
+/// 30 and the young disc's Be/X 280 → 279 (P11.T15's slow re-run). At 30 on v30's refitted binary
+/// rows (landing round 4): 1,043 and 678 members, the slab's neutron-star transients 995 → 986 and ultracompacts
 /// 90 → 10, the young disc's ultracompacts 38 → 27. At 29: 1,132 and 689 members, under 29's rules
 /// on the record (not split by fold; the slab's neutron-star transients 975 → 995 and
 /// ultracompacts 89 → 90, the young disc's ultracompacts 41 → 38). At 28 on the census
@@ -147,7 +149,7 @@ const PINNED_HIGH_MASS: [usize; 3] = [280, 1, 0];
 /// research).
 const PINNED_KINDS: [[usize; 9]; 2] = [
     [41, 986, 0, 5, 0, 0, 10, 1, 0],
-    [166, 105, 37, 62, 280, 1, 27, 0, 0],
+    [166, 105, 37, 62, 279, 1, 27, 0, 0],
 ];
 
 /// The longest period of an ultracompact member under every 27 hold: 80 minutes, the
@@ -463,8 +465,16 @@ static NEW_KINDS: ClassSamplerTable<XrbMark, XrbPick> = ClassSamplerTable::new(
 /// every 27 hold (findings): each a kind's share or a mark's name, as measured. The black-hole
 /// transients miss by design: the catalogue draws the observed 1,300 (`BLACK_HOLE_TRANSIENT_SHARE`,
 /// plan 11's design note 11), where the census holds some 60 of 10⁴ hosts at 27 (P15.T10.b's
-/// census on 27's engine; some 190 before).
-const PINNED_KIND_MISSES: [&str; 1] = ["BlackHoleTransient share"];
+/// census on 27's engine; some 190 before). From 32 the neutron-star transients and the Be/X miss
+/// too, by the same design: the high-mass side is drawn at its intrinsic 3,000 hosts
+/// (research-leans-51's ruling, P11.T8.b), so at 36 the slab's 31 entries hold 4 Be/X and 19
+/// neutron-star transients, +0.129 and −0.332 of the census's shares (0 Be/X and 986 of 1,043),
+/// against four standard errors of 0.011 and 0.045 (P11.T15's slow re-run).
+const PINNED_KIND_MISSES: [&str; 3] = [
+    "NeutronStarTransient share",
+    "BlackHoleTransient share",
+    "BeX share",
+];
 
 /// A new kind's mark as the catalogue's entries and the census's members give it: its name, its
 /// kind, and its value in an entry's scan marks and in a member's marks.
