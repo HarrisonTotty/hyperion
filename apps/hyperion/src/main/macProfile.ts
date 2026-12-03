@@ -69,9 +69,9 @@ export interface MacProfileLever {
 }
 
 /**
- * The body every launch inspects unless `--body` names another, the owner's profile's since 11-01
- * (`scripts/macProfile.mjs`' `DEFAULT_BODY`): the cloud volume's pairs' too, whose low window
- * alone stands within 300 km of its deck and draws the volume.
+ * The body every launch inspects unless `--body` names another, the owner's profile's since 11-01,
+ * which `scripts/macProfile.mjs` reads as its `--body` default: the cloud volume's pairs' too, whose
+ * low window alone stands within 300 km of its deck and draws the volume.
  */
 export const MAC_PROFILE_DEFAULT_BODY = "41ffecb200000002.0400";
 

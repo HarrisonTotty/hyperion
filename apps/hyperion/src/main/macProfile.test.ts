@@ -257,6 +257,10 @@ describe("the Mac batch's matrix", () => {
     ]);
   });
 
+  it("inspects 41ffecb200000002.0400 unless --body names another", () => {
+    expect(MAC_PROFILE_DEFAULT_BODY).toBe("41ffecb200000002.0400");
+  });
+
   it("names the body each body pair's batch runs on, as a pod's windows checked it, and none where no served body's windows draw the pair (mac-batch-prep)", () => {
     expect(
       Object.fromEntries(
@@ -272,7 +276,6 @@ describe("the Mac batch's matrix", () => {
       "cloud-march-reach": MAC_PROFILE_DEFAULT_BODY,
       ocean: "42002cae00000004.0300",
     });
-    expect(MAC_PROFILE_DEFAULT_BODY).toBe("41ffecb200000002.0400");
     expect(
       MAC_PROFILE_LEVERS.filter(
         (lever) => lever.body !== undefined && !MAC_PROFILE_BODY_LEVERS.includes(lever.name),
