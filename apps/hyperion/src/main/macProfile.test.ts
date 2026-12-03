@@ -17,6 +17,7 @@ import {
   leverNamed,
   leversOf,
   MAC_PROFILE_BODY_LEVERS,
+  MAC_PROFILE_DEFAULT_BODY,
   MAC_PROFILE_DEFAULTS,
   MAC_PROFILE_LEVERS,
   MAC_PROFILE_RUN_SCHEMA,
@@ -206,7 +207,7 @@ describe("the Mac batch's matrix", () => {
     expect(MAC_PROFILE_DEFAULTS.levers).toContain("scatter");
   });
 
-  it("leaves the decked air's ground, the ring's shadow, the rocks, their casters, the cloud volume and the sea out of the defaults, whose body has no deck or ring, whose pose stands off its ground and whose view draws no volume or sea, and runs each when named (R08, R11.T9.a, R11.T4, R14.T6.c, R11.T7.c, R11.T8.c)", () => {
+  it("leaves the decked air's ground, the ring's shadow, the rocks, their casters, the cloud volume and the sea out of the defaults, whose body has no deck or ring, whose windows stand off its ground over land and whose low window alone draws the volume, and runs each when named (R08, R11.T9.a, R11.T4, R14.T6.c, R11.T7.c, R11.T8.c)", () => {
     expect(MAC_PROFILE_BODY_LEVERS).toEqual([
       "decked-air-surface",
       "ring-shadow-on-body",
@@ -254,6 +255,29 @@ describe("the Mac batch's matrix", () => {
       ["ring-shadow-on-body-high-dpr1-a2", []],
       ["ring-shadow-on-body-high-dpr1-b2", ["--lit-probe", "no-ring-shadow"]],
     ]);
+  });
+
+  it("names the body each body pair's batch runs on, as a pod's windows checked it, and none where no served body's windows draw the pair (mac-batch-prep)", () => {
+    expect(
+      Object.fromEntries(
+        MAC_PROFILE_BODY_LEVERS.map((name) => [name, leverNamed(name)?.body ?? null]),
+      ),
+    ).toEqual({
+      "decked-air-surface": null,
+      "ring-shadow-on-body": "41ffecb1ffc00013.0400",
+      rocks: null,
+      "mesh-casters": null,
+      "cloud-volume": MAC_PROFILE_DEFAULT_BODY,
+      "cloud-volume-stepped": MAC_PROFILE_DEFAULT_BODY,
+      "cloud-march-reach": MAC_PROFILE_DEFAULT_BODY,
+      ocean: "42002cae00000004.0300",
+    });
+    expect(MAC_PROFILE_DEFAULT_BODY).toBe("41ffecb200000002.0400");
+    expect(
+      MAC_PROFILE_LEVERS.filter(
+        (lever) => lever.body !== undefined && !MAC_PROFILE_BODY_LEVERS.includes(lever.name),
+      ),
+    ).toEqual([]);
   });
 
   it("gives each run its ratio and its side's switches", () => {

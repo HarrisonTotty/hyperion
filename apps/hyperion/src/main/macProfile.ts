@@ -58,7 +58,22 @@ export interface MacProfileLever {
    * attachments, which a tile-based GPU pays for in memory traffic.
    */
   readonly countSides: boolean;
+  /**
+   * The served body (the Dev Fixture universe's, seed 0x4d2) whose views-check windows draw what
+   * the pair's sides differ in, which its batch names with `--body`: a pair of
+   * {@link MAC_PROFILE_BODY_LEVERS}, each checked on a pod by its windows' passes and reads
+   * (lane mac-batch-prep, 2026-12-03, generator version 36). Absent for a pair the default
+   * batch runs, and for a body pair no served body's windows were found to draw.
+   */
+  readonly body?: string;
 }
+
+/**
+ * The body every launch inspects unless `--body` names another, the owner's profile's since 11-01
+ * (`scripts/macProfile.mjs`' `DEFAULT_BODY`): the cloud volume's pairs' too, whose low window
+ * alone stands within 300 km of its deck and draws the volume.
+ */
+export const MAC_PROFILE_DEFAULT_BODY = "41ffecb200000002.0400";
 
 /**
  * The lever pairs, each A the setting's own way unless it names one and B the lever, with the
@@ -111,6 +126,7 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--cloud-volume", "stepped"],
     ratios: [1],
     countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
   },
   {
     name: "cloud-volume-stepped",
@@ -120,6 +136,7 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--cloud-volume", "lowest", "--cloud-volume-stepped", "coarse"],
     ratios: [1],
     countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
   },
   {
     name: "cloud-march-reach",
@@ -129,6 +146,7 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--cloud-march-reach", "near"],
     ratios: [1],
     countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
   },
   {
     name: "lit-per-fragment",
@@ -235,6 +253,7 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--lit-probe", "no-ring-shadow"],
     ratios: [1],
     countSides: false,
+    body: "41ffecb1ffc00013.0400",
   },
   {
     name: "rocks",
@@ -334,6 +353,7 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--ocean", "refraction=off,whitecaps=off"],
     ratios: [1],
     countSides: false,
+    body: "42002cae00000004.0300",
   },
   {
     name: "pacing-120",
@@ -439,18 +459,28 @@ export interface MacProfileMatrixOptions {
 
 /**
  * The pairs the defaults leave out, whose sides draw apart only on a body of a kind the default
- * body is not, and alike on it: decked-air-surface, on a decked air's body, such as
- * 42002cae00000004.0300; and ring-shadow-on-body (R11.T9.a), on a ringed body whose ring's shadow
- * crosses its lit disc, such as the served giant 41ffecb1ffc00013.0400 (a lean, 2026-11-13: its
- * rings were drawn on 2026-11-04, not checked since); rocks (R11.T4), whose sides draw apart
- * only near the ground of a generated world, where finest patches are drawn (a lean, 2026-11-18);
- * mesh-casters (R14.T6.c), whose rocks cast only there too (a lean, 2026-11-25); and cloud-volume
- * (R11.T7.c), with cloud-volume-stepped and cloud-march-reach (perf-clouds-mac), on a cloudy body
- * with the view within 300 km of its deck, such as the decked world's from low in its air; and
- * ocean (R11.T8.c), on a wet body whose views draw its sea, such as the served Earth-like world
- * 42002cae00000004.0300 (a lean, 2026-11-26, not checked in a pod: the default body's windows draw
- * no sea, and this one's draw its sea only where they stand over it).
- * `--levers` names each, on such a body's batch.
+ * body is not, or only in windows its batch does not draw, each with the body its batch names
+ * ({@link MacProfileLever.body}), as a pod checked the windows' passes and reads at generator
+ * version 36 (lane mac-batch-prep, 2026-12-03):
+ *
+ * - cloud-volume (R11.T7.c), with cloud-volume-stepped and cloud-march-reach (perf-clouds-mac): the
+ *   default body itself, whose low window alone stands within 300 km of its deck and draws the
+ *   `clouds volume` pass, so that their sides draw alike in its orbit and close windows.
+ * - ocean (R11.T8.c): the served Earth-like world 42002cae00000004.0300, whose windows stand over
+ *   2 km of sea and whose orbit window drew the `ocean` pass once its ocean map was packed (the
+ *   pod's slow frames leave the packing no slice; an M5's do); the default body's windows stand
+ *   over land and draw no sea.
+ * - ring-shadow-on-body (R11.T9.a): the served giant 41ffecb1ffc00013.0400, whose windows draw its
+ *   ring (`rings`); the ring is dusty (τ 1.5 × 10⁻⁷), so A pays the shadow's lookup and draws no
+ *   shadow a pixel shows, and only while the frame-rate floor holds high's own air
+ *   (`--floor-air held-own`): a stepped floor sheds the shadow, as the M5's windows step at high.
+ * - decked-air-surface (R08), rocks (R11.T4) and mesh-casters (R14.T6.c): no body. The decked air's
+ *   ground departs only from a decked air's bake, and 42002cae00000004.0300 (decked at 28) and the
+ *   Venus-like 41ffecb200000002.0100 read thin in every window; the rocks are drawn on finest
+ *   patches alone, which no window selects 4 km above the ground, even on an 11.5 km moon
+ *   (41ffecb1ffc00013.0304), so no inspection window draws them or their casters.
+ *
+ * `--levers` names each, on its body's batch.
  */
 export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
   "decked-air-surface",

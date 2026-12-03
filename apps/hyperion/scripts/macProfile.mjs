@@ -12,38 +12,43 @@
 //       [--rounds 2] [--no-count] [--sweep-workers 3,4,6,8 | --no-sweep] [--port 7880] [--software] [--summary]
 //
 // --machine names the machine in the summary and the sweep's table ("Apple M5, 16 GiB"). --body
-// names the served body every launch inspects, 41ffecb200000002.0400 by default; a batch of another
-// body, such as a routed one's (a medium within the thick or the haze route's range) for the thick
-// read's limb-rays and march-sources pairs, takes an --out of its own. The second batch, after the
-// first, is the decked air's, the served world 42002cae00000004.0300 (plan R08,
-// fix-r08-decked-air-route), whose air alone the decked-air-surface pair's sides draw apart. The
-// first batch leaves that pair out (`MAC_PROFILE_BODY_LEVERS`: the default body has no deck, so its
-// sides draw alike); this batch names it:
+// names the served body every launch inspects, 41ffecb200000002.0400 by default
+// (`MAC_PROFILE_DEFAULT_BODY`); a batch of another body, such as a routed one's (a medium within the
+// thick or the haze route's range) for the thick read's limb-rays and march-sources pairs, takes an
+// --out of its own. The pairs of `MAC_PROFILE_BODY_LEVERS` draw apart only on a body of a kind the
+// default body is not, or only in some of its windows; each names the body its batch runs on
+// (`MacProfileLever.body`, which a pod checked by its windows' passes and reads at generator
+// version 36, lane mac-batch-prep). The clouds' three pairs are the default body's, whose low window
+// alone stands within 300 km of its deck and draws the cloud volume (plan R11, R11.T7.c;
+// perf-clouds-mac). The sea's is the served Earth-like world 42002cae00000004.0300's (plan R11,
+// R11.T8.c), whose windows stand over its sea, its refraction and whitecaps on and off; a window
+// whose pass list has no `ocean` pass drew no sea. The ring-shadow-on-body pair is the served giant
+// 41ffecb1ffc00013.0400's (plan R11, R11.T9.a), whose ring is dusty: its A side pays the shadow's
+// lookup only while the frame-rate floor holds high's own air, which a stepped floor sheds. No
+// served body's windows draw the decked air's ground (decked-air-surface: 42002cae00000004.0300,
+// decked at version 28, reads thin at 36), the rocks or their casters (rocks, mesh-casters: no
+// window stands near enough the ground for finest patches), so no batch names those.
 //
-//   node --no-warnings scripts/macProfile.mjs --machine <text> --body 42002cae00000004.0300
-//       --out target/mac-profile-decked --settings none --no-sweep
-//       --levers surface-lobes,decked-air-surface,limb-rays,march-sources
+// The batch after 11-26's (mac-batch-prep, 2026-12-03): the pairs of the lanes landed since, on two
+// bodies. Its wall times are the M5's of 11-26: a high run of 384 s and the wait for the load before
+// the next, 55 s, so 7.3 minutes a run, after up to 1 h 41 min of the build and the skies' warm-up
+// on a fresh --out (11-26's build and its two settings' warm-ups to its first run; one setting's is
+// less). The default body's: its high run at DPR 1 (perf-bodies-pass-3's figure against 11-26's)
+// and nine pairs, 37 runs, about 4 h 31 min, 6 h 12 min at most with the warm-up:
 //
-// The third is the ringed giant's, the served giant 41ffecb1ffc00013.0400 (plan R11, R11.T9.a),
-// whose disc alone the ring-shadow-on-body pair's sides draw apart, its ring's shadow formed and
-// not (`MAC_PROFILE_BODY_LEVERS` again):
+//   node --no-warnings scripts/macProfile.mjs --machine <text> --out target/mac-profile-12-03
+//       --settings high --dprs 1 --no-count --no-sweep
+//       --levers floor-air-middle,floor-air-own,floor-air-middle-held,biome-edges,biome-edges-cells,
+//                figure-shading,cloud-volume-stepped,cloud-march-reach,cloud-volume
 //
-//   node --no-warnings scripts/macProfile.mjs --machine <text> --body 41ffecb1ffc00013.0400
-//       --out target/mac-profile-ringed --settings none --no-sweep --levers ring-shadow-on-body
-//
-// The sea's is a wet body's (plan R11, R11.T8.c), the served Earth-like world 42002cae00000004.0300
-// (a lean, not checked in a pod), whose sea alone the ocean pair's sides draw apart, its refraction
-// and whitecaps on and off; a window whose pass list has no `ocean` pass drew no sea:
+// then the sea's, 4 runs, about 29 minutes, 2 h 10 min at most with its body's warm-up:
 //
 //   node --no-warnings scripts/macProfile.mjs --machine <text> --body 42002cae00000004.0300
 //       --out target/mac-profile-wet --settings none --no-sweep --levers ocean
 //
-// The clouds' is the default body's, whose low window stands within 300 km of its deck and draws
-// the cloud volume (plan R11, R11.T7.c; perf-clouds-mac): the cloud-volume pair, the floor's coarse
-// form at its lowest step (cloud-volume-stepped) and the march's reach (cloud-march-reach):
-//
-//   node --no-warnings scripts/macProfile.mjs --machine <text> --out target/mac-profile-clouds
-//       --settings high --dprs 1 --no-sweep --levers cloud-volume-stepped,cloud-march-reach,cloud-volume
+// The batch leaves out scatter, rocks and mesh-casters, whose pebbles and rocks no window draws, and
+// decoration-sets, whose detail sets the frame-rate floor sheds while it steps the air down, as it
+// did in every window at high on 11-26: their sides would draw alike.
 //
 // --out
 // (default target/mac-profile/; a relative path is the shell's, made absolute once as the batch
@@ -135,9 +140,6 @@ const repo = join(app, "..", "..");
 
 /** The address of the batch's server, and of its relay. */
 const LOCAL = "127.0.0.1";
-
-/** The body every launch inspects unless --body names another: the owner's profile's since 11-01. */
-const DEFAULT_BODY = "41ffecb200000002.0400";
 
 /** Where the views check writes an inspection's timing files and its captures. */
 const TIMING_DIR = join(repo, "target", "views-check", "timing");
@@ -418,9 +420,11 @@ function optionsOf(args, profile) {
     const known = profile.leversOf("all").join(", ");
     return { problem: `no lever is named ${unknown.join(", ")}: the levers are ${known}` };
   }
-  const body = option(args, "body", DEFAULT_BODY);
+  const body = option(args, "body", profile.MAC_PROFILE_DEFAULT_BODY);
   if (!/^[0-9a-f]{16}\.[0-9a-f]{4}$/u.test(body)) {
-    return { problem: `--body takes a body's ID, such as ${DEFAULT_BODY}, not ${body}` };
+    return {
+      problem: `--body takes a body's ID, such as ${profile.MAC_PROFILE_DEFAULT_BODY}, not ${body}`,
+    };
   }
   const rounds = Number(option(args, "rounds", "2"));
   const loadBound = Number(option(args, "load-bound", "4"));
@@ -693,9 +697,9 @@ async function main(args) {
     );
     return 2;
   }
-  if (started !== null && (started.body ?? DEFAULT_BODY) !== options.body) {
+  if (started !== null && (started.body ?? profile.MAC_PROFILE_DEFAULT_BODY) !== options.body) {
     console.error(
-      `macProfile: ${options.out} holds runs of ${started.body ?? DEFAULT_BODY}, not ${options.body}: ` +
+      `macProfile: ${options.out} holds runs of ${started.body ?? profile.MAC_PROFILE_DEFAULT_BODY}, not ${options.body}: ` +
         "give another --out",
     );
     return 2;
