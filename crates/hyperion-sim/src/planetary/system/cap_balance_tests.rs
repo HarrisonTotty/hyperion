@@ -27,8 +27,9 @@ use crate::planetary::hooks::surface::{CapBalanceRules, rotates, with_cap_balanc
 /// where to 26 the cap `partition_over` reads took 0700 to a 0.36 bar `Snowball` at 122 K; and four
 /// leave with their systems, the golden `fallback_black_hole`'s 0200 and 0300 (its system the
 /// golden systems' search's at 27) and LOOK72's 820e6ee00000008d.0900 (its four-remnant system
-/// places no planet at 27).
-const MOVERS: [&str; 20] = [
+/// places no planet at 27). At 36, 19: `subgiant`'s moon 42006c9a00000004.0504 moves in its last
+/// bits alone ([`NUDGED`]).
+const MOVERS: [&str; 19] = [
     "01ffeb2c20000000.0500",
     "01ffeb2c20000000.0600",
     "01fffb2be0000000.0500",
@@ -47,15 +48,21 @@ const MOVERS: [&str; 20] = [
     "42006cba00000009.0400",
     "42002cb200000009.e401",
     "42002cb200000009.e501",
-    "42006c9a00000004.0504",
     "020e56ef20080000.0700",
 ];
 
 /// The records the cap moves in their last bits alone, within 10⁻⁶ ([`within_a_millionth`]), by
 /// ID in the census's order: a step or a thermostat trial on the way read a cap, and the steps
 /// settled a few ulps away. At generator version 27 `close_binary`'s 0700 and 0800 (by 10⁻¹² of
-/// their pressure and 3 × 10⁻⁸ K); LOOK72's 820e6ee00000008d.e302, nudged to 26, is not.
-const NUDGED: [&str; 2] = ["42002cb200000009.0700", "42002cb200000009.0800"];
+/// their pressure and 3 × 10⁻⁸ K); LOOK72's 820e6ee00000008d.e302, nudged to 26, is not. From
+/// generator version 36 (P11.T15's slow re-run) `subgiant`'s moon 42006c9a00000004.0504 too, an N₂
+/// `Snowball` at 67.81 K whose cap now moves it by 4 × 10⁻¹⁰ of its pressure and 3 × 10⁻⁹ K, where
+/// to 35 it was among [`MOVERS`].
+const NUDGED: [&str; 3] = [
+    "42002cb200000009.0700",
+    "42002cb200000009.0800",
+    "42006c9a00000004.0504",
+];
 
 /// The records whose airborne CO₂ stands over its cap's saturation pressure by more than 1%, each
 /// pinned at under twice it ([`OVER_THE_CAP_AT_MOST`]): none at generator version 27. To 26
