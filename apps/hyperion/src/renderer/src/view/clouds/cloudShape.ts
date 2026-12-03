@@ -23,7 +23,8 @@
  *   (lean, 2026-11-19: a uniform ice layer, which no adiabatic law shapes), which integrates to 1
  *   over the cloud, so that the column's τ is the field's.
  * - **Its erosion** by the noises, after Nubis's (Schneider and Vos 2015): the envelope 1 − u, 1 at
- *   the base and 0 at the top, remapped by the base noise n_b, so that where n_b is low the cloud's
+ *   the base and 0 at the top, remapped by the base noise n_b, read apart from the cells'
+ *   ({@link BILLOW_SCALE}), so that where n_b is low the cloud's
  *   upper part is eaten into billows, then by the detail noise n_d, which frays the edges left (its
  *   sense turned near the base, wisps below and billows above, as Nubis turns it), then sharpened:
  *   g = min(3 S, 1) ({@link erosion}). Each noise's share fades with the footprint, as the field's
@@ -261,41 +262,44 @@ export function triangularCdf(s: number): number {
 export const CELL_TALL_SHARE = 1.5;
 
 /**
- * The cells' noise's excess past its threshold, Δu = u − (1 − f), at which a cell's rise saturates
- * (lean, 2026-11-19): 0.25. A cell's excess is at most its cover f, so that sparse cells are small,
- * low domes and a dense field's cells larger and tall, flat-topped ones, their aspect near 1, a
- * cumulus mediocris's "moderate vertical extent" (WMO International Cloud Atlas; the aspect a
- * lean).
+ * The cells' noise's excess past its threshold, Δu = u − (1 − f), at which a cell's dome reaches
+ * its full height (lean, 2026-12-02): 0.5, half the noise's range, so that a cell's top rises across
+ * most of its width to a rounded crest, steep only at its edge, as a cumulus's "rising mounds,
+ * domes or towers" (WMO International Cloud Atlas). At 0.25 (2026-11-19) the noise past it held
+ * 0.4–0.6 of a cell's area at covers 0.4–0.6, whose tops stood flat on steep walls: the boxes of the
+ * eye check of 2026-11-26.
  */
-export const CELL_SATURATION = 0.25;
+export const CELL_DOME_EXCESS = 0.5;
 
 /**
  * A cumulus cell's top share at its excess Δu and its height h ({@link cellHeight}) (the module's
  * remarks): the region's tall cell's, a dome of the cells' mean excess times
- * {@link CELL_TALL_SHARE}, times h and its rise ({@link cellRise}), steep from the cell's edge to a
- * rounded top, where an adiabatic dome of the cell's own τ would follow the noise's peaks into
- * cones.
+ * {@link CELL_TALL_SHARE}, times h and its dome ({@link cellDome}), where an adiabatic dome of the
+ * cell's own τ would follow the noise's peaks into cones.
  */
 export function cellTopShare(meanExcess: number, du: number, height: number): number {
   return Math.max(
-    domeTopShare(meanExcess * CELL_TALL_SHARE) * height * cellRise(du),
+    domeTopShare(meanExcess * CELL_TALL_SHARE) * height * cellDome(du),
     LEAST_TOP_SHARE,
   );
 }
 
-/** A cell's rise from its edge at its excess Δu, 1 − (1 − min(Δu ÷ saturation, 1))²: its top's, its τ's. */
-export function cellRise(du: number): number {
-  return 1 - (1 - clamp01(du / CELL_SATURATION)) ** 2;
+/**
+ * A cell's dome at its excess Δu, 1 − (1 − x)², x = min(Δu ÷ {@link CELL_DOME_EXCESS}, 1): its top's
+ * and its τ's share of the tall cell's, rising from the cell's edge to a rounded crest.
+ */
+export function cellDome(du: number): number {
+  return 1 - (1 - clamp01(du / CELL_DOME_EXCESS)) ** 2;
 }
 
 /**
- * E[rise | u > 1 − f], the mean of {@link cellRise} over the cells at a share f, their excess Δu
- * uniform on [0, f]: f ÷ s − f² ÷ 3s² up to the saturation s, 1 − s ÷ 3f past it.
+ * E[dome | u > 1 − f], the mean of {@link cellDome} over the cells at a share f, their excess Δu
+ * uniform on [0, f]: f ÷ e − f² ÷ 3e² up to e = {@link CELL_DOME_EXCESS}, 1 − e ÷ 3f past it.
  */
-export function cellRiseMean(f: number): number {
+export function cellDomeMean(f: number): number {
   const share = Math.min(Math.max(f, CELL_LEAST_SHARE), 1);
-  const s = CELL_SATURATION;
-  return share <= s ? share / s - (share * share) / (3 * s * s) : 1 - s / (3 * share);
+  const e = CELL_DOME_EXCESS;
+  return share <= e ? share / e - (share * share) / (3 * e * e) : 1 - e / (3 * share);
 }
 
 /**
@@ -305,10 +309,10 @@ export function cellRiseMean(f: number): number {
  * The cells' mean in-cloud τ is the region's, τ_R ÷ f_R, but at least
  * {@link CELL_LEAST_TAU_SHARE} of τ̄, their cover shrunk by as much, so that their mean τ over the
  * region is the field's. A cell's excess Δu = u − (1 − f_c) and its height h ({@link cellHeight})
- * set its top ({@link cellTopShare}) and its in-cloud τ, the cells' mean times h and its rise
- * ({@link cellRise}) over their means over the cells ({@link cellRiseMean}, (1 + h₀) ÷ 2), nearly
- * uniform within it and rising steeply at its edge, as a cumulus's, a taller cell the deeper; its
- * excess is the cells' mean times the same share.
+ * set its top ({@link cellTopShare}) and its in-cloud τ, the cells' mean times h and its dome
+ * ({@link cellDome}) over their means over the cells ({@link cellDomeMean}, (1 + h₀) ÷ 2), so that
+ * the density within it is uniform across it, a taller cell the deeper; its excess is the cells'
+ * mean times the same share.
  *
  * @param u - The cells' noise at the place, uniform on [0, 1] ({@link cellNoiseAt}).
  * @param v - The cells' heights' noise there, uniform on [0, 1] ({@link cellHeightNoiseAt}).
@@ -332,7 +336,7 @@ export function cellOf(
   const du = Math.max(u - (1 - f), 0);
   const height = cellHeight(v);
   const share =
-    du > 0 ? (cellRise(du) * height) / (cellRiseMean(f) * ((1 + CELL_LEAST_HEIGHT) / 2)) : 0;
+    du > 0 ? (cellDome(du) * height) / (cellDomeMean(f) * ((1 + CELL_LEAST_HEIGHT) / 2)) : 0;
   const excess = (region.excess * cellMean) / inCloud;
   return {
     inCloudTau: cellMean * share,
@@ -693,6 +697,24 @@ export const CURL_REACH = 0.3;
 /** The base noise's feature for its fade, in tiles: its finest Perlin octave's cell, an eighth. */
 export const BASE_FEATURE_TILES = 1 / 8;
 
+/**
+ * The frequency the erosion reads the base noise at over the cells' (lean, 2026-12-02): 2, its
+ * features 250 m to 1 km on an Earth's deck, a cell's turrets. The cells are the base noise read on
+ * the layer's shell ({@link cellNoiseAt}); read where they stand, the erosion's base noise was high
+ * wherever a cell was, and ate nothing of its top, which stood smooth and flat (the eye check of
+ * 2026-11-26). Read turned by `OCTAVE_ROTATION`, offset and at twice the frequency, it is
+ * independent of the cells, as the normalisation G assumes ({@link cloudShapeNormalisation}).
+ */
+export const BILLOW_SCALE = 2;
+
+/** The erosion's reading's offset, in the base noise's tiles. */
+export const BILLOW_OFFSET: Vec3 = { x: 0.293, y: 0.851, z: 0.467 };
+
+/** The base noise's feature as the erosion reads it, m: its fade's ({@link noiseShare}). */
+export function billowFeatureM(frame: Pick<CloudShapeFrame, "baseTileM">): number {
+  return (frame.baseTileM * BASE_FEATURE_TILES) / BILLOW_SCALE;
+}
+
 /** The detail noise's feature for its fade, in tiles: its middle octave's cell, a quarter. */
 export const DETAIL_FEATURE_TILES = 1 / 4;
 
@@ -813,13 +835,16 @@ export function curlDisplacement(
   return { x: k * alongY, y: -k * alongX };
 }
 
-/** The base noise at a body-fixed place, m, in [0, 1]. */
+/**
+ * The base noise at a body-fixed place, m, as the erosion reads it ({@link BILLOW_SCALE}), in [0, 1].
+ */
 export function baseNoiseAt(texels: Uint8Array, frame: CloudShapeFrame, placeM: Vec3): number {
-  const k = 1 / frame.baseTileM;
+  const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = OCTAVE_ROTATION;
+  const k = BILLOW_SCALE / frame.baseTileM;
   return sampleTile(texels, BASE_NOISE_SIZE, {
-    x: placeM.x * k + frame.baseDrift.x,
-    y: placeM.y * k + frame.baseDrift.y,
-    z: placeM.z * k + frame.baseDrift.z,
+    x: (m0 * placeM.x + m1 * placeM.y + m2 * placeM.z) * k + frame.baseDrift.x + BILLOW_OFFSET.x,
+    y: (m3 * placeM.x + m4 * placeM.y + m5 * placeM.z) * k + frame.baseDrift.y + BILLOW_OFFSET.y,
+    z: (m6 * placeM.x + m7 * placeM.y + m8 * placeM.z) * k + frame.baseDrift.z + BILLOW_OFFSET.z,
   });
 }
 

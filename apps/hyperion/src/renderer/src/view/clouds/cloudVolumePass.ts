@@ -93,7 +93,7 @@ import {
 } from "./cloudShadowMap";
 import type { CloudMarchLevers } from "./cloudMarch";
 import {
-  BASE_FEATURE_TILES,
+  billowFeatureM,
   CELL_FEATURE_TILES,
   type CloudShapeFrame,
   cloudShapeFrame,
@@ -698,7 +698,7 @@ export function packCloudShape(
   out.set([d.x, d.y, d.z, frame.detailRateShare], 8);
   out.set(
     [
-      frame.baseTileM * BASE_FEATURE_TILES,
+      billowFeatureM(frame),
       frame.detailTileM * DETAIL_FEATURE_TILES,
       kind.cumuliform ? 1 : 0,
       frame.baseTileM * CELL_FEATURE_TILES,

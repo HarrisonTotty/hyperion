@@ -294,18 +294,21 @@ describe("a column's cumulus cells (R11.T7.c)", () => {
     expect(Math.abs(tau / n / region.meanTau - 1)).toBeLessThan(0.05);
   });
 
-  it("rise steeply from their edges to a plateau, their tops flat at their cores", () => {
+  it("rise from their edges to a rounded crest, never flat before the dome's full excess", () => {
     const region = { fraction: 0.4, meanTau: 3.2, excess: 0.8 };
     // The cells cover 0.4, beyond u = 0.6.
-    const edge = cellOf(region, region, 0.62, 0.5, 8);
-    const core = cellOf(region, region, 0.9, 0.5, 8);
-    const deeper = cellOf(region, region, 0.99, 0.5, 8);
-    expect(edge.inCloudTau).toBeGreaterThan(0);
-    expect(core.inCloudTau).toBeGreaterThan(2 * edge.inCloudTau);
-    expect(deeper.inCloudTau).toBe(core.inCloudTau);
-    expect(deeper.topShare).toBe(core.topShare);
-    expect(core.topShare).toBeGreaterThan(edge.topShare);
-    expect(cellOf(region, region, 0.5, 0.5, 8).inCloudTau).toBe(0);
+    const at = (du: number): ReturnType<typeof cellOf> => cellOf(region, region, 0.6 + du, 0.5, 8);
+    const tops = [0.02, 0.1, 0.2, 0.3, 0.4].map((du) => at(du).topShare);
+    for (let i = 1; i < tops.length; i += 1) {
+      expect(tops[i] ?? 0).toBeGreaterThan(tops[i - 1] ?? 1);
+    }
+    // Steep at the edge, flattening towards the crest.
+    expect((tops[1] ?? 0) - (tops[0] ?? 0)).toBeGreaterThan((tops[4] ?? 0) - (tops[3] ?? 0));
+    expect(at(0.1).inCloudTau / at(0.1).topShare).toBeCloseTo(
+      at(0.4).inCloudTau / at(0.4).topShare,
+      9,
+    );
+    expect(cellOf(region, region, 0.59, 0.5, 8).inCloudTau).toBe(0);
   });
 
   it("stand at their own heights, 0.4 to 1 of the tall cell's, a taller cell the deeper", () => {
@@ -338,6 +341,31 @@ describe("a column's cumulus cells (R11.T7.c)", () => {
       8,
     );
     expect(sparse.topShare).toBeLessThan(dense.topShare);
+  });
+
+  it("are eroded by a base noise independent of their own, which carves their tops", () => {
+    // The erosion's reading of the base noise against the cells' at the same places: the same
+    // reading before (2026-11-26), correlated 0.9, so that a cell's top was never eaten.
+    const frame = cloudShapeFrame(2_000, { x: 0, y: 0, z: 0 }, 0, 0);
+    const n = 20_000;
+    let su = 0;
+    let sb = 0;
+    let suu = 0;
+    let sbb = 0;
+    let sub = 0;
+    for (let i = 0; i < n; i += 1) {
+      const p = fibonacciPoint(i, n);
+      const u = cellNoiseAt(SHAPES.base, frame, p);
+      const b = baseNoiseAt(SHAPES.base, frame, p);
+      su += u;
+      sb += b;
+      suu += u * u;
+      sbb += b * b;
+      sub += u * b;
+    }
+    const cov = sub / n - (su / n) * (sb / n);
+    const r = cov / Math.sqrt((suu / n - (su / n) ** 2) * (sbb / n - (sb / n) ** 2));
+    expect(Math.abs(r)).toBeLessThan(0.05);
   });
 
   it("hide their noise's tile: two readings a tile apart differ", () => {

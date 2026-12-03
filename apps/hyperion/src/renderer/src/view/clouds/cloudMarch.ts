@@ -38,7 +38,7 @@ import type { CloudMapTwin } from "./cloudMap";
 import { deltaEddington } from "./cloudOptics";
 import {
   baseNoiseAt,
-  BASE_FEATURE_TILES,
+  billowFeatureM,
   CELL_FEATURE_TILES,
   CELL_REGION_M,
   cellHeightNoiseAt,
@@ -417,7 +417,7 @@ function densityAt(
   if (!(column.meanTau > 0)) {
     return { sigma: 0, columnTau: 0, above: 0, region: regionIn };
   }
-  const wb = noiseShare(frame.baseTileM * BASE_FEATURE_TILES, footprintM) * frame.baseRateShare;
+  const wb = noiseShare(billowFeatureM(frame), footprintM) * frame.baseRateShare;
   const wd = detail
     ? noiseShare(frame.detailTileM * DETAIL_FEATURE_TILES, footprintM) * frame.detailRateShare
     : 0;

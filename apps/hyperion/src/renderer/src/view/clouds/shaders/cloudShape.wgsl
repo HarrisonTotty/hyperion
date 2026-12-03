@@ -338,9 +338,9 @@ fn cloud_cumulus_share(cover : f32) -> f32 {
 
 // The least share a column's cells are formed at (`cloudShape.ts`' CELL_LEAST_SHARE), the cells'
 // region's footprint, m, their mesoscale share, their least in-cloud τ over τ̄, the second reading's
-// scale and offset of their noise, the tall cell's share and the rise's saturation
+// scale and offset of their noise, the tall cell's share and the excess at which a dome is full
 // (`cloudShape.ts`' CELL_REGION_M, CELL_MESOSCALE, CELL_LEAST_TAU_SHARE, CELL_SECOND_SCALE,
-// CELL_SECOND_OFFSET, CELL_TALL_SHARE and CELL_SATURATION).
+// CELL_SECOND_OFFSET, CELL_TALL_SHARE and CELL_DOME_EXCESS).
 const CLOUD_CELL_LEAST_SHARE : f32 = 1e-6;
 const CLOUD_CELL_REGION_M : f32 = 40000.0;
 const CLOUD_CELL_MESOSCALE : f32 = 0.5;
@@ -348,14 +348,14 @@ const CLOUD_CELL_LEAST_TAU_SHARE : f32 = 0.6;
 const CLOUD_CELL_SECOND_SCALE : f32 = 1.7320508;
 const CLOUD_CELL_SECOND_OFFSET : vec3f = vec3f(0.371, 0.613, 0.129);
 const CLOUD_CELL_TALL_SHARE : f32 = 1.5;
-const CLOUD_CELL_SATURATION : f32 = 0.25;
+const CLOUD_CELL_DOME_EXCESS : f32 = 0.5;
 const CLOUD_CELL_HEIGHT_SCALE : f32 = 2.0;
 const CLOUD_CELL_HEIGHT_OFFSET : vec3f = vec3f(0.587, 0.211, 0.743);
 const CLOUD_CELL_LEAST_HEIGHT : f32 = 0.4;
 
 // The cells' uniform noise at a place on the layer's shell (`cloudShape.ts`' `cellNoiseAt`).
 fn cloud_cell_noise_at(p : vec3f) -> f32 {
-  let first = cloud_base_at(p);
+  let first = cloud_cell_first_at(p);
   let k2 = cloud_shape_row(CLOUD_SHAPE_ROW_TILES).x / CLOUD_CELL_SECOND_SCALE;
   let turned = vec3f(
     dot(vec3f(0.0, 0.8, 0.6), p),
@@ -380,23 +380,23 @@ fn cloud_cell_height_noise_at(p : vec3f) -> f32 {
   return textureSampleLevel(cloud_base_noise, cloud_noise_repeat, turned * k + CLOUD_CELL_HEIGHT_OFFSET, 0.0).r;
 }
 
-// `cloudShape.ts`' `cellHeight`, `cellRise`, `cellTopShare` and `cellRiseMean`.
+// `cloudShape.ts`' `cellHeight`, `cellDome`, `cellTopShare` and `cellDomeMean`.
 fn cloud_cell_height(v : f32) -> f32 {
   return CLOUD_CELL_LEAST_HEIGHT + (1.0 - CLOUD_CELL_LEAST_HEIGHT) * clamp(v, 0.0, 1.0);
 }
 
-fn cloud_cell_rise(du : f32) -> f32 {
-  let below = 1.0 - clamp(du / CLOUD_CELL_SATURATION, 0.0, 1.0);
+fn cloud_cell_dome(du : f32) -> f32 {
+  let below = 1.0 - clamp(du / CLOUD_CELL_DOME_EXCESS, 0.0, 1.0);
   return 1.0 - below * below;
 }
 
 fn cloud_cell_top(mean_excess : f32, du : f32, height : f32) -> f32 {
-  return max(cloud_dome_top(mean_excess * CLOUD_CELL_TALL_SHARE) * height * cloud_cell_rise(du), CLOUD_LEAST_TOP_SHARE);
+  return max(cloud_dome_top(mean_excess * CLOUD_CELL_TALL_SHARE) * height * cloud_cell_dome(du), CLOUD_LEAST_TOP_SHARE);
 }
 
-fn cloud_cell_rise_mean(f_in : f32) -> f32 {
+fn cloud_cell_dome_mean(f_in : f32) -> f32 {
   let f = clamp(f_in, CLOUD_CELL_LEAST_SHARE, 1.0);
-  let s = CLOUD_CELL_SATURATION;
+  let s = CLOUD_CELL_DOME_EXCESS;
   return select(1.0 - s / (3.0 * f), f / s - f * f / (3.0 * s * s), f <= s);
 }
 
@@ -416,7 +416,7 @@ fn cloud_cell_of(region : CloudColumn, local_fraction : f32, u : f32, v : f32) -
   let height = cloud_cell_height(v);
   var share = 0.0;
   if (du > 0.0) {
-    share = cloud_cell_rise(du) * height / (cloud_cell_rise_mean(f) * 0.5 * (1.0 + CLOUD_CELL_LEAST_HEIGHT));
+    share = cloud_cell_dome(du) * height / (cloud_cell_dome_mean(f) * 0.5 * (1.0 + CLOUD_CELL_LEAST_HEIGHT));
   }
   let excess = region.excess * cell_mean / in_cloud;
   return vec3f(cell_mean * share, excess * share, cloud_cell_top(excess, du, height));
@@ -495,10 +495,27 @@ fn cloud_noise_share(feature_m : f32, footprint : f32) -> f32 {
   return clamp(log2(feature_m / (2.0 * max(footprint, 1e-3))), 0.0, 1.0);
 }
 
-// The base noise at a body-fixed place, m (`cloudShape.ts`' `baseNoiseAt`).
-fn cloud_base_at(p : vec3f) -> f32 {
+// The base noise at a body-fixed place, m, as the cells read it (`cloudShape.ts`' `cellNoiseAt`'s
+// first reading).
+fn cloud_cell_first_at(p : vec3f) -> f32 {
   let row = cloud_shape_row(CLOUD_SHAPE_ROW_BASE);
   let u = p * cloud_shape_row(CLOUD_SHAPE_ROW_TILES).x + row.xyz;
+  return textureSampleLevel(cloud_base_noise, cloud_noise_repeat, u, 0.0).r;
+}
+
+// `cloudShape.ts`' BILLOW_SCALE and BILLOW_OFFSET.
+const CLOUD_BILLOW_SCALE : f32 = 2.0;
+const CLOUD_BILLOW_OFFSET : vec3f = vec3f(0.293, 0.851, 0.467);
+
+// The base noise at a body-fixed place, m, as the erosion reads it (`cloudShape.ts`' `baseNoiseAt`).
+fn cloud_base_at(p : vec3f) -> f32 {
+  let row = cloud_shape_row(CLOUD_SHAPE_ROW_BASE);
+  let turned = vec3f(
+    dot(vec3f(0.0, 0.8, 0.6), p),
+    dot(vec3f(-0.8, 0.36, -0.48), p),
+    dot(vec3f(-0.6, -0.48, 0.64), p),
+  );
+  let u = turned * (CLOUD_BILLOW_SCALE * cloud_shape_row(CLOUD_SHAPE_ROW_TILES).x) + row.xyz + CLOUD_BILLOW_OFFSET;
   return textureSampleLevel(cloud_base_noise, cloud_noise_repeat, u, 0.0).r;
 }
 
