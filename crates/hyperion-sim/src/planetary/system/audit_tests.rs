@@ -306,8 +306,12 @@ impl Saturation {
 /// [`CLOSURE_HOTHOUSE_BODY`], a `MagmaOcean` before it, joins (c) decked at 716.0 K above it.
 /// From generator version 25 (P14.T53.e) each is published by its first solve, its passes
 /// carrying rule 6's `RunawayGreenhouse`, with no (c) re-solve, and [`CLOSURE_HOTHOUSE_BODY`] lies
-/// decked at 683.9 K.
-const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 6] = [
+/// decked at 683.9 K. From generator version 26 a seventh joins them, 01ffcb2c20020001.0100: a dry
+/// past runaway (58.7 times the limit at its host's peak, 0.735 of it now, the maximum-greenhouse
+/// limit 2.835 times it), decked at 473.3 K under 76.1 bar, 43 K above the deck's 430 K and 91 K
+/// under water's saturation temperature, 564.7 K: the case decision-p14-t54b-k-hothouses §2 rules
+/// consistent (triage-slow-36).
+const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 7] = [
     (
         "02002b2ca0010000.0200",
         RunawayDeck::Kept,
@@ -330,6 +334,11 @@ const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 6] = [
     ),
     (HOTHOUSE_BODY, RunawayDeck::Kept, Saturation::Under),
     (CLOSURE_HOTHOUSE_BODY, RunawayDeck::Kept, Saturation::Above),
+    (
+        "01ffcb2c20020001.0100",
+        RunawayDeck::Kept,
+        Saturation::Under,
+    ),
 ];
 
 /// The ocean of P14.T51.g.b's deepest ice V floor over design-k §0's set A, a sample planet's,
@@ -1316,13 +1325,13 @@ fn m1_a_judges_a_runaway_beyond_the_limit_by_its_total_heating() {
 ///
 /// No runaway lies beyond the maximum-greenhouse limit now or under Venus's deck below 430 K,
 /// every runaway between the limits now is a hothouse ((c)'s, or from generator version 25 one its
-/// passes carry by P14.T53.e's rule 6), and the hothouses are exactly [`AUDIT_SET_HOTHOUSES`]' six
+/// passes carry by P14.T53.e's rule 6), and the hothouses are exactly [`AUDIT_SET_HOTHOUSES`]' seven
 /// with their decks and their sides of water's saturation temperature ([`assert_hothouses`]): any
-/// seventh, a lost one, or a changed deck or side fails, by name. Its walk is the audit's
+/// other, a lost one, or a changed deck or side fails, by name. Its walk is the audit's
 /// ([`audit_set_census`]).
 #[test]
 #[ignore = "a measurement for the bless note, run by name"]
-fn under_every_24_hold_m1_s_six_hothouses_hold_over_the_audit_set() {
+fn under_every_24_hold_m1_s_named_hothouses_hold_over_the_audit_set() {
     let (bodies, _) = audit_set_census();
     assert!(bodies.len() > 6_000, "{} bodies", bodies.len());
     let faults: Vec<&str> = bodies
