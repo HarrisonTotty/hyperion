@@ -2204,11 +2204,125 @@ fn radius_temperature_and_envelope_are_continuous_across_the_whole_window() {
     continuity(generated().iter().take(12), 1, window_years());
 }
 
-/// The continuity test on the whole ordinary sample.
+/// The continuity test on the whole ordinary sample; under [`CONTINUITY_CHECKPOINT`] system by
+/// system, resumably, and under [`CONTINUITY_SHARD`] one shard of the systems at a time
+/// ([`continuity_checkpointed`]): on a pod at 36 it ran past six hours on its one thread.
 #[test]
 #[ignore = "slow: steps every body of 400 real systems through ±H a year at a time"]
 fn radius_temperature_and_envelope_are_continuous_across_the_window_slow() {
+    if let Some(path) = std::env::var_os(CONTINUITY_CHECKPOINT) {
+        let shard = std::env::var(CONTINUITY_SHARD).ok().map(|text| {
+            let (k, n) = text.split_once('/').expect("a shard is k/n");
+            let (k, n) = (k.parse().expect("k"), n.parse().expect("n"));
+            assert!(k < n, "shard {k} of {n}");
+            (k, n)
+        });
+        let path = std::path::Path::new(&path);
+        if let Some(checked) = continuity_checkpointed(generated(), 1, window_years(), path, shard)
+        {
+            assert!(checked > 4_000, "{checked} steps");
+        }
+        return;
+    }
     continuity(generated().iter(), 1, window_years());
+}
+
+/// The environment variable naming the whole sample's continuity test's checkpoint file: a header
+/// naming the run, then one line per finished system, `system <index> <steps checked> end`, which
+/// a run whose header is the same reads first and whose systems it skips (LANE-RULES, "Long
+/// runs"); a run of another header refuses the file. Unset, nothing is written or read.
+const CONTINUITY_CHECKPOINT: &str = "HYPERION_CONTINUITY_CHECKPOINT";
+
+/// The environment variable that gives a checkpointed run one shard of the systems, `k/n`: those
+/// whose index is k modulo n, so that n runs started by hand, each on its own thread, share the
+/// file. A shard's run checks its own systems' steps and asserts no total; the run without a
+/// shard checks what the file lacks and asserts the total.
+const CONTINUITY_SHARD: &str = "HYPERION_CONTINUITY_SHARD";
+
+/// [`continuity_checked`] over `systems` one system at a time, each finished system's steps
+/// appended to the checkpoint at `path` in one write (whole lines, so that shards appending at once
+/// never interleave), and the systems it already holds under the run's header read back, not
+/// stepped again. Each system's steps are a pure function of the system, so the total is the
+/// uninterrupted run's exactly. `Some(total)` once every system is in the file, unless `shard`
+/// gives the run one share (`(k, n)`), which steps its share and answers `None`.
+fn continuity_checkpointed(
+    systems: &[(SystemContext, PlanetarySystem)],
+    step_years: i64,
+    half_years: i64,
+    path: &std::path::Path,
+    shard: Option<(usize, usize)>,
+) -> Option<u64> {
+    use std::collections::BTreeMap;
+    use std::io::Write as _;
+
+    let ids = format!(
+        "{:?}",
+        systems.iter().map(|(_, s)| s.system()).collect::<Vec<_>>()
+    );
+    let digest = ids.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    let header = format!(
+        "continuity v{} systems {} step {step_years} half {half_years} {digest:#018x}",
+        crate::GENERATOR_VERSION.get(),
+        systems.len()
+    );
+    let mut done: BTreeMap<usize, u64> = BTreeMap::new();
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    if !text.is_empty() {
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next(),
+            Some(header.as_str()),
+            "the checkpoint {} is another run's",
+            path.display()
+        );
+        for line in lines {
+            if let ["system", index, checked, "end"] = line.split(' ').collect::<Vec<_>>()[..]
+                && let (Ok(index), Ok(checked)) = (index.parse(), checked.parse())
+            {
+                done.insert(index, checked);
+            }
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("the checkpoint opens");
+    if text.is_empty() {
+        file.write_all(format!("{header}\n").as_bytes())
+            .expect("the checkpoint writes");
+    } else if !text.ends_with('\n') {
+        // A line cut short by a stopped run ends here, so that the next system's starts afresh.
+        file.write_all(b"\n").expect("the checkpoint writes");
+    }
+    let mine = |index: usize| shard.is_none_or(|(k, n)| index % n == k);
+    let todo: Vec<usize> = (0..systems.len())
+        .filter(|&i| mine(i) && !done.contains_key(&i))
+        .collect();
+    eprintln!(
+        "continuity: {} systems, {} from the checkpoint, {} to step{}",
+        systems.len(),
+        done.len(),
+        todo.len(),
+        shard.map_or_else(String::new, |(k, n)| format!(" in shard {k} of {n}"))
+    );
+    for index in todo {
+        let checked = continuity_checked(std::iter::once(&systems[index]), step_years, half_years);
+        file.write_all(format!("system {index} {checked} end\n").as_bytes())
+            .expect("the checkpoint writes");
+        file.flush().expect("the checkpoint flushes");
+        done.insert(index, checked);
+    }
+    shard.is_none().then(|| {
+        assert_eq!(
+            done.len(),
+            systems.len(),
+            "every system stepped or read back"
+        );
+        done.values().sum()
+    })
 }
 
 /// H, the clock window's half-width, in whole years.
@@ -2222,12 +2336,23 @@ fn window_years() -> i64 {
 }
 
 /// Steps the systems `systems` through ±`half_years` about the epoch at `step_years`, and checks
-/// every step (see [`radius_temperature_and_envelope_are_continuous_across_the_window`]).
+/// every step (see [`radius_temperature_and_envelope_are_continuous_across_the_window`]), more than
+/// 4,000 in all.
 fn continuity<'a>(
     systems: impl Iterator<Item = &'a (SystemContext, PlanetarySystem)>,
     step_years: i64,
     half_years: i64,
 ) {
+    let checked = continuity_checked(systems, step_years, half_years);
+    assert!(checked > 4_000, "{checked} steps");
+}
+
+/// [`continuity`]'s steps of `systems`, each checked, and how many there were.
+fn continuity_checked<'a>(
+    systems: impl Iterator<Item = &'a (SystemContext, PlanetarySystem)>,
+    step_years: i64,
+    half_years: i64,
+) -> u64 {
     let steps = 2 * half_years / step_years;
     let start = UniverseTime::EPOCH
         .checked_sub(Span::from_julian_years(half_years).unwrap())
@@ -2278,7 +2403,48 @@ fn continuity<'a>(
             previous = Some((phases, snapshot));
         }
     }
-    assert!(checked > 4_000, "{checked} steps");
+    checked
+}
+
+/// [`continuity_checkpointed`] over the first four systems three years either side of the epoch, in
+/// two shards and then whole, checks [`continuity_checked`]'s steps, the shards' lines read back and
+/// none stepped twice; resumed from its checkpoint cut short mid-line, it steps only the systems
+/// it lost; a checkpoint of another run is refused.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_checkpointed_continuity_run_resumes_to_the_uninterrupted_steps() {
+    const HALF_YEARS: i64 = 3;
+    let systems = &generated()[..4];
+    let whole = continuity_checked(systems.iter(), 1, HALF_YEARS);
+    let path = std::env::temp_dir().join(format!(
+        "hyperion-continuity-checkpoint-{}.txt",
+        std::process::id()
+    ));
+    // A file left by an earlier run under this process's ID is stale; none is the usual case.
+    let _ = std::fs::remove_file(&path);
+    let run = |shard| continuity_checkpointed(systems, 1, HALF_YEARS, &path, shard);
+    assert_eq!((run(Some((0, 2))), run(Some((1, 2)))), (None, None));
+    let sharded = run(None);
+    let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+    assert_eq!(text.lines().count(), systems.len() + 1, "{text}");
+    // Keep the header and the first system's line whole, and cut the next one short.
+    let mut kept: Vec<&str> = text.lines().take(2).collect();
+    let cut = text.lines().nth(2).expect("a third line");
+    kept.push(&cut[..cut.len() - 2]);
+    std::fs::write(&path, kept.join("\n")).expect("the checkpoint is cut");
+    let resumed = run(None);
+    let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        continuity_checkpointed(systems, 1, HALF_YEARS + 1, &path, None)
+    }));
+    std::fs::remove_file(&path).expect("the checkpoint is removed");
+    assert_eq!((sharded, resumed), (Some(whole), Some(whole)));
+    assert_eq!(
+        text.lines().filter(|line| line.ends_with(" end")).count(),
+        systems.len(),
+        "{text}"
+    );
+    assert!(refused.is_err());
 }
 
 /// T28's states in whole systems: a body that has ended stays ended, and one present at +H was
