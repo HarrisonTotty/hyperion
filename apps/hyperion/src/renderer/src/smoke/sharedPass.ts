@@ -97,13 +97,15 @@ import { InThreadRockPageBuilder } from "../view/clusters/meshPageProducer";
 import { ROCK_CASCADE_PASS } from "../view/surface/scatter/rockDraw";
 import {
   ROCK_LIT_MATERIAL,
+  ROCK_PROBE_LOWER_MARK,
   ROCK_PROBE_MARK,
   rockProbeMaterialSpec,
 } from "../view/surface/scatter/rockMaterial";
-import { rockLayerFrom, rocksAbout } from "../test/rockFixtures";
+import { rockLayerFrom } from "../test/rockFixtures";
 import { moonLikeFixture } from "../test/moonLikeFixture";
 import type { CapturedImage } from "./atmosphere";
 import { againstUnshadowed, NEVER_BRIGHTER } from "./cascadeDarkening";
+import { type CasterRock, casterRockPlan, layCasterRocks, sunSideShadowed } from "./casterRocks";
 import { bytesDigest, type Checks, halfTexels, pause, projection } from "./harness";
 import {
   beyondThirdStop,
@@ -1636,7 +1638,7 @@ const CASTERS_SUN_RAD = (30 * Math.PI) / 180;
 /** R14.T6.c's grounded craft's radius, m, whose could-touch region forces the finest bakes about it. */
 const CASTERS_CRAFT_RADIUS_M = 10;
 
-/** How far from the craft's ground a finest bake takes the test rocks, m. */
+/** How far from the craft's ground the test rocks are laid, m. */
 const CASTERS_ROCKS_WITHIN_M = 40;
 
 /** The polls, 20 ms apart, over which the frame's rocks must hold their count: a second. */
@@ -1657,28 +1659,30 @@ const CASTERS_CACHE_BYTES = 2 ** 28;
 /** The fewest terrain texels the rocks' shadows must darken in R14.T6.c's comparison frame. */
 const CASTERS_DARKER_LEAST = 20;
 
+/** The test rocks' least and largest diameters, m (R14.T6.c's 1 to 3 m). */
+const CASTERS_ROCK_DIAMETERS_M: readonly [number, number] = [1, 3];
+
+/** The seed of the test rocks' shapes. */
+const CASTERS_ROCK_SEED = 0x7265_636b;
+
 /**
- * A lane's laying of each bake with test rocks (plan R14, R14.T6.c): within
- * {@link CASTERS_ROCKS_WITHIN_M} of `near` along the ground, 12 rocks of 1 to 3 m over a 24 m square
- * about the patch's origin, their bases on the sphere of `near`'s radius, seeded by its key, so that
- * they stand on the crater's floor about the craft and cast shadows the frame can see; farther,
- * none; any other bake as it is.
+ * A lane's laying of each bake with the test rocks of `plan` (plan R14, R14.T6.c; plan R11,
+ * R11.T4.b; `casterRocks.ts`): a finest bake with the rocks whose axis its patch holds, each set on
+ * its floor; any other bake as it is. `tally` counts the rocks laid and the raised among them.
  */
-function withCasterRocks(near: Xyz): (bake: BakedPatch) => BakedPatch {
-  const radiusM = Math.hypot(near.x, near.y, near.z);
-  const up = unit(near);
+function withCasterRocks(
+  plan: ReadonlyArray<CasterRock>,
+  tally: { rocks: number; raised: number },
+): (bake: BakedPatch) => BakedPatch {
   return (bake) => {
     const layers = bake.layers;
     if (layers?.rocks === undefined) {
       return bake;
     }
-    const { key, originM } = bake;
-    const at = unit(originM);
-    const apartM = Math.hypot(at.x - up.x, at.y - up.y, at.z - up.z) * radiusM;
-    const seed = (key.face * 7_919 + key.i * 104_729 + key.j) >>> 0;
-    const rocks =
-      apartM <= CASTERS_ROCKS_WITHIN_M ? rocksAbout(seed, 12, at, 24, radiusM, [1, 3]) : [];
-    return { ...bake, layers: { ...layers, rocks: rockLayerFrom(rocks) } };
+    const laid = layCasterRocks(plan, bake.key, bake.heights);
+    tally.rocks += laid.rocks.length;
+    tally.raised += laid.raised;
+    return { ...bake, layers: { ...layers, rocks: rockLayerFrom(laid.rocks) } };
   };
 }
 
@@ -1752,7 +1756,8 @@ const ROCK_PROBE_FRAME = { widthPx: 3 * COMPARISON.widthPx, heightPx: 3 * COMPAR
 /**
  * `draws` drawn from `view` into a probe frame ({@link ROCK_PROBE_FRAME}) with each rock's lit draw
  * by the rocks' self-shadow probe `probe` (`rockProbeMaterialSpec`; plan R11, R11.T4.b): each rock
- * texel (c′, N·L, 0, {@link ROCK_PROBE_MARK}), every other texel its own light.
+ * texel (c′, N·L, dot(geometric, n), {@link ROCK_PROBE_MARK} or {@link ROCK_PROBE_LOWER_MARK}),
+ * every other texel its own light.
  */
 async function rockProbeTexels(
   engine: RenderEngine,
@@ -1764,14 +1769,6 @@ async function rockProbeTexels(
   const probed = draws.map((draw) => (isRockLit(draw) ? { ...draw, material: probe } : draw));
   return texelsOf(engine, name, view, probed, ROCK_PROBE_FRAME);
 }
-
-/**
- * The share of the rocks' sun-facing texels their own casts may darken by more than half (plan
- * R11, R11.T4.b), pinned as it stands: 5 × 10⁻², against the 2.0 × 10⁻² and 1.3 × 10⁻² the
- * casters part measured on the two variants under `ROCK_CASTER_DEPTH_BIAS` (3 and 2 of 151;
- * SwiftShader, 2026-11-27), a finding against R14.T6.b's {@link ACNE_SHARE_TOLERANCE}, its target.
- */
-const ROCK_SELF_SHADOW_PINNED_SHARE = 5e-2;
 
 /** The cosine above which a rock texel faces the sun, at its geometric normal (plan R11, R11.T4.b). */
 const SUN_FACING_COSINE = 0.5;
@@ -1791,6 +1788,18 @@ interface RockSelfShadow {
   readonly litMeanNone: number;
   /** The first halved texels, (x, y) in the probe frame, with their N·L and c′ cast, for the log. */
   readonly halvedAt: ReadonlyArray<readonly [number, number, number, number]>;
+  /**
+   * The rock texels of either frame whose geometric normal is not on the side of their outward
+   * normal, dot(geometric, n) ≤ 0 (the probe's z): turned into the rock.
+   */
+  readonly inward: number;
+  /** The rock texels of the frame with no mesh caster whose outward normal points below the datum's horizon. */
+  readonly lower: number;
+}
+
+/** Whether a probe texel's alpha is a rock's mark, its outward normal above or below the horizon. */
+function isRockMark(alpha: number | undefined): boolean {
+  return alpha === ROCK_PROBE_MARK || alpha === ROCK_PROBE_LOWER_MARK;
 }
 
 /**
@@ -1803,14 +1812,19 @@ function rockSelfShadow(cast: Float32Array, none: Float32Array): RockSelfShadow 
   let sunFacing = 0;
   let darker = 0;
   let halved = 0;
+  let inward = 0;
+  let lower = 0;
   let litCast = 0;
   let litNone = 0;
   const halvedAt: Array<readonly [number, number, number, number]> = [];
   for (let p = 0; p < Math.floor(none.length / 4); p += 1) {
-    if (cast[4 * p + 3] !== ROCK_PROBE_MARK || none[4 * p + 3] !== ROCK_PROBE_MARK) {
+    const mark = none[4 * p + 3];
+    if (!isRockMark(cast[4 * p + 3]) || !isRockMark(mark)) {
       continue;
     }
     rock += 1;
+    lower += mark === ROCK_PROBE_LOWER_MARK ? 1 : 0;
+    inward += (cast[4 * p + 2] ?? 0) > 0 && (none[4 * p + 2] ?? 0) > 0 ? 0 : 1;
     if (!((none[4 * p + 1] ?? 0) > SUN_FACING_COSINE)) {
       continue;
     }
@@ -1840,6 +1854,8 @@ function rockSelfShadow(cast: Float32Array, none: Float32Array): RockSelfShadow 
     litMeanCast: litCast / Math.max(1, sunFacing),
     litMeanNone: litNone / Math.max(1, sunFacing),
     halvedAt,
+    inward,
+    lower,
   };
 }
 
@@ -1852,8 +1868,9 @@ function rockSelfShadow(cast: Float32Array, none: Float32Array): RockSelfShadow 
  * @remarks
  * A high pass with cascades of its own, streamed to R10.T9.b's view over the crater's floor (40 m
  * up, looking south-east 20° down), a 10 m craft grounded where the view's axis meets the floor,
- * some 110 m ahead (its could-touch region forcing the finest bakes about it), and each finest bake
- * within 40 m of it laid with 12 test rocks of 1 to 3 m on the floor ({@link withCasterRocks}),
+ * some 110 m ahead (its could-touch region forcing the finest bakes about it), and the finest bakes
+ * within 40 m of it laid with test rocks of 1 to 3 m on the floor under them, none able to shadow
+ * another's sun side, the one at the craft's foot raised clear of it ({@link withCasterRocks}),
  * the sun 30° up in the east, its frames drawn at the comparison's 320 × 180, its cache
  * {@link CASTERS_CACHE_BYTES}. Once the rocks are built, compiled and drawn and their count has
  * held for a second, it checks:
@@ -1864,9 +1881,10 @@ function rockSelfShadow(cast: Float32Array, none: Float32Array): RockSelfShadow 
  *   mesh caster, and move the nearest layer;
  * - their own sun-facing texels (N·L above {@link SUN_FACING_COSINE} at their geometric normal),
  *   drawn by the rocks' self-shadow probe, are darkened by more than half by the rocks' casts in no
- *   larger a share than {@link ROCK_SELF_SHADOW_PINNED_SHARE}, pinned short of R14.T6.b's
- *   {@link ACNE_SHARE_TOLERANCE} (plan R11, R11.T4.b: their acne under the terrain's receiver
- *   offset and their own caster bias, `ROCK_CASTER_DEPTH_BIAS`);
+ *   larger a share than R14.T6.b's {@link ACNE_SHARE_TOLERANCE} (plan R11, R11.T4.b: their acne
+ *   under the terrain's receiver offset and their own caster bias, `ROCK_CASTER_DEPTH_BIAS`);
+ * - the test rocks are laid so (on the CPU), and every rock texel's geometric normal, the receiver
+ *   offset's, faces out of its rock (plan R11, R11.T4.b);
  * - with them cast, a still camera's next frame with time paused renders none of the four
  *   cascades, its frame and layers the frame before's, byte for byte (R14.T6.a);
  * - the way back (`GEOMETRY_BEFORE_R14`) casts no rock and draws none, as before plan R14;
@@ -1947,7 +1965,23 @@ export async function checkMeshCasters(engine: RenderEngine, checks: Checks): Pr
     );
     const craft: GroundContact = { positionM: foot, radiusM: CASTERS_CRAFT_RADIUS_M };
     const light = lighting(CASTERS_SUN_RAD);
-    const laying = withCasterRocks(foot);
+    const sun = light.lights[0]?.direction;
+    if (sun === undefined) {
+      throw new Error("the casters part's lighting has its sun");
+    }
+    // The test rocks: on the floor about the craft, none shadowing another's sun side, the one at
+    // the craft's foot raised clear of the floor (plan R11, R11.T4.b).
+    const plan = casterRockPlan({
+      figure: MOON_LIKE_FIGURE,
+      footM: foot,
+      sun,
+      withinM: CASTERS_ROCKS_WITHIN_M,
+      diametersM: CASTERS_ROCK_DIAMETERS_M,
+      seed: CASTERS_ROCK_SEED,
+    });
+    const apart = sunSideShadowed(plan, sun);
+    const laidRocks = { rocks: 0, raised: 0 };
+    const laying = withCasterRocks(plan, laidRocks);
     // The bakes landed and those laid with rocks, for the log.
     const tally = { landed: 0, laid: 0 };
     const lay = (bake: BakedPatch): BakedPatch => {
@@ -2133,14 +2167,25 @@ export async function checkMeshCasters(engine: RenderEngine, checks: Checks): Pr
     const self =
       castProbe === null || noneProbe === null ? null : rockSelfShadow(castProbe, noneProbe);
     checks.check(
-      "R11.T4.b the rocks' own sun-facing texels (N·L > 0.5 at their geometric normal) are darkened by more than half by the rocks' casts in no more than the pinned 5 × 10⁻² of them (ACNE_SHARE_TOLERANCE's 2.5 × 10⁻⁴ the target), under the terrain's receiver offset and the rocks' own caster bias",
+      "R11.T4.b the rocks' own sun-facing texels (N·L > 0.5 at their geometric normal) are darkened by more than half by the rocks' casts in no more than ACNE_SHARE_TOLERANCE's 2.5 × 10⁻⁴ of them, under the terrain's receiver offset and the rocks' own caster bias",
       self !== null &&
         self.sunFacing > 0 &&
-        self.halved / self.sunFacing <= ROCK_SELF_SHADOW_PINNED_SHARE &&
+        self.halved / self.sunFacing <= ACNE_SHARE_TOLERANCE &&
         self.litMeanCast <= self.litMeanNone,
       self === null
         ? `${path}; the probe was not made: ${typeof probe === "string" ? probe : "no frame"}`
-        : `${path}; ${String(cast.draws.filter(isRockLit).length)} rock draws; ${String(self.rock)} rock texels, ${String(self.sunFacing)} sun-facing; ${String(self.darker)} of those darker with the rocks cast, ${String(self.halved)} by more than half (share ${(self.halved / Math.max(1, self.sunFacing)).toExponential(2)} against the pinned ${String(ROCK_SELF_SHADOW_PINNED_SHARE)}, the target ${String(ACNE_SHARE_TOLERANCE)})${self.halvedAt.length > 0 ? ` at ${self.halvedAt.map(([x, y, nl, c]) => `(${String(x)}, ${String(y)}: N·L ${nl.toFixed(2)}, c′ ${c.toFixed(2)})`).join(" ")}` : ""}; their mean c′ ${self.litMeanCast.toFixed(6)} cast, ${self.litMeanNone.toFixed(6)} none`,
+        : `${path}; ${String(cast.draws.filter(isRockLit).length)} rock draws; ${String(self.rock)} rock texels, ${String(self.sunFacing)} sun-facing; ${String(self.darker)} of those darker with the rocks cast, ${String(self.halved)} by more than half (share ${(self.halved / Math.max(1, self.sunFacing)).toExponential(2)}, at most ${String(ACNE_SHARE_TOLERANCE)})${self.halvedAt.length > 0 ? ` at ${self.halvedAt.map(([x, y, nl, c]) => `(${String(x)}, ${String(y)}: N·L ${nl.toFixed(2)}, c′ ${c.toFixed(2)})`).join(" ")}` : ""}; their mean c′ ${self.litMeanCast.toFixed(6)} cast, ${self.litMeanNone.toFixed(6)} none`,
+    );
+    // Plan R11, R11.T4.b: the check measures acne alone, and the rocks' normals face out.
+    checks.check(
+      "R11.T4.b the casters part's test rocks stand on the floor under them, none able to shadow another's sun side (on the CPU), one raised clear of the floor, and every rock texel's geometric normal faces out of its rock (dot(geometric, n) > 0)",
+      apart === null &&
+        laidRocks.raised > 0 &&
+        self !== null &&
+        self.rock > 0 &&
+        self.lower > 0 &&
+        self.inward === 0,
+      `${path}; ${String(plan.length)} rocks planned, ${String(laidRocks.rocks)} laid, ${String(laidRocks.raised)} of them the raised; ${apart === null ? "none can shadow another's sun side" : `rocks ${String(apart[0])} and ${String(apart[1])} could shadow one another's sun side`}; ${self === null ? "no probe" : `${String(self.rock)} rock texels, ${String(self.lower)} of them below their datum's horizon, ${String(self.inward)} turned into their rock`}`,
     );
     // The way back: as before plan R14, no rock drawn or cast.
     pass.setGeometry(GEOMETRY_BEFORE_R14);

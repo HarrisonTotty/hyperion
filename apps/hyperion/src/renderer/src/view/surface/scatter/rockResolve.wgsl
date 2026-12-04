@@ -5,7 +5,8 @@
 // draw's), forms the pixel's perspective-correct barycentrics from their clip positions snapped to
 // the rasteriser's sub-pixel grid (`resolveBarycentrics.wgsl`), interpolates the forward fragment's
 // varyings by them, its flat ones the first corner's, and shades the pixel once by the forward
-// fragment's function (`rock_fragment`), its geometric normal the triangle's face from its edges. A
+// fragment's function (`rock_fragment`), its geometric normal the triangle's face from its edges,
+// on the side of the rock's outward normal. A
 // pixel of no ID, or of another range's, is discarded; the draw writes no depth, the raster's
 // standing. Composed after the lit terrain's source, its `Draw` with `resolveLists` and
 // `clusterBase` (0: an ID's index is its entry's in the rocks' whole lists), its lights read from
@@ -59,8 +60,9 @@ fn fragmentMain(@builtin(position) pixel : vec4f) -> @location(0) vec4f {
     in.fromCameraBf = b.x * at[0].fromCameraBf + b.y * at[1].fromCameraBf + b.z * at[2].fromCameraBf;
     in.normal = b.x * at[0].normal + b.y * at[1].normal + b.z * at[2].normal;
     in.heightM = b.x * at[0].heightM + b.y * at[1].heightM + b.z * at[2].heightM;
+    // On the side of the rock's own outward normal, as the forward draw's (`rockForward.wgsl`).
     let geometric = cascade_geometric_normal(
-      at[1].fromCameraBf - at[0].fromCameraBf, at[2].fromCameraBf - at[0].fromCameraBf, normalize(in.datum)
+      at[1].fromCameraBf - at[0].fromCameraBf, at[2].fromCameraBf - at[0].fromCameraBf, normalize(in.normal)
     );
     colour = rock_fragment(in, geometric);
   }

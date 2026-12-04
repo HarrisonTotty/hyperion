@@ -18,8 +18,8 @@
  *   back faces and write depth.
  * - **The casters** (plan R14, R14.T6.c; `rockCaster.wgsl`): the rocks into the high setting's
  *   shadow cascades, depth alone into a `depth-only` target, placed as the lit draw places them,
- *   with the terrain's casters' states: culling off, `CASCADE_DEPTH_BIAS` away from the light and
- *   the device's `unclippedDepth`. Its `Draw` is the cluster casters' body rotation with
+ *   with the terrain's casters' states but the bias: culling off, {@link ROCK_CASTER_DEPTH_BIAS}
+ *   away from the light and the device's `unclippedDepth`. Its `Draw` is the cluster casters' body rotation with
  *   `clusterBase` after it, so that a draw takes the terrain casters' uniforms; its storage is the
  *   vertex stage's lists, pages and instances alone.
  * - **By the visibility buffer** (plan R14, R14.T5.e; Design note 9): the ID raster
@@ -100,26 +100,43 @@ export const ROCK_PROBE_MATERIAL = "rock-probe";
 export const ROCK_PROBE_MARK = 1024;
 
 /**
- * The rocks' casters' depth bias into the cascades (plan R11, R11.T4.b; r14-t6c-mesh-casters'
- * finding): under the terrain's `CASCADE_DEPTH_BIAS` { 1, 1, 0 } the smoke's casters part found
- * 57 of 151 of the rocks' own sun-facing texels lit at under half of their c′ with no mesh caster,
- * so the rocks cast with a bias of their own, four to eight texels at any slope and twice the
- * terrain's slope scale, the terrain's receiver offset unchanged (lean, 2026-11-27).
+ * The probe's mark of a rock texel whose outward normal points below the datum's horizon, the
+ * lower half a rock raised clear of the ground shows (exact in `rgba16float`).
+ */
+export const ROCK_PROBE_LOWER_MARK = 1025;
+
+/**
+ * The rocks' casters' depth bias into the cascades (plan R11, R11.T4.b; research-leans-61's ruling):
+ * the terrain's constant, one unit, at twice its slope scale, which the cascades' filter's reach of
+ * two texels needs (by the ruling's model of `cascadeShadow.wgsl`'s four taps, c′ ≥ 0.88 at any
+ * facet angle against 0.59 at a slope scale of 1), clamped at about a texel's depth, so that a
+ * caster facet grazing the light does not detach the rocks' shadows from them (lean, 2026-12-04;
+ * the clamp lowers the model's least c′ to 0.86, 60° to 80° from the sun).
  *
  * @remarks
  * One constant unit is 2⁻²⁴ to 2⁻²³ of the caster's distance from the far plane
- * (`CASCADE_DEPTH_BIAS`' remarks): 2⁻²³ r over the sphere's half nearer the sun and 2⁻²⁴ r over
- * the far half, for a cascade's sphere of radius r, whose texel is 2r ÷ {@link CASCADE_SIZE_PX}.
- * So a texel is 8,192 units nearer the sun and 16,384 beyond, at any radius, and the constant,
- * 2²⁷ ÷ {@link CASCADE_SIZE_PX}, is four texels to eight. The cause is not found: the rocks cast
- * at their finest cut, as the casters part draws them, from the lit draw's own placement, yet a
- * texel or two of bias leaves 28 of the 151, four to eight leave 3, and sixteen to thirty-two
- * cast nearly no shadow. The clamp is none.
+ * (`CASCADE_DEPTH_BIAS`' remarks). With `depth-clip-control` a cascade's sphere of radius r spans
+ * a depth of 2r and has a texel of 2r ÷ {@link CASCADE_SIZE_PX}, so a texel is 8,192 units in the
+ * sphere's near half and 16,384 or more beyond its centre, doubling with each halving of the
+ * distance to the far plane, and the clamp, 1 ÷ {@link CASCADE_SIZE_PX} of the map's [0, 1], is a
+ * texel's depth; without it the depth is 2r plus the caster reach, and the clamp
+ * (2r + reach) ÷ 2r texels, which binds nearly nowhere. A clamp is the rasterizer's limit for a
+ * polygon seen at a sharp angle (Microsoft, "Depth Bias", Direct3D 11).
+ *
+ * The rocks' acne was not the bias's: their receivers' geometric normal was turned to the datum's
+ * side, a heightfield's, which turned every facet below the datum's horizon inward and its
+ * receiver offset into the rock (`rockForward.wgsl`). On the outward side, the smoke's casters
+ * part (SwiftShader, 2026-12-04) halves none of the rocks' 224 sun-facing texels at { 1, 1 }, at
+ * { 1, 2 } or at this bias; their shadows darken 78, 50 and 85 of the ground's texels, and 11 at the
+ * four to eight texels of { 2²⁷ ÷ {@link CASCADE_SIZE_PX}, 2 } the rocks took before. A slope term
+ * vanishes on a facet facing the sun, while a constant applies at every angle, so one large enough
+ * to matter detaches every shadow (Isidoro 2006, GDC, slides 32–35; Microsoft, "Common Techniques
+ * to Improve Shadow Depth Maps").
  */
 export const ROCK_CASTER_DEPTH_BIAS: CascadeDepthBias = {
-  constant: 2 ** 27 / CASCADE_SIZE_PX,
+  constant: 1,
   slopeScale: 2,
-  clamp: 0,
+  clamp: 1 / CASCADE_SIZE_PX,
 };
 
 /** The lit `Draw`'s end, which `terrainMaterial.ts`' `withClusterBase` extends. */
@@ -176,7 +193,9 @@ export function rockLitMaterialSpec(): WgslMaterialSpec {
  * The rocks' self-shadow probe (plan R11, R11.T4.b; r14-t6c-mesh-casters' finding): the lit draw
  * with its fragment's light replaced by what the smoke's casters part compares, the cascades' lit
  * fraction c′ at the fragment's receiver (its geometric normal's offset, as the lit draw's), the
- * sun's cosine at that normal and {@link ROCK_PROBE_MARK}, as (c′, N·L, 0, mark).
+ * sun's cosine at that normal, that normal's cosine with the rock's outward normal and
+ * {@link ROCK_PROBE_MARK}, or {@link ROCK_PROBE_LOWER_MARK} where the outward normal points below
+ * the datum's horizon, as (c′, N·L, dot(geometric, n), mark).
  *
  * @remarks
  * Never a player's picture: only the casters part makes it, beside the frames it compares, so it
@@ -192,7 +211,9 @@ export function rockProbeMaterialSpec(): WgslMaterialSpec {
       "  let rotation = mat3x3f(draw.bodyRotation[0].xyz, draw.bodyRotation[1].xyz, draw.bodyRotation[2].xyz);",
       "  let sun = normalize(terrain_row(FIRST_TERRAIN_LIGHT_ROW).xyz);",
       "  let lit = cascade_lit_fraction(rotation * in.fromCameraBf, rotation * geometric, rotation * sun);",
-      `  return vec4f(lit, dot(geometric, sun), 0.0, ${ROCK_PROBE_MARK.toFixed(1)});`,
+      "  let below = dot(normalize(in.normal), normalize(in.datum)) < 0.0;",
+      `  let mark = select(${ROCK_PROBE_MARK.toFixed(1)}, ${ROCK_PROBE_LOWER_MARK.toFixed(1)}, below);`,
+      "  return vec4f(lit, dot(geometric, sun), dot(geometric, normalize(in.normal)), mark);",
     ].join("\n"),
   );
   return {
