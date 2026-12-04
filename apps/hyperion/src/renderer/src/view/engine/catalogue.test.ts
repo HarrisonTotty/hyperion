@@ -4,6 +4,7 @@ import {
   AIRLESS_ENTRIES,
   DECORATED_TERRAIN_ENTRIES,
   DECORATED_TWIN_ENTRIES,
+  ROCK_BEDROCK_ENTRIES,
   LEAN_BODY_ENTRIES,
   LEANER_BODY_ENTRIES,
   LEANER_TWIN_ENTRIES,
@@ -60,6 +61,7 @@ const DISPLAY_NAMES: ReadonlyArray<string> = WGSL_CATALOGUE.flatMap((entry) => {
     LEANER_TWIN_ENTRIES.airless.includes(entry) ||
     LEANER_TWIN_ENTRIES.tableOnly.includes(entry) ||
     DECORATED_TERRAIN_ENTRIES.includes(entry) ||
+    ROCK_BEDROCK_ENTRIES.includes(entry) ||
     DECORATED_TWIN_ENTRIES.includes(entry)
       ? null
       : displayNameOf(entry);
@@ -263,6 +265,22 @@ describe("the terrain's decorated forms (plan R11, R11.T2.b)", () => {
         const name = displayNameOf(entry);
         return name === null || displayed.has(name) ? [] : [name];
       }),
+    ).toEqual([]);
+  });
+});
+
+describe("the rocks' high forms (plan R11, R11.T4.b)", () => {
+  it("catalogues the lit draw and the resolve, with their airless and table-only twins, each the plain form's effect", () => {
+    const names = ROCK_BEDROCK_ENTRIES.map((entry) => entry.spec.name);
+    expect(names).toEqual(["rock-lit-bedrock", "rock-resolve-bedrock"]);
+    const twins = new Set(DECORATED_TWIN_ENTRIES.map((entry) => entry.spec.name));
+    expect(names.filter((name) => !twins.has(`${name} (airless)`))).toEqual([]);
+    expect(names.filter((name) => !twins.has(`${name} (table only)`))).toEqual([]);
+    const displayed = new Set(DISPLAY_NAMES);
+    expect(
+      ROCK_BEDROCK_ENTRIES.map(displayNameOf).filter(
+        (name) => name === null || !displayed.has(name),
+      ),
     ).toEqual([]);
   });
 });

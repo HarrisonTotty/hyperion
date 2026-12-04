@@ -154,6 +154,9 @@ interface DetailForm {
   readonly featureShare: number;
 }
 
+/** `Bedrock`'s class code (`MaterialClass`), the first of {@link DETAIL_FORMS}. */
+export const BEDROCK_CLASS_CODE = 0;
+
 /**
  * Each form's generator by its class code (`MaterialClass`, 0 to 14), `null` for `Seabed`. A
  * tile's texel is about 3 mm (a lattice cell of 0.5–1 m over 256 texels: 2.5–2.8 mm on the Moon,
@@ -471,6 +474,28 @@ export function detailMaterialsOf(layers: TerrainLayers): DetailMaterial[] {
     materials.push({ classCode, entry, albedoBvr, weathering });
   }
   return materials;
+}
+
+/**
+ * The `Bedrock` forms a patch bearing rocks makes wait (plan R11, R11.T4.b; Design note 21): of each
+ * palette entry `materials` (the patch's own, {@link detailMaterialsOf}) names, first named first,
+ * `Bedrock` of that entry, which a rock on it samples on high, where the patch does not name it
+ * itself; its albedo and weathering those of the first slot naming the entry, the client holding no
+ * `Bedrock` photometry of an entry its patches do not name (a lean, 2026-12-04).
+ */
+export function rockBedrockMaterialsOf(materials: ReadonlyArray<DetailMaterial>): DetailMaterial[] {
+  const named = new Set(
+    materials.filter((m) => m.classCode === BEDROCK_CLASS_CODE).map((m) => m.entry),
+  );
+  const forced: DetailMaterial[] = [];
+  for (const material of materials) {
+    if (named.has(material.entry)) {
+      continue;
+    }
+    named.add(material.entry);
+    forced.push({ ...material, classCode: BEDROCK_CLASS_CODE });
+  }
+  return forced;
 }
 
 /** The generator kernels' bindings, which each entry below declares. */
@@ -824,6 +849,11 @@ export class DetailSetBake {
   readonly #name: string;
   readonly #known = new Map<string, number>();
   readonly #waiting: Waiting[] = [];
+  /**
+   * The rocks' forced `Bedrock` materials waiting, by key, made after every patch's own and given
+   * their layers only then, where room remains (plan R11, R11.T4.b).
+   */
+  readonly #forced = new Map<string, Omit<Waiting, "layer">>();
   readonly #ready: DetailLayer[] = [];
   #objects: DetailObjects | null = null;
   /** Whether a patch at the body's finest level has landed, from which every patch is noted. */
@@ -845,14 +875,25 @@ export class DetailSetBake {
   /**
    * Notes a patch at `level`'s materials: from the body's first patch at its finest level
    * ({@link DetailBody.startLevel}) on, each material not yet known waits for a layer, until the
-   * layers are all taken.
+   * layers are all taken; and where the patch bears rocks, the `Bedrock` form of each entry it
+   * names, which its rocks sample on high ({@link rockBedrockMaterialsOf}; plan R11, R11.T4.b),
+   * made after the patches' own.
    */
   note(layers: TerrainLayers, level: number): void {
-    this.noteMaterials(detailMaterialsOf(layers), level);
+    const own = detailMaterialsOf(layers);
+    this.noteMaterials(own, level);
+    if ((layers.rocks?.count ?? 0) > 0) {
+      this.noteMaterials(rockBedrockMaterialsOf(own), level, true);
+    }
   }
 
-  /** {@link DetailSetBake.note} of the materials themselves, as a patch at `level` names them. */
-  noteMaterials(materials: ReadonlyArray<DetailMaterial>, level: number): void {
+  /**
+   * {@link DetailSetBake.note} of the materials themselves, as a patch at `level` names them; with
+   * `forced`, the rocks' `Bedrock` materials, which wait behind every patch's own, take no layer of
+   * the {@link DETAIL_LAYERS} until they are made, and give way to a patch that names the same
+   * material as its own before they are.
+   */
+  noteMaterials(materials: ReadonlyArray<DetailMaterial>, level: number, forced = false): void {
     if (this.#disposed) {
       return;
     }
@@ -864,13 +905,23 @@ export class DetailSetBake {
     }
     for (const material of materials) {
       const key = `${material.classCode}/${material.entry}`;
-      if (this.#known.has(key) || this.#known.size >= DETAIL_LAYERS) {
+      if (
+        this.#known.has(key) ||
+        this.#known.size >= DETAIL_LAYERS ||
+        (forced && this.#forced.has(key))
+      ) {
         continue;
       }
       const params = detailParams(material, this.#body);
       if (params === null) {
         continue;
       }
+      if (forced) {
+        this.#forced.set(key, { material, params });
+        continue;
+      }
+      // A patch's own material in place of a forced one not yet made.
+      this.#forced.delete(key);
       const layer = this.#known.size;
       this.#known.set(key, layer);
       this.#waiting.push({ material, params, layer });
@@ -886,12 +937,14 @@ export class DetailSetBake {
    */
   step(): boolean {
     const kernels = this.#kernels.kernels;
-    const next = this.#waiting[0];
-    if (this.#disposed || kernels === null || next === undefined) {
+    if (this.#disposed || kernels === null) {
+      return false;
+    }
+    const next = this.#waiting.shift() ?? this.#nextForced();
+    if (next === undefined) {
       return false;
     }
     const objects = this.#objects ?? this.#make();
-    this.#waiting.shift();
     const engine = this.#engine;
     const uniform = (level: number): Uint32Array =>
       new Uint32Array(packDetailParams(next.params, next.layer, level));
@@ -945,6 +998,26 @@ export class DetailSetBake {
     return true;
   }
 
+  /**
+   * The first forced material waiting, given the next layer, or `undefined` where none waits or no
+   * layer remains, which drops every one.
+   */
+  #nextForced(): Waiting | undefined {
+    const first = this.#forced.entries().next();
+    if (first.done === true) {
+      return undefined;
+    }
+    if (this.#known.size >= DETAIL_LAYERS) {
+      this.#forced.clear();
+      return undefined;
+    }
+    const [key, waiting] = first.value;
+    this.#forced.delete(key);
+    const layer = this.#known.size;
+    this.#known.set(key, layer);
+    return { ...waiting, layer };
+  }
+
   /** The texture, its scratch buffers, made at the first layer. */
   #make(): DetailObjects {
     const engine = this.#engine;
@@ -984,9 +1057,9 @@ export class DetailSetBake {
     return this.#ready;
   }
 
-  /** How many materials wait for their layers. */
+  /** How many materials wait for their layers, the rocks' forced `Bedrock` among them. */
   get waiting(): number {
-    return this.#waiting.length;
+    return this.#waiting.length + this.#forced.size;
   }
 
   /** The sets' array, or `null` before the first layer. */
@@ -1006,6 +1079,7 @@ export class DetailSetBake {
     }
     this.#disposed = true;
     this.#waiting.length = 0;
+    this.#forced.clear();
     const objects = this.#objects;
     this.#objects = null;
     if (objects !== null) {

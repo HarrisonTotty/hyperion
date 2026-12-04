@@ -27,7 +27,9 @@ import {
   DetailSetBake,
   hueAxisOf,
   packDetailParams,
+  rockBedrockMaterialsOf,
 } from "./detailTextureBake";
+import { rockLayerOf } from "../scatter/rockLayer";
 
 const MOON: DetailBody = {
   seed: 0x5eed_0001,
@@ -404,5 +406,89 @@ describe("a body's detail sets", () => {
     expect(bake.waiting).toBe(DETAIL_LAYERS);
     bake.dispose();
     expect(bake.waiting).toBe(0);
+  });
+});
+
+/** `layers` bearing one rock, as a finest patch with rocks' bake does. */
+function withRocks(layers: TerrainLayers): TerrainLayers {
+  return { ...layers, rocks: rockLayerOf(new Float64Array(20)) };
+}
+
+describe("the rocks' Bedrock sets (plan R11, R11.T4.b)", () => {
+  it("are the Bedrock form of each entry a patch names, once, where it does not name it itself", () => {
+    const own = detailMaterialsOf(
+      layersOf([
+        [1, 4, 0.1, 0.12, 0.14],
+        [3, 4, 0.3, 0.32, 0.35],
+        [2, 6, 0.2, 0.22, 0.24],
+        [0, 9, 0.4, 0.42, 0.44],
+        [1, 9, 0.5, 0.52, 0.54],
+      ]),
+    );
+    expect(rockBedrockMaterialsOf(own).map((m) => [m.classCode, m.entry, m.albedoBvr[1]])).toEqual([
+      [0, 4, expect.closeTo(0.12, 6)],
+      [0, 6, expect.closeTo(0.22, 6)],
+    ]);
+  });
+
+  it("make a patch with rocks name the (Bedrock, entry) layers, after every patch's own", async () => {
+    const engine = await countingRenderEngine();
+    const set = await compiledSet(engine);
+    const bake = new DetailSetBake(engine, set, MOON, "moon");
+    bake.note(withRocks(layersOf([[1, 4, 0.1, 0.12, 0.14]])), MOON.startLevel);
+    bake.note(layersOf([[2, 6, 0.2, 0.22, 0.24]]), MOON.startLevel);
+    expect(bake.waiting).toBe(3);
+    expect(bake.step()).toBe(true);
+    expect(bake.step()).toBe(true);
+    // The patches' own first, Regolith of 4 and Soil of 6, then the rocks' Bedrock of 4.
+    expect(bake.layers.map((l) => [l.classCode, l.entry])).toEqual([
+      [1, 4],
+      [2, 6],
+    ]);
+    expect(bake.layerOf(0, 4)).toBeNull();
+    expect(bake.step()).toBe(true);
+    // Its layer the next once it is made, after the patches' own.
+    expect(bake.layerOf(0, 4)?.layer).toBe(2);
+    expect(bake.layerOf(0, 6)).toBeNull();
+    expect(bake.step()).toBe(false);
+    bake.dispose();
+    set.dispose();
+  });
+
+  it("take no layer before they are made: a patch's own Bedrock of the entry, and every patch's own, come first", async () => {
+    const engine = await countingRenderEngine();
+    const set = await compiledSet(engine);
+    const bake = new DetailSetBake(engine, set, MOON, "moon");
+    bake.note(withRocks(layersOf([[1, 4, 0.1, 0.12, 0.14]])), MOON.startLevel);
+    // Bedrock of 4 named by a patch as its own, at its own albedo, before the forced one is made.
+    bake.note(layersOf([[0, 4, 0.3, 0.34, 0.38]]), MOON.startLevel);
+    for (let entry = 10; entry < 10 + DETAIL_LAYERS - 2; entry += 1) {
+      bake.noteMaterials([{ ...BASALT, entry }], MOON.startLevel);
+    }
+    expect(bake.waiting).toBe(DETAIL_LAYERS);
+    while (bake.step()) {
+      // Every layer the bake can make.
+    }
+    expect(bake.layers).toHaveLength(DETAIL_LAYERS);
+    expect(bake.layerOf(0, 4)?.layer).toBe(1);
+    expect(bake.waiting).toBe(0);
+    // A forced Bedrock past the sixteen layers is dropped, never a patch's own.
+    bake.note(withRocks(layersOf([[1, 5, 0.1, 0.12, 0.14]])), MOON.startLevel);
+    expect(bake.step()).toBe(false);
+    expect(bake.layerOf(0, 5)).toBeNull();
+    bake.dispose();
+    set.dispose();
+  });
+
+  it("are none for a patch that bears no rocks", async () => {
+    const engine = await countingRenderEngine();
+    const bake = new DetailSetBake(engine, { kernels: null }, MOON, "moon");
+    bake.note(layersOf([[1, 4, 0.1, 0.12, 0.14]]), MOON.startLevel);
+    bake.note(
+      { ...layersOf([[1, 5, 0.1, 0.12, 0.14]]), rocks: rockLayerOf(new Float64Array(0)) },
+      MOON.startLevel,
+    );
+    expect(bake.waiting).toBe(2);
+    bake.dispose();
   });
 });

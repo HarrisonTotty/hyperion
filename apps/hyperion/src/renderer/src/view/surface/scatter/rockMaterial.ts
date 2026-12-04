@@ -34,7 +34,7 @@
 import { VISIBILITY_IDS_TEXTURE } from "../../clusters/resolve";
 import resolveBarycentricsWgsl from "../../clusters/resolveBarycentrics.wgsl?raw";
 import { VISIBLE_FIRST_UNIFORM } from "../../clusters/visibility";
-import type { StorageBufferSpec, WgslMaterialSpec } from "../../engine/types";
+import type { StorageBufferSpec, UniformSpec, WgslMaterialSpec } from "../../engine/types";
 import frameWgsl from "../../shaders/frame.wgsl?raw";
 import { CASCADE_SIZE_PX, type CascadeDepthBias } from "../../terrain/shadows/cascades";
 import {
@@ -44,7 +44,16 @@ import {
   withClusterBase,
   withLitStagesAsFunctions,
 } from "../../terrain/terrainMaterial";
+import {
+  type DecorationMaterialKey,
+  decoratedMaterialSpec,
+  type DrawnDecorationMaterial,
+  packDecorationMaterials,
+  TERRAIN_DECORATION_WGSL,
+} from "../decoration/terrainDecoration";
+import { BEDROCK_CLASS_CODE } from "../decoration/detailTextureBake";
 import rockWgsl from "./rock.wgsl?raw";
+import rockBedrockWgsl from "./rockBedrock.wgsl?raw";
 import rockCasterWgsl from "./rockCaster.wgsl?raw";
 import rockForwardWgsl from "./rockForward.wgsl?raw";
 import rockIdWgsl from "./rockId.wgsl?raw";
@@ -139,6 +148,134 @@ export const ROCK_CASTER_DEPTH_BIAS: CascadeDepthBias = {
   clamp: 1 / CASCADE_SIZE_PX,
 };
 
+/** The rocks' table's entries, as `mat4x4f`s of four, the body's table's (`decorationMaterials0` to `7`). */
+const ROCK_BEDROCK_MATRICES = 8;
+
+/** The name of the rocks' table's `mat4x4f` `k`. */
+type RockBedrockUniformName = `rockBedrock${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`;
+
+/**
+ * The `Draw` fields a rock's high form adds after the decoration's (`rockBedrock.wgsl` reads them):
+ * the rocks' table, entry k the `Bedrock` layer of the body's table's entry k's palette entry
+ * ({@link packRockBedrock}).
+ */
+export const ROCK_BEDROCK_UNIFORMS: ReadonlyArray<UniformSpec> = Array.from(
+  { length: ROCK_BEDROCK_MATRICES },
+  (_, k): UniformSpec => ({ name: `rockBedrock${String(k)}`, type: "mat4x4f" }),
+);
+
+/** A rock's high form's own `Draw` fields as a draw's uniforms hold them ({@link ROCK_BEDROCK_UNIFORMS}). */
+export type RockBedrockUniformArrays = Readonly<Record<RockBedrockUniformName, Float32Array>>;
+
+/** The rocks' table, zeros: a high form given it draws no Bedrock set. */
+export function rockBedrockUniformArrays(): RockBedrockUniformArrays {
+  return {
+    rockBedrock0: new Float32Array(16),
+    rockBedrock1: new Float32Array(16),
+    rockBedrock2: new Float32Array(16),
+    rockBedrock3: new Float32Array(16),
+    rockBedrock4: new Float32Array(16),
+    rockBedrock5: new Float32Array(16),
+    rockBedrock6: new Float32Array(16),
+    rockBedrock7: new Float32Array(16),
+  };
+}
+
+/**
+ * Packs the rocks' table into `arrays` (plan R11, R11.T4.b; Design note 21): for each entry of the
+ * body's materials' table, `materials` in its order (`DecorationMaterials.keys`), the `Bedrock`
+ * form of its palette entry, its layer and hue axis by `layerOf` (`DetailSetBake.layerOf`), `null`
+ * where none is drawn yet; laid out as `packDecorationMaterials` lays the body's table.
+ */
+export function packRockBedrock(
+  arrays: RockBedrockUniformArrays,
+  materials: ReadonlyArray<DecorationMaterialKey>,
+  layerOf: (
+    classCode: number,
+    entry: number,
+  ) => { readonly layer: number; readonly hueAxis: readonly [number, number, number] } | null,
+): void {
+  packDecorationMaterials(
+    materials.map(({ entry }): DrawnDecorationMaterial => {
+      const drawn = layerOf(BEDROCK_CLASS_CODE, entry);
+      return drawn === null
+        ? { classCode: BEDROCK_CLASS_CODE, layer: null, hueAxisBvr: [0, 0, 0] }
+        : { classCode: BEDROCK_CLASS_CODE, layer: drawn.layer, hueAxisBvr: drawn.hueAxis };
+    }),
+    [
+      arrays.rockBedrock0,
+      arrays.rockBedrock1,
+      arrays.rockBedrock2,
+      arrays.rockBedrock3,
+      arrays.rockBedrock4,
+      arrays.rockBedrock5,
+      arrays.rockBedrock6,
+      arrays.rockBedrock7,
+    ],
+  );
+}
+
+/** `rock.wgsl`'s plain switch, which a high form replaces by `rockBedrock.wgsl`'s. */
+const PLAIN_TAKES_BEDROCK =
+  "fn rock_takes_bedrock(in : RockVertexOut) -> bool {\n  return false;\n}\n";
+
+/**
+ * The terrain's decoration hook in `terrainDecoration.wgsl`, from its head to its closing brace at
+ * the line's start.
+ */
+const TERRAIN_DECORATION_HOOK = ((): string => {
+  const start = TERRAIN_DECORATION_WGSL.indexOf("fn terrain_decoration(");
+  const end = TERRAIN_DECORATION_WGSL.indexOf("\n}\n", start);
+  if (start < 0 || end < 0) {
+    throw new Error("terrainDecoration.wgsl holds no terrain_decoration hook");
+  }
+  return TERRAIN_DECORATION_WGSL.slice(start, end + 3);
+})();
+
+/** The decoration's last `Draw` field, after which the rocks' table goes. */
+const DECORATION_DRAW_LAST = "  decorationMaterials7 : mat4x4f,\n";
+
+/** The rocks' table's `Draw` fields' WGSL. */
+const ROCK_BEDROCK_DRAW_FIELDS = [
+  "  // The rocks' table (R11.T4.b; `rockMaterial.ts`' `ROCK_BEDROCK_UNIFORMS`): entry k the Bedrock",
+  "  // layer of the body's table's entry k's palette entry.",
+  ...ROCK_BEDROCK_UNIFORMS.map((u) => `  ${u.name} : ${u.type},`),
+].join("\n");
+
+/**
+ * `plain`, a rock's lit or resolve form, as its high form (plan R11, R11.T4.b; `rockBedrock.wgsl`):
+ * decorated as a terrain form is ({@link decoratedMaterialSpec}: the body's detail sets, their
+ * sampler, its row and table, the slot records to the fragment stage), its decoration hook and its
+ * switch `rockBedrock.wgsl`'s, the rocks' table after the decoration's fields; named `-bedrock`.
+ *
+ * @throws Error as {@link decoratedMaterialSpec}, or where the form lacks the hook, the switch or
+ *   the decoration's last field.
+ */
+function withBedrock(plain: WgslMaterialSpec): WgslMaterialSpec {
+  const decorated = decoratedMaterialSpec(plain);
+  const form = `${plain.name}'s high form`;
+  let source = once(form, decorated.fragmentWgsl, TERRAIN_DECORATION_HOOK, rockBedrockWgsl);
+  source = once(form, source, PLAIN_TAKES_BEDROCK, "");
+  source = once(
+    form,
+    source,
+    DECORATION_DRAW_LAST,
+    `${DECORATION_DRAW_LAST}${ROCK_BEDROCK_DRAW_FIELDS}\n`,
+  );
+  const last = decorated.uniforms.findIndex((u) => u.name === "decorationMaterials7");
+  return {
+    ...decorated,
+    name: `${plain.name}-bedrock`,
+    vertexWgsl: source,
+    fragmentWgsl: source,
+    uniforms: [
+      ...decorated.uniforms.slice(0, last + 1),
+      ...ROCK_BEDROCK_UNIFORMS,
+      ...decorated.uniforms.slice(last + 1),
+    ],
+  };
+}
+
 /** The lit `Draw`'s end, which `terrainMaterial.ts`' `withClusterBase` extends. */
 const CLUSTER_BASE_END = "  clusterBase : u32,\n}";
 
@@ -163,8 +300,16 @@ function once(form: string, source: string, from: string, to: string): string {
   return parts.join(to);
 }
 
-/** The lit draw's material (see the module's remarks). */
-export function rockLitMaterialSpec(): WgslMaterialSpec {
+/**
+ * The lit draw's material (see the module's remarks); with `bedrock`, its high form, which samples
+ * its ground's `Bedrock` set (plan R11, R11.T4.b; `rockBedrock.wgsl`).
+ */
+export function rockLitMaterialSpec(bedrock = false): WgslMaterialSpec {
+  return bedrock ? withBedrock(rockLitMaterial()) : rockLitMaterial();
+}
+
+/** The lit draw's plain material. */
+function rockLitMaterial(): WgslMaterialSpec {
   const { plain, source: library } = litLibrary();
   const source = library + rockPageWgsl + rockWgsl + rockForwardWgsl;
   const b = TERRAIN_LIT_BINDINGS;
@@ -268,9 +413,15 @@ export function rockIdMaterialSpec(): WgslMaterialSpec {
 /**
  * The resolve's material (see the module's remarks): a full-screen draw at reversed depth's near
  * end that writes no depth, its `Draw` the lit draw's with `resolveLists` (`clusters/resolve.ts`'
- * `resolveUniforms`) before `clusterBase`, which it leaves 0.
+ * `resolveUniforms`) before `clusterBase`, which it leaves 0; with `bedrock`, its high form (plan
+ * R11, R11.T4.b; `rockBedrock.wgsl`), at 16 sampled textures and eight fragment storage buffers.
  */
-export function rockResolveMaterialSpec(): WgslMaterialSpec {
+export function rockResolveMaterialSpec(bedrock = false): WgslMaterialSpec {
+  return bedrock ? withBedrock(rockResolveMaterial()) : rockResolveMaterial();
+}
+
+/** The resolve's plain material. */
+function rockResolveMaterial(): WgslMaterialSpec {
   const plain = terrainLitMaterialSpec("face-differences");
   const form = "the rocks' resolve";
   let shaded = once(

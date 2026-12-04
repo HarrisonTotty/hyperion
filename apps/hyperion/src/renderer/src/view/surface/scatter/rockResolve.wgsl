@@ -60,6 +60,7 @@ fn fragmentMain(@builtin(position) pixel : vec4f) -> @location(0) vec4f {
     in.fromCameraBf = b.x * at[0].fromCameraBf + b.y * at[1].fromCameraBf + b.z * at[2].fromCameraBf;
     in.normal = b.x * at[0].normal + b.y * at[1].normal + b.z * at[2].normal;
     in.heightM = b.x * at[0].heightM + b.y * at[1].heightM + b.z * at[2].heightM;
+    in.fromBaseM = b.x * at[0].fromBaseM + b.y * at[1].fromBaseM + b.z * at[2].fromBaseM;
     // On the side of the rock's own outward normal, as the forward draw's (`rockForward.wgsl`).
     let geometric = cascade_geometric_normal(
       at[1].fromCameraBf - at[0].fromCameraBf, at[2].fromCameraBf - at[0].fromCameraBf, normalize(in.normal)

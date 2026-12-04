@@ -282,6 +282,9 @@ import {
   type RockVisibility,
 } from "../surface/scatter/rockDraw";
 import {
+  packRockBedrock,
+  rockBedrockUniformArrays,
+  type RockBedrockUniformArrays,
   rockCasterMaterialSpec,
   rockIdMaterialSpec,
   rockLitMaterialSpec,
@@ -1115,6 +1118,11 @@ interface DeviceRocks {
   caster: MaterialHandle | null;
   /** The casters' draw base made of each view's caster uniforms, the same while they are. */
   readonly casterBases: WeakMap<object, BucketDrawBase>;
+  /**
+   * The rocks' table of their ground's `Bedrock` sets where their lit forms are the high forms (plan
+   * R11, R11.T4.b; `rockMaterial.ts`' `packRockBedrock`), packed each frame; else `null`.
+   */
+  readonly bedrock: RockBedrockUniformArrays | null;
 }
 
 /**
@@ -4029,13 +4037,22 @@ export class TerrainPass {
       return { draws: NO_DRAWS, byIds: null, limited, counts: null };
     }
     const device = this.#device;
-    const ids = byIds ? this.#rockIdsInput(device, rocks, state, base) : null;
-    const rockView = this.#rockViewOf(state);
     let rockBase = rocks.bases.get(base);
     if (rockBase?.material !== material) {
-      rockBase = { ...base, material };
+      rockBase =
+        rocks.bedrock === null
+          ? { ...base, material }
+          : { ...base, material, uniforms: { ...base.uniforms, ...rocks.bedrock } };
       rocks.bases.set(base, rockBase);
     }
+    if (rocks.bedrock !== null) {
+      const sets = this.#detailSets;
+      packRockBedrock(rocks.bedrock, this.#decoration?.materials.keys ?? [], (classCode, entry) =>
+        sets === null ? null : sets.layerOf(classCode, entry),
+      );
+    }
+    const ids = byIds ? this.#rockIdsInput(device, rocks, state, rockBase) : null;
+    const rockView = this.#rockViewOf(state);
     if (!plan.culled) {
       const pack = rockView.pack({
         patches: draw.patches,
@@ -4112,7 +4129,11 @@ export class TerrainPass {
     const meshes = screen === null ? [rocks.mesh] : [rocks.mesh, screen];
     const [raster, resolve] = await Promise.allSettled([
       this.#engine.createMaterialAsync(rockIdMaterialSpec(), ["r32uint"], [rocks.mesh]),
-      this.#engine.createMaterialAsync(rockResolveMaterialSpec(), ["rgba16float"], meshes),
+      this.#engine.createMaterialAsync(
+        rockResolveMaterialSpec(rocks.bedrock !== null),
+        ["rgba16float"],
+        meshes,
+      ),
     ]);
     const current = device === this.#device && !this.#disposed && device.rocks === rocks;
     if (current && raster.status === "fulfilled" && resolve.status === "fulfilled") {
@@ -4144,6 +4165,8 @@ export class TerrainPass {
       idInputs: new WeakMap(),
       caster: null,
       casterBases: new WeakMap(),
+      // The high forms where the pass's lit forms draw decoration (R11 Design note 21).
+      bedrock: this.#shading === "lit" && this.#decorates ? rockBedrockUniformArrays() : null,
     };
     // Its specs are composed inside, and one that cannot be composed rejects.
     void this.#readyRocks(device, rocks).catch((error: unknown) => {
@@ -4164,7 +4187,7 @@ export class TerrainPass {
     const casts = lit && this.#shadows?.cascades === true;
     const [material, kernel, caster] = await Promise.allSettled([
       this.#engine.createMaterialAsync(
-        lit ? rockLitMaterialSpec() : rockWireMaterialSpec(),
+        lit ? rockLitMaterialSpec(rocks.bedrock !== null) : rockWireMaterialSpec(),
         [lit ? "rgba16float" : "canvas"],
         [rocks.mesh],
       ),

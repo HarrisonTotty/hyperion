@@ -10,10 +10,11 @@
 // Each fragment is lit as the terrain under its rock is (`terrainLit.wgsl`'s `shade_terrain`, the
 // lit material's own shading, to the call): the patch's class weights and maturity and its horizon
 // map at the rock's place in it, the rock's own normal for the shading and the horizon term, the
-// datum's normal at the rock's axis for R08's lookups, the fragment's height above the datum
-// along it from the ground at the axis, and the shadow cascades' receiver at the fragment's place
-// with its geometric normal. A rock is shaded by its material alone, its ground's (R11 Design note
-// 3: no decoration). The meter class is the terrain's. Composed after the lit terrain's source,
+// datum's normal at the rock's axis for R08's lookups, the fragment's height above the datum along
+// it from the ground at the axis, and the shadow cascades' receiver at the fragment's place with its
+// geometric normal, on the rock's outward side. A rock draws no decoration of its own (R11 Design note 3): on low it is
+// shaded by its ground's material alone, on high by that and its ground's Bedrock set
+// (`rockBedrock.wgsl`; Design note 21). The meter class is the terrain's. Composed after the lit terrain's source,
 // its `Draw` with `clusterBase` (`terrainMaterial.ts`' `withClusterBase`), its vertex and fragment
 // stages renamed into functions, the cascades' receiver, the path's source and `rockPage.wgsl`
 // (`rockMaterial.ts`). Its entry points are each draw's own: the forward draw's
@@ -37,6 +38,9 @@ struct RockVertexOut {
   @location(4) @interpolate(flat) place : vec2f,
   @location(5) @interpolate(flat) horizonSt : vec2f,
   @location(6) @interpolate(flat) slots : vec2u,
+  // The vertex less its rock's base centre, body-fixed, metres: where on the rock a high form's
+  // Bedrock set is sampled (`rockBedrock.wgsl`).
+  @location(7) fromBaseM : vec3f,
 }
 
 // The rock vertex of template vertex `local` ((corner, triangle, 0)) of a bucket's entry `entry`.
@@ -60,7 +64,8 @@ fn rock_vertex(local : vec3f, entry : u32) -> RockVertexOut {
   out.horizonSt = horizon_face_st_at(rec, out.place * 64.0);
   out.slots = vec2u(instance.terrainSlot, horizon_face_of(rec));
   // The corner from its rock's base, both about the patch's origin, along the datum's normal there.
-  out.heightM = rock.groundM + dot(instance.pageOriginM + corner.offset - rock.baseM, rock.datum);
+  out.fromBaseM = instance.pageOriginM + corner.offset - rock.baseM;
+  out.heightM = rock.groundM + dot(out.fromBaseM, rock.datum);
   return out;
 }
 
@@ -88,6 +93,13 @@ fn rock_lit_in(in : RockVertexOut) -> LitVertexOut {
   return lit;
 }
 
+// Whether the rock fragment `in` takes its ground's Bedrock set (R11 Design note 21): on the low
+// setting's forms, never, a rock shaded by its material alone. The high setting's forms replace this
+// by `rockBedrock.wgsl`'s (`rockMaterial.ts`), which holds `in`'s place on its rock for the hook.
+fn rock_takes_bedrock(in : RockVertexOut) -> bool {
+  return false;
+}
+
 // The rock fragment `in`'s light, pre-exposed, with the meter class in alpha.
 fn rock_fragment(in : RockVertexOut, geometric : vec3f) -> vec4f {
   let lit = rock_lit_in(in);
@@ -97,8 +109,11 @@ fn rock_fragment(in : RockVertexOut, geometric : vec3f) -> vec4f {
   let cascade_lit = cascade_lit_fraction(rotation * in.fromCameraBf, rotation * geometric, rotation * sun);
   // No patch quad (`quad_st` 0): the rock's classes are its axis's, unshaped, as its lit input's
   // edge weight (`cells.w`'s high half) of 0 holds them out (lane fix-jagged-biome-edges).
-  // No decoration (R11 Design note 3): its identity path, not the reference's (R11.T2.b).
-  let shaded = shade_terrain(lit, normal, false, false, cascade_lit, own_shade_place(lit), 0.0);
+  // No decoration of its own (R11 Design note 3): its identity path, not the reference's
+  // (R11.T2.b), or, on high, its ground's Bedrock set alone, by its hook (`rockBedrock.wgsl`).
+  let shaded = shade_terrain(
+    lit, normal, false, rock_takes_bedrock(in), cascade_lit, own_shade_place(lit), 0.0
+  );
   var meter = METER_OTHER;
   if (u32(terrain_row(0u).x) > 0u) {
     meter = select(METER_UNLIT_BODY, METER_LIT_BODY, shaded.lit);

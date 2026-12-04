@@ -728,28 +728,43 @@ export const DECORATED_TERRAIN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 ].map((spec): CatalogueEntry => ({ kind: "material", spec: decoratedMaterialSpec(spec) }));
 
 /**
- * The decorated forms' twins (R11.T2.b): each one's airless twin (plan R07, perf-bodies-pass) and
- * table-only twin (R08.T9.b's lever), which `SourceTableEngine` makes beside it as it does beside a
- * plain form, catalogued apart from {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES} so that
- * the smoke page compiles them in the `decoration` part, not in the twins' part or part 16.
+ * Plan R11's authoritative rocks' high forms (R11.T4.b; Design note 21; `rockBedrock.wgsl`): their
+ * lit draw and their resolve by the visibility buffer, decorated as the terrain's forms are, which
+ * sample their ground's `Bedrock` set; each its plain form's effect. The smoke page compiles them in
+ * its `decoration` part, beside the terrain's decorated forms.
  */
-export const DECORATED_TWIN_ENTRIES: ReadonlyArray<CatalogueEntry> =
-  DECORATED_TERRAIN_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
-    if (entry.kind !== "material") {
-      return [];
-    }
-    return [airlessMaterial(entry.spec), tableOnlyMaterial(entry.spec)].flatMap(
-      (spec): ReadonlyArray<CatalogueEntry> => (spec === null ? [] : [{ kind: "material", spec }]),
-    );
-  });
+export const ROCK_BEDROCK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  rockLitMaterialSpec(true),
+  rockResolveMaterialSpec(true),
+].map((spec): CatalogueEntry => ({ kind: "material", spec }));
+
+/**
+ * The decorated forms' twins (R11.T2.b), the rocks' high forms' among them (R11.T4.b): each one's
+ * airless twin (plan R07, perf-bodies-pass) and table-only twin (R08.T9.b's lever), which
+ * `SourceTableEngine` makes beside it as it does beside a plain form, catalogued apart from
+ * {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES} so that the smoke page compiles them in
+ * the `decoration` part, not in the twins' part or part 16.
+ */
+export const DECORATED_TWIN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...DECORATED_TERRAIN_ENTRIES,
+  ...ROCK_BEDROCK_ENTRIES,
+].flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+  if (entry.kind !== "material") {
+    return [];
+  }
+  return [airlessMaterial(entry.spec), tableOnlyMaterial(entry.spec)].flatMap(
+    (spec): ReadonlyArray<CatalogueEntry> => (spec === null ? [] : [{ kind: "material", spec }]),
+  );
+});
 
 /**
  * Plan R11's decoration on the terrain (R11.T2.b) as the smoke page's `decoration` part compiles it:
- * the decorated forms, their twins, and the decorated hook's twin kernel
+ * the decorated forms, the rocks' high forms (R11.T4.b), their twins, and the decorated hook's twin kernel
  * (`terrainDecorationTwin.ts`), which holds the hook to its reference.
  */
 export const TERRAIN_DECORATION_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   ...DECORATED_TERRAIN_ENTRIES,
+  ...ROCK_BEDROCK_ENTRIES,
   ...DECORATED_TWIN_ENTRIES,
   { kind: "compute", spec: TERRAIN_DECORATION_TWIN_KERNEL },
 ];
@@ -889,7 +904,7 @@ export const INSTANCE_ENTRIES: ReadonlyArray<CatalogueEntry> = [
  * Plan R11's authoritative rocks (R11.T4.b; plan R14, R14.T5.c, T5.e and T6.c): their lit draw and
  * their wireframe's on the cluster path, their ID raster and resolve by the visibility buffer, and
  * their casters into the shadow cascades, without `unclippedDepth` as the terrain's casters here
- * (`surface/scatter/rockMaterial.ts`). The smoke page compiles them in part 33, alone, beside their
+ * (`surface/scatter/rockMaterial.ts`). Their high forms are {@link ROCK_BEDROCK_ENTRIES}. The smoke page compiles them in part 33, alone, beside their
  * group's checks.
  */
 export const ROCK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
