@@ -4103,19 +4103,31 @@ const SHOWN_SCALE_WINDOW: (f64, f64) = (0.85, 1.15);
 /// (research-r09-t13m-landing's Part 2; main's ruling 4 leaves it out of R09).
 const LOCKED_WETTEST_PIN_MM_PER_DAY: f64 = 265.0;
 
-/// R09.T13.n on the reference locked Earth (level 8), the shown climate's thermodynamics in its
-/// partition ([`shown_locked_run`]): its balance factor lies within [`SHOWN_SCALE_WINDOW`], its
-/// wettest climate cell-month is at most [`LOCKED_WETTEST_PIN_MM_PER_DAY`], and its solve
-/// converges within [`SAMPLE_RESTARTS`] with every land climate cell within 1% of the deep solve's
+/// R09.T13.n on the reference locked Earth (level 8) as R09.T13.n was ruled on it, P14.T24.j's
+/// substellar deck held (`LockedClimateRules::Held`: the reference Earth's mean, 288 K, and plan
+/// 14's contrasts, 32.9 K and 59.8 K), the shown climate's thermodynamics in its partition
+/// ([`shown_locked_run`]): its balance factor lies within [`SHOWN_SCALE_WINDOW`], its wettest
+/// climate cell-month is at most [`LOCKED_WETTEST_PIN_MM_PER_DAY`], and its solve converges within
+/// [`SAMPLE_RESTARTS`] with every land climate cell within 1% of the deep solve's
 /// (decision-r09-t13m §3.7; [`assert_the_solve_converges`]). Prints its sea and land at 88.75°,
-/// 76.25° and 61.25° of the tidally locked frame.
+/// 76.25° and 61.25° of the tidally locked frame, and the balance factor of the locked Earth under
+/// the deck, from generator version 26 (its mean 45.03 K colder, its contrasts 25.2 K and 47.2 K),
+/// a figure: 0.6035 at 36, 0.73 with the deck's contrasts alone and 0.86 with its mean alone
+/// (triage-slow-36).
 #[test]
 #[ignore = "slow: the reference locked Earth's coarse pass at level 8 under R09.T13.n's partition, \
-            and its water cycle again at the deep tolerance, about 40 s"]
+            its water cycle again at the deep tolerance, and its pass under the deck, about 60 s"]
 fn the_locked_earth_s_partition_reads_the_shown_climate_and_balances_near_one() {
-    let (run, deep) = shown_locked_run(None, true);
+    use crate::planetary::hooks::surface::deck::{LockedClimateRules, with_locked_climate};
+    let (decked, _) = shown_locked_run(None, false);
+    eprintln!(
+        "The reference locked Earth under its deck: k {:.4} (a figure)",
+        decked.water().months[0].scale
+    );
+    let (run, deep) =
+        with_locked_climate(LockedClimateRules::Held, || shown_locked_run(None, true));
     let scale = run.water().months[0].scale;
-    eprintln!("The reference locked Earth under R09.T13.n: k {scale:.4}");
+    eprintln!("The reference locked Earth under R09.T13.n, its deck held: k {scale:.4}");
     report_locked_bands(&run, &[71, 66, 60]);
     let wettest = report_wettest(&run);
     let (deep, deep_climate) = deep.expect("the deep run");
