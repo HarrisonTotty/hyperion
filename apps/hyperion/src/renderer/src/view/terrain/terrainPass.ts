@@ -1138,6 +1138,8 @@ interface RockPlan {
   readonly draw: {
     readonly patches: ReadonlyArray<RockDrawnPatch>;
     readonly cameraBodyFixedM: Vec3;
+    /** The frame's classes' edges' weight, which the rocks' fragments take (plan R11, R11.T4.b). */
+    readonly edgeWeight: number;
     readonly cull: Omit<RockCullInput, "cascades">;
   } | null;
   culled: boolean;
@@ -3961,6 +3963,7 @@ export class TerrainPass {
       draw: {
         patches,
         cameraBodyFixedM,
+        edgeWeight: this.#shading === "lit" ? Math.min(Math.max(input.edgeWeight ?? 0, 0), 1) : 0,
         cull: {
           meshes: rocks.meshes,
           rotationRows: view.rotation.rows,
@@ -4059,6 +4062,7 @@ export class TerrainPass {
         meshes: rocks.meshes,
         cameraBodyFixedM: draw.cameraBodyFixedM,
         rotationRows: draw.cull.rotationRows,
+        edgeWeight: draw.edgeWeight,
       });
       if (pack !== null) {
         rockView.cull(pack, draw.cull);
@@ -7211,6 +7215,7 @@ export class TerrainPass {
       meshes: rocks.rocks.meshes,
       cameraBodyFixedM: draw.cameraBodyFixedM,
       rotationRows: draw.cull.rotationRows,
+      edgeWeight: draw.edgeWeight,
     });
     if (pack === null) {
       return null;

@@ -9,7 +9,8 @@
  *   formed in `f64` in the body-fixed axes, turned into the non-rotating axes the passes are in and
  *   narrowed once to `f32`, with its pool slot, the cull's first four words; then its page's first
  *   word in the pool's pages, the patch's terrain slot, its first rock in the view's rock records,
- *   and its pages' origin about the patch's origin, body-fixed.
+ *   the frame's class-sets flags word, its classes' edges' weight in the high half
+ *   ({@link RockFrameInput.edgeWeight}), and its pages' origin about the patch's origin, body-fixed.
  * - **Passes**: two camera passes over the view's frustum and the body's horizon: pass 0 at the
  *   camera tolerance, where a `pixel` patch's rocks are drawn while they subtend it (each record's
  *   parent error its rock's largest diameter, `rockPages.ts`), and pass 1 at a tolerance of 0, the
@@ -52,6 +53,7 @@ import { pageSlotOffsetBytes } from "../../clusters/pages";
 import { CLUSTER_SHAPE_CODE } from "../../clusters/record";
 import { meshClusterMesh } from "../../clusters/templates";
 import { BUFFER_USAGE } from "../../engine/gpuFlags";
+import { withEdgeWeight } from "../../terrain/gpu/uniforms";
 import type {
   BufferHandle,
   ComputeHandle,
@@ -127,6 +129,12 @@ export interface RockFrameInput {
   readonly cameraBodyFixedM: Vec3;
   /** The body's rotation's rows, body-fixed into the non-rotating axes. */
   readonly rotationRows: readonly [Vec3, Vec3, Vec3];
+  /**
+   * The weight of the classes' edges' shaping the frame's terrain takes, 0 to 1
+   * (`TerrainFrameInput.edgeWeight`; lane fix-jagged-biome-edges), by which a rock's classes at its
+   * axis are shaped as its ground's there are (plan R11, R11.T4.b); absent, 0, unshaped.
+   */
+  readonly edgeWeight?: number;
   /** The camera's frustum's planes and the body's horizon, in the non-rotating axes. */
   readonly planes: ReadonlyArray<CullPlane>;
   readonly horizon: CullHorizon | null;
@@ -155,7 +163,7 @@ export interface RockFrameInput {
 /** What {@link RockView.pack} lays out: a frame's patches about its camera. */
 export type RockPackInput = Pick<
   RockFrameInput,
-  "patches" | "meshes" | "cameraBodyFixedM" | "rotationRows"
+  "patches" | "meshes" | "cameraBodyFixedM" | "rotationRows" | "edgeWeight"
 >;
 
 /** What {@link RockView.cull} culls the packed instances by: the passes and the kernel. */
@@ -340,6 +348,8 @@ export class RockView {
     const inputs = new Uint32Array(2 * count);
     const [r0, r1, r2] = input.rotationRows;
     const camera = input.cameraBodyFixedM;
+    // The class sets' flags word of the rocks' fragments: the edges' weight alone (`rock.wgsl`).
+    const classEdges = withEdgeWeight(0, Math.min(Math.max(input.edgeWeight ?? 0, 0), 1));
     let n = 0;
     let firstRock = 0;
     for (const { patch, held, pageOrigin, pages } of drawn) {
@@ -367,6 +377,7 @@ export class RockView {
         view.setUint32(at + 16, pageSlotOffsetBytes(pool.layout, slot) / 4, true);
         view.setUint32(at + 20, patch.terrainSlot, true);
         view.setUint32(at + 24, firstRock, true);
+        view.setUint32(at + 28, classEdges, true);
         view.setFloat32(at + 32, pageOrigin.x, true);
         view.setFloat32(at + 36, pageOrigin.y, true);
         view.setFloat32(at + 40, pageOrigin.z, true);

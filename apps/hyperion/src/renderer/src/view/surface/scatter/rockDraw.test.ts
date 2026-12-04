@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { normalise, vec3 } from "../../../geometry/vec3";
+import { withEdgeWeight } from "../../terrain/gpu/uniforms";
 import { CountingRenderEngine, fakeDevice } from "../../../test/countingRenderEngine";
 import { rockLayerFrom, rocksAbout } from "../../../test/rockFixtures";
 import { type BucketDrawBase, CLUSTER_BASE_UNIFORM } from "../../clusters/buckets";
@@ -218,6 +219,38 @@ describe("a view's rock draw (R11.T4.b, R14.T5.c)", () => {
       ]);
       expect(draw.uniforms[CLUSTER_BASE_UNIFORM]).toBeDefined();
     }
+    view.dispose();
+    meshes.dispose();
+  });
+
+  it("writes the frame's classes' edges' weight into each instance's flags word, none where none is given (R11.T4.b)", async () => {
+    const engine = new CountingRenderEngine(await fakeDevice());
+    const { meshes, keys, originM } = await heldRocks(engine);
+    const view = new RockView(engine, "primary");
+    const frame = {
+      patches: [
+        { keyString: keys[0], terrainSlot: 7, rule: "pixel" as const },
+        { keyString: keys[1], terrainSlot: 9, rule: "region" as const },
+      ],
+      meshes,
+      cameraBodyFixedM: vec3(originM.x, originM.y - 250, originM.z),
+      rotationRows: [vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)] as const,
+    };
+    const flagsOf = (edgeWeight: number | undefined): number[] => {
+      const pack = view.pack(edgeWeight === undefined ? frame : { ...frame, edgeWeight });
+      if (pack === null) {
+        throw new Error("both patches are held");
+      }
+      const words = new DataView(pack.instances);
+      return Array.from({ length: pack.count }, (_, n) =>
+        words.getUint32(n * ROCK_INSTANCE_BYTES + 28, true),
+      );
+    };
+    const shaped = flagsOf(0.25);
+    expect(shaped.length).toBeGreaterThan(1);
+    expect(new Set(shaped)).toEqual(new Set([withEdgeWeight(0, 0.25)]));
+    expect(new Set(flagsOf(undefined))).toEqual(new Set([0]));
+    expect(new Set(flagsOf(1.5))).toEqual(new Set([withEdgeWeight(0, 1)]));
     view.dispose();
     meshes.dispose();
   });

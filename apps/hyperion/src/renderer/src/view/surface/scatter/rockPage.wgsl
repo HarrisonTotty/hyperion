@@ -19,16 +19,17 @@
 // A rock instance (`rockDraw.ts`' ROCK_INSTANCE_BYTES): one resident page of a drawn patch's rock
 // mesh. Its pages' origin from the camera, m, in the non-rotating axes, and its pool slot, the
 // cull's first four words; then its page's first word in the pool's pages, the patch's terrain
-// slot, whose class layers and horizon map shade it, and its first rock in the view's rock records;
-// then its pages' origin about the patch's origin, body-fixed m, which the rocks' records are
-// taken about.
+// slot, whose class layers and horizon map shade it, and its first rock in the view's rock records,
+// and the frame's class-sets flags word, the weight of its classes' edges' shaping in its high half
+// (`terrainLit.wgsl`'s `class_sets`; R11.T4.b); then its pages' origin about the patch's origin,
+// body-fixed m, which the rocks' records are taken about.
 struct RockInstance {
   originM : vec3f,
   slot : u32,
   pageWord : u32,
   terrainSlot : u32,
   firstRock : u32,
-  spare : u32,
+  classEdges : u32,
   pageOriginM : vec3f,
   pad : u32,
 }

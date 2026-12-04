@@ -115,6 +115,7 @@ import {
   mixStep,
   NO_PARENT_SLOT,
   PARENT_MIX_SLOT,
+  withEdgeWeight,
 } from "./gpu/uniforms";
 import { MAX_LEVEL, type PatchKey } from "./patchKey";
 import { InThreadRockPageBuilder, type RockPageBuilder } from "../clusters/meshPageProducer";
@@ -386,7 +387,7 @@ async function litPass(
   setting: "high" | "low" = "high",
   given?: CountingRenderEngine,
   reliefM: () => number | null = () => 8_000,
-  extra: Pick<TerrainPassOptions, "clusterCullKernel" | "rocks"> = {},
+  extra: Pick<TerrainPassOptions, "clusterCullKernel" | "rocks" | "decoration"> = {},
 ): Promise<Made> {
   const engine =
     given ??
@@ -4316,6 +4317,49 @@ describe("the authoritative rocks in the lit pass (plan R11, R11.T4.b; plan R14,
       await settle();
     }
   }
+
+  it("draws its rocks by their high forms where its lit forms decorate, with the rocks' table, and gives their instances the frame's classes' edges' weight (plan R11, R11.T4.b)", async () => {
+    const made = await litPass("high", undefined, () => 8_000, {
+      rocks: { createBuilder: () => new InThreadRockPageBuilder() },
+      decoration: { surfacePressurePa: 1e5, months: 1, seasonEccentricity: 0 },
+    });
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off" });
+    made.pass.setReducedMotion(true);
+    await streamRocks(made, "high", []);
+    const frame = made.pass.drawFor(PRIMARY, { ...frameOf(LOW_VIEW, true), edgeWeight: 0.5 });
+    const rocks = frame.draws.filter(isRock);
+    expect(rocks.map((draw) => draw.material.name)).toEqual([
+      "rock-lit-bedrock",
+      "rock-lit-bedrock",
+    ]);
+    expect(rocks.every((draw) => draw.uniforms["rockBedrock0"]?.length === 16)).toBe(true);
+    const data =
+      made.engine.writes.findLast((w) => w.buffer === `terrain ${PRIMARY} rock instances`)?.data ??
+      new Uint8Array();
+    const words = new DataView(data.slice().buffer);
+    const flags = Array.from(
+      { length: Math.floor(data.byteLength / ROCK_INSTANCE_BYTES) },
+      (_, n) => words.getUint32(n * ROCK_INSTANCE_BYTES + 28, true),
+    );
+    expect(flags.length).toBeGreaterThan(0);
+    expect(new Set(flags)).toEqual(new Set([withEdgeWeight(0, 0.5)]));
+  });
+
+  it("draws its rocks by their plain forms, their instances unshaped, where its lit forms draw no decoration (plan R11, R11.T4.b)", async () => {
+    const made = await rockyPass("high");
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    expect(
+      frame.draws.filter(isRock).every((draw) => draw.uniforms["rockBedrock0"] === undefined),
+    ).toBe(true);
+    const data =
+      made.engine.writes.findLast((w) => w.buffer === `terrain ${PRIMARY} rock instances`)?.data ??
+      new Uint8Array();
+    const words = new DataView(data.slice().buffer);
+    expect(words.byteLength).toBeGreaterThan(0);
+    for (let at = 0; at + ROCK_INSTANCE_BYTES <= words.byteLength; at += ROCK_INSTANCE_BYTES) {
+      expect(words.getUint32(at + 28, true)).toBe(0);
+    }
+  });
 
   it("casts the rocks it draws into each cascade their patches are admitted to, by their caster after the terrain's casters, in the one cull of the camera's passes (plan R14, R14.T6.c)", async () => {
     const made = await rockyPass("high");
