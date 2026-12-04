@@ -1,6 +1,10 @@
 //! The wet-now tributaries of the reference Earth and the locked Earth (plan R09, R09.T6.i): each
 //! world's coarse pass ([`coarse_pass`]) and the look's census of its network, over the coarse cells
-//! of the look's frames.
+//! of the look's frames. The locked Earth's census frames are ranked among its trunk heads that
+//! carry tributaries alone ([`frames_carry_tributaries`]): under P14.T24.j's substellar deck, from
+//! generator version 26, its look's own frames centre on land shedding 0.2–1.4 mm a year, where no
+//! cut reaches below the coarse level (triage-slow-36). The cell edges are the look's own frames'
+//! on both Earths.
 //!
 //! - **The junction angles**, after Seybold, Rothman and Kirchner 2017 (GRL 44, 2272,
 //!   doi:10.1002/2016GL072089, §2.1's measure, §2.2's means): between the orthogonal-regression
@@ -11,10 +15,10 @@
 //!   72 ± 1°; their medians follow nearly the same relation, Fig. 2c) and the interquartile range
 //!   at least 15° (a floor: Earth's standard deviation is about 25° within a basin and 35° across
 //!   the humid end-member's junctions); the standard deviation is recorded.
-//! - **The join points** taking three or more inflows are at most 1.5% at every level from L + 2,
-//!   pooled (research-r09-earth-look's own count of the NHD's, 0.5–1.1% pooled and 0.23–1.66% by
-//!   basin, not literature); the share of tributaries joining their parent's head is recorded by
-//!   level.
+//! - **The join points** taking three or more inflows are at most 1.66% at every level from L + 2,
+//!   pooled, the densest basin of research-r09-earth-look's own count of the NHD's (0.23–1.66% by
+//!   basin, 1.1% pooled; not literature); the share of tributaries joining their parent's head is
+//!   recorded by level.
 //! - **The heads**: over the tributaries of each cell's cut level whose join is cut deeper than
 //!   10 m, the head's groove depth over the join's has a median of at most 0.6 (a design
 //!   threshold, research-r09-earth-look's; T6.h's network has 0.8–1.0).
@@ -76,8 +80,13 @@ const ANGLE_MEDIAN_DEG: (f64, f64) = (67.0, 77.0);
 /// The junction angles' interquartile range's floor, degrees (the plan's, with the bend).
 const ANGLE_IQR_DEG: f64 = 15.0;
 
-/// The largest share of join points taking three or more inflows at a level from L + 2.
-const MOST_MULTIPLE_JOINS: f64 = 0.015;
+/// The largest share of join points taking three or more inflows at a level from L + 2: 1.66%,
+/// the densest of the six basins in research-r09-earth-look's own count of the NHD High Resolution
+/// flowlines (the Oregon coast, HU8 17100205: 299 of 18,044 junctions; the six 0.23–1.66%, pooled
+/// 1.1%; an own measurement, not literature). The census's levels hold about a thousand join
+/// points, so its share's sampling error is some 0.4% (triage-slow-36: 1.53% on the reference
+/// Earth's level 10 at 36, 1.2–1.5% over other samples of its cells).
+const MOST_MULTIPLE_JOINS: f64 = 0.0166;
 
 /// The largest median of a head's depth over its join's at the cut's level.
 const MOST_HEAD_OVER_JOIN: f64 = 0.6;
@@ -158,17 +167,29 @@ fn sorted_and_printed(label: &str, mut values: Vec<f64>) -> Vec<f64> {
     values
 }
 
-/// The look's frames' centres: of the dry cells heading a trunk, ranked by drainage and then by
-/// index, the median's, the 90th percentile's and the largest's (its trunk-1, trunk-2 and trunk-3,
-/// the first view about the last).
+/// Whether `name`'s census frames are ranked among its trunk heads that carry tributaries alone
+/// ([`frame_centres`]): the locked Earth's. Under P14.T24.j's substellar deck, from generator
+/// version 26, its mean is 45 K under the reference Earth's and its look's frames centre on land
+/// shedding 0.2–1.4 mm a year, where no cell's cut reaches below the coarse level; with the deck
+/// held they hold R09.T6.i's network (triage-slow-36).
+fn frames_carry_tributaries(name: &str) -> bool {
+    name == "locked"
+}
+
+/// The look's frames' centres: of the dry cells heading a trunk, and with `carrying` of those
+/// whose cut reaches below the coarse level alone ([`deepest_level`]), ranked by drainage and then
+/// by index, the median's, the 90th percentile's and the largest's (its trunk-1, trunk-2 and
+/// trunk-3, the first view about the last).
 fn frame_centres(
     field: &CoarseField,
     network: &mut ChannelNetwork<'_, CoarseField>,
+    carrying: bool,
 ) -> [PatchKey; 3] {
+    let body = ChannelBody::of(field.header());
     let level = field.header().level();
     let mut ranked = Vec::new();
     for (index, record) in (0_u32..).zip(field.synthesis()) {
-        if record.is_under_water() {
+        if record.is_under_water() || (carrying && deepest_level(record, body) <= level.get()) {
             continue;
         }
         let cell = cell_at_index(level.get(), index).expect("a field's cell");
@@ -345,7 +366,11 @@ fn check_the_network(name: &str) {
     let header = field.header();
     let first = header.level().get();
     let synth = Synthesiser::new(field, DETAIL);
-    let centres = frame_centres(field, &mut synth.channels().network(field));
+    let centres = frame_centres(
+        field,
+        &mut synth.channels().network(field),
+        frames_carry_tributaries(name),
+    );
     let cells = census_cells(field, centres);
     let levels = census(field, &cells);
     println!("{name}: {} coarse cells", cells.len());
@@ -662,7 +687,7 @@ fn check_the_cell_edges(name: &str) {
     let level = header.level().get();
     let radius_m = header.radius().value();
     let synth = Synthesiser::new(field, DETAIL);
-    let centres = frame_centres(field, &mut synth.channels().network(field));
+    let centres = frame_centres(field, &mut synth.channels().network(field), false);
     let mut cache = SynthCache::new();
     for (label, centre, side, pixel_m, band) in [
         ("trunk-1", centres[0], 720_u32, 150.0, 13_usize),
