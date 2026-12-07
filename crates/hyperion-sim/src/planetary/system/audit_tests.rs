@@ -22,7 +22,8 @@
 //!   (main's rulings on T51.g.a's MUST-FIX and on k-1's audit, 2026-10-27);
 //! - **M9**, P14.T54.b.e's young lava: no airless silicate lid younger than a regolith publishes a
 //!   regolith above 0.11;
-//! - **M10**, decision-p14-t53c-tenuous-aerosols: every `Tenuous` record's aerosols not modelled;
+//! - **M10**, decision-p14-t53c-tenuous-aerosols: every `Tenuous` record's aerosols its own
+//!   inventory from generator version 35 (P14.T55.n), with no deck and no absorber;
 //! - **M11**, the V3.8 valve's precondition (decision-p14-t54b-open §1.2.5): every new member
 //!   finite and in its range.
 //!
@@ -305,8 +306,12 @@ impl Saturation {
 /// [`CLOSURE_HOTHOUSE_BODY`], a `MagmaOcean` before it, joins (c) decked at 716.0 K above it.
 /// From generator version 25 (P14.T53.e) each is published by its first solve, its passes
 /// carrying rule 6's `RunawayGreenhouse`, with no (c) re-solve, and [`CLOSURE_HOTHOUSE_BODY`] lies
-/// decked at 683.9 K.
-const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 6] = [
+/// decked at 683.9 K. From generator version 26 a seventh joins them, 01ffcb2c20020001.0100: a dry
+/// past runaway (58.7 times the limit at its host's peak, 0.735 of it now, the maximum-greenhouse
+/// limit 2.835 times it), decked at 473.3 K under 76.1 bar, 43 K above the deck's 430 K and 91 K
+/// under water's saturation temperature, 564.7 K: the case decision-p14-t54b-k-hothouses §2 rules
+/// consistent (triage-slow-36).
+const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 7] = [
     (
         "02002b2ca0010000.0200",
         RunawayDeck::Kept,
@@ -329,6 +334,11 @@ const AUDIT_SET_HOTHOUSES: [(&str, RunawayDeck, Saturation); 6] = [
     ),
     (HOTHOUSE_BODY, RunawayDeck::Kept, Saturation::Under),
     (CLOSURE_HOTHOUSE_BODY, RunawayDeck::Kept, Saturation::Above),
+    (
+        "01ffcb2c20020001.0100",
+        RunawayDeck::Kept,
+        Saturation::Under,
+    ),
 ];
 
 /// The ocean of P14.T51.g.b's deepest ice V floor over design-k §0's set A, a sample planet's,
@@ -878,8 +888,9 @@ impl AuditBody {
         self.state(Item::M9, "young lava on the stand-in's arm", &line);
     }
 
-    /// M10, decision-p14-t53c-tenuous-aerosols §2.3: a `Tenuous` record's aerosols are not
-    /// modelled, never the empty inventory.
+    /// M10, decision-p14-t53c-tenuous-aerosols §2.3: none of T24.c's rules is applied to a
+    /// `Tenuous` record's air, which from generator version 35 takes its own inventory
+    /// (P14.T55.n): modelled, with no deck and no absorber.
     fn tenuous(&mut self, case: &AuditCase<'_>) {
         let Some(surface) = case.surface() else {
             return;
@@ -888,14 +899,22 @@ impl AuditBody {
             return;
         }
         match surface.aerosols() {
-            Modelled::NotModelled => self.state(Item::M10, "tenuous", ""),
+            Modelled::Ok(inventory)
+                if inventory.decks().is_empty() && inventory.absorbers().is_empty() =>
+            {
+                self.state(Item::M10, "tenuous", "");
+            }
             Modelled::Ok(inventory) => self.fault(
                 Item::M10,
                 &format!(
-                    "a tenuous record's aerosols modelled, {} modes",
-                    inventory.modes().len()
+                    "a tenuous record's aerosols hold {} decks and {} absorbers",
+                    inventory.decks().len(),
+                    inventory.absorbers().len()
                 ),
             ),
+            Modelled::NotModelled => {
+                self.fault(Item::M10, "a tenuous record's aerosols not modelled");
+            }
         }
     }
 
@@ -1306,13 +1325,13 @@ fn m1_a_judges_a_runaway_beyond_the_limit_by_its_total_heating() {
 ///
 /// No runaway lies beyond the maximum-greenhouse limit now or under Venus's deck below 430 K,
 /// every runaway between the limits now is a hothouse ((c)'s, or from generator version 25 one its
-/// passes carry by P14.T53.e's rule 6), and the hothouses are exactly [`AUDIT_SET_HOTHOUSES`]' six
+/// passes carry by P14.T53.e's rule 6), and the hothouses are exactly [`AUDIT_SET_HOTHOUSES`]' seven
 /// with their decks and their sides of water's saturation temperature ([`assert_hothouses`]): any
-/// seventh, a lost one, or a changed deck or side fails, by name. Its walk is the audit's
+/// other, a lost one, or a changed deck or side fails, by name. Its walk is the audit's
 /// ([`audit_set_census`]).
 #[test]
 #[ignore = "a measurement for the bless note, run by name"]
-fn under_every_24_hold_m1_s_six_hothouses_hold_over_the_audit_set() {
+fn under_every_24_hold_m1_s_named_hothouses_hold_over_the_audit_set() {
     let (bodies, _) = audit_set_census();
     assert!(bodies.len() > 6_000, "{} bodies", bodies.len());
     let faults: Vec<&str> = bodies

@@ -1918,6 +1918,9 @@ keyboard-reachable. Acceptance: `pnpm test`, `just ci`, and a check by eye again
 
 ### P11.T15 Swap in plan 15's tables (version bump)
 
+_Built; `just test-slow` pending (lane `p11-t15-close`, 2026-12-02, at `GENERATOR_VERSION` 36, no
+bump); see "P11.T15 as built" in Risks._
+
 When P15.T9.b and P15.T10.b have landed `tables/binary.rs`: clear the `provisional` flags, bump the
 version, regenerate goldens, and re-run T6's redraw rate (now 2–4%), T8's counts and sampler
 chi-squares at the fitted tolerance, and T9's nova rate. Likewise note P15.T4.b's scale in T12's
@@ -7788,3 +7791,72 @@ a_held_bare_core_beside_a_main_sequence_star_stays_a_helium_star}`.
     star collapses too: the golden pair above, a bump mover. Movers were not surveyed.
   - _For the bump to 30._ Delete `Held`, the field, the brief's read and the tripwire; the 30
     refit of the pair-light tables then takes the channel (P11.T17.b's two slow tests at 30).
+- **P11.T8.b: the high-mass side pinned to its observed count, held at 32** (lane
+  `fix-p11-hmxb-hosts`, 2026-11-10; nothing moves at 31). The cause: `binary_xrb` scaled the whole
+  class to 10⁴ by the engine's kind shares, 1,158 low-mass members per high-mass one, which left
+  7.56 high-mass hosts, 3.03 in the catalogue and the rest in the young features' lists.
+  - _The hold._ `HIGH_MASS_SIDE_VERSION` = 32 (`catalogue_classes/binary/hmxb_hold.rs`),
+    `GalaxyRules::xrb_tables` (`XrbTableRules::{Joint, Sided}`), read by `XrayBinaries::new`;
+    `every_32_hold()`.
+  - _The table._ A second task, `binary_xrb_32` (`manifests/binary_xrb_32{,.smoke}.toml`,
+    `high_mass_hosts = 152.0`, `sided_kind_weights`), since 31 reads `binary_xrb`'s block: the
+    sampler alone, block `binary_xrb_32`, read as `tables::binary::XRB_SAMPLER_32`; the row stays
+    `binary_xrb`'s. Its marks are refitted too: the pooled low-mass marks move by up to 0.01.
+  - _At 32._ The 152 is expected, before the class's test and the young lists' age thinning
+    (the class's part 60.8); the low-mass kinds but the transients fall 1.7%.
+  - _Lean (2026-11-10): the count is Fortin et al.'s 152 catalogued_, class and young features'
+    lists together, uncorrected for completeness, so a lower limit; no intrinsic total was read.
+  - _For the bump to 32._ Delete the hold, the field, `every_32_hold`, `XRB_SAMPLER_32` and task `binary_xrb_32` with its manifests, block and lock entry; add
+    `high_mass_hosts = 152.0` to `binary_xrb.toml` and refit it `--since 32`; drop the slow counts
+    test's 31 arm; re-pin `tests/binary_xrb.rs`' `HIGH_MASS_HOSTS` and the class's pins. Movers
+    were not surveyed: expect the X-ray binaries' and the alerts' X-ray goldens and
+    `tests/binary_xrb.rs`' scanned counts.
+- **P11.T8.b: the high-mass side at its intrinsic 3,000, held at 32** (lane
+  `fix-p11-hmxb-hosts-2`, 2026-11-13; research-leans-51's ruling; nothing moves at 31). It
+  supersedes the 152 above: same hold, field and tripwire.
+  - _The table._ `binary_xrb_32` revision 1, its manifests `high_mass_hosts = 3000.0`,
+    `supergiant_hosts = 40.0` and `black_hole_high_mass_hosts = 2.0`
+    (`XrbParams::high_mass: Option<HighMassPins>`, `sided_kind_weights(census, share, pinned)`);
+    the Be/X hosts take the rest, 2,958. Re-emitted at since 31 as a new block, since the 152
+    block never landed and `--since 32` is refused at version 31.
+  - _At 32._ The other low-mass kinds fall 33% (8,548 → 5,700); the slow counts test holds the
+    class and the young lists inside 10³–10⁴ (`INTRINSIC_HIGH_MASS_HOSTS`), with 152
+    (`CATALOGUED_HIGH_MASS`) kept as plan 15's T10.b floor. Both counts are expected, before the
+    class's test and the lists' age thinning: the catalogue's part is 1,200.78. The pooled marks
+    move more than at 152, since Be/X hosts now weigh on the neutron star's mass.
+  - _Be/X giant outbursts (P11.T9.b, P12.T5.c)._ From 32 only an active host has them:
+    `XrbScanMarks::is_bex_active`, word 0 of the new tag `class.xrb.active`
+    (`scan::bex_active_mark`) below `events::BEX_ACTIVE_SHARE` = 0.01, switched by
+    `XrbTableRules::marks_active_bex`; 0.1 a year kept on them: 1.18–2.96 a year galaxy-wide,
+    the catalogue's Be/X hosts alone to the lists' added before their thinning.
+  - _Lean (2026-11-13): 40 and 2 as ruled._ Fortin et al.'s split by type was not read (the pod's
+    web is refused).
+  - _For the bump to 32._ As above, but `binary_xrb.toml` takes the three keys, and the scan
+    draws every Be/X host's mark (delete `marks_active_bex`); give `stellar/binary_events` an
+    active Be/X host and pin `bex_active_mark` for a few keys in a golden.
+- **P11.T8.b's high-mass side folded at the 32 bump (train 32).** `hmxb_hold`, `XrbTableRules`,
+  `GalaxyRules::xrb_tables` and `every_32_hold` are gone; the class reads `XRB_SAMPLER`, which
+  task `binary_xrb` (revision 1, the three keys; `binary_xrb_32` deleted) refits `--since 32`, and
+  every Be/X host draws its active mark. The tests are `high_mass_side_tests`. Leans as recorded:
+  the outburst rate is counted before the young lists' age thinning. The binary classes' and the
+  Type Ia yield's manifests and fingerprint galaxies are at 32 (their census is 31's).
+- **P11.T8.b's giant outbursts as drawn (train 33, 2026-11-18; a measurement, not a gate;
+  research-leans-53 item 1):** every feature's list walked at 33 (`FeatureLevelList`'s X-ray
+  binary entries, each read by `XrbScanMarks::kind` and `is_bex_active` as the alert walk reads
+  it) draws 834 Be/X hosts, 9 active, all in nurseries (849 of their 1,790.42 expected high-mass
+  hosts kept after the age thinning): (1,184.0 + 834) × 0.01 × 0.1 = 2.02 a year, or 2.08 with the
+  lists' drawn active hosts, inside 1.18–2.96; 2,049.8 high-mass hosts drawn of the 3,000.
+- **P11.T15 as built (lane `p11-t15-close`, 2026-12-02, at 36; no output moves, so no bump).**
+  - _The header._ `tables/binary.rs`'s module doc is plain prose, with no line starting `@`, so
+    `hyperion-fit list` shows no `binary` row. The counts' citations are on `SCRATCH_CLASS_SHARES`
+    and `CLASS_SHARES`.
+  - _The redraw, re-scoped_ (research-galaxy-close-out §2: the 2–4% struck, T6's 0.3–4.5% kept).
+    The slow test is `stellar::binary::ia::slow::layer_d_redraws_its_detonatable_pool`, on 8
+    threads. 910 of 10⁵ layer-D records redraw (0.910%), and 0.823% near the Sun. Exploded ÷
+    detonatable pooled is exactly 1.
+  - _P15.T4.b's scale_ s = 0.9201 kept: the generated A–E share below 0.5 M☉ is 69.33%, inside
+    68–70% (measured at 27).
+  - _`CLUSTER_MERGED_BINARY_FATE`_ reviewed and kept at `StaysJudgedOnPairVelocity`: its guard in
+    `retention.rs` and its four retention bands pass.
+  - _The slow re-run_ of T8's counts and K–S tests and T9's nova rate belongs to `slow-tests-36`,
+    under `p11-t15-slow`'s miss rules: a miss is re-pinned by name and logged.

@@ -19,6 +19,12 @@ use crate::time::UniverseTime;
 use crate::units::consts::{EARTH_MASS_KG, SOLAR_MASS_KG};
 use crate::units::{EarthFluxes, EarthRadii};
 
+/// The vent of a hand-built body (P14.T55.a.c, which the carriers read from generator version 36):
+/// the mantle of Earth's table, IW+3.6 (research-leans-58), at a basaltic vent.
+pub(crate) const HAND_VENT: VentConditions = VentConditions::basaltic(Dex::new(3.6));
+
+mod vented;
+
 /// A body of `kg` at `a_au` and `e` about the present Sun with its history, at the rank that
 /// keeps its radius `km`, derived at `age`.
 fn about_the_sun(disc: &DiscProfile, body: (f64, f64, f64, f64), age: Years) -> DerivedBody {
@@ -38,7 +44,7 @@ fn derive(placed: &PlacedBody, disc: &DiscProfile, age: Years) -> DerivedBody {
 }
 
 /// Every body of the table: the eight planets and the four small bodies.
-fn table() -> Vec<(&'static str, DerivedBody)> {
+pub(crate) fn table() -> Vec<(&'static str, DerivedBody)> {
     let disc = solar_disc();
     table_bodies()
         .map(|&(name, kg, km, a, e)| (name, about_the_sun(&disc, (kg, km, a, e), SOLAR_AGE)))
@@ -553,6 +559,7 @@ fn no_surface_is_hotter_than_its_hottest_host() {
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(1_500.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(1_500.0))),
     };
@@ -698,6 +705,12 @@ fn a_dark_host_leaves_a_body_frozen_and_airless() {
     )
     .unwrap();
     let body = derive_body(&placed, &hosts, &disc, SOLAR_AGE, UniverseTime::EPOCH).unwrap();
+    // From 36 its vent's shift makes H₂, which escape's diffusion limit, read at the cosmic
+    // background's temperature, takes whole (P14.T55.a.c).
+    if let Some(VentRoute::Vented(out)) = body.atmosphere().vent() {
+        assert!(out.hydrogen > Kilograms::ZERO, "{out:?}");
+        assert_eq!(out.hydrogen_kept, Kilograms::ZERO, "{out:?}");
+    }
     assert_eq!(body.atmosphere().state(), SurfaceState::Airless);
     // P14.T24.i's unlit mean: the stand-in's night floor, the cosmic background's (0 K to 23).
     assert_eq!(
@@ -779,7 +792,8 @@ fn titan_carries_methane_at_its_measured_share() {
 fn earth_venus_and_mars_keep_their_carbon_as_carbon_dioxide() {
     // P14.T24.f: the inner planets formed inside the snow line keep their carbon as CO₂: Venus's
     // water was lost, but its sinks have taken all its oxygen. Methane's retention follows
-    // nitrogen's (science-p14-t24f §4).
+    // nitrogen's (science-p14-t24f §4). From 36 a vented air holds its vent's trace of CH₄ beside
+    // the CO₂ (P14.T55.a.c), under 10⁻⁶ of it here; no other air holds any.
     let speciated = table();
     for name in ["Mercury", "Venus", "Earth", "Mars", "Moon"] {
         let air = found(&speciated, name).atmosphere();
@@ -788,11 +802,18 @@ fn earth_venus_and_mars_keep_their_carbon_as_carbon_dioxide() {
             Some(CarbonCarrier::CarbonDioxide),
             "{name}"
         );
-        assert_eq!(
+        let (methane, carbon_dioxide) = (
             air.partial_pressures().of(Gas::Methane),
-            Pascals::ZERO,
-            "{name}"
+            air.partial_pressures().of(Gas::CarbonDioxide),
         );
+        if matches!(air.vent(), Some(VentRoute::Vented(_))) {
+            assert!(
+                methane.value() <= 1e-6 * carbon_dioxide.value(),
+                "{name}: {methane:?} beside {carbon_dioxide:?}"
+            );
+        } else {
+            assert_eq!(methane, Pascals::ZERO, "{name}");
+        }
         assert_eq!(
             air.retention().retains(Gas::Methane),
             air.retention().retains(Gas::Nitrogen),
@@ -896,6 +917,7 @@ pub(crate) fn runaway_earth(water: f64, age: f64, xuv: f64, equilibrium: f64) ->
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(equilibrium)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(
             equilibrium,
@@ -1263,6 +1285,7 @@ fn cold_moon(carbon: f64, equilibrium: f64, formed: SnowLineSide, crust: Crust) 
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(TITAN_IRRADIATION),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(TITAN_IRRADIATION)),
     })
@@ -1338,6 +1361,7 @@ fn a_gas_envelope_and_a_body_of_no_mass_have_no_carbon_carrier() {
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(60.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(60.0))),
     };
@@ -1468,10 +1492,11 @@ fn the_carbon_changes_carrier_only_where_its_insolation_or_crust_does() {
 #[test]
 fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() {
     // Bodies from 0.05 to 39.7 au of a Sun, from a Ceres to 5 M⊕, formed where they lie, under
-    // P14.T24.f's rules: no methane inside the snow line or inside the maximum-greenhouse limit,
-    // and methane the carrier of every solid body formed beyond the snow line and beyond the limit
-    // (science-p14-t24f §5). Methane's retention is nitrogen's (§4); every body's fractions sum to
-    // 1 to 10⁻⁹.
+    // P14.T24.f's rules: methane is the carrier of no body inside the snow line or inside the
+    // maximum-greenhouse limit, where from 36 a vented air holds only its vent's trace of CH₄
+    // beside its CO₂ (P14.T55.a.c), and the carrier of every solid body formed beyond the snow line
+    // and beyond the limit (science-p14-t24f §5). Methane's retention is nitrogen's (§4); every
+    // body's fractions sum to 1 to 10⁻⁹.
     let disc = solar_disc();
     let mut methane_worlds = 0;
     for i in 0..30 {
@@ -1504,7 +1529,19 @@ fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() 
                         "{m} M⊕ at {a} au"
                     );
                 } else {
-                    assert_eq!(methane, Pascals::ZERO, "{m} M⊕ at {a} au");
+                    // From 36 a vented air holds its vent's CH₄ beside its CO₂ (P14.T55.a.c): the
+                    // carrier is still carbon dioxide, and no other air holds methane.
+                    if matches!(air.vent(), Some(VentRoute::Vented(_))) {
+                        // Under a tenth of its CO₂, as the carriers' census finds no vent's CH₄
+                        // over a tenth of its carbon.
+                        let carbon_dioxide = air.partial_pressures().of(Gas::CarbonDioxide);
+                        assert!(
+                            methane.value() <= 0.1 * carbon_dioxide.value(),
+                            "{m} M⊕ at {a} au: {methane:?} beside {carbon_dioxide:?}"
+                        );
+                    } else {
+                        assert_eq!(methane, Pascals::ZERO, "{m} M⊕ at {a} au");
+                    }
                     assert_eq!(
                         air.carbon_carrier(),
                         Some(CarbonCarrier::CarbonDioxide),
@@ -1516,7 +1553,10 @@ fn no_body_inside_the_snow_line_or_the_maximum_greenhouse_limit_takes_methane() 
                     air.retention().retains(Gas::Nitrogen),
                     "{m} M⊕ at {a} au"
                 );
-                if methane > Pascals::ZERO && air.keeps_atmosphere() {
+                if air.carbon_carrier() == Some(CarbonCarrier::Methane)
+                    && methane > Pascals::ZERO
+                    && air.keeps_atmosphere()
+                {
                     methane_worlds += 1;
                 }
                 if let Some(total) = air.surface_pressure().filter(|p| p.value() > 0.0) {
@@ -2174,6 +2214,7 @@ pub(crate) fn earth_inputs(equilibrium: f64, insolation: Insolation) -> Atmosphe
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(equilibrium)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(
             equilibrium,
@@ -3731,6 +3772,7 @@ fn a_runaway_world_whose_water_fails_its_jeans_test_keeps_the_oxygen_it_freed() 
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(305.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(305.0))),
     });
@@ -3887,6 +3929,7 @@ fn a_500_km_body_at_40_k_keeps_no_nitrogen() {
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(42.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(42.0))),
     });
@@ -3948,6 +3991,7 @@ fn remnant_ice_bulk(equilibrium: f64) -> AtmosphereInputs {
         xuv_saturation_time: XUV_SATURATION_FGK,
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(370.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(370.0))),
     }
@@ -4452,6 +4496,7 @@ fn table_planet_inputs(
         xuv_saturation_time: sun.xuv().saturation_time(),
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: planet.flux(),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(planet.flux()),
     }
@@ -4838,6 +4883,7 @@ fn m_dwarf_planet(
         xuv_saturation_time: history.saturation_time(),
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(t_eq),
         maximum_greenhouse_flux_ratio: irradiation_flux(t_eq).value()
             / crate::planetary::derive::habitable_zone::HabitableLimit::MaximumGreenhouse
@@ -4964,6 +5010,7 @@ fn dry_mars_at(years: f64) -> AtmosphereInputs {
         xuv_saturation_time: sun.xuv().saturation_time(),
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: irradiation_flux(Kelvin::new(225.0)),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(irradiation_flux(Kelvin::new(225.0))),
     }
@@ -6402,6 +6449,7 @@ pub(crate) fn on_pluto_s_orbit_at(body: &DerivedBody, albedo: f64) -> Atmosphere
         xuv_saturation_time: sun.xuv().saturation_time(),
         envelope_history: EnvelopeHistory::NONE,
         envelope_helium: None,
+        vent: HAND_VENT,
         flux: body.flux(),
         maximum_greenhouse_flux_ratio: sun_maximum_ratio(body.flux()),
     }
@@ -6419,9 +6467,9 @@ pub(crate) fn on_pluto_s_orbit_at(body: &DerivedBody, albedo: f64) -> Atmosphere
 ///   et al. 2017, Icarus 287, 207: 0.72 ± 0.07) by hand. Through its own passes its albedo is
 ///   T51.b's 0.84, above that range (a recorded miss: fresh frost over its whole surface, none of
 ///   its dark tholin terrain), so its ice sits near 32.4 K and its N₂ near 0.04 Pa: stated, not
-///   asserted. Its haze is not modelled at 24 (P14.T55.n; decision-p14-t53c-tenuous-aerosols): the
-///   inventory's rules are not applied to a tenuous air, and its CH₄ by T24.c's rule is stated
-///   with the aerosols' tests (`under_every_24_hold_pluto_s_haze_is_not_modelled_at_24`).
+///   asserted. T24.c's rules are not applied to a tenuous air (decision-p14-t53c-tenuous-aerosols),
+///   and its haze is P14.T55.n's from 35, tested with the aerosols' tests
+///   (`pluto_s_haze_is_its_measured_one`).
 /// - **a Charon on Pluto's orbit** (1.586 × 10²¹ kg, 606 km) keeps no N₂: its vapour air has no
 ///   exobase, so its ice holds none, and T13.b's verdict, lost, stands.
 #[test]
@@ -6468,6 +6516,45 @@ fn under_every_24_hold_a_pluto_keeps_its_nitrogen_ice_and_a_charon_none() {
     assert!(!air.ice_held().retains(Gas::Nitrogen), "{air:?}");
     assert_same_bits(air.partial_pressures().of(Gas::Nitrogen).value(), 0.0);
     assert!(charon.inventory().nitrogen().value() > 0.0);
+}
+
+/// P14.T55.e.a's acceptance: a Pluto at its inventory, at its measured 0.72 Bond albedo, holds its
+/// methane over terrain [`METHANE_TERRAIN_WARMING_K`] warmer than its nitrogen ice, saturated
+/// there, its x(CH₄) within a factor of 2 of the measured 0.006–0.0084 (Gladstone et al. 2016),
+/// and its N₂ within a factor of 10 of 1.1 Pa; through its own passes (its T51.b albedo 0.84, a
+/// recorded miss) stated, not asserted.
+///
+/// [`METHANE_TERRAIN_WARMING_K`]: crate::planetary::chem::tenuous::METHANE_TERRAIN_WARMING_K
+#[test]
+fn pluto_s_methane_lies_over_its_warmer_terrain() {
+    use crate::planetary::chem::tenuous::methane_terrain_temperature;
+    let pluto = on_pluto_s_orbit(1.303e22, 1_188.3);
+    let measured = atmosphere(&on_pluto_s_orbit_at(&pluto, 0.72));
+    for (at, air) in [
+        ("through its passes", *pluto.atmosphere()),
+        ("at its measured 0.72", measured),
+    ] {
+        let ice = air.held_ice_temperature(Gas::Nitrogen);
+        eprintln!(
+            "Pluto {at}: {}; CH4's weight {:.4e} Pa, x(CH4) {:.4e}, its N2 ice {ice:?}, its \
+             methane's terrain {:?}",
+            air_line("", &air),
+            air.partial_pressures().of(Gas::Methane).value(),
+            mole_fraction(&air, Gas::Methane),
+            ice.map(methane_terrain_temperature),
+        );
+        assert_eq!(air.state(), SurfaceState::Tenuous, "{at}: {air:?}");
+    }
+    let x = mole_fraction(&measured, Gas::Methane);
+    assert!(
+        (0.006 / 2.0..=0.0084 * 2.0).contains(&x),
+        "Pluto's x(CH4) at {x:e}"
+    );
+    let nitrogen = measured.partial_pressures().of(Gas::Nitrogen).value();
+    assert!(
+        (1.1 / 10.0..=1.1 * 10.0).contains(&nitrogen),
+        "Pluto's N2 at {nitrogen} Pa"
+    );
 }
 
 /// P14.T53.c's record of a tenuous air: the conditions of Pluto at its

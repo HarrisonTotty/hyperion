@@ -450,8 +450,9 @@ throttling in 35,900 s of uptime.
    need not exist; `drm-resident` counts pages that do (the probe: 256 MiB of textures showed 293.6
    MB total but 28.9 MB resident until cleared). So Σ`drm-resident-system0` is the headline against
    the ceiling, an upper bound because swapchain images shared between the GPU process's clients are
-   counted in each; the lower bound Σresident − ½·Σ`drm-shared-system0` is stated beside it (about 6
-   MB apart in the probe). A peak resident above the ceiling fails; a peak total above it is a
+   counted in each; the lower bound, over each region Σresident less Σ`drm-shared` plus the largest
+   client's shared (research-leans-54, ruling 3), so that a buffer every client holds counts once, is
+   stated beside it (about 6 MB apart in the probe). A peak resident above the ceiling fails; a peak total above it is a
    finding, since an untouched allocation can become resident at any time. Dawn frees a destroyed
    resource on a later device tick, so the kernel peak ignores the 2 s after a large release in the
    tally, and tally and kernel peaks are stated apart. Under X11 with no compositor, Xorg's fdinfo
@@ -699,6 +700,8 @@ T11.a needs T8 and T10; T11.b needs T9. T12 closes.
 
 ### R12.T0 Reconcile with R01–R11 as built
 
+Records: [12-measurements-and-settings-ladder/records/R12.T0.md](12-measurements-and-settings-ladder/records/R12.T0.md).
+
 Run the `revalidate-plan` skill over this plan. For every name under Consumes, find its signature in
 the tree and correct the call sites; fold in each earlier plan's "as built" deviations. Build the
 ladder inventory in this plan's Risks section: for every row of the brainstorm's ladder (clouds,
@@ -761,6 +764,7 @@ outcome in the task it falls on.
   `PerfRecordError` naming it; the package imports nothing from `node:*`, `electron` or the DOM (a
   test over its sources). Acceptance: `pnpm --filter @hyperion/perf test`, `pnpm typecheck`,
   `just ci`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T1.a.md](12-measurements-and-settings-ladder/records/R12.T1.a.md).
 - **R12.T1.b The fold, the table and the store.** `src/fold.ts` with `foldSpikeResult`, which turns
   one of R05's results files into a record with `source: "descent-spike"`; `src/table.ts`, which
   writes `budget.md`'s generated sections between `<!-- generated:<name> -->` markers from the
@@ -774,16 +778,20 @@ outcome in the task it falls on.
   a `virtual` record; `budget.md` agrees with `runs.v1.jsonl` (the sync test, in the package's
   suite, which `pnpm test` runs). Acceptance: `pnpm test`, `just ci`, and `just perf-table` leaves
   the tree unchanged.
+  Records: [12-measurements-and-settings-ladder/records/R12.T1.b.md](12-measurements-and-settings-ladder/records/R12.T1.b.md).
 - **R12.T1.c The documentation layout.** Draft the line `docs/measurements/` —
   recorded measurements of the product, one directory per run family — for `.claude/CLAUDE.md`'s
   "Documentation Layout", in this plan's Risks and in the commit message of T1.b, ruled 2026-10-19
   (`signoff-12.md`, item 34). This plan does not edit `.claude/`; the owner applies the line.
   Acceptance: the line is in Risks as ruled.
+  Records: [12-measurements-and-settings-ladder/records/R12.T1.c.md](12-measurements-and-settings-ladder/records/R12.T1.c.md).
 
 Files: `packages/perf/**`, `apps/hyperion/package.json`, the root `package.json`,
 `pnpm-lock.yaml`, `docs/measurements/rendering/*`, `justfile`, this plan's Risks.
 
 ### R12.T2 Machine, power and thermal state
+
+Records: [12-measurements-and-settings-ladder/records/R12.T2.md](12-measurements-and-settings-ladder/records/R12.T2.md).
 
 `src/main/perf/machine.ts` (`describeMachine`: CPU from `os.cpus()`, `app.getGPUInfo("complete")`,
 kernel from `os.release()`, the display from `screen`, the window manager, compositor and X11 or
@@ -832,6 +840,7 @@ battery. Acceptance: `pnpm test`, `just ci`.
   has a `MEMORY_ITEMS` entry (a type-level test over the union); R01's `GpuTimer` and the record's
   `timer` agree (a type-level test); a creation without a category fails the Vitest over the tally's
   call sites. Acceptance: `pnpm test`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T3.a.md](12-measurements-and-settings-ladder/records/R12.T3.a.md).
 - **R12.T3.b The kernel's figures.** `sampleGpuMemory(pid)` over R05's `fdinfo.ts`, adding
   `drm-shared-system0` and `drm-total-stolen-system0` to what it parses, summing per unique
   `drm-client-id`, and returning resident, total, shared, the lower bound of Design note 6 and the
@@ -850,6 +859,7 @@ battery. Acceptance: `pnpm test`, `just ci`.
   a delegated decision, hardware item 2). Acceptance: `pnpm test`, and by hand on the
   development machine a sample of the running client's GPU process shows a non-zero resident figure
   (from `nvidia-smi`), and on the UHD 620, by the owner, the same from fdinfo with Xorg's line.
+  Records: [12-measurements-and-settings-ladder/records/R12.T3.b.md](12-measurements-and-settings-ladder/records/R12.T3.b.md).
 
 Files: `apps/hyperion/src/renderer/src/view/perf/ledger.ts`, R01's `view/engine/memory.ts`, R05's
 tally call sites, `apps/hyperion/src/main/perf/samplers.ts`, R05's `main/fdinfo.ts`, tests and
@@ -864,6 +874,7 @@ fixtures.
   not in `@hyperion/perf`'s `PERF_SCENE_IDS`; the switch list in perf mode is R01's with `gpuTiming`
   and nothing more, never `--enable-webgpu-developer-features` or `--enable-unsafe-webgpu`; a
   control run's list lacks `timestamp_quantization`. Acceptance: `pnpm test`, `just ci`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T4.a.md](12-measurements-and-settings-ladder/records/R12.T4.a.md).
 - **R12.T4.b The main process's half.** `src/main/perf/runner.ts` and the preload's
   `window.hyperion.perf` (Design note 14): `checkQuiet` first, refusing unless `--force`, which the
   record carries; the local server's launch with the scene's `--num-workers` and its restart with a
@@ -879,6 +890,7 @@ fixtures.
   that `parsePerfRecord` accepts; samples outside a repetition's span are not in it; the server is
   restarted once per repetition; a trace that never settles ends at ten minutes as `NOT STEADY`; a
   monotone five is flagged and a four-up-one-down five is not. Acceptance: `pnpm test`, `just ci`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T4.b.md](12-measurements-and-settings-ladder/records/R12.T4.b.md).
   - _The local server's launch contract_ (added 2026-10-06 by a delegated decision,
     `decision-cross-platform-server.md` item 3, as plan 04's P04.T17.c built it):
     - Start `hyperion-server` with `--stop-on-stdin-close` (or `HYPERION_STOP_ON_STDIN_CLOSE=1`),
@@ -899,6 +911,7 @@ fixtures.
   repetition's start; an unmapped pass fails. Acceptance: `pnpm test`, `just ci`, and by hand one
   repetition of `cockpit-descent`'s script on the development machine gives a record that
   `just perf-record` accepts.
+  Records: [12-measurements-and-settings-ladder/records/R12.T4.c.md](12-measurements-and-settings-ladder/records/R12.T4.c.md).
 
 Files: `apps/hyperion/src/main/{cli,index}.ts`, `src/main/perf/`, `src/preload/{index,api}.ts`,
 `src/renderer/src/view/perf/runPerfScene.ts`, `justfile`, tests.
@@ -917,6 +930,7 @@ Files: `apps/hyperion/src/main/{cli,index}.ts`, `src/main/perf/`, `src/preload/{
   and the UHD 620 720p30 scenes' every second vsync; every view's style exists; the scripts are
   deterministic in R05's fixed-step mode (two evaluations at one time agree to the bit).
   Acceptance: `pnpm test`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T5.a.md](12-measurements-and-settings-ladder/records/R12.T5.a.md).
 - **R12.T5.b The pins.** A search, recorded in the test's doc comment with its command, for a
   universe seed and system near the Sun holding an Earth-sized world with an atmosphere, an ocean
   fraction above 0.3, clouds and polar ice, and a ringed gas giant; and
@@ -925,8 +939,11 @@ Files: `apps/hyperion/src/main/{cli,index}.ts`, `src/main/perf/`, `src/preload/{
   ring), with a failure message that says to re-pin and bump the scene's version. A Vitest checks
   that `scenes.ts` and the test's constants agree by reading the test file's text. Acceptance:
   `cargo test -p hyperion-server --test perf_scenes`, `just ci`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T5.b.md](12-measurements-and-settings-ladder/records/R12.T5.b.md).
 
 ### R12.T6 The comparison tool
+
+Records: [12-measurements-and-settings-ladder/records/R12.T6.md](12-measurements-and-settings-ladder/records/R12.T6.md).
 
 `packages/perf/src/compare.ts`, `src/cli/compare.ts` and `just perf-compare <id>`: find the
 previous record of the same scene, scene version, machine identity, power profile and setting;
@@ -951,6 +968,7 @@ Files: `packages/perf/src/{compare,cli/compare}.ts` and tests, `justfile`.
   test name, that R02's label-block test states the setting and that R05's and R10's grounded-body
   tests run at both settings and both styles. Acceptance: `pnpm test`, `just ci`, and
   `just test-render` passes at every setting.
+  Records: [12-measurements-and-settings-ladder/records/R12.T7.a.md](12-measurements-and-settings-ladder/records/R12.T7.a.md).
 - **R12.T7.b Written.** The ladder audit section of `budget.md`, hand-written: per row, the plan and
   task of each setting, whether they landed in one task (from `git log`), the tests that exercise
   each, the quality limits that R08 and R11 list for the audit, and a finding where one is missing,
@@ -961,6 +979,8 @@ Files: `apps/hyperion/src/renderer/src/view/perf/ladder.test.ts`, R01's `src/smo
 `renderer/smoke.html`, `docs/measurements/rendering/budget.md`.
 
 ### R12.T8 The UHD 620 runs
+
+Records: [12-measurements-and-settings-ladder/records/R12.T8.md](12-measurements-and-settings-ladder/records/R12.T8.md).
 
 Every subtask is by hand, by the owner on the UHD 620 laptop, and recorded, on AC at the default
 power profile, the display at 1080p60, with every build, lane and test on the machine stopped first:
@@ -993,6 +1013,8 @@ Files: `docs/measurements/rendering/{runs.v1.jsonl,budget.md}`, this plan's Desi
 
 ### R12.T9 The discrete runs
 
+Records: [12-measurements-and-settings-ladder/records/R12.T9.md](12-measurements-and-settings-ladder/records/R12.T9.md).
+
 On the development machine: its RTX 3080, the recommended specification (Design note 11), its
 projector set to 1920 × 1080 at 59.94 Hz (it has no exact 60 Hz mode), X11, the NVIDIA driver and
 the same switch set, with the same preconditions where the machine has the files (a desktop has no
@@ -1013,10 +1035,13 @@ and recorded.
   a repeat of T8.c's station run on the owner's UHD 620 with placement `remote`, restarted per
   repetition by the operator's script. Acceptance: as T8.c and T8.d, for the discrete column; the
   station wireframe's figure on the UHD 620 with the server placement `remote`.
+  Records: [12-measurements-and-settings-ladder/records/R12.T9.b.md](12-measurements-and-settings-ladder/records/R12.T9.b.md).
 
 Files: as T8.
 
 ### R12.T10 Replace the budget's estimates
+
+Records: [12-measurements-and-settings-ladder/records/R12.T10.md](12-measurements-and-settings-ladder/records/R12.T10.md).
 
 In `budget.md`, the measured tables and prose: which estimates held; which pass gave on the discrete
 target (the lower ends summed to about 9 ms and the upper to about 18 ms), or, until T9 has run,
@@ -1053,6 +1078,8 @@ Acceptance: `just ci`; every change in the log has a before and an after record;
 each after-record states the change with its verdict.
 
 ### R12.T12 Verification pass
+
+Records: [12-measurements-and-settings-ladder/records/R12.T12.md](12-measurements-and-settings-ladder/records/R12.T12.md).
 
 - **R12.T12.a The UHD 620 again.** The owner re-runs every scene on the UHD 620 at the settings
   T11.a left, by T8's procedure, record and regenerate the table. Acceptance: the records validate;
@@ -1091,24 +1118,10 @@ generator version it ran at. The plan reserves nothing in the generator.
 
 ## Risks and open points
 
-- **The discrete reference exceeds its class.** T9 runs on the development machine's RTX 3080,
-  above the RTX 4060 class the brainstorm names; a rented cloud instance is still not a stand-in
-  (Design note 11). A pass there does not show a pass on an RTX 4060, so `budget.md` labels the
-  discrete column with the card and its headroom. The runner's preconditions and samplers were
-  written for the UHD 620 laptop (a `Mains` supply, `thermal_throttle`, i915's frequency files); on
-  the desktop those read `null`, and how T2's `checkQuiet` treats a machine with no `Mains` supply
-  (refuse, or pass as always on AC) is open until T2 is built.
-- **The brainstorm's step 3 sentence** that the forced switches give per-pass GPU time uncoarsened
-  is wrong, as R01 and R05 also found (Design note 4); T10's draft corrects it. Its Sources line
-  crediting `--enable-unsafe-webgpu` with lifting the quantisation is right, but that flag is the
-  broadest of three routes, and the narrow one is the Dawn toggle.
+Task records as built: [12-measurements-and-settings-ladder/records/](12-measurements-and-settings-ladder/records/), one file per task, each linked from its entry under Tasks.
+
 - **NVIDIA's process type** (Design note 6): whether Chromium's GPU process shows as `G` or `C+G` is
   unverified; T9's first `nvidia-smi -q -x` settles it, and the XML path reads either.
-- **Thresholds provisional until T8.** The warm-up window's 5% and 2 °C, the 20-point throttle
-  margin, ε of 3% and 1 point, and five repetitions are engineering choices (medium confidence),
-  revised from T8.d's measured spread. The trend screen at five repetitions can fire only on a
-  perfectly monotone sequence (p ≈ 0.017, Design note 7) and has low power; T8.d's per-repetition
-  plots are the real check.
 - **Run time.** A descent repetition is about 20 minutes (Design note 13), so a descent scene's five
   repetitions with warm-up and control take some two hours of quiet machine; T8 and T9 are split
   per scene for that reason, and the owner's other work must stop for each.
@@ -1118,9 +1131,6 @@ generator version it ran at. The plan reserves nothing in the generator.
 - **Sustained bandwidth.** The UHD 620's 34.1 GB/s is a theoretical peak (Design note 11); the
   sustained share the GPU gets is lower, estimated at 70–80% of peak for the whole machine and not
   measured here, since no benchmark runs on the shared machine.
-- **The documentation layout** (T1.c): the drafted line for `.claude/CLAUDE.md`,
-  `docs/measurements/` — recorded measurements of the product, one directory per run family — is
-  ruled (`signoff-12.md`, item 34) and left for the owner to apply to `.claude/CLAUDE.md`.
 - **Memory categories named by their owners.** The five names this plan asked for are now in the
   owning plans' tasks: `height-cache` (R05.T11.a), `atmosphere-tables` (R05.T12.b) and
   `atmosphere-view` (R05.T12.c), which R08 keeps for its widened, per-sun and thick tables (R08
@@ -1142,20 +1152,9 @@ generator version it ran at. The plan reserves nothing in the generator.
   which is why a record names the machine and not only the GPU.
 - **Frame intervals are R05's.** Presentation times from the trace, with the `requestAnimationFrame`
   fallback; this plan inherits R05's definition and says so in `budget.md`.
-- **The station's server placement.** With one machine the station run is co-resident and does not
-  count (Design note 8); T9.b removes that by serving from the development machine to the owner's
-  UHD 620, which needs both machines at once.
 - **The main screen at 4K** waits on R07's main screen and so on the sessions, ship state and
   closed-loop commands, which have no plan. When it exists, a `main-screen-4k` scene joins the
   catalogue to measure the internal scale the brainstorm says it may render below native at.
-- **The RTX 4060's memory speed** (17 Gbps, so 272 GB/s) is from memory; T9 runs on an RTX 3080,
-  so its `nvidia-smi -q` cannot settle it, and it stays NVIDIA's published figure.
-- **`just test-render` is not in `just ci`** (R01.T9.e), so T7.a's anti-rot check runs where R01's
-  gate runs it, on tasks that touch the engine or a shader; if the owner moves it into `ci`, the
-  check moves with it.
-- **The ladder inventory** is written by T0.
-- **Sessions ask.** The single-player server's default pool cap and the height-worker count are
-  handed to the sessions work by T12.
 - **The hardware decisions, decided 2026-09-30 by a delegated decision** (the orchestration's
   hardware record), as they fall on this plan:
   - _The discrete column (item 1):_ the RTX 3080 is the recommended specification; criteria
@@ -1175,3 +1174,8 @@ generator version it ran at. The plan reserves nothing in the generator.
   WebGPU; `--disable-vulkan-surface` avoids it but is unchecked on screen. R12's runs, which
   record the switch set, follow the outcome of the visible-window check, pending by hand for the
   owner.
+- **The owner's Mac as a third machine (lean, pending the owner, 2026-11-13).** The README's
+  Target hardware entry, the M5 MacBook Air, joins the UHD 620 laptop and the RTX 3080 as a machine
+  whose records count: its records name it, the table writer adds its measured columns once it has
+  records, and `main/macProfile.ts`'s batches are a later source for a fold beside R05's results
+  files. Reversible: its columns are one entry of `table.ts`'s list.

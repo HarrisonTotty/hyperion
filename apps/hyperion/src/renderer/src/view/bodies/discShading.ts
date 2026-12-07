@@ -89,12 +89,14 @@ import { HALF_FLOAT_MAX } from "../photometry/toneCurve";
 import { METER_CLASS, type MeterClass } from "../post/meter";
 import { type Rotation3, rotateToBody } from "../coords/rotation";
 import type { TextureHandle } from "../engine/types";
+import type { CloudBodyGpu } from "../clouds/cloudLayer";
 import type { ScreenRect } from "../wireframe/submit";
 import { MATURITY_NODES } from "../terrain/maturityNodes";
 import { type NormalMapTexels, normalMapNormalAt } from "./discNormals";
+import { edgeFootprintRad, edgeLatticeRad, edgePixelRad, edgeShapedShares } from "./classEdge";
 import {
   classMapAlbedoAt,
-  classMapSharesAt,
+  classMapReconstructionAt,
   type ClassMapTexels,
   discSurfaceLaws,
   MAX_DISC_CLASSES,
@@ -102,6 +104,12 @@ import {
 import { oblateAlbedoScale } from "./oblate";
 import { discAzimuthOf, discTableAt, discThermalAt } from "../atmosphere/discTable";
 import { gravityRatio } from "../atmosphere/oblate";
+import {
+  packRingShadowRows,
+  RING_SHADOW_ROWS,
+  ringShadowOnBody,
+  type RingShadowRecord,
+} from "../rings/ringShadows";
 
 /**
  * A sample is lit directly where a star's horizon and eclipse terms exceed this share of the
@@ -116,11 +124,25 @@ export const LIT_IRRADIANCE = 1e-5;
 export const FIRST_NODE_ROW = 52;
 
 /**
- * `vec4f` rows per disc in the shader's `discs` buffer: R07's and R10's 52 and a maturity node row
- * for each of K nodes of each of {@link MAX_DISC_CLASSES} classes, 308 rows, 4,928 bytes a disc
- * (832 before R10.T1.c).
+ * The first of a record's ring rows (plan R11, R11.T9.a; `ringShadow.wgsl`'s `ring_shadow_row`),
+ * past the maturity nodes: R11's ring as its shadow on the body reads it, all 0 for a body that
+ * casts none ({@link DiscRecord.ring}).
  */
-export const DISC_ROWS = FIRST_NODE_ROW + MAX_DISC_CLASSES * MATURITY_NODES;
+export const FIRST_RING_SHADOW_ROW = FIRST_NODE_ROW + MAX_DISC_CLASSES * MATURITY_NODES;
+
+/**
+ * The first of a record's edge key rows (lane fix-jagged-biome-edges): class k's key in channel
+ * k mod 4 of row {@link FIRST_EDGE_KEY_ROW} + ⌊k ÷ 4⌋, past the ring rows.
+ */
+export const FIRST_EDGE_KEY_ROW = FIRST_RING_SHADOW_ROW + RING_SHADOW_ROWS;
+
+/**
+ * `vec4f` rows per disc in the shader's `discs` buffer: R07's and R10's 52, a maturity node row
+ * for each of K nodes of each of {@link MAX_DISC_CLASSES} classes, R11's ring rows
+ * (`RING_SHADOW_ROWS`) and the classes' edge keys' four rows: 322 rows, 5,152 bytes a disc (318
+ * before the keys, 308 before R11.T9.a, 832 before R10.T1.c).
+ */
+export const DISC_ROWS = FIRST_EDGE_KEY_ROW + MAX_DISC_CLASSES / 4;
 
 /** The stars that light one disc at most: the brightest two, `MAX_BODY_LIGHTS`. */
 export const MAX_DISC_LIGHTS = MAX_BODY_LIGHTS;
@@ -208,6 +230,77 @@ const SECONDARY_COUNT_ROW = 46;
 const FIRST_SECONDARY_ROW = 47;
 const SECONDARY_ROWS = 2;
 const CELL_SUMS_ROW = 51;
+
+/**
+ * Whether a record is lean (perf-bodies-pass-2): it has no planetshine source, no occluder and no
+ * ring's shadow, so that its shading takes no pass of the planetshine and eclipse loops and its
+ * ring's shadow is 1, and the lit bodies' lean forms (`draw.ts`' `leanSource`), which compile those
+ * out, draw its bytes.
+ */
+export function isLeanRecord(record: DiscRecord): boolean {
+  return (
+    record.secondaries.length === 0 &&
+    record.occluders.length === 0 &&
+    (record.ring?.bands.length ?? 0) === 0
+  );
+}
+
+/**
+ * Whether a record's classes' edges are never shaped (perf-bodies-pass-3): fewer than two of its
+ * classes carry an edge key, so that no two keyed classes ever meet at a point, or its shaping is
+ * held wholly out near the hand-over (`edgeWeight` 0), or it is uniform; so that `edge_shape_disc`
+ * leaves its shares as they are everywhere, and the forms that compile it out (`draw.ts`'
+ * `leanSource`, `bodyDisc.wgsl`'s `UNKEYED_FORM`) draw its bytes. The record as its rows pack it:
+ * its keys past its classes, which no point reads, do not count.
+ */
+export function isUnkeyedRecord(record: DiscRecord): boolean {
+  if (record.surface.kind !== "class-map" || record.edgeWeight === 0) {
+    return true;
+  }
+  const keys = record.surface.edgeKeys ?? [];
+  const classes = Math.min(record.surface.laws.length, MAX_DISC_CLASSES);
+  let keyed = 0;
+  for (let k = 0; k < classes; k += 1) {
+    keyed += (keys[k] ?? 0) === 0 ? 0 : 1;
+  }
+  return keyed < 2;
+}
+
+/**
+ * Whether a record carries no texels' maturity (perf-bodies-pass-3; R10.T1.c): uniform, or its
+ * class map without one, so that its row 25 says none and the forms that compile the maturity out
+ * (`bodyDisc.wgsl`'s `UNMATURED_FORM`) draw its bytes.
+ */
+export function isUnmaturedRecord(record: DiscRecord): boolean {
+  return record.surface.kind !== "class-map" || record.surface.texels.maturity === undefined;
+}
+
+/**
+ * The bits of what a lean form of the lit bodies compiles out (`draw.ts`' `leanSource`): the
+ * planetshine and eclipse loops and the ring's shadow (perf-bodies-pass-2; {@link isLeanRecord}),
+ * the classes' edges' shaping and the texels' maturity (perf-bodies-pass-3; {@link isUnkeyedRecord},
+ * {@link isUnmaturedRecord}).
+ */
+export const LEAN_CUT = { loops: 1, edges: 2, maturity: 4 } as const;
+
+/** A lean form's cuts: a non-empty set of {@link LEAN_CUT}'s bits. */
+export type LeanCuts = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** Every lean form's cuts, in order. */
+export const LEAN_CUTS: ReadonlyArray<LeanCuts> = [1, 2, 3, 4, 5, 6, 7];
+
+/**
+ * The cuts a record can be drawn under ({@link LEAN_CUT}), each a term it never takes, or `null`
+ * for none; its edges' shaping cut too wherever the view shapes no edges (`edgesShaped` false,
+ * `GeometrySettings.classEdges` `off`, which draws every record unkeyed).
+ */
+export function leanCutsOf(record: DiscRecord, edgesShaped: boolean): LeanCuts | null {
+  const cuts =
+    (isLeanRecord(record) ? LEAN_CUT.loops : 0) +
+    (!edgesShaped || isUnkeyedRecord(record) ? LEAN_CUT.edges : 0) +
+    (isUnmaturedRecord(record) ? LEAN_CUT.maturity : 0);
+  return cuts === 0 ? null : (LEAN_CUTS[cuts - 1] ?? null);
+}
 
 /**
  * Whether every pixel of a record can take its sums from the `disc cells` pass (R07.T8.d–e): every
@@ -318,6 +411,11 @@ export interface DiscCellSet {
    * form shades: a set's records all do, or none.
    */
   readonly air: boolean;
+  /**
+   * The cuts of the kernel's lean form its records are shaded by (perf-bodies-pass-2 and -3;
+   * {@link leanCutsOf}), or `null` for its full form: a set's records all take the same.
+   */
+  readonly cuts: LeanCuts | null;
 }
 
 /**
@@ -841,17 +939,20 @@ function plannedCellsOf(record: DiscRecord, frame: DiscLimbFrame | null): Planne
 /**
  * The records that may share a dispatch (R07.T8.e), each set's by index, in the order of its first
  * record, each record's textures taken once: those that bind the same textures, either all carry
- * their ground's emission or none do (R08.T18.a), and either all carry their air or none do
- * (R08.T16.b), which the kernel's forms shade.
+ * their ground's emission or none do (R08.T18.a), either all carry their air or none do
+ * (R08.T16.b), and all are shaded by the kernel's lean form of the same cuts or none by a lean one
+ * (perf-bodies-pass-2 and -3; `cutsOf`), which the kernel's forms shade.
  */
 function boundSets(
   records: ReadonlyArray<DiscRecord>,
   planned: ReadonlyArray<PlannedCells | null>,
+  cutsOf: (record: DiscRecord) => LeanCuts | null,
 ): number[][] {
   const sets: Array<{
     readonly textures: ReadonlyArray<TextureHandle | null>;
     readonly emissive: boolean;
     readonly air: boolean;
+    readonly cuts: LeanCuts | null;
     readonly indices: number[];
   }> = [];
   records.forEach((record, index) => {
@@ -861,12 +962,16 @@ function boundSets(
     const textures = boundTexturesOf(record);
     const emissive = record.emission !== undefined;
     const air = record.air !== undefined;
+    const cuts = cutsOf(record);
     const set = sets.find(
       (each) =>
-        each.emissive === emissive && each.air === air && sameTextures(each.textures, textures),
+        each.emissive === emissive &&
+        each.air === air &&
+        each.cuts === cuts &&
+        sameTextures(each.textures, textures),
     );
     if (set === undefined) {
-      sets.push({ textures, emissive, air, indices: [index] });
+      sets.push({ textures, emissive, air, cuts, indices: [index] });
     } else {
       set.indices.push(index);
     }
@@ -954,6 +1059,9 @@ function runsOf(
  *   sums of (R07.T8.h): a body handed over to its terrain under a coverage mask of every cell
  *   surveyed, whose figure and limb leave all its ground to the terrain. They take no jobs; a pixel
  *   their draws shade after all sums its own cells.
+ * @param cutsOf - The cuts of the kernel's lean form that shades a record of the plain or the
+ *   emissive form (perf-bodies-pass-2 and -3; {@link leanCutsOf}), where it is there, or `null`
+ *   for its full form; a record of no lean kernel is shaded by its full one, the same bits.
  */
 export function discCellJobs(
   records: ReadonlyArray<DiscRecord>,
@@ -963,6 +1071,7 @@ export function discCellJobs(
   airCells = false,
   emissiveAirCells = false,
   discarded: ReadonlySet<number> = new Set(),
+  cutsOf: (record: DiscRecord) => LeanCuts | null = () => null,
 ): DiscCellJobs {
   const most = Math.min(maxJobs, MAX_CELL_JOBS);
   // A record takes cells where the kernel of its form is made: its emission's, its air's, or both's
@@ -975,12 +1084,15 @@ export function discCellJobs(
   const planned = records.map((record, index) =>
     formMade(record) && !discarded.has(index) ? plannedCellsOf(record, frame) : null,
   );
+  // A record of the plain or the emissive form is shaded by its cuts' lean form where it is made.
+  const leanCutsFor = (record: DiscRecord): LeanCuts | null =>
+    record.air === undefined ? cutsOf(record) : null;
   let count = 0;
   let spanRows = 0;
   const ranges: Array<DiscCellRange | null> = records.map(() => null);
   const sets: DiscCellSet[] = [];
   const groups: number[] = [];
-  for (const indices of boundSets(records, planned)) {
+  for (const indices of boundSets(records, planned, leanCutsFor)) {
     const first = count;
     const firstGroup = groups.length / 4;
     let head: number | null = null;
@@ -1025,7 +1137,8 @@ export function discCellJobs(
       count += plan.pixels;
       head ??= index;
     }
-    if (head !== null && count > first) {
+    const headRecord = head === null ? undefined : records[head];
+    if (head !== null && headRecord !== undefined && count > first) {
       const groupCount = groups.length / 4;
       sets.push({
         first,
@@ -1033,8 +1146,9 @@ export function discCellJobs(
         record: head,
         firstGroup,
         groups: groupCount - firstGroup,
-        emissive: records[head]?.emission !== undefined,
-        air: records[head]?.air !== undefined,
+        emissive: headRecord.emission !== undefined,
+        air: headRecord.air !== undefined,
+        cuts: leanCutsFor(headRecord),
       });
     }
   }
@@ -1136,6 +1250,24 @@ export interface DiscRecord {
    * airless, or by the full passes inside the boundary, when the plain kernels draw it as before.
    */
   readonly air?: DiscAir;
+  /**
+   * Its ring as the ring's shadow on it reads it (plan R11, R11.T9.a; `ringShadows.ts`), along the
+   * galactic axes and in units of a, which the record's ring rows carry; absent for a body that
+   * casts none, and for every body where R11's `ringShadowOnBody` is off.
+   */
+  readonly ring?: RingShadowRecord;
+  /**
+   * Its body's clouds this frame (plan R11, R11.T7.b; `LitBodyInput.clouds`), which its terrain's
+   * cloudy forms bind (`terrain/frameTerrain.ts`' `terrainLightingOf`); the disc and mesh regimes
+   * read none. Absent, its terrain draws by the plain forms.
+   */
+  readonly clouds?: CloudBodyGpu;
+  /**
+   * The weight, 0 to 1, of its class map's edges' shaping (lane fix-jagged-biome-edges, part 2;
+   * `handover.ts`' `classEdgeWeight`): 0 near the hand-over, where the terrain draws its cells
+   * unshaped; absent, 1.
+   */
+  readonly edgeWeight?: number;
 }
 
 /** The pole's stretch M x = x + (a ÷ c − 1)(x · p) p. */
@@ -1297,6 +1429,13 @@ export function packDiscRecords(
       put(FIRST_CLASS_ROW + k, [...law.a, law.share]);
       out[base + FIRST_CLASS_TABLE_ROW * 4 + k] = law.tableRow;
     });
+    if (record.surface.kind === "class-map") {
+      // Each class's edge key, 0 where it has none (lane fix-jagged-biome-edges).
+      const keys = record.surface.edgeKeys ?? [];
+      for (let k = 0; k < Math.min(classes.length, MAX_DISC_CLASSES); k += 1) {
+        out[base + FIRST_EDGE_KEY_ROW * 4 + k] = keys[k] ?? 0;
+      }
+    }
     if (maturity !== undefined) {
       // Each drawn class's nodes, scaled for the figure as its A is, node 0's w its flag; an
       // undrawn class's rows stay 0 and are never read.
@@ -1336,14 +1475,18 @@ export function packDiscRecords(
       const c = occluder.centre;
       put(FIRST_OCCLUDER_ROW + slot, [c.x, c.y, c.z, occluder.radius]);
     });
+    if (record.ring !== undefined) {
+      out.set(packRingShadowRows(record.ring), base + FIRST_RING_SHADOW_ROW * 4);
+    }
     const secondaries = record.secondaries.slice(0, MAX_DISC_SECONDARIES);
     // y: the first row of its emission block, 0 for none (R08.T18.a); z: of its air block, 0 for
-    // none (R08.T16.b).
+    // none (R08.T16.b); w: the share of its classes' edges' shaping held out near the hand-over,
+    // 0 for none (lane fix-jagged-biome-edges).
     put(SECONDARY_COUNT_ROW, [
       secondaries.length,
       blockRows.get(index) ?? 0,
       airRows.get(index) ?? 0,
-      0,
+      1 - (record.edgeWeight ?? 1),
     ]);
     const blockRow = blockRows.get(index);
     if (record.emission !== undefined && blockRow !== undefined) {
@@ -1395,6 +1538,10 @@ interface ViewClassMap {
   readonly texels: ClassMapTexels;
   readonly normals: NormalMapTexels | null;
   readonly axes: readonly [Vec3, Vec3, Vec3];
+  /** Each class's edge key, 0 for none (lane fix-jagged-biome-edges). */
+  readonly edgeKeys: ReadonlyArray<number>;
+  /** The weight of its classes' edges' shaping (`DiscRecord.edgeWeight`), 1 where none is given. */
+  readonly edgeWeight: number;
 }
 
 /** The record seen from one camera: everything in the view's axes. */
@@ -1414,6 +1561,13 @@ interface ViewBody {
   readonly lighting: SurfaceLightingReader;
   /** Its emission's star in the view's axes (R08.T18.a); `null` for a record with no emission. */
   readonly emissionStar: Vec3 | null;
+  /** Its ring's shadow record in the view's axes (R11.T9.a); `null` for a record with no ring. */
+  readonly ring: RingShadowRecord | null;
+  /**
+   * A pixel's angle at the camera, rad, 2 ÷ (H P₁₁) as the shader takes it (lane
+   * fix-jagged-biome-edges); `Infinity` where no viewport is given, under which no edge is shaped.
+   */
+  readonly pixelRad: number;
 }
 
 function viewBodyOf(
@@ -1421,6 +1575,7 @@ function viewBodyOf(
   camera: ProjectionCamera,
   texels: ClassMapTexels | null,
   lighting: SurfaceLightingReader,
+  viewport: Viewport | null = null,
 ): ViewBody {
   const toView = (v: Vec3): Vec3 => toViewAxes(v, camera.orientation);
   const centre = toView(record.direction);
@@ -1439,8 +1594,18 @@ function viewBodyOf(
       texels,
       normals: record.surface.normals?.texels ?? null,
       axes: [x, y, cross(x, y)],
+      edgeKeys: record.surface.edgeKeys ?? [],
+      edgeWeight: record.edgeWeight ?? 1,
     };
   }
+  // The shader's P₁₁ is the projection's y scale, s × aspect (`rayThrough`).
+  const pixelRad =
+    viewport === null
+      ? Infinity
+      : edgePixelRad(
+          viewport.heightPx,
+          (1 / Math.tan(camera.fovXRad / 2)) * (viewport.widthPx / viewport.heightPx),
+        );
   return {
     centre,
     pole,
@@ -1451,6 +1616,8 @@ function viewBodyOf(
     classMap,
     lighting,
     emissionStar: record.emission === undefined ? null : toView(record.emission.star),
+    ring: record.ring === undefined ? null : { ...record.ring, normal: toView(record.ring.normal) },
+    pixelRad,
     lights: record.lights
       .slice(0, MAX_DISC_LIGHTS)
       .map((light) => ({ place: scale(toView(light.direction), light.distance), light })),
@@ -1528,17 +1695,44 @@ interface Shaded {
 /**
  * The share of each of the body's laws at the point `q` (from the centre ÷ a): the uniform law's
  * alone, or under a class map the shares the survey-masked bilinear reconstruction gives at the
- * point's cube-sphere direction (`classMapSharesAt`, R10.T10.d). R05's spheroid point of the unit
- * direction d is M d (`spheroidPoint`), so d is q stretched along the pole by a ÷ c, taken along
- * the body-fixed axes.
+ * point's cube-sphere direction (`classMapSharesAt`, R10.T10.d), their classes' edges shaped at the
+ * pixel's footprint, of the datum's μ `muDatum`, as `surface_at` shapes them (lane
+ * fix-jagged-biome-edges; none where the body was seen through no viewport). R05's spheroid point
+ * of the unit direction d is M d (`spheroidPoint`), so d is q stretched along the pole by a ÷ c,
+ * taken along the body-fixed axes.
  */
-function sharesAt(body: ViewBody, q: Vec3): number[] {
+function sharesAt(body: ViewBody, q: Vec3, muDatum: number): number[] {
   if (body.classMap === null) {
     return [1];
   }
   const d = normalise(stretchAlong(body.pole, body.stretch, q));
   const [x, y, z] = body.classMap.axes;
-  return classMapSharesAt(body.classMap.texels, [dot(d, x), dot(d, y), dot(d, z)]);
+  const direction = [dot(d, x), dot(d, y), dot(d, z)] as const;
+  const reconstruction = classMapReconstructionAt(body.classMap.texels, direction);
+  if (reconstruction.meanPurity === null || !Number.isFinite(body.pixelRad)) {
+    return [...reconstruction.shares];
+  }
+  // The pixel's footprint on the unit sphere, as `shade` takes it (lane fix-jagged-biome-edges).
+  const distanceOverRadius = norm(
+    vec3(
+      q.x + body.centre.x / body.radius,
+      q.y + body.centre.y / body.radius,
+      q.z + body.centre.z / body.radius,
+    ),
+  );
+  return edgeShapedShares(reconstruction.shares, body.classMap.edgeKeys, {
+    direction: normaliseXyz(direction),
+    footprintRad: edgeFootprintRad(distanceOverRadius, body.pixelRad, muDatum),
+    latticeRad: edgeLatticeRad(reconstruction.latticeSt),
+    meanPurity: reconstruction.meanPurity,
+    weight: body.classMap.edgeWeight,
+  });
+}
+
+/** `v` scaled to unit length. */
+function normaliseXyz(v: readonly [number, number, number]): readonly [number, number, number] {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / length, v[1] / length, v[2] / length];
 }
 
 /**
@@ -1791,6 +1985,15 @@ function eclipseVisibleAt(
 }
 
 /**
+ * The ring's shadow on the body at `q` towards a star (plan R11, R11.T9.a; `ringShadow.wgsl`'s
+ * `ring_shadow_on_body`), 1 for a body that carries no ring, in the view's axes as the shader takes
+ * it (`ring_shadow_axes`).
+ */
+function ringShadowAt(body: ViewBody, q: Vec3, towards: Vec3): number {
+  return body.ring === null ? 1 : ringShadowOnBody(body.ring, q, towards);
+}
+
+/**
  * The sample's light beyond the boundary (plan R08, R08.T16.b; `discAir.wgsl`'s `disc_air`): its
  * ground's light `ground` dimmed by the march's mean transmittance (the table's alpha at light slot
  * 0), and each light's air: a star's under its eclipse, at its light slot; a planetshine source's at
@@ -1826,6 +2029,7 @@ function airAt(
     }
     const starAngularRadiusRad = Math.asin(Math.min(1, light.radius / distance));
     const visible = eclipseVisibleAt(body, light, q, towards, distance, starAngularRadiusRad);
+    const ring = ringShadowAt(body, q, towards);
     const lit = discTableAt(
       table,
       lnBands,
@@ -1836,7 +2040,7 @@ function airAt(
       discAzimuthOf(normal, toCamera, towards),
     );
     for (const c of CHANNELS) {
-      out[c] += light.illuminance[c] * record.exposureOverPi * lit[c] * visible[c];
+      out[c] += light.illuminance[c] * record.exposureOverPi * lit[c] * visible[c] * ring;
     }
   }
   for (const { place, source } of body.secondaries) {
@@ -1888,7 +2092,7 @@ function shade(body: ViewBody, record: DiscRecord, q: Vec3, ray: Vec3): Shaded {
   // `GetSunAndSkyIrradiance`'s `(1 + dot(normal, point) / r) × 0.5`: an isotropic sky seen by a
   // tilted plane), as the terrain's.
   const skyTilt = shading.mapped ? 0.5 * (1 + dot(tilted, normal)) : 1;
-  const shares = sharesAt(body, q);
+  const shares = sharesAt(body, q, muDatum);
   // Each law's A at the point: a class's from its nodes under a map's maturity (R10.T1.c).
   const laws = lawsAt(body, q, shares);
   const radiance: [number, number, number] = [0, 0, 0];
@@ -1932,9 +2136,12 @@ function shade(body: ViewBody, record: DiscRecord, q: Vec3, ray: Vec3): Shaded {
     }
     const starRadius = Math.asin(Math.min(1, light.radius / distance));
     const visible = eclipseVisibleAt(body, light, q, towards, distance, starRadius);
-    // The sky light shares the point's eclipse: the air above the point lies in the shadow with it.
+    const ring = ringShadowAt(body, q, towards);
+    // The sky light shares the point's eclipse and ring shadow: the air above the point lies in the
+    // shadow with it.
     for (const c of CHANNELS) {
-      radiance[c] += light.illuminance[c] * record.exposureOverPi * meanA[c] * sky[c] * visible[c];
+      radiance[c] +=
+        light.illuminance[c] * record.exposureOverPi * meanA[c] * sky[c] * visible[c] * ring;
     }
     if (horizon <= 0) {
       continue;
@@ -1952,7 +2159,7 @@ function shade(body: ViewBody, record: DiscRecord, q: Vec3, ray: Vec3): Shaded {
     for (const c of CHANNELS) {
       const v = visible[c];
       radiance[c] +=
-        light.illuminance[c] * record.exposureOverPi * reflectance[c] * v * transmitted[c];
+        light.illuminance[c] * record.exposureOverPi * reflectance[c] * v * transmitted[c] * ring;
       lit ||= horizon > LIT_IRRADIANCE && v > LIT_IRRADIANCE;
     }
   }
@@ -2257,7 +2464,7 @@ export function discCellSums(
   classMap: ClassMapTexels | null = null,
   lighting: SurfaceLightingReader = AIRLESS_LIGHTING,
 ): ReadonlyArray<DiscCellSum> {
-  const body = viewBodyOf(record, camera, classMap, lighting);
+  const body = viewBodyOf(record, camera, classMap, lighting, viewport);
   const pixelSum = pixelSummer(body, record, viewRays(camera, viewport));
   return pixels.map(([x, y, n]) => pixelSum(x, y, n));
 }
@@ -2296,7 +2503,7 @@ export function rasteriseDisc(
   classMap: ClassMapTexels | null = null,
   lighting: SurfaceLightingReader = AIRLESS_LIGHTING,
 ): DiscPixel[] {
-  const body = viewBodyOf(record, camera, classMap, lighting);
+  const body = viewBodyOf(record, camera, classMap, lighting, viewport);
   const pixels: DiscPixel[] = [];
   const { rect } = record;
   const rayAt = viewRays(camera, viewport);
@@ -2459,7 +2666,7 @@ export function pointSampleDisc(
       `a pixel takes a positive whole number of samples per axis, got ${samplesPerAxis}`,
     );
   }
-  const body = viewBodyOf(record, camera, classMap, lighting);
+  const body = viewBodyOf(record, camera, classMap, lighting, viewport);
   const m = samplesPerAxis;
   const share = 1 / (m * m);
   const pixels: SampledPixel[] = [];

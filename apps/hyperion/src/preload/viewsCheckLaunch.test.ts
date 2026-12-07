@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_INSTANCE_PROBE,
+  oceanLeversText,
+  parseOceanLevers,
   readViewsCheckLaunch,
   type ViewsCheckLaunch,
   viewsCheckLaunchFromArgv,
@@ -159,6 +162,11 @@ describe("the views check's launch switch", () => {
       "transmittance-off",
       "per-pixel",
       "surface-grey",
+      "edge-off",
+      "limb-off",
+      "aerial-off",
+      "discs-off",
+      "scene-only",
     ] as const) {
       const launch: ViewsCheckLaunch = { ...profile, compositeProbe };
       expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
@@ -223,6 +231,16 @@ describe("the views check's launch switch", () => {
       { surfaceLobes: "extinguished" },
       { surfaceLobes: "transmitted", deckedAirSurface: "uniform" },
       { deckedAirSurface: "departure" },
+      { cloudVolume: "stepped" },
+      { limbRays: "packed", cloudVolume: "full" },
+      { floorAir: "middle" },
+      { floorAir: "held-own", limbRays: "packed" },
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanWhitecaps: "on" },
+      { cloudVolume: "full", oceanRefraction: "on" },
+      { cloudVolume: "lowest", cloudVolumeStepped: "coarse" },
+      { cloudVolumeStepped: "levers", cloudMarchReach: "near" },
+      { cloudMarchReach: "deck" },
     ] as const) {
       const launch: ViewsCheckLaunch = { ...profile, atmosphereLevers };
       expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
@@ -234,6 +252,13 @@ describe("the views check's launch switch", () => {
       { marchSourceTransmittance: "per-fragment" },
       { surfaceLobes: "reflected" },
       { deckedAirSurface: "average" },
+      { cloudVolume: "medium" },
+      { floorAir: "held" },
+      { floorAir: "high" },
+      { oceanRefraction: true },
+      { oceanWhitecaps: "partial" },
+      { cloudVolumeStepped: "fine" },
+      { cloudMarchReach: "far" },
       { marchCover: "tiles", strides: true },
     ]) {
       expect(readViewsCheckLaunch({ ...profile, atmosphereLevers })).toBeNull();
@@ -263,6 +288,7 @@ describe("the views check's launch switch", () => {
       "terrain-no-cascades",
       "terrain-no-horizon",
       "terrain-no-maturity",
+      "no-ring-shadow",
     ] as const) {
       const launch: ViewsCheckLaunch = { ...profile, litProbe };
       expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
@@ -279,6 +305,26 @@ describe("the views check's launch switch", () => {
     const { timing: _, ...inspection } = profile;
     expect(readViewsCheckLaunch({ ...inspection, litProbe: "no-annuli" })).toBeNull();
     expect(readViewsCheckLaunch({ ...LAUNCH, litProbe: "no-annuli" })).toBeNull();
+  });
+
+  it("carries the frame profile's test particles, 1 to the most, on that profile alone (R14.T5.d)", () => {
+    const profile: ViewsCheckLaunch = {
+      ...LAUNCH,
+      setting: "high",
+      run: "inspection",
+      served: { universe: "3504954ff4feabf4", body: "61ffd967fe000023.0100" },
+      timing: true,
+    };
+    for (const instanceProbe of [1, 1_000_000, MAX_INSTANCE_PROBE]) {
+      const launch: ViewsCheckLaunch = { ...profile, instanceProbe, litProbe: "no-annuli" };
+      expect(viewsCheckLaunchFromArgv([viewsCheckSwitch(launch)])).toEqual(launch);
+    }
+    for (const instanceProbe of [0, 1.5, MAX_INSTANCE_PROBE + 1, "1000"]) {
+      expect(readViewsCheckLaunch({ ...profile, instanceProbe })).toBeNull();
+    }
+    const { timing: _, ...inspection } = profile;
+    expect(readViewsCheckLaunch({ ...inspection, instanceProbe: 1000 })).toBeNull();
+    expect(readViewsCheckLaunch({ ...profile, setting: "low", instanceProbe: 1000 })).toBeNull();
   });
 
   it("carries the hand-over check's one look, on a hand-over check alone (R10.T15.b.2)", () => {
@@ -349,5 +395,37 @@ describe("the views check's launch switch", () => {
     [null],
   ])("reads %j as no options", (value) => {
     expect(readViewsCheckLaunch(value)).toBeNull();
+  });
+});
+
+describe("the frame profile's sea levers, `--ocean` (R11.T8.c)", () => {
+  it("reads either lever or both, and writes them back in their canonical order", () => {
+    const read = [
+      parseOceanLevers("refraction=off,whitecaps=off"),
+      parseOceanLevers("whitecaps=on,refraction=off"),
+      parseOceanLevers("whitecaps=off"),
+    ];
+    const levers = read.flatMap((each) => (each.kind === "levers" ? [each.levers] : []));
+    expect(levers).toEqual([
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanRefraction: "off", oceanWhitecaps: "on" },
+      { oceanWhitecaps: "off" },
+    ]);
+    expect(levers.map(oceanLeversText)).toEqual([
+      "refraction=off,whitecaps=off",
+      "refraction=off,whitecaps=on",
+      "whitecaps=off",
+    ]);
+  });
+
+  it.each([
+    ["", '"" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction", '"refraction" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=1", '"refraction=1" is not refraction=on|off or whitecaps=on|off'],
+    ["foam=off", '"foam=off" is not refraction=on|off or whitecaps=on|off'],
+    ["whitecaps=on=off", '"whitecaps=on=off" is not refraction=on|off or whitecaps=on|off'],
+    ["whitecaps=on,whitecaps=off", "whitecaps is given twice"],
+  ])("refuses %j, saying why", (text, reason) => {
+    expect(parseOceanLevers(text)).toEqual({ kind: "refused", reason });
   });
 });

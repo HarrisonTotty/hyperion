@@ -189,10 +189,14 @@ fn the_surface_water_follows_the_outgassing() {
         );
     }
     let of = |name: &str| table.iter().find(|(n, ..)| *n == name).unwrap();
-    // The condensed water: T13.a's less the vapour T13.c holds in the air, p_H₂O ÷ g.
+    // The condensed water: T13.a's, less what its vent's route took (P14.T55.a.c, from 36), less
+    // the vapour T13.c holds in the air, p_H₂O ÷ g.
     let condensed = |body: &DerivedBody| {
         let r = Metres::from(body.radius()).value();
-        body.inventory().water().value() / (4.0 * core::f64::consts::PI * r * r)
+        let water = body
+            .atmosphere()
+            .surface_water_inventory(body.inventory().water());
+        water.value() / (4.0 * core::f64::consts::PI * r * r)
             - body.atmosphere().partial_pressures().of(Gas::Water).value()
                 / body.surface_gravity().value()
     };
@@ -675,7 +679,9 @@ fn a_steam_atmosphere_holds_no_surface_water() {
 }
 
 /// [`surface_water`] as it was built, before P14.T54.a factored its parts out
-/// ([`surface_water_of`]): the oracle of `the_surface_water_is_its_parts_to_the_bit`.
+/// ([`surface_water_of`]), its water from 36 the drawn water less what its vent's route took
+/// (P14.T55.a.c, `Atmosphere::surface_water_inventory`): the oracle of
+/// `the_surface_water_is_its_parts_to_the_bit`.
 fn surface_water_as_built(
     atmosphere: &Atmosphere,
     water: Kilograms,
@@ -692,7 +698,8 @@ fn surface_water_as_built(
         | SurfaceState::Tenuous
         | SurfaceState::SteamEnvelope => false,
     };
-    let (kg, r, g) = (water.value(), radius.value(), surface_gravity.value());
+    let kg = atmosphere.surface_water_inventory(water).value();
+    let (r, g) = (radius.value(), surface_gravity.value());
     if !(holds && atmosphere.retains_against_escape(Gas::Water) && kg > 0.0 && r > 0.0 && g > 0.0) {
         return KilogramsPerSquareMetre::ZERO;
     }

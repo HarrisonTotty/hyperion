@@ -15,6 +15,7 @@ import {
 } from "./fixtures/traces";
 import { parseClientArgs } from "./cli";
 import { type SizesFixtureOptions, sizesReportOf } from "./fixtures/sizesReport";
+import { serialSeries } from "./fixtures/spikeReport";
 import { SIZES_BLOCK_BUDGET_BYTES } from "./sizesResults";
 import type { GpuClockSample } from "./gpuClocks";
 import type { Measured } from "./measured";
@@ -142,13 +143,21 @@ function reportOf(overrides: Partial<DescentSpikeReport> = {}): DescentSpikeRepo
       missingResolves: scriptTimesS.map(() => 0),
       inFlightResolves: scriptTimesS.map(() => 0),
       passes: [
-        { label: "terrain", row: "terrain", gpuMs: scriptTimesS.map(() => 6) },
-        { label: "atmosphere.sky", row: "atmosphere", gpuMs: scriptTimesS.map(() => 1.5) },
-        {
-          label: "tone",
-          row: "other",
-          gpuMs: scriptTimesS.map((_, i) => (i % 2 === 0 ? 0.5 : null)),
-        },
+        serialSeries(
+          "terrain",
+          "terrain",
+          scriptTimesS.map(() => 6),
+        ),
+        serialSeries(
+          "atmosphere.sky",
+          "atmosphere",
+          scriptTimesS.map(() => 1.5),
+        ),
+        serialSeries(
+          "tone",
+          "other",
+          scriptTimesS.map((_, i) => (i % 2 === 0 ? 0.5 : null)),
+        ),
       ],
     },
     streaming: [
@@ -168,6 +177,7 @@ function reportOf(overrides: Partial<DescentSpikeReport> = {}): DescentSpikeRepo
     latePipelines: [{ label: "terrain.normals", kind: "compute", async: true, scriptTimeS: 21 }],
     adapterPeakBytes: 300 * MIB,
     canvas: { widthPx: 1280, heightPx: 720 },
+    deviceLosses: [],
     ...overrides,
   };
 }
@@ -246,9 +256,11 @@ function twoWindowReport(): DescentSpikeReport {
       ourCodeMs: base.frames.ourCodeMs.map((ms, i) => (inExclusion[i] === true ? 40 : ms)),
       passes: base.frames.passes.map((pass) =>
         pass.row === "terrain"
-          ? Object.assign({}, pass, {
-              gpuMs: pass.gpuMs.map((ms, i) => (inExclusion[i] === true ? 50 : ms)),
-            })
+          ? serialSeries(
+              pass.label,
+              pass.row,
+              pass.gpuMs.map((ms, i) => (inExclusion[i] === true ? 50 : ms)),
+            )
           : pass,
       ),
     },
@@ -374,6 +386,13 @@ function memoryFiles(): ResultsFiles & { readonly written: Map<string, string> }
   };
 }
 
+/** The summary's line of the run's device losses (plan R07, perf-bodies-pass), if it has one. */
+function deviceLossLine(results: DescentResults): string | undefined {
+  return summaryMarkdown(results)
+    .split("\n")
+    .find((text) => text.startsWith("- **Device losses:**"));
+}
+
 function rowOf(results: DescentResults, id: string): DescentResults["criteria"]["whole"][number] {
   const found = results.criteria.whole.find((entry) => entry.id === id);
   if (found === undefined) {
@@ -427,6 +446,40 @@ describe("a results file", () => {
     const parsed: unknown = JSON.parse(files.written.get(paths.json) ?? "");
     expect(validateResults(parsed)).toEqual([]);
     expect(files.written.get(paths.markdown)).toContain("# Descent spike: devbox, low, 2026-10-02");
+  });
+
+  it("sums each frame's passes by their own times where Metal's spans overlap, each pass's span beside its own (lane fix-floor-calm)", () => {
+    const base = reportOf();
+    const frames = base.frames.scriptTimesS.map(() => 1);
+    // The composite's span holds the 6 ms terrain it waits on, and 0.5 ms of its own after it.
+    const report = reportOf({
+      frames: {
+        ...base.frames,
+        passes: [
+          serialSeries(
+            "terrain",
+            "terrain",
+            frames.map(() => 6),
+          ),
+          {
+            label: "atmosphere composite",
+            row: "atmosphere",
+            gpuMs: frames.map(() => 6.5),
+            ownMs: frames.map(() => 0.5),
+          },
+        ],
+      },
+    });
+    const results = buildResults({ run: runOf(), report, trace: traceOf(), memory: MEMORY });
+    const composite = results.gpu.passes.value?.find(
+      ({ label }) => label === "atmosphere composite",
+    );
+    expect([
+      composite?.p50Ms,
+      composite?.ownP50Ms,
+      results.gpu.sumP95Ms,
+      results.gpu.rows.atmosphere.p50Ms,
+    ]).toEqual([6.5, 0.5, measured(6.5), measured(0.5)]);
   });
 
   it("does not overwrite a run of the same day, machine and setting", async () => {
@@ -532,6 +585,56 @@ describe("a results file", () => {
     ]);
   });
 
+  it("marks each device loss of the run at its script time in gpu.deviceLosses and the summary, and none as none (plan R07, perf-bodies-pass)", () => {
+    const losses: DescentSpikeReport["deviceLosses"] = [
+      {
+        scriptTimeS: 1163.2,
+        kind: "device-lost",
+        reason: "unknown",
+        message: "VK_ERROR_DEVICE_LOST",
+      },
+      { scriptTimeS: 1402, kind: "device-lost", reason: "unknown", message: "lost\n  again" },
+    ];
+    const lost = buildResults({
+      run: runOf(),
+      report: reportOf({ deviceLosses: losses }),
+      trace: traceOf(),
+      memory: MEMORY,
+    });
+    const held = buildResults({
+      run: runOf(),
+      report: reportOf(),
+      trace: traceOf(),
+      memory: MEMORY,
+    });
+    expect([lost.gpu.deviceLosses, deviceLossLine(lost), deviceLossLine(held)]).toEqual([
+      losses,
+      "- **Device losses:** 2, at 1,163.2 s (unknown: VK_ERROR_DEVICE_LOST) and 1,402.0 s (unknown: lost again)",
+      "- **Device losses:** none",
+    ]);
+  });
+
+  it("reads a version 10 file's device losses and a version 9 file without them, and refuses a malformed loss or a version 10 file without them (plan R07, perf-bodies-pass)", () => {
+    const loss = { scriptTimeS: -0.4, kind: "device-lost", reason: "unknown", message: "lost" };
+    const results = twoWindowResults();
+    const { deviceLosses: _losses, ...unmarked } = results.gpu;
+    const file = (version: number, gpu: object): unknown =>
+      JSON.parse(JSON.stringify({ ...results, version, gpu }));
+    const malformed = [
+      "gpu.deviceLosses[0] is not a device loss: a script time, device-lost, its reason and its message",
+    ];
+    expect([
+      validateResults(file(10, { ...unmarked, deviceLosses: [loss] })),
+      validateResults(file(9, unmarked)),
+      validateResults(file(10, unmarked)),
+      validateResults(file(10, { ...unmarked, deviceLosses: [{ ...loss, scriptTimeS: null }] })),
+      validateResults(
+        file(10, { ...unmarked, deviceLosses: [{ ...loss, kind: "gpu-process-gone" }] }),
+      ),
+      validateResults(file(10, { ...unmarked, deviceLosses: [{ ...loss, message: undefined }] })),
+    ]).toEqual([[], [], ["gpu.deviceLosses is not a list"], malformed, malformed, malformed]);
+  });
+
   it("states a hidden run's missing presentation times and period, not a verdict on them", () => {
     const results = buildResults({
       run: runOf({ shown: false, displayHz: null }),
@@ -581,7 +684,13 @@ describe("a results file", () => {
       timer: "quantized",
       frames: {
         ...frames,
-        passes: [{ label: "terrain", row: "terrain", gpuMs: frames.scriptTimesS.map(() => 18.03) }],
+        passes: [
+          serialSeries(
+            "terrain",
+            "terrain",
+            frames.scriptTimesS.map(() => 18.03),
+          ),
+        ],
       },
     });
     const results = buildResults({
@@ -823,7 +932,11 @@ function restOfFrameReport(
           pass.row === "terrain" ? terrainMs : pass.row === "atmosphere" ? atmosphereMs : null;
         return timeAt === null
           ? pass
-          : Object.assign({}, pass, { gpuMs: pass.gpuMs.map((_, i) => timeAt(i)) });
+          : serialSeries(
+              pass.label,
+              pass.row,
+              pass.gpuMs.map((_, i) => timeAt(i)),
+            );
       }),
     },
   };
@@ -1845,7 +1958,11 @@ function incompleteReport(
         dropped.has(i) ? 5 : partial.has(i) ? 1 : 0,
       ),
       passes: base.frames.passes.map((pass) =>
-        Object.assign({}, pass, { gpuMs: pass.gpuMs.map((ms, i) => timeAt(pass.row, ms, i)) }),
+        serialSeries(
+          pass.label,
+          pass.row,
+          pass.gpuMs.map((ms, i) => timeAt(pass.row, ms, i)),
+        ),
       ),
     },
   };
@@ -2396,7 +2513,7 @@ describe("the schema check", () => {
       JSON.stringify({ ...results, version: 1, memory: { samples: MEMORY, ...peaks } }),
     );
     expect(validateResults(v1)).toEqual([
-      "version is not 6 or 7 or 8 or 9",
+      "version is not 6 or 7 or 8 or 9 or 10",
       "memory.series is missing",
     ]);
   });
@@ -2735,9 +2852,9 @@ describe("the schema check", () => {
 
   it("refuses version 5", () => {
     const results = twoWindowResults();
-    expect(RESULTS_VERSION).toBe(9);
+    expect(RESULTS_VERSION).toBe(10);
     expect(validateResults(JSON.parse(JSON.stringify({ ...results, version: 5 })))).toEqual([
-      "version is not 6 or 7 or 8 or 9",
+      "version is not 6 or 7 or 8 or 9 or 10",
     ]);
   });
 
@@ -2766,6 +2883,12 @@ describe("the schema check", () => {
         discCells: "packed",
         figureShading: "screen",
         terrainPlanetshine: "brightest",
+        decorationSets: "generated",
+        scatter: "drawn",
+        decoration: "on",
+        selectionScale: "rendered",
+        classEdges: "shaped",
+        meshCasters: "cast",
       },
       segments: [
         {
@@ -2803,17 +2926,17 @@ describe("the schema check", () => {
         ),
       ),
     ]).toEqual([
-      9,
+      10,
       geometry,
       [],
       [],
-      ["geometry is a version 7, 8 or 9 file's, not this version's"],
+      ["geometry is a version 7, 8, 9 or 10 file's, not this version's"],
       ["geometry is not the settings and each segment's counts, every figure of its kind"],
     ]);
     const markdown = summaryMarkdown(results);
     expect(markdown).toContain("## Geometry (plan R14)");
     expect(markdown).toContain(
-      "overlay depth cluster, the lit pass's interior patches by clusters, far cascades every 4 frames, the mesh bodies' figures by clusters, the hulls' faces by clusters, the wireframe's interior patches by clusters, the mesh page pool's bytes 128 MiB, meshes cut at 1 px in the camera and 0.5 px as the wireframe's occluders, the lit pass's edge patches by clusters, the camera's strides by measured error, occlusion two-pass against the depth pyramid, the lit pass's interior patches shaded by the visibility buffer, the lit selection's budget its patches and lit triangles, the stand-ins strided, on their own grids at the camera's cap and their masks by their bands, the overlay's marks the ground hides culled, the edge bakes' stand-ins on the cluster path where exact, and as level-1 masks across the survey's edge, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source.",
+      "overlay depth cluster, the lit pass's interior patches by clusters, far cascades every 4 frames, the mesh bodies' figures by clusters, the hulls' faces by clusters, the wireframe's interior patches by clusters, the mesh page pool's bytes 128 MiB, meshes cut at 1 px in the camera and 0.5 px as the wireframe's occluders, the lit pass's edge patches by clusters, the camera's strides by measured error, occlusion two-pass against the depth pyramid, the lit pass's interior patches shaded by the visibility buffer, the lit selection's budget its patches and lit triangles, the stand-ins strided, on their own grids at the camera's cap and their masks by their bands, the overlay's marks the ground hides culled, the edge bakes' stand-ins on the cluster path where exact, and as level-1 masks across the survey's edge, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source, the detail sets generated, the decorative scatter drawn, the decoration on, the lit terrain's τ of the larger of a CSS and a rendered pixel, the classes' edges shaped, the rocks cast into the cascades.",
     );
     expect(markdown).toContain(
       "| orbit coast | 59 (61) | 33 (33) | 20 (30) | 868,352 (880,000) | 700,000 (712,000) | — | 600,001 (610,001) |",
@@ -2833,7 +2956,7 @@ describe("the schema check", () => {
         }),
       ),
     ).toContain(
-      "the stand-ins on their own grids at the camera's stride cap, their masks at stride 1, the overlay's marks the ground hides culled, the edge bakes' stand-ins on the cluster path where exact, and as level-1 masks across the survey's edge, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source.",
+      "the stand-ins on their own grids at the camera's stride cap, their masks at stride 1, the overlay's marks the ground hides culled, the edge bakes' stand-ins on the cluster path where exact, and as level-1 masks across the survey's edge, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source, the detail sets generated, the decorative scatter drawn, the decoration on, the lit terrain's τ of the larger of a CSS and a rendered pixel, the classes' edges shaped, the rocks cast into the cascades.",
     );
     // The edge bakes' stand-ins where exact alone (R14.T3.c's edge stand-ins).
     const surveyed = {
@@ -2850,7 +2973,7 @@ describe("the schema check", () => {
         }),
       ),
     ).toContain(
-      "the edge bakes' stand-ins on the cluster path where exact, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source.",
+      "the edge bakes' stand-ins on the cluster path where exact, the disc cells packed, the mesh bodies' figures shaded once a pixel, the terrain lit by its brightest planetshine source, the detail sets generated, the decorative scatter drawn, the decoration on, the lit terrain's τ of the larger of a CSS and a rendered pixel, the classes' edges shaped, the rocks cast into the cascades.",
     );
   });
 
@@ -2898,6 +3021,12 @@ describe("the schema check", () => {
             discCells: "per-cell",
             figureShading: "forward",
             terrainPlanetshine: "record",
+            decorationSets: "generated",
+            scatter: "drawn",
+            decoration: "on",
+            selectionScale: "presented",
+            classEdges: "shaped",
+            meshCasters: "off",
           },
           segments,
         },
@@ -2968,6 +3097,20 @@ describe("the schema check", () => {
         asFile(8, { ...settings, farCascadeRate: 1, terrainPlanetshine: "brightest" }),
       ),
       validateResults(asFile(8, { ...settings, farCascadeRate: 1, terrainPlanetshine: "all" })),
+      // And the decorative scatter (R11.T6.a): `drawn` or `off` where the file holds it.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, scatter: "off" })),
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, scatter: "on" })),
+      // And the lit terrain's τ's pixel: `presented` or `rendered` where the file holds it.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, selectionScale: "rendered" })),
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, selectionScale: "device" })),
+      // And the classes' edges (fix-jagged-biome-edges): `shaped` or `off` where the file holds it.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "off" })),
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "on" })),
+      // Or `drawn` (perf-bodies-pass-3), shaped but in the disc cells pass.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, classEdges: "drawn" })),
+      // And the meshes' casters (R14.T6.c): `cast` or `off` where the file holds it.
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, meshCasters: "cast" })),
+      validateResults(asFile(8, { ...settings, farCascadeRate: 1, meshCasters: "on" })),
       validateResults(
         JSON.parse(
           JSON.stringify({
@@ -3013,9 +3156,18 @@ describe("the schema check", () => {
       [],
       malformed,
       [],
+      malformed,
+      [],
+      malformed,
+      [],
+      malformed,
+      [],
+      [],
+      malformed,
+      [],
     ]);
     expect(summaryMarkdown(results)).toContain(
-      "the lit pass's interior patches by clusters, far cascades every frame, the mesh bodies' figures by their instanced draws, the hulls' faces by their instanced draws, the wireframe's interior patches by the lit mesh, no mesh page pool, meshes cut at 0 px in the camera and 0 px as the wireframe's occluders, the lit pass's edge patches by the lit mesh, the camera's strides off, occlusion off, the lit pass's interior patches shaded forward, the lit selection's budget its patches, the stand-ins at stride 1, the overlay's marks the ground hides drawn, the edge bakes' stand-ins by the lit mesh, the disc cells a cell an invocation, the mesh bodies' figures shaded forward, the terrain lit by every planetshine source.",
+      "the lit pass's interior patches by clusters, far cascades every frame, the mesh bodies' figures by their instanced draws, the hulls' faces by their instanced draws, the wireframe's interior patches by the lit mesh, no mesh page pool, meshes cut at 0 px in the camera and 0 px as the wireframe's occluders, the lit pass's edge patches by the lit mesh, the camera's strides off, occlusion off, the lit pass's interior patches shaded forward, the lit selection's budget its patches, the stand-ins at stride 1, the overlay's marks the ground hides drawn, the edge bakes' stand-ins by the lit mesh, the disc cells a cell an invocation, the mesh bodies' figures shaded forward, the terrain lit by every planetshine source, the detail sets generated, the decorative scatter drawn, the decoration on, the lit terrain's τ of a CSS pixel, the classes' edges shaped, the rocks cast nothing.",
     );
   });
 

@@ -25,25 +25,31 @@
  * and the ground's two properties, over one synthesiser.
  */
 
+import { edgeSeedOf } from "../../bodies/classEdge";
 import { type BodyIdHex, type DetailSeedHex, hexToU64, parseBodyId } from "@hyperion/protocol";
 
 import { patchKeyString, type Face, type PatchKey, unreachable } from "../patchKey";
 import { type BodyFigure, planetGeometry } from "../planet";
 import { vec3 } from "../../../geometry/vec3";
 import { clusterErrors, packClusterErrors } from "../../clusters/errors";
+import { oceanMaskOf } from "../../ocean/oceanCells";
+import { rockLayerOf } from "../../surface/scatter/rockLayer";
 import type {
   BakedPatch,
   BakeSettings,
   ClassMapAnswer,
+  DecorationBodyAnswer,
   FacePoint,
   FieldBlockAnswer,
   FieldForm,
   GroundReadoutQuery,
   HeightSourceSetting,
+  HeightWorkerMessage,
   HeightWorkerReply,
   HeightWorkerRequest,
   HorizonLayerSetting,
   NormalsLayerSetting,
+  OceanMapAnswer,
   RefinedNormals,
   SigmaSurveySetting,
   SurfaceGroundReadout,
@@ -60,6 +66,8 @@ import {
   bakeTransferables,
   blockTransferables,
   classMapTransferables,
+  decorationBodyTransferables,
+  oceanMapTransferables,
   refinedTransferables,
 } from "./messages";
 
@@ -155,6 +163,11 @@ export interface WasmBakedTerrain extends WasmBakedPatch {
    * client half; `TerrainMaturity.codes`); empty without a maturity layer.
    */
   maturity(): Uint16Array;
+  /**
+   * A finest patch's rocks, `rockWords()` a rock (plan R11, T4.a; `TerrainLayers.rocks`);
+   * `undefined` at any other level.
+   */
+  rocks(): Float64Array | undefined;
   readonly boundM: number;
   readonly sigmaM: number;
   readonly complete: boolean;
@@ -254,6 +267,26 @@ export interface WasmNormalMap {
   readonly level: number;
   cells(): Uint32Array;
   pairs(): Float32Array;
+  readonly complete: boolean;
+  free(): void;
+}
+
+/**
+ * The module's `OceanMapAnswer`, `WorkerFields::ocean_map`'s (plan R11, R11.T8.b): the field's
+ * level and header figures, each surveyed cell answered with its water, ice and winds, and the
+ * speed codes' table; its getters copy out.
+ */
+export interface WasmOceanMap {
+  readonly level: number;
+  readonly seaLevelM: number;
+  readonly months: number;
+  readonly seasonEccentricity: number;
+  cells(): Uint32Array;
+  depthM(): Float32Array;
+  levelM(): Float32Array;
+  ice(): Uint8Array;
+  winds(): Uint8Array;
+  windSpeedsMps(): Float64Array;
   readonly complete: boolean;
   free(): void;
 }
@@ -391,6 +424,46 @@ export interface WasmSurfaceFields {
    */
   photometry(system: bigint, body: number, palette: Uint8Array): Float32Array | undefined;
   /**
+   * The rock abundance k of each slot of a bake's palette at the patch (`face`, `level`, `i`,
+   * `j`)'s centre (plan R11, R11.T6.a; `TerrainLayers.rockAbundances`), 8; `undefined` where no
+   * field of the body is held.
+   *
+   * @throws Error as {@link photometry} does, and for a key that names no patch.
+   */
+  rockAbundances(
+    system: bigint,
+    body: number,
+    palette: Uint8Array,
+    face: number,
+    level: number,
+    i: number,
+    j: number,
+  ): Float32Array | undefined;
+  /**
+   * The twelve monthly 10 m winds of the field's cell at the patch (`face`, `level`, `i`, `j`)'s
+   * centre (plan R11, R11.T2.b; `TerrainLayers.winds`), `OCEAN_MAP_WIND_BYTES` bytes, or none
+   * where the field holds no climate record there; `undefined` where no field of the body is held.
+   *
+   * @throws Error for a body index above 65,535 or a key that names no patch.
+   */
+  patchWinds(
+    system: bigint,
+    body: number,
+    face: number,
+    level: number,
+    i: number,
+    j: number,
+  ): Uint8Array | undefined;
+  /**
+   * N(>D), km⁻², at each of `diametersM`, metres, in their order (plan R11, R11.T2.b;
+   * `DecorationBodyAnswer.cumulativePerKm2`); `undefined` where no field of the body is held.
+   *
+   * @throws Error for a body index above 65,535 or a diameter that is not finite and positive.
+   */
+  craterDensities(system: bigint, body: number, diametersM: Float64Array): Float64Array | undefined;
+  /** Each wind speed code's speed, m/s, code c's at c (`DecorationBodyAnswer.windSpeedsMps`). */
+  windSpeedsMps(): Float64Array;
+  /**
    * The albedo nodes of each slot of a bake's palette at band level `level` and at its parent's
    * (R10.T1.c's client half; `TerrainMaturity.nodes`), 8 × 2 × K × 3; each node repeating the
    * slot's photometry albedo where the body's header carries no maturity; `undefined` where no
@@ -414,6 +487,40 @@ export interface WasmSurfaceFields {
    * held.
    */
   normalMap(system: bigint, body: number, seed: bigint): WasmNormalMap | undefined;
+  /**
+   * The body's sea for R11's ocean (R11.T8.b); `undefined` where no field of the body is held.
+   */
+  oceanMap(system: bigint, body: number): WasmOceanMap | undefined;
+  /**
+   * The authoritative rocks within `radiusM` (0 to 1,000 m) of the body-fixed point (`x`, `y`,
+   * `z`), m, laid out as a bake's `rocks()` (R11.T3.c's `rocks_near`); `undefined` where no field
+   * is held or a read reaches past the cells held, never "no rocks there".
+   *
+   * @throws Error for a point not between 1 m and 10¹² m from the centre, or a radius out of range.
+   */
+  rocksNear(
+    system: bigint,
+    body: number,
+    seed: bigint,
+    x: number,
+    y: number,
+    z: number,
+    radiusM: number,
+  ): Float64Array | undefined;
+  /**
+   * The ground with its rocks at the body-fixed point (`x`, `y`, `z`), m above the datum
+   * (R11.T3.c's `surface_height_with_rocks`); `undefined` as {@link rocksNear}'s.
+   *
+   * @throws Error for a point not between 1 m and 10¹² m from the centre.
+   */
+  surfaceHeightWithRocksM(
+    system: bigint,
+    body: number,
+    seed: bigint,
+    x: number,
+    y: number,
+    z: number,
+  ): number | undefined;
   free(): void;
 }
 
@@ -747,9 +854,35 @@ export class WorkerFields {
       if (photometry === undefined) {
         throw new Error(`the field of ${source.body} went before its bake's photometry`);
       }
+      // Each slot's rock abundance at the patch's centre, the decorative scatter's law (plan R11,
+      // R11.T6.a), from the same field.
+      const rockAbundances = this.#module.rockAbundances(
+        ...bodyArgs(source.body),
+        palette,
+        key.face,
+        key.level,
+        key.i,
+        key.j,
+      );
+      if (rockAbundances === undefined) {
+        throw new Error(`the field of ${source.body} went before its bake's rock abundances`);
+      }
+      // The month-by-month winds of the field's cell at the patch's centre, which R11's ripples are
+      // oriented by (plan R11, R11.T2.b), from the same field; none where it holds no climate there.
+      const winds = this.#module.patchWinds(
+        ...bodyArgs(source.body),
+        key.face,
+        key.level,
+        key.i,
+        key.j,
+      );
+      if (winds === undefined) {
+        throw new Error(`the field of ${source.body} went before its bake's winds`);
+      }
       // The maturity layer's codes, and only with them its palette's nodes at the patch's level
       // and its parent's (R10.T1.c's client half), from the same field.
       const codes = baked.maturity();
+      const rocks = baked.rocks();
       let maturity: TerrainMaturity | null = null;
       if (codes.length > 0) {
         const nodes = this.#module.maturityNodes(...bodyArgs(source.body), palette, key.level);
@@ -768,11 +901,15 @@ export class WorkerFields {
         complete: baked.complete,
         unsurveyedCells: baked.unsurveyedCells(),
         photometry,
+        edgeSeed: edgeSeedOf(source.detailSeed),
+        rockAbundances,
         horizonNear: baked.horizonNear(),
         horizonFar: baked.horizonFar(),
         horizonComplete: baked.horizonComplete,
         horizonRefusedCells: baked.horizonRefusedCells(),
+        ...(winds.length === 0 ? {} : { winds }),
         ...(maturity === null ? {} : { maturity }),
+        ...(rocks === undefined ? {} : { rocks: rockLayerOf(rocks) }),
       });
       return drafted ? { ...patch, drafted: true } : patch;
     } finally {
@@ -936,6 +1073,56 @@ export class WorkerFields {
     } finally {
       readout.free();
     }
+  }
+
+  /**
+   * `body`'s sea for R11's ocean over its field (R11.T8.b, `WorkerFields::ocean_map`), copied out;
+   * `null` where no payload field of it is held (none, or a stand-in's, which holds no ground).
+   */
+  oceanMap(body: BodyIdHex): OceanMapAnswer | null {
+    if (this.#forms.get(body) !== "payload") {
+      return null;
+    }
+    const map = this.#module.oceanMap(...bodyArgs(body));
+    if (map === undefined) {
+      return null;
+    }
+    try {
+      return {
+        level: map.level,
+        seaLevelM: map.seaLevelM,
+        months: map.months,
+        seasonEccentricity: map.seasonEccentricity,
+        cells: map.cells(),
+        depthM: map.depthM(),
+        levelM: map.levelM(),
+        ice: map.ice(),
+        winds: map.winds(),
+        windSpeedsMps: map.windSpeedsMps(),
+        complete: map.complete,
+      };
+    } finally {
+      map.free();
+    }
+  }
+
+  /**
+   * What R11's decoration takes of `body` over its field (plan R11, R11.T2.b): N(>D) at each of
+   * `diametersM`, metres, in their order (`WorkerFields::crater_densities`), and the module's wind
+   * speed table, which the page's thread decodes its bakes' winds by; `null` where no payload field
+   * of it is held (none, or a stand-in's, which holds no ground).
+   *
+   * @throws Error naming the module's refusal of a diameter that is not finite and positive.
+   */
+  decorationBody(body: BodyIdHex, diametersM: Float64Array): DecorationBodyAnswer | null {
+    if (this.#forms.get(body) !== "payload") {
+      return null;
+    }
+    const cumulativePerKm2 = this.#module.craterDensities(...bodyArgs(body), diametersM);
+    if (cumulativePerKm2 === undefined) {
+      return null;
+    }
+    return { cumulativePerKm2, windSpeedsMps: this.#module.windSpeedsMps() };
   }
 
   /**
@@ -1199,6 +1386,22 @@ function materialOf(ground: WasmGround): SurfaceMaterial {
   };
 }
 
+/** A WebAssembly memory as {@link postedMessageOf} reads it: its buffer's byte length. */
+export interface MemoryLike {
+  readonly buffer: { readonly byteLength: number };
+}
+
+/**
+ * `reply` as the worker posts it: with its module's memory's byte length beside it once the module
+ * has loaded (plan R12, R12.T3.b), as it is without one.
+ */
+export function postedMessageOf(
+  reply: HeightWorkerReply,
+  memory: MemoryLike | null,
+): HeightWorkerMessage {
+  return memory === null ? reply : { ...reply, wasmBytes: memory.buffer.byteLength };
+}
+
 /** A worker's answer and the buffers it transfers with it. */
 export interface HeightAnswer {
   readonly reply: HeightWorkerReply;
@@ -1217,8 +1420,8 @@ export interface HeightAnswer {
  * blocks go to `fields` (R10.T6.b: decoded into the module's field, or held undecoded for a
  * stand-in), each answered with what the worker then holds and what a payload's block changed. A
  * class-map query is answered over the body's field (R10.T10.d), with its normal map (R10.T10.g),
- * and a ground-readout query
- * likewise (R10.T12), or refused with the module's message.
+ * and a ground-readout query (R10.T12), an ocean-map query (R11.T8.b) and a decoration-body query
+ * (R11.T2.b) likewise, or refused with the module's message.
  */
 export function answerRequest(
   module: HeightModule,
@@ -1249,6 +1452,10 @@ export function answerRequest(
       return fieldAnswer(request.id, request.body, fields, { kind: "taken", block: null });
     case "class-map":
       return answerClassMap(request, fields);
+    case "ocean-map":
+      return answerOceanMap(request, fields);
+    case "decoration-body":
+      return answerDecorationBody(request, fields);
     case "ground-readout":
       return answerGroundReadout(request, fields);
   }
@@ -1296,6 +1503,58 @@ function answerClassMap(
     }
     return {
       reply: { kind: "class-map-failed", id, body, message: messageOf(error) },
+      transfer: [],
+    };
+  }
+}
+
+/**
+ * Answers an ocean-map query: the map with its mask (`oceanMaskOf`, decided here rather than on the
+ * page's thread), `null` where no payload field of the body is held, or the module's refusal, or
+ * the mask's of a map it cannot decide; a trap is rethrown, as a bake's is.
+ */
+function answerOceanMap(
+  request: Extract<HeightWorkerRequest, { kind: "ocean-map" }>,
+  fields: WorkerFields,
+): HeightAnswer {
+  const { id, body } = request;
+  try {
+    const map = fields.oceanMap(body);
+    // Its open water decided here, off the page's thread (perf-long-tasks-5).
+    const sea = map === null ? null : { map, mask: oceanMaskOf(map) };
+    return { reply: { kind: "ocean-map", id, body, sea }, transfer: oceanMapTransferables(sea) };
+  } catch (error: unknown) {
+    if (isTrap(error)) {
+      throw error;
+    }
+    return {
+      reply: { kind: "ocean-map-failed", id, body, message: messageOf(error) },
+      transfer: [],
+    };
+  }
+}
+
+/**
+ * Answers a decoration-body query (R11.T2.b): what R11's decoration takes of the body, `null` where
+ * no payload field of it is held, or the module's refusal; a trap is rethrown, as a bake's is.
+ */
+function answerDecorationBody(
+  request: Extract<HeightWorkerRequest, { kind: "decoration-body" }>,
+  fields: WorkerFields,
+): HeightAnswer {
+  const { id, body } = request;
+  try {
+    const answer = fields.decorationBody(body, request.diametersM);
+    return {
+      reply: { kind: "decoration-body", id, body, answer },
+      transfer: decorationBodyTransferables(answer),
+    };
+  } catch (error: unknown) {
+    if (isTrap(error)) {
+      throw error;
+    }
+    return {
+      reply: { kind: "decoration-body-failed", id, body, message: messageOf(error) },
       transfer: [],
     };
   }

@@ -9,6 +9,7 @@ import { GraphicsStatusStore, initialGraphicsStatus } from "../engine/status";
 import { planetGeometry } from "../terrain/planet";
 import type { SelectionInput } from "../terrain/select";
 import { selectionTolerancePx } from "../terrain/selectionTolerance";
+import { timedPass } from "../../test/passTimes";
 import { boundedPlanet, type DemandView, levelRatio } from "./demand";
 import { recordProfile, SETTING_VIEWS } from "./demandRecord";
 import { PassReads } from "./passReads";
@@ -230,13 +231,13 @@ describe("the spike's recorder", () => {
       recorder.passTimes({
         frame: n,
         timer: "full",
-        passes: [{ label, ns: 1e6, bracketed: false }],
+        passes: [timedPass(label, 1e6)],
       });
     }
     const report = recorder.report({ widthPx: 1280, heightPx: 720 });
     expect(report.frames.passes).toEqual([
-      { label: "terrain", row: "terrain", gpuMs: [1, 1] },
-      { label: "view:wireframe", row: "other", gpuMs: [2, null] },
+      { label: "terrain", row: "terrain", gpuMs: [1, 1], ownMs: [1, 1] },
+      { label: "view:wireframe", row: "other", gpuMs: [2, null], ownMs: [2, null] },
     ]);
     // The second frame's resolves 4 and 6 never reported.
     expect(report.frames.missingResolves).toEqual([0, 2]);
@@ -275,11 +276,13 @@ describe("the spike's recorder", () => {
       recorder.passTimes({
         frame: n,
         timer: "full",
-        passes: [{ label: "terrain", ns: n * 1e6, bracketed: false }],
+        passes: [timedPass("terrain", n * 1e6)],
       });
     }
     const { frames } = recorder.report({ widthPx: 1280, heightPx: 720 });
-    expect(frames.passes).toEqual([{ label: "terrain", row: "terrain", gpuMs: [1, null, 3] }]);
+    expect(frames.passes).toEqual([
+      { label: "terrain", row: "terrain", gpuMs: [1, null, 3], ownMs: [1, null, 3] },
+    ]);
     // The dropped resolve is its frame's one missing resolve.
     expect(frames.missingResolves).toEqual([0, 1, 0]);
   });
@@ -304,7 +307,7 @@ describe("the spike's recorder", () => {
       recorder.passTimes({
         frame: n,
         timer: "full",
-        passes: [{ label: "terrain", ns: 1e6, bracketed: false }],
+        passes: [timedPass("terrain", 1e6)],
       });
     }
     expect(reads.inFlight()).toEqual([4]);
@@ -357,7 +360,7 @@ describe("the spike's recorder", () => {
       recorder.passTimes({
         frame: n,
         timer: "full",
-        passes: [{ label: "terrain", ns: 1e6, bracketed: false }],
+        passes: [timedPass("terrain", 1e6)],
       });
     }
     expect(recorder.report({ widthPx: 1280, heightPx: 720 }).frames.missingResolves).toEqual([

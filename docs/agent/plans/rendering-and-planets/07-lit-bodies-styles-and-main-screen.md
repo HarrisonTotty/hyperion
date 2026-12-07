@@ -10165,6 +10165,8 @@ gpuBudgetMs }`) is set only for a photorealistic primary while instruments are o
     are fixtures (`view/atmosphere/fixtures/air-switch/`), baked by hand by
     `airSwitchCases.test.ts` (`HYPERION_AIR_SWITCH=1`); the served class map is synthetic.
   - The smoke harness's 3 px check holds no air body, and its page steps no air ratio.
+  - Its ground's emission and its air's own light join the point (2026-11-10; plan 08's "R08.T18,
+    a glowing body's point").
 - **`WHITE BALANCE` (the owner's report, 2026-11-05; planet-variety-white-balance).**
   - `view/post/whiteBalance.ts`: `D65` or `HOST`, `HOST` as a view opens (the UX ruling,
     2026-11-06). Under `HOST` one linear Bradford 3 × 3 (`whiteBalanceRows`) adapts the light to
@@ -10253,3 +10255,48 @@ gpuBudgetMs }`) is set only for a photorealistic primary while instruments are o
   ux-calls-and-checklist-gaps):** amended. Discs held keep lighting the scene through a lost link
   (as built); an ask the link cut off reads `PENDING`, not `NOT RECEIVED`, since it is asked again
   when the link returns: `useHostDiscs`' `pending` no longer needs the link up.
+- **The floor reads the union of the passes' spans (lane fix-mac-gpu-time, 2026-11-19):**
+  `gpuTimeMs` unites a resolve's spans (`view/engine/passSpans.ts`) and adds its resolves' unions
+  (a lean): Metal's overlap, and their sum stepped the M5's 60 fps high to its lowest scale and
+  low's air. A serial timer reads as before, to the nanosecond.
+- **The calm line holds the M5's air stepped at a real 60 fps (lean for main, 2026-11-19):** on
+  the 11-08 batch's figures the orbit's union at the lowest step is about 16.9 ms, over
+  `CALM_SHARE` × 26.7 = 13.3 ms, so once stepped its air never returns; closed in, the union, about
+  29 ms at the lowest step, is over the budget itself. Ruled in lane fix-floor-calm (below).
+- **The floor's air, ruled (lane fix-floor-calm, 2026-11-19; a research ruling, lean):**
+  `floorAir.ts`. Under the pass timer the air steps only once the controller's drop aims below the
+  lowest step (`ResolutionController.wantedBelowMin`; a milder overload drops the scale alone), and
+  returns at any scale once 60 frames in a row, each carried to the lowest step by the square of the
+  scale and given the air's cost (`FloorAir.costRatio`, measured at each step, 1 until then), have
+  had no two over `aim` of the budget in four. A step within 30 s of a return doubles the next wait
+  (to 16×); one within 30 updates holds returns at that scale while its frames there stay within
+  10%, two in four heavier lifting it (lean: the square under-reads a fixed cost). Each air change calls `ResolutionController.restart`; its
+  rise keeps a lone frame over `raiseBelow` in its run. `CALM_SHARE` is gone; without a timer the
+  air is as before.
+- **The bodies pass at low on the UHD 620 (2026-11-19, perf-bodies-pass; the owner's frame rate).**
+  - The term (pod, SwiftShader, TERRAIN TEST's descent held at poses): per-pixel shading, the
+    figure's `disc_pixel` (97% of the figure) and the lit terrain's fragment (about two thirds of
+    the terrain near the ground); every lit module carried `surfaceLighting.wgsl`'s lookups through
+    the air, skipped at run time for an airless body, their code alone 62% of TEST MOON's figure.
+  - The cut, bit for bit: `SourceTableEngine` draws an airless body by its modules' airless twins
+    (`AIRLESS_ONLY`, `airlessMaterial`, `airlessKernel`, `isAirlessTable`; `AIRLESS_ENTRIES`, 36,
+    and their bytes' check in test-render's named part `twins`). Whole descent, three pairs: bodies p50
+    1,505–2,628 → 571–579 ms (descent arc 1,285–1,326 → 542–556), p95 9.4–9.9 → 6.0–6.6 s; discs
+    and disc cells −59%. Spike results version 10 add `gpu.deviceLosses`.
+  - Pending: the owner's UHD 620 and Mac re-runs (the lane's outbox has the commands).
+- **The airless twins over R11's lit passes (2026-11-25, land-pod-bodies-pass):** their checks are
+  test-render's named part `twins`. `AIRLESS_SOURCES` holds every lit material a body without air
+  may be drawn by (`catalogue.test.ts` fails on one left out): the clouds', the seas', the lit
+  terrain's cloudy forms and the rocks'; `smoke/airlessPasses.ts`' `byAirlessTwins` draws a frame's
+  draws by their twins, for a byte check.
+- **`surface_at` rewritten bit for bit (2026-11-26, perf-bodies-pass-2):** `texel_shares` is gone (`add_term` forms each share from `texel_total`'s sum); `SurfaceAt` adds `matured` (`albedo` filled only then, else `surface_law`'s A); `surface_reflectance(&surface, laws, …)` and `disc_emission(body, normal, &surface, laws)` take it by pointer.
+- **The lit bodies' lean forms (2026-11-26, perf-bodies-pass-2):** a record of no planetshine source, no occluder and no ring's shadow (`isLeanRecord`) is drawn, once they are prepared, by its plain or emissive form's lean form (`leanSource`, `bodyDisc.wgsl`'s `LEAN_FORM`; FormKinds `lean`, `emissiveLean`; `BODY_DISC_CELLS_*LEAN_KERNEL`, `DiscCellSet.lean`; `LEAN_BODY_ENTRIES`, checked in test-render part 29); the screen path's resolve keeps the full forms (lean, 2026-11-26). The terrain's half (`terrainPass.ts`) is not started.
+- **The floor's middle step, a lever (2026-11-26, perf-air-mac; lean):** `--floor-air middle` (default `low`,
+  as before): own → `FLOOR_MIDDLE_SIZES` (high's counts, the march at half resolution) → low, back a step at a time by
+  `FloorAir.costRatios`; a quick failure there raises its step's share. It states `IMAGE: DETAIL LIMITED`.
+- **The floor air's probes (perf-air-mac):** `--floor-air held-own|held-middle|held-low`; `MarchCensus.air` records the
+  air (timing file version 13). Pending: the owner's Mac pairs `floor-air-middle` and `floor-air-own`.
+- **The screen path's lean resolves (2026-11-26, perf-bodies-pass-3):** `FIGURE_RESOLVE_LEAN_MATERIALS` (plain, emissive), catalogued in `LEAN_BODY_ENTRIES` (now 14); every `FormMaterials` carries a `resolve`; `screenReady` is ready by a mesh body's full or lean resolve, and `figureResolveDraws` takes the lean one once prepared. The Mac's default settings both shade forward (`figureShading` `forward`); `screen` is the `figure-shading` pair's B. test-render: `checkLeanScreen` and `checkThermalLeanForms` in part 27 (part 29 took 331 s of 360 on a loaded pod).
+- **The lean forms' cuts (2026-11-26, perf-bodies-pass-3):** a lean form now compiles out the terms a record never takes, by bits (`LEAN_CUT`: the loops 1, as perf-bodies-pass-2's; the classes' edges' shaping 2, `bodyDisc.wgsl`'s `UNKEYED_FORM`, for fewer than two keyed classes, `edgeWeight` 0 or `classEdges` `off`; the texels' maturity 4, `UNMATURED_FORM` with `MATURITY_TERMS` and `MATURED_LAWS`); `leanCutsOf`, `isUnkeyedRecord`, `isUnmaturedRecord` in `discShading.ts`. `leanSource(source, cuts)`; `leanFormSpecs(base, cuts)` and `leanCellKernel(way, base, cuts)` make each form at its first ask; the renderer keys forms by `LeanKey` (`plain:7` …), `DrawnPlan.leans` by record, `DiscCellSet.cuts` replaces `lean`, `dispatchCells`' last argument is a `(base, cuts)` kernel callback, `prepareLean(cuts, bases)`. `LEANER_BODY_ENTRIES` (84) and `LEANER_TWIN_ENTRIES` are catalogued apart (test-render parts 26, 33, 25); the lean checks are spread over parts 25 to 33.
+- **The M5's orbit window and the lever `classEdges` `drawn` (2026-11-26, perf-bodies-pass-3):** the 11-08 batch drew every high orbit window at render scale 0.8125 (bodies median 4.3 ms, disc cells 1.8 ms over its 58 runs), the 11-26 one at 1; the disc cells' rest of the rise is the cells' per-sample work, round 8's class edges or the high air's own read. `GeometrySettings.classEdges` gains `drawn` (shaped but in the disc cells pass, `DrawnPlan.cellEdgesShaped`), the Mac pair `biome-edges-cells`; `shaped` stays the default.
+- **A still draws its records by their full forms (lean, 2026-11-28, perf-bodies-pass-3):** `PhotorealRenderer` takes `{ leanForms }` (`true` by default), and a still's renderer is made with `false`: its records' cuts are known only at its first plan, so their lean forms would compile beside its batches; the same bytes.

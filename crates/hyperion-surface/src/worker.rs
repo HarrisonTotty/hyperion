@@ -8,7 +8,10 @@
 //! ([`WorkerFields::maturity_nodes`], R10.T1.c's client half), and the whole of a
 //! view's terrain readout where its line of sight meets the ground ([`WorkerFields::ground_readout`],
 //! R10.T12: the slant range, the reading, the material and the ground's two properties, the bearing
-//! capacity and the pad friction, with the month's temperature the friction is taken at).
+//! capacity and the pad friction, with the month's temperature the friction is taken at). A finest
+//! patch's bake carries its authoritative rocks (R11.T4.a, [`RockBakeHook`]), and the contact
+//! queries answer the rocks near a point and the ground with its rocks there
+//! ([`WorkerFields::rocks_near`], [`WorkerFields::surface_height_with_rocks`], R11.T3.c's).
 //!
 //! The client's WebAssembly module wraps [`WorkerFields`] in its `SurfaceFields` export
 //! (`src/wasm.rs`) thinly: the decoding, the merge, the survey's change, the level table, σ by
@@ -69,8 +72,13 @@
 //! argument, the client's from the body's record (R09.T1.b); the field carries none. No answer
 //! depends on the order of queries or on what the cache holds.
 //!
-//! Nothing here draws from a stream, so the module opens no domain tag; the answers are
-//! presentation, under no generator version but R09's and R10's functions'.
+//! The rocks keep caches of their own beside it by the same rule: the rock hook's synthesis cache,
+//! since the bake holds the body's while its hooks run, and the contact queries' cells' rocks
+//! ([`RockCache`]).
+//!
+//! Nothing here draws from a stream but the rocks, whose streams are R11's (`surface.scatter`,
+//! `surface.scatter.shape`); the other answers are presentation, under no generator version but
+//! R09's and R10's functions'.
 //!
 //! # The disc's class map (plan R10, T10.d)
 //!
@@ -106,18 +114,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hyperion_base::rng::DetailSeed;
-use hyperion_base::units::{Kelvin, Metres, Pascals, Radians, SquareMetres};
+use hyperion_base::units::{Kelvin, Metres, Pascals, PerSquareKilometre, Radians, SquareMetres};
 
 use crate::bake::{
     RefinedNormals, TerrainBake, TerrainBakeOptions, UNSURVEYED, bake_terrain, encode_maturity,
     refine_normals,
 };
+use crate::craters::cumulative_density;
+use crate::craters::density::diameter_in_range;
 use crate::cube::{
     Edge, FaceUv, MAX_LEVEL, PATCH_QUADS, PatchKey, face_uv_to_xyz, st_to_uv, unit_dir,
 };
 use crate::field::{
-    BodyRef, FieldHeader, FieldView, InsertBlockError, PartialField, ResolutionCode, cell_at_index,
-    cell_index, month_at,
+    BodyRef, FieldHeader, FieldView, InsertBlockError, PartialField, ResolutionCode, Wind,
+    cell_at_index, cell_index, month_at,
 };
 use crate::geometry::vertex_spacing;
 use crate::material::{
@@ -138,6 +148,10 @@ use crate::reading::{
     LineOfSight, SLOPE_BASELINES, SlantRange, SurveyedGround, SurveyedReading, slant_range_under,
     surveyed_reading,
 };
+use crate::scatter::{
+    FindRocksError, Rock, RockAbundance, RockBakeHook, RockCache, material_site, rock_abundance,
+    rocks_near, surface_height_with_rocks,
+};
 use crate::synth::craters::CraterOctaves;
 use crate::synth::levels::HeldChannels;
 use crate::synth::{
@@ -145,6 +159,9 @@ use crate::synth::{
     omitted_variance_in,
 };
 use crate::wire::{DecodeBlockError, DecodedBlock, decode_block};
+
+/// A patch's centre vertex along each side: vertex 32 of 65.
+const PATCH_CENTRE_VERTEX: u8 = 32;
 
 /// The values a level's row of a [level table](WorkerFields::level_table) holds: 4.
 pub const LEVEL_TABLE_STRIDE: usize = 4;
@@ -180,6 +197,12 @@ struct BodyField {
     /// because the field never drops a cell ([`SynthCache`]'s rule): a change that evicts cells
     /// must start it afresh with them.
     cache: SynthCache,
+    /// The rock hook's synthesis cache ([`RockBakeHook`]), kept beside the body's by the same
+    /// rule: the bake holds the body's while the hook runs.
+    rock_cache: SynthCache,
+    /// The contact queries' cells' rocks ([`rocks_near`], [`surface_height_with_rocks`]), kept by
+    /// the same rule.
+    rocks: RockCache,
     /// What the body's albedo nodes are made from, kept from the field's start to its release: a
     /// function of the header alone, which a block never changes.
     nodes: NodeCache,
@@ -205,6 +228,42 @@ impl BodyField {
         self.keep_parts(seed);
         let parts = self.parts.as_ref().expect("the parts are kept above");
         (Synthesiser::with_parts(&self.field, parts), &mut self.cache)
+    }
+
+    /// [`synthesiser`](Self::synthesiser), with the rock hook's own cache.
+    fn rock_baker(
+        &mut self,
+        seed: DetailSeed,
+    ) -> (
+        Synthesiser<'_, PartialField>,
+        &mut SynthCache,
+        &mut SynthCache,
+    ) {
+        self.keep_parts(seed);
+        let parts = self.parts.as_ref().expect("the parts are kept above");
+        (
+            Synthesiser::with_parts(&self.field, parts),
+            &mut self.cache,
+            &mut self.rock_cache,
+        )
+    }
+
+    /// [`synthesiser`](Self::synthesiser), with the contact queries' cells' rocks.
+    fn rock_finder(
+        &mut self,
+        seed: DetailSeed,
+    ) -> (
+        Synthesiser<'_, PartialField>,
+        &mut SynthCache,
+        &mut RockCache,
+    ) {
+        self.keep_parts(seed);
+        let parts = self.parts.as_ref().expect("the parts are kept above");
+        (
+            Synthesiser::with_parts(&self.field, parts),
+            &mut self.cache,
+            &mut self.rocks,
+        )
     }
 
     /// [`synthesiser`](Self::synthesiser), with the slant range's ceiling over the cells held,
@@ -611,6 +670,14 @@ impl From<QueryHeightError> for QueryBodyError {
     }
 }
 
+impl From<FindRocksError> for QueryBodyError {
+    fn from(e: FindRocksError) -> Self {
+        match e {
+            FindRocksError::Query(e) => e.into(),
+        }
+    }
+}
+
 /// A material's photometry as the lit terrain draws it (plan R10, T10.b; Design note 8): its normal
 /// albedo in B, V and R exposed as the body's background ground is, at the header's maturity
 /// `m_body` and organic cover ([`exposed_properties`] at [`GroundExposure::of_header`], R10.T1.c),
@@ -708,6 +775,72 @@ impl std::error::Error for ResolvePhotometryError {
         }
     }
 }
+
+/// Why [`WorkerFields::rock_abundance`] gave no abundance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResolveAbundanceError {
+    /// No field of the body is held.
+    NotStarted(BodyRef),
+    /// The material's entry is past the body's palette.
+    Properties(ResolvePropertiesError),
+    /// The field does not hold the coarse cell the site reads: the patch's centre's.
+    NotSurveyed(QueryHeightError),
+}
+
+impl std::fmt::Display for ResolveAbundanceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted(body) => write!(
+                f,
+                "no field of body {} of system {:#x} is held",
+                body.body_index(),
+                body.raw_system_id()
+            ),
+            Self::Properties(e) => write!(f, "{e}"),
+            Self::NotSurveyed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ResolveAbundanceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::NotStarted(_) => None,
+            Self::Properties(e) => Some(e),
+            Self::NotSurveyed(e) => Some(e),
+        }
+    }
+}
+
+/// Why [`WorkerFields::crater_densities`] gave no densities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ResolveCraterDensityError {
+    /// A diameter, metres, that is not finite and positive, in kilometres too (one below about
+    /// 2.5 × 10⁻³²¹ m rounds to 0 km), at which [`cumulative_density`] gives no density.
+    Diameter(Metres),
+    /// No field of the body is held.
+    NotStarted(BodyRef),
+}
+
+impl std::fmt::Display for ResolveCraterDensityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diameter(d) => write!(
+                f,
+                "a crater diameter must be finite and positive, got {} m",
+                d.value()
+            ),
+            Self::NotStarted(body) => write!(
+                f,
+                "no field of body {} of system {:#x} is held",
+                body.body_index(),
+                body.raw_system_id()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ResolveCraterDensityError {}
 
 /// A patch baked over a body's field, with the cells its survey mask holds unsurveyed.
 #[derive(Debug, Clone, PartialEq)]
@@ -1160,6 +1293,120 @@ impl NormalMap {
     /// Whether every surveyed cell was answered: `false` where a cell's height read a cell the field
     /// does not hold yet (a survey's margin in a later block), which leaves that cell out until a
     /// later block.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.complete
+    }
+}
+
+/// `x` rounded to the nearest `f32`: a depth or level of metres, far inside its range.
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "x is a difference of heights of i32 millimetres, metres within ±4.3e6, far inside an \
+              f32's range, which it can only round, never overflow; the rounding is the map's \
+              precision"
+)]
+fn nearest_f32(x: f64) -> f32 {
+    x as f32
+}
+
+/// The months a climate record carries winds for ([`ClimateCell::wind`](crate::field::ClimateCell)).
+pub const OCEAN_MAP_MONTHS: usize = 12;
+
+/// A body's sea for R11's ocean (plan R11, R11.T8.b; its Design note 11): each cell of the field's
+/// level that the field holds as surveyed, with what the ocean reads of it and of its climate.
+///
+/// Each cell gives its water's depth, the water surface less the ground, 0 on dry ground; its water
+/// surface's level against the sea, the water surface less the header's
+/// [`sea_level`](FieldHeader::sea_level), 0 to the step of an `f32` over the sea and a closed
+/// basin's own level otherwise (the ground's height over the sea where it is dry); its ice code, the
+/// record's [`ice`](crate::field::SynthesisCell::ice); and its climate's twelve 10 m winds, months
+/// from periapsis, past the header's months calm. A cell is the sea's or a lake's exactly where its
+/// depth is above 0, as [`SynthesisCell::is_under_water`](crate::field::SynthesisCell::is_under_water)
+/// decides, and open water where the ice code is also at most 127, the classifier's majority rule
+/// for a point under water (`classify.rs`' `ice_placement`): the client's ocean mask decides so,
+/// and no shader decides again. A margin cell, a cell not held and a cell whose climate is not held
+/// are left out, the last making the map not [complete](Self::is_complete): never over a field built
+/// from the wire, whose every block carries the climate over its cells (`wire.rs`, item 4).
+///
+/// It reads the field's records alone, with no synthesis, so it takes no detail seed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OceanMap {
+    level: u8,
+    sea_level: Metres,
+    months: u8,
+    season_eccentricity: f64,
+    cells: Vec<u32>,
+    depth_m: Vec<f32>,
+    level_m: Vec<f32>,
+    ice: Vec<u8>,
+    winds: Vec<[Wind; OCEAN_MAP_MONTHS]>,
+    complete: bool,
+}
+
+impl OceanMap {
+    /// The level of the field it was made from, 5 to 8, whose cells it holds.
+    #[must_use]
+    pub const fn level(&self) -> u8 {
+        self.level
+    }
+
+    /// The sea surface's height above the datum ([`FieldHeader::sea_level`]).
+    #[must_use]
+    pub const fn sea_level(&self) -> Metres {
+        self.sea_level
+    }
+
+    /// The months of the body's year, 1 or 12 ([`FieldHeader::months`]), which a reader blends the
+    /// winds over with [`month_blend_of`](crate::field::month_blend_of).
+    #[must_use]
+    pub const fn months(&self) -> u8 {
+        self.months
+    }
+
+    /// The seasonal orbit's eccentricity ([`FieldHeader::season_eccentricity`]).
+    #[must_use]
+    pub const fn season_eccentricity(&self) -> f64 {
+        self.season_eccentricity
+    }
+
+    /// The [`cell_index`] at [`level`](Self::level) of each surveyed cell answered, rising.
+    #[must_use]
+    pub fn cells(&self) -> &[u32] {
+        &self.cells
+    }
+
+    /// Each cell's water depth, its water surface less its ground, metres, at least 0, in
+    /// [`cells`](Self::cells)' order: the difference of the record's two millimetre heights, exact,
+    /// rounded once to an `f32`, so that it is above 0 exactly where the cell is under water.
+    #[must_use]
+    pub fn depth_m(&self) -> &[f32] {
+        &self.depth_m
+    }
+
+    /// Each cell's water surface less the sea level, metres, in [`cells`](Self::cells)' order.
+    #[must_use]
+    pub fn level_m(&self) -> &[f32] {
+        &self.level_m
+    }
+
+    /// Each cell's ice code, its share under ice in steps of 1 ÷ 255, in [`cells`](Self::cells)'
+    /// order.
+    #[must_use]
+    pub fn ice(&self) -> &[u8] {
+        &self.ice
+    }
+
+    /// Each cell's climate's 10 m winds, month by month from periapsis, in
+    /// [`cells`](Self::cells)' order.
+    #[must_use]
+    pub fn winds(&self) -> &[[Wind; OCEAN_MAP_MONTHS]] {
+        &self.winds
+    }
+
+    /// Whether every surveyed cell was answered: `false` where a cell's climate record is not held
+    /// yet, which leaves that cell out until a later block.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
@@ -2118,6 +2365,8 @@ impl WorkerFields {
             elevation_mm: None,
             channels: HeldChannels::new(header),
             cache: SynthCache::new(),
+            rock_cache: SynthCache::new(),
+            rocks: RockCache::new(),
             nodes: NodeCache::default(),
             parts: None,
             ceiling_m: None,
@@ -2278,8 +2527,10 @@ impl WorkerFields {
         Some(charge)
     }
 
-    /// Bakes `key` over `body`'s field with the body's detail seed `seed` ([`bake_terrain`], no
-    /// hooks), with the cells its survey mask holds unsurveyed.
+    /// Bakes `key` over `body`'s field with the body's detail seed `seed` ([`bake_terrain`] with
+    /// R11's [`RockBakeHook`], so that a finest patch carries its rocks,
+    /// [`ExtraLayer::Rocks`](crate::scatter::ExtraLayer::Rocks)), with the cells its survey mask
+    /// holds unsurveyed.
     ///
     /// # Errors
     ///
@@ -2297,8 +2548,11 @@ impl WorkerFields {
         key: PatchKey,
         opts: &TerrainBakeOptions,
     ) -> Result<BodyBake, QueryBodyError> {
-        let (synth, cache) = self.held(body)?.synthesiser(seed);
-        let terrain = bake_terrain(&synth, cache, key, opts, &[])?;
+        let (synth, cache, rock_cache) = self.held(body)?.rock_baker(seed);
+        let hook = RockBakeHook::new(&synth, std::mem::take(rock_cache));
+        let baked = bake_terrain(&synth, cache, key, opts, &[&hook]);
+        *rock_cache = hook.into_cache();
+        let terrain = baked?;
         let coarse = synth.field().header().level().get();
         let quads = u8::try_from(PATCH_QUADS).expect("64 quads fit a u8");
         let mask = terrain.layers().survey_mask();
@@ -2317,6 +2571,52 @@ impl WorkerFields {
             terrain,
             unsurveyed_cells: cells.into_iter().collect(),
         })
+    }
+
+    /// The authoritative rocks within `radius` of the body-fixed point `at` on `body`, with the
+    /// body's detail seed `seed` ([`rocks_near`]).
+    ///
+    /// # Errors
+    ///
+    /// [`QueryBodyError::NotStarted`] if no field of `body` is held, and
+    /// [`QueryBodyError::NotSurveyed`] where a cell searched, its site or a rock's ground reads a
+    /// cell the field does not hold: never "no rocks there".
+    ///
+    /// # Panics
+    ///
+    /// As [`rocks_near`]: if `radius` is negative or not finite, or `at` is not finite or is the
+    /// body's centre.
+    pub fn rocks_near(
+        &mut self,
+        body: BodyRef,
+        seed: DetailSeed,
+        at: &[f64; 3],
+        radius: Metres,
+    ) -> Result<Vec<Rock>, QueryBodyError> {
+        let (synth, cache, rocks) = self.held(body)?.rock_finder(seed);
+        let mut out = Vec::new();
+        rocks_near(&synth, cache, rocks, at, radius, &mut out)?;
+        Ok(out)
+    }
+
+    /// The authoritative ground with its rocks at the body-fixed point `at` on `body`, metres above
+    /// the datum, with the body's detail seed `seed` ([`surface_height_with_rocks`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`rocks_near`](Self::rocks_near): no field of `body`, or a read past the cells held.
+    ///
+    /// # Panics
+    ///
+    /// As [`surface_height_with_rocks`]: if `at` is not finite or is the body's centre.
+    pub fn surface_height_with_rocks(
+        &mut self,
+        body: BodyRef,
+        seed: DetailSeed,
+        at: &[f64; 3],
+    ) -> Result<Metres, QueryBodyError> {
+        let (synth, cache, rocks) = self.held(body)?.rock_finder(seed);
+        Ok(surface_height_with_rocks(&synth, cache, rocks, at)?)
     }
 
     /// The normals between `key`'s vertices at `scale` that a bake of it with
@@ -2480,6 +2780,48 @@ impl WorkerFields {
             })),
             None => GroundReadout::NotSurveyed,
         })
+    }
+
+    /// The rock abundance k of the ground of `material` on `body` at the centre of the patch
+    /// `key` (plan R11, R11.T6.a), the law R11's decorative pebbles there take.
+    ///
+    /// It is [`rock_abundance`] of the site the authoritative rocks read (`scatter::site`'s
+    /// `material_site`) at the patch's centre vertex, so that the pebbles take the rocks'
+    /// size–frequency law (Design note 4): the palette entry's family, the header's surface age
+    /// and atmosphere, and the coarse crater whose ejecta add the most at the patch's centre. The
+    /// ejecta's term is read at the centre alone: a coarse crater's rim radius is many times a
+    /// finest patch's width, so it changes little over one (R11.T6.a's lean, 2026-11-18).
+    ///
+    /// # Errors
+    ///
+    /// [`ResolveAbundanceError::NotStarted`] where no field of `body` is held,
+    /// [`ResolveAbundanceError::Properties`] for an entry past the body's palette, and
+    /// [`ResolveAbundanceError::NotSurveyed`] where the field does not hold the centre's coarse
+    /// cell.
+    pub fn rock_abundance(
+        &self,
+        body: BodyRef,
+        material: Material,
+        key: PatchKey,
+    ) -> Result<RockAbundance, ResolveAbundanceError> {
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(ResolveAbundanceError::NotStarted(body))?
+            .field;
+        let len = field.header().palette().len();
+        if usize::from(material.entry()) >= len {
+            return Err(ResolveAbundanceError::Properties(
+                ResolvePropertiesError::EntryNotInPalette {
+                    entry: material.entry(),
+                    len,
+                },
+            ));
+        }
+        let centre = key.vertex_dir(PATCH_CENTRE_VERTEX, PATCH_CENTRE_VERTEX);
+        let site = material_site(field, material.class(), Some(material.entry()), centre)
+            .map_err(ResolveAbundanceError::NotSurveyed)?;
+        Ok(rock_abundance(&site))
     }
 
     /// The photometry `material` is drawn with on `body` ([`DrawnPhotometry`]).
@@ -2778,6 +3120,137 @@ impl WorkerFields {
             pairs,
             complete,
         })
+    }
+
+    /// `body`'s sea for R11's ocean ([`OceanMap`]): each cell of the field's level that it holds as
+    /// surveyed, rising, with its depth, its level against the sea, its ice code and its climate's
+    /// winds, read from the records alone.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryBodyError::NotStarted`] if no field of `body` is held.
+    ///
+    /// # Panics
+    ///
+    /// If a cell the field holds as surveyed has no record (a bug of the field's).
+    pub fn ocean_map(&self, body: BodyRef) -> Result<OceanMap, QueryBodyError> {
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(QueryBodyError::NotStarted(body))?
+            .field;
+        let header = field.header();
+        let level = header.level();
+        let sea_level = header.sea_level();
+        let mut map = OceanMap {
+            level: level.get(),
+            sea_level,
+            months: header.months(),
+            season_eccentricity: header.season_eccentricity(),
+            cells: Vec::new(),
+            depth_m: Vec::new(),
+            level_m: Vec::new(),
+            ice: Vec::new(),
+            winds: Vec::new(),
+            complete: true,
+        };
+        for index in 0..level.cell_count() {
+            let cell = cell_at_index(level.get(), index)
+                .expect("an index below the level's count is a cell");
+            if !field.is_surveyed(cell) {
+                continue;
+            }
+            let record = field
+                .cell(cell)
+                .expect("a cell the field holds as surveyed has its record");
+            let Some(climate) = field.climate(cell) else {
+                // A climate record still to come, in a later block.
+                map.complete = false;
+                continue;
+            };
+            // Both heights' millimetres are `i32`s, so their difference is exact in an `f64`.
+            let depth_mm = f64::from(record.water_surface_mm) - f64::from(record.elevation_mm);
+            map.depth_m.push(nearest_f32(depth_mm / MM_PER_M));
+            map.level_m.push(nearest_f32(
+                record.water_surface().value() - sea_level.value(),
+            ));
+            map.cells.push(index);
+            map.ice.push(record.ice);
+            map.winds.push(climate.wind);
+        }
+        Ok(map)
+    }
+
+    /// The twelve monthly 10 m winds over the patch `key` of `body` (plan R11, R11.T2.b): those of
+    /// the climate record over the field's cell, at the header's level, that holds the patch's
+    /// centre vertex, months from periapsis, calm past the header's months
+    /// ([`ClimateCell::wind`](crate::field::ClimateCell::wind)); [`OceanMap::winds`]' of the same
+    /// cell, read from the records alone with no synthesis, as the ocean map reads them.
+    ///
+    /// R11's ripples are oriented by the patch's month-blended 10 m wind
+    /// ([`month_blend_of`](crate::field::month_blend_of)). The centre is read alone: a field cell
+    /// is many finest patches wide, so that its record holds over the whole of one (R11.T2.b's
+    /// lean, as [`rock_abundance`](Self::rock_abundance)'s ejecta are read at the centre). A margin
+    /// cell's record is answered as a surveyed cell's is: every block carries the climate over its
+    /// cells, margin and all (`wire.rs`, item 4).
+    ///
+    /// It is `None` where the field holds no climate record over that cell: a cell not held, or
+    /// one whose record is still to come in a later block.
+    ///
+    /// # Errors
+    ///
+    /// [`QueryBodyError::NotStarted`] if no field of `body` is held.
+    ///
+    /// # Panics
+    ///
+    /// Never: a field's level, 5 to 8, is below the cube's deepest.
+    pub fn patch_winds(
+        &self,
+        body: BodyRef,
+        key: PatchKey,
+    ) -> Result<Option<[Wind; OCEAN_MAP_MONTHS]>, QueryBodyError> {
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(QueryBodyError::NotStarted(body))?
+            .field;
+        let centre = key.vertex_dir(PATCH_CENTRE_VERTEX, PATCH_CENTRE_VERTEX);
+        let cell = PatchKey::containing(field.header().level().get(), centre)
+            .expect("a coarse level is below the cube's deepest");
+        Ok(field.climate(cell).map(|climate| climate.wind))
+    }
+
+    /// The cumulative crater density N(>D) of `body` at each of `diameters`, per square kilometre,
+    /// in their order (plan R11, R11.T2.b): [`cumulative_density`] of the field header's crater
+    /// contract ([`FieldHeader::craters`]) at each.
+    ///
+    /// R11's decoration's scar shares (`decorationLattice.ts`' `scarShares`) take N(>D) at four
+    /// diameters below the band limit, and the header the client's page holds carries no crater
+    /// parameters: the worker's field alone does.
+    ///
+    /// # Errors
+    ///
+    /// [`ResolveCraterDensityError::Diameter`] for the first diameter that is not finite and
+    /// positive, checked before the field is looked for, and
+    /// [`ResolveCraterDensityError::NotStarted`] if no field of `body` is held.
+    pub fn crater_densities(
+        &self,
+        body: BodyRef,
+        diameters: &[Metres],
+    ) -> Result<Vec<PerSquareKilometre>, ResolveCraterDensityError> {
+        if let Some(&d) = diameters.iter().find(|d| !diameter_in_range(d.value())) {
+            return Err(ResolveCraterDensityError::Diameter(d));
+        }
+        let field = &self
+            .bodies
+            .get(&body)
+            .ok_or(ResolveCraterDensityError::NotStarted(body))?
+            .field;
+        let craters = field.header().craters();
+        Ok(diameters
+            .iter()
+            .map(|&d| cumulative_density(craters, d))
+            .collect())
     }
 
     /// A class map's classes on `body`, the materials `kept`, each with its photometry and its

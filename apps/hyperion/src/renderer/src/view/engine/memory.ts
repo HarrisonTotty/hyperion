@@ -18,29 +18,49 @@
  *   the medium's terms and density and phase tables that they and the per-frame kernels read
  *   (R08.T6.b), and the absorber-column table and the lights' curves of growth (R08.T6.c).
  * - `atmosphere-view`: the per-frame sky-view, aerial-perspective and ray-march tables (R05.T12.c).
+ * - `clouds`: plan R11's clouds: the noise tile, each body's coverage texture and rows (R11.T7.b),
+ *   and the volume's maps (R11.T7.c).
  * - `geometry-clusters`: plan R14's cluster path: each terrain slot's cluster records, each view's
  *   buckets (their lists and indirect arguments), its cull inputs and its counters' read-back ring
  *   (R14.T1.b).
  * - `geometry-pages`: plan R14's mesh page pool, its pages and their records and LOD spheres,
  *   `GeometrySettings.pageBytes` in all (R14.T5.b).
+ * - `decoration`: plan R11's generated detail sets, each body's `texture_2d_array` of a layer a
+ *   material and its generator's scratch, at most 16 MB a body (R11.T2.c, Design note 21).
  * - `coarse-field-gpu`: the brainstorm's "coarse field, GPU copy", each body's coverage mask, a
  *   byte a coarse cell a face (R10.T7, R10 Design note 12), and the disc's class map once R10.T10.d
  *   files it here; the fields themselves stay in the height workers.
  * - `height-cache`: the terrain's patch cache, its slot buffers and normals atlas (R05.T11.a).
+ * - `ocean`: plan R11's ocean (its Design note 18): each body's ocean map, a texel a coarse cell of
+ *   its depth, level and month-blended wind (R11.T8.b, `ocean/oceanMap.ts`).
+ * - `rings`: plan R11's rings (its Design note 18): the shadowing table's two textures, each
+ *   ring's radial profile and the slabs' records (R11.T9.c, `rings/ringSlabs.ts`).
+ * - `scatter`: plan R11's scatter (its Design note 18): the authoritative rocks' page pool, their
+ *   pages and records, and each view's rock instances and records (R11.T4.b; plan R14, R14.T5.c);
+ *   and the decorative scatter, each lit terrain pass's pebbles, their particle path's instances
+ *   and count and their placement's records (R11.T6.a, `surface/scatter/scatterPass.ts`), the
+ *   path's buckets staying `geometry-clusters`.
  * - `shadows`: the terrain's shadow cascades, one set of four 2,048² `depth32float` layers for the
  *   engine, 64 MiB (R10.T9.b; R12's name, plan 12's `MemoryItem`).
  * - `sky-cube`: R06's baked star cube and the buffer of its scale (R06.T13.g).
- * - `sky-scratch`: the sky bake's transients, released when it ends (R06.T13.g).
+ * - `sky-scratch`: the sky bake's transients, released when it ends (R06.T13.g), and the solid
+ *   angles the device's cube cache holds from bake to bake, 18.9 MB at high (lane
+ *   perf-long-tasks-4; `sky/bake.ts`'s `HeldSolidAngles`).
  */
 export type MemoryCategory =
   | "render-targets"
   | "other"
   | "atmosphere-tables"
   | "atmosphere-view"
+  | "clouds"
   | "coarse-field-gpu"
+  | "decoration"
   | "geometry-clusters"
   | "geometry-pages"
   | "height-cache"
+  | "ocean"
+  | "rings"
+  | "scatter"
   | "shadows"
   | "sky-cube"
   | "sky-scratch";

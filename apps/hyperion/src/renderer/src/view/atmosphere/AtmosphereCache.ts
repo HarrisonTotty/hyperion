@@ -160,8 +160,9 @@
  * kept scene's cover's, or a record's whose assembly drew its gas envelope, R08.T16.a.2), and
  * given to its tables when it lands (`AtmosphereTables`' `setDeckTables`, with the correction over
  * the deck the same job bakes). Its labels and its failures are a thick bake's, but a self-luminous
- * body's, whose deck's bake carries no thermal light, keeps `atmosphereApproximate` with
- * {@link DECK_THERMAL_REASON} once it lands (R08.T15.b.2); it asks no correction of its own.
+ * body's keeps `atmosphereApproximate` with {@link DECK_THERMAL_REASON} once it lands where its
+ * deck's thermal light is not drawn, on a body of several bands (R08.T15.b.2); it asks no
+ * correction of its own.
  */
 
 import type {
@@ -176,18 +177,20 @@ import type {
 } from "@hyperion/protocol";
 import { isBulkAssemblyFailure } from "@hyperion/protocol";
 
+import { untilNextTask } from "../../lib/nextTask";
 import { isRefusal } from "../../lib/refusal";
 import { toBodyDetail, toBodyDetailRequest } from "../../lib/system/bodiesWire";
 import type { BodyDetail } from "../../lib/system/model";
 import { heldAppearanceOf } from "../appearance/fromWire";
 import type { LitRegime } from "../bodies/regime";
+import type { BodyClouds } from "../clouds/condensates";
 import { EngineUnavailable } from "../engine/resilientEngine";
 import type { RenderEngine } from "../engine/types";
 import { SUN_BAKE_SPECTRUM } from "../lighting/hostDisc";
 import type { Rgb } from "../photometry/toneCurve";
 import { ANNUNCIATION_CLEAR_MS, ANNUNCIATION_ONSET_MS } from "../terrain/annunciation";
 import { FIELD_RETRY_DELAY_MS, FIELD_RETRY_MAX_DELAY_MS } from "../terrain/coarseFieldStore";
-import type { AssembledMedium } from "./assemble";
+import type { AssembledMedium, DrawnDisc } from "./assemble";
 import {
   ATMOSPHERE_OPTICS_VERSION,
   atmosphereKey,
@@ -226,6 +229,7 @@ import {
   type AtmosphereBody,
   AtmosphereTables,
   kernelMedium,
+  prepareAtmosphereTables,
 } from "./tables";
 import type { MsSourceTable, ThickBakeBody } from "./thick/bake";
 import { spectralColumnOf } from "./thick/columnLayout";
@@ -234,6 +238,7 @@ import {
   deckAboveTables,
   deckCorrectionAbove,
   deckDatumOf,
+  deckThermalDrawn,
   type PackedDeckTable,
   packDeckTable,
   upperMediumOf,
@@ -324,6 +329,12 @@ export interface BuiltAtmosphere {
    * field; absent below the thermal cut, where nothing of it is computed.
    */
   readonly temperature?: MediumTemperature;
+  /**
+   * The full medium its disc table is baked from, with its terms' sources and its regime, where
+   * `medium` leaves out the deck R11's clouds draw (plan R11, R11.T7.b; `DrawnMedium.disc`);
+   * absent, the disc's medium is `medium`.
+   */
+  readonly disc?: DrawnDisc;
 }
 
 /**
@@ -346,8 +357,58 @@ export type AtmosphereTablesFactory<T extends CachedTables> = (
 export function atmosphereTablesOn(
   engine: RenderEngine,
 ): AtmosphereTablesFactory<AtmosphereTables> {
-  return (built, thickSlots) => {
-    const tables = new AtmosphereTables(
+  return (built, thickSlots) =>
+    withThermalSource(
+      new AtmosphereTables(
+        engine,
+        built.medium,
+        built.bottomRadiusM,
+        built.curves,
+        built.body,
+        "read",
+        thickSlots,
+      ),
+      built,
+    );
+}
+
+/** Tables given their medium's thermal source where it has one, or disposed where that throws. */
+function withThermalSource(tables: AtmosphereTables, built: BuiltAtmosphere): AtmosphereTables {
+  if (built.temperature !== undefined) {
+    try {
+      tables.setThermalSource(built.temperature);
+    } catch (error: unknown) {
+      tables.dispose();
+      throw error;
+    }
+  }
+  return tables;
+}
+
+/**
+ * Prepares a body's tables in tasks ahead of the frame that makes them (lane perf-long-tasks-4),
+ * `thickSlots` as the factory's ({@link AtmosphereTablesFactory}): it resolves with that frame's
+ * step, which makes the tables the factory makes of the same build, to the bit.
+ *
+ * @throws As the factory, as a rejection, or from the step: `EngineUnavailable` while the engine
+ *   has no device, which the cache passes in silence and prepares again at a later frame, and
+ *   anything else, the body's `failed` problem.
+ */
+export type AtmosphereTablesPreparer<T extends CachedTables> = (
+  built: BuiltAtmosphere,
+  thickSlots: number,
+) => Promise<() => T>;
+
+/**
+ * The app's preparer: {@link prepareAtmosphereTables}'s packing and kernels in tasks, then
+ * `AtmosphereTables.prepared` and the thermal source in the frame, as {@link atmosphereTablesOn}
+ * makes them at once.
+ */
+export function atmosphereTablesPreparedOn(
+  engine: RenderEngine,
+): AtmosphereTablesPreparer<AtmosphereTables> {
+  return async (built, thickSlots) => {
+    const prepared = await prepareAtmosphereTables(
       engine,
       built.medium,
       built.bottomRadiusM,
@@ -356,15 +417,7 @@ export function atmosphereTablesOn(
       "read",
       thickSlots,
     );
-    if (built.temperature !== undefined) {
-      try {
-        tables.setThermalSource(built.temperature);
-      } catch (error: unknown) {
-        tables.dispose();
-        throw error;
-      }
-    }
-    return tables;
+    return () => withThermalSource(AtmosphereTables.prepared(engine, prepared), built);
   };
 }
 
@@ -501,6 +554,11 @@ export interface AtmosphereEntry<T> {
   readonly built: BuiltAtmosphere | null;
   /** Its per-planet tables; `null` with no `built`, after an eviction, or while the device is lost. */
   readonly tables: T | null;
+  /**
+   * What of its record its clouds read (plan R11, R11.T7.b; `DrawnMedium.clouds`); absent, or
+   * `null`, where its assembly drew no surface's air.
+   */
+  readonly clouds?: BodyClouds | null;
 }
 
 /**
@@ -568,6 +626,22 @@ export interface AtmosphereCacheOptions<T extends CachedTables> {
   /** The optics pool (`opticsPool.ts`'s `OpticsWorkerPool`), which the cache owns and terminates. */
   readonly builder: AtmosphereBuilder;
   readonly tables: AtmosphereTablesFactory<T>;
+  /**
+   * Where given, each landed build's tables are prepared by it in tasks after the frame it landed
+   * in, their thick slots first in a task of their own, and made in the first frame after
+   * (lane perf-long-tasks-4): the frames between draw what they drew. Absent, they are made by
+   * {@link AtmosphereCacheOptions.tables} in the frame the build lands in, as before. Tables made
+   * again after an eviction are the factory's, at once.
+   */
+  readonly prepare?: AtmosphereTablesPreparer<T>;
+  /** What the thick slots' task waits for, `untilNextTask` if absent; a test's otherwise. */
+  readonly between?: () => Promise<void>;
+  /**
+   * Follows the engine's restores after a device loss (`RenderEngine.onRestored`), returning what
+   * stops it: each restore drops every preparation under way or ended and not yet made, whose
+   * kernels were the lost device's, so that the body's tables are prepared again at its next frame.
+   */
+  readonly onRestored?: (listener: () => void) => () => void;
   /** How the busy re-asks wait; `setTimeout` if absent. */
   readonly schedule?: AtmosphereSchedule;
   /**
@@ -691,6 +765,8 @@ interface ToDraw extends Labelled {
    * with; `null` for a kept scene's medium, whose bake carries its own lights.
    */
   readonly input: BodyAtmosphereInput | null;
+  /** What of its record its clouds read (`DrawnMedium.clouds`); absent, or `null`, for none. */
+  readonly clouds?: BodyClouds | null;
 }
 
 /** A record's build under way, a server body's or a kept scene's. */
@@ -838,7 +914,29 @@ interface HeldBody<T> {
   /** The drawn entry's disc table (R08.T16.b); `null` where none is asked, or nothing is drawn. */
   disc: DiscState<T> | null;
   problem: AtmosphereProblem | null;
+  /** Its landed build's tables being prepared (`AtmosphereCacheOptions.prepare`), or `null`. */
+  making: TablesMaking<T> | null;
+  /** Whether its waiting disc table's ask is queued for a task (`AtmosphereCacheOptions.prepare`). */
+  discAsked: boolean;
 }
+
+/**
+ * A landed entry's tables being prepared in tasks (lane perf-long-tasks-4), and how the
+ * preparation ended: the frame's step that makes them, with the thick slots they were prepared
+ * for, or why none came; `null` while it runs.
+ */
+interface TablesMaking<T> {
+  readonly entry: ToDraw;
+  outcome:
+    | { readonly kind: "ready"; readonly make: () => T; readonly thickSlots: number }
+    | { readonly kind: "unavailable" }
+    | { readonly kind: "failed"; readonly error: unknown }
+    | null;
+}
+
+/** A body's tables as a frame finds them: made, with their thick slots, or why not yet or not. */
+type TablesFound<T> =
+  { readonly tables: T; readonly thickSlots: number } | "pending" | "unavailable" | "failed";
 
 const IDLE: Fetch = { kind: "idle" };
 const WAITING: Fetch = { kind: "waiting" };
@@ -857,14 +955,16 @@ const DISC_FAILED = { kind: "failed" } as const;
 export const POLARISATION_REASON = "multiple scattering: drawn without its polarisation";
 
 /**
- * Why a self-luminous body routed through a cloud deck carries `atmosphereApproximate` once its
- * deck's bake lands (R08.T15.b.2; lean, 2026-11-02), as player text in {@link POLARISATION_REASON}'s
- * form: the deck's bake (`thick/deck.ts`) carries no thermal light, unlike a thick bake, so the light
- * its air emits is drawn above the deck without the deck's scattering of it, and the kernels beneath
- * a deck over a surface draw none. Its words await the owner's UX sign-off.
+ * Why a self-luminous body routed through a cloud deck carries `atmosphereApproximate` (R08.T15.b.2;
+ * its words research-leans-33 §3's ruling), as player text in {@link POLARISATION_REASON}'s form:
+ * once its deck's bake lands where its thermal light is not drawn, on a body of several bands
+ * (`thick/deckRead.ts`'s `deckThermalDrawn`), where none of the glow is scattered and the glow of
+ * the deck and of the air beneath it is not drawn at all, and when its bake fails. Where it is
+ * drawn, on a body of one band, the landed bake sheds it; while the bake runs the body reads
+ * `atmosphereComputing` alone.
  */
 export const DECK_THERMAL_REASON =
-  "thermal emission: drawn without its scattering by the cloud deck, and left out beneath it";
+  "thermal emission: drawn unscattered, and only from the air above its cloud deck";
 
 /**
  * What a kept body's thick bake carries as its input (R08.T14.c): no medium of its own, since a
@@ -1081,9 +1181,11 @@ function toDrawOf(key: string, input: BodyAtmosphereInput, assembled: AssembledM
           ...(assembled.regime.selfLuminous === true && drawn.temperature !== undefined
             ? { temperature: drawn.temperature }
             : {}),
+          ...(drawn.disc === undefined ? {} : { disc: drawn.disc }),
         }
       : null,
     input,
+    ...(drawn.clouds === undefined ? {} : { clouds: drawn.clouds }),
   };
 }
 
@@ -1336,24 +1438,39 @@ function discBakeAskOf(
   tables: CachedTables,
   lights: ReadonlyArray<BodyLight>,
   landed: DiscLanded,
+  haze: (regime: AtmosphereRegime, medium: AtmosphereMedium) => boolean,
 ): DiscBakeAsk | null {
-  if (built.sources === undefined) {
+  // Beside a near medium without R11's clouds' deck (plan R11, R11.T7.b), the full medium, which
+  // solves its own J: the near medium's bake is of another column.
+  const { disc } = built;
+  const medium = disc?.medium ?? built.medium;
+  const sources = disc?.sources ?? built.sources;
+  if (sources === undefined) {
     return null;
   }
   // A routed body's disc reads its landed bake's J; one solved here is the bins'.
-  const ask = thickBakeAskOf(input, built, built.sources, tables, lights, false);
+  const ask = thickBakeAskOf(
+    input,
+    { ...built, medium },
+    sources,
+    tables,
+    lights,
+    disc === undefined ? false : haze(disc.regime, disc.medium),
+  );
   if (ask === null) {
     return null;
   }
+  const bake = disc === undefined ? landed.bake : undefined;
+  const deck = disc === undefined ? landed.deck : undefined;
   return {
     ...ask,
     air: {
-      medium: built.medium,
-      kernelMedium: kernelMedium(built.medium),
+      medium,
+      kernelMedium: kernelMedium(medium),
       curves: built.curves,
-      ...(landed.bake === undefined ? {} : { bake: landed.bake }),
+      ...(bake === undefined ? {} : { bake }),
       ...(landed.correction === undefined ? {} : { correction: landed.correction }),
-      ...(landed.deck === undefined ? {} : { deck: landed.deck }),
+      ...(deck === undefined ? {} : { deck }),
       // A self-luminous medium's table holds its own light (R08.T18.b).
       ...(built.temperature === undefined ? {} : { temperature: built.temperature }),
     },
@@ -1451,6 +1568,10 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
   readonly #requests: AtmosphereRequests;
   readonly #builder: AtmosphereBuilder;
   readonly #tables: AtmosphereTablesFactory<T>;
+  readonly #prepare: AtmosphereTablesPreparer<T> | undefined;
+  readonly #between: () => Promise<void>;
+  /** Stops following the engine's restores (`AtmosphereCacheOptions.onRestored`). */
+  readonly #offRestored: () => void;
   readonly #schedule: AtmosphereSchedule;
   readonly #routes: (
     regime: AtmosphereRegime,
@@ -1476,6 +1597,15 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
     this.#requests = opts.requests;
     this.#builder = opts.builder;
     this.#tables = opts.tables;
+    this.#prepare = opts.prepare;
+    this.#between = opts.between ?? untilNextTask;
+    this.#offRestored =
+      opts.onRestored?.(() => {
+        // The lost device's kernels, which a preparation made: none is made into tables.
+        for (const held of this.#bodies.values()) {
+          held.making = null;
+        }
+      }) ?? (() => undefined);
     this.#schedule = opts.schedule ?? scheduleTimeout;
     const giantRoute = opts.giantRoute ?? GIANT_ROUTE;
     this.#giantRoute = giantRoute;
@@ -1650,6 +1780,7 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       return;
     }
     this.#disposed = true;
+    this.#offRestored();
     for (const held of this.#bodies.values()) {
       this.#release(held);
     }
@@ -1762,6 +1893,8 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       correction: null,
       disc: null,
       problem: null,
+      making: null,
+      discAsked: false,
     };
     this.#bodies.set(body.id, held);
     return held;
@@ -1871,9 +2004,7 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       // keeps the ground it was built with, so its next re-request builds it once more.
       const entry = held.build?.kind === "landed" ? held.build.entry : held.drawn;
       const matters =
-        entry === null ||
-        this.#deckedOver(entry, was) !== null ||
-        this.#deckedOver(entry, ground) !== null;
+        entry === null || this.#takesGround(entry, was) || this.#takesGround(entry, ground);
       if (held.problem === null && matters) {
         this.#rebuild(held);
       }
@@ -1912,9 +2043,44 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
    */
   #withDeckedGround(entry: ToDraw, ground: Rgb | null): ToDraw {
     const medium = this.#deckedOver(entry, ground);
-    return medium === null || entry.built === null
-      ? entry
-      : { ...entry, built: { ...entry.built, medium } };
+    const disc = this.#deckedDiscOver(entry, ground);
+    if (entry.built === null || (medium === null && disc === null)) {
+      return entry;
+    }
+    return {
+      ...entry,
+      built: {
+        ...entry.built,
+        ...(medium === null ? {} : { medium }),
+        ...(disc === null ? {} : { disc }),
+      },
+    };
+  }
+
+  /**
+   * The full medium of `entry`'s disc table over the cloud-free `ground` (plan R11, R11.T7.b;
+   * `BuiltAtmosphere.disc`): as {@link #deckedOver} takes it, of the full medium and its own regime;
+   * `null` for an entry with no disc medium of its own, or one whose decked air does not take it.
+   */
+  #deckedDiscOver(entry: Pick<ToDraw, "built" | "envelope">, ground: Rgb | null): DrawnDisc | null {
+    const disc = entry.built?.disc;
+    if (disc === undefined || entry.built === null) {
+      return null;
+    }
+    const medium = this.#deckedOver(
+      {
+        built: { ...entry.built, medium: disc.medium },
+        regime: disc.regime,
+        envelope: entry.envelope,
+      },
+      ground,
+    );
+    return medium === null ? null : { ...disc, medium };
+  }
+
+  /** Whether `entry`'s near medium or its disc's takes the cloud-free `ground` (`#deckedOver`). */
+  #takesGround(entry: Pick<ToDraw, "built" | "regime" | "envelope">, ground: Rgb | null): boolean {
+    return this.#deckedOver(entry, ground) !== null || this.#deckedDiscOver(entry, ground) !== null;
   }
 
   /** Asks for a body's record, cancelling a request or wait standing, or waits for the link. */
@@ -2085,8 +2251,7 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
           held.reply === null ? null : cloudFreeGroundOf(held.reply, held.cloudFreeGround);
         if (
           !sameGround(building.cloudFreeGround, ground) &&
-          (this.#deckedOver(entry, building.cloudFreeGround) !== null ||
-            this.#deckedOver(entry, ground) !== null)
+          (this.#takesGround(entry, building.cloudFreeGround) || this.#takesGround(entry, ground))
         ) {
           this.#rebuild(held);
         }
@@ -2113,13 +2278,12 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       let tables: T | null = null;
       let thickSlots = 0;
       if (entry.built !== null) {
-        thickSlots = this.#thickSlotsOf(held, entry, entry.built);
-        const made = this.#make(held, this.#tablesBuilt(entry, entry.built), thickSlots);
-        if (made === "unavailable" || made === "failed") {
-          // Kept landed to be made again at a later frame, or dropped with the body's problem.
+        const found = this.#tablesFor(held, entry, entry.built);
+        if (found === "pending" || found === "unavailable" || found === "failed") {
+          // Kept landed to be made at a later frame, or dropped with the body's problem.
           return;
         }
-        tables = made;
+        ({ tables, thickSlots } = found);
       }
       if (drawn !== null && drawn.tables !== null) {
         drawn.tables.dispose();
@@ -2272,7 +2436,8 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
     tables: T,
     split: DeckSplit,
   ): void {
-    // A self-luminous body's deck bakes no thermal light: its note stands once the bake lands.
+    // A self-luminous body's deck bakes under its note, which stands once the bake lands unless its
+    // thermal light is drawn, on a body of one band (`#deckLanded`, `deckThermalDrawn`).
     const made: Labelled = {
       labels: entry.labels,
       reasons:
@@ -2331,7 +2496,13 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
     switch (outcome.kind) {
       case "baked":
         this.#showBake(held, {
-          made: bake.made,
+          // A self-luminous body's deck whose bake's thermal light is drawn sheds its note.
+          made: deckThermalDrawn(outcome.tables)
+            ? {
+                labels: bake.made.labels,
+                reasons: bake.made.reasons.filter((reason) => reason !== DECK_THERMAL_REASON),
+              }
+            : bake.made,
           state: {
             kind: "baked",
             tables: {
@@ -2588,7 +2759,11 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       return;
     }
     try {
-      if (!this.#discs(spectralColumnOf(built.medium, built.sources))) {
+      const column =
+        built.disc === undefined
+          ? spectralColumnOf(built.medium, built.sources)
+          : spectralColumnOf(built.disc.medium, built.disc.sources);
+      if (!this.#discs(column)) {
         return;
       }
     } catch (error: unknown) {
@@ -2600,8 +2775,49 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
     this.#askWaitingDisc(held);
   }
 
-  /** Asks a waiting disc table once neither the thick bake nor the correction is under way. */
+  /**
+   * Asks a waiting disc table once neither the thick bake nor the correction is under way: at once,
+   * or, with a preparer (lane perf-long-tasks-4), in a task after the frame, its request's medium
+   * resampled and posted there (18 to 43 ms of the first frame with air on a pod), from the body's
+   * state as that task finds it.
+   */
   #askWaitingDisc(held: HeldBody<T>): void {
+    if (!this.#discAsks(held)) {
+      return;
+    }
+    if (this.#prepare === undefined) {
+      this.#askDisc(held);
+      return;
+    }
+    if (held.discAsked) {
+      return;
+    }
+    held.discAsked = true;
+    void this.#between()
+      .then(() => {
+        held.discAsked = false;
+        if (!this.#disposed && this.#bodies.get(held.id) === held && this.#discAsks(held)) {
+          this.#askDisc(held);
+        }
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        console.error(`the disc table of ${held.id} could not be asked:`, error);
+      });
+  }
+
+  /** Whether a body's disc table waits, with its tables made, and no bake under way. */
+  #discAsks(held: HeldBody<T>): boolean {
+    return (
+      held.disc?.kind === "waiting" &&
+      (held.drawn?.tables ?? null) !== null &&
+      held.bake?.state.kind !== "baking" &&
+      held.correction?.state.kind !== "baking"
+    );
+  }
+
+  /** Asks a waiting disc table ({@link #discAsks}). */
+  #askDisc(held: HeldBody<T>): void {
     const { disc } = held;
     const tables = held.drawn?.tables ?? null;
     if (
@@ -2621,7 +2837,14 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
     }
     let handle: DiscBake;
     try {
-      const ask = discBakeAskOf(entry.input, built, tables, held.lights, discLandedOf(baked, held));
+      const ask = discBakeAskOf(
+        entry.input,
+        built,
+        tables,
+        held.lights,
+        discLandedOf(baked, held),
+        this.#bakedAsHaze,
+      );
       if (ask === null) {
         // No light to bake under: drawn by the full passes at every distance.
         held.disc = null;
@@ -2751,6 +2974,87 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
   }
 
   /**
+   * A landed entry's tables and their thick slots: made at once by the factory, or, with a
+   * preparer (lane perf-long-tasks-4), `pending` while they are prepared in tasks and made in the
+   * first frame after; or `unavailable` while the device is lost, or `failed` (its problem set).
+   */
+  #tablesFor(held: HeldBody<T>, entry: ToDraw, built: BuiltAtmosphere): TablesFound<T> {
+    const prepare = this.#prepare;
+    if (prepare === undefined) {
+      const thickSlots = this.#thickSlotsOf(held, entry, built);
+      const made = this.#make(held, this.#tablesBuilt(entry, built), thickSlots);
+      return made === "unavailable" || made === "failed" ? made : { tables: made, thickSlots };
+    }
+    const making = held.making;
+    if (making === null || making.entry !== entry) {
+      this.#startMaking(held, entry, built, prepare);
+      return "pending";
+    }
+    const { outcome } = making;
+    if (outcome === null) {
+      return "pending";
+    }
+    held.making = null;
+    if (outcome.kind === "unavailable") {
+      // Prepared again from the next frame, after the restore.
+      return "unavailable";
+    }
+    if (outcome.kind === "failed") {
+      this.#fail(held, outcome.error);
+      return "failed";
+    }
+    try {
+      return { tables: outcome.make(), thickSlots: outcome.thickSlots };
+    } catch (error: unknown) {
+      if (error instanceof EngineUnavailable) {
+        return "unavailable";
+      }
+      this.#fail(held, error);
+      return "failed";
+    }
+  }
+
+  /**
+   * Prepares a landed entry's tables (lane perf-long-tasks-4): its thick slots in a task after
+   * the frame, some 30 ms of the routing's on a pod, then the preparer's tasks; read by the first
+   * frame after it ends that still draws the entry, and by none once the body's build is
+   * cancelled or replaced, the body let go or the cache disposed.
+   */
+  #startMaking(
+    held: HeldBody<T>,
+    entry: ToDraw,
+    built: BuiltAtmosphere,
+    prepare: AtmosphereTablesPreparer<T>,
+  ): void {
+    const making: TablesMaking<T> = { entry, outcome: null };
+    held.making = making;
+    const read = (): boolean =>
+      !this.#disposed &&
+      held.making === making &&
+      this.#bodies.get(held.id) === held &&
+      held.build?.kind === "landed" &&
+      held.build.entry === entry;
+    void (async () => {
+      await this.#between();
+      if (!read()) {
+        return;
+      }
+      const thickSlots = this.#thickSlotsOf(held, entry, built);
+      const make = await prepare(this.#tablesBuilt(entry, built), thickSlots);
+      if (read()) {
+        making.outcome = { kind: "ready", make, thickSlots };
+      }
+    })().catch((error: unknown) => {
+      // A preparation the body has moved on from is dropped with its failure: a bug in preparing
+      // fails the body's current build too, which holds it `failed` and says so.
+      if (read()) {
+        making.outcome =
+          error instanceof EngineUnavailable ? { kind: "unavailable" } : { kind: "failed", error };
+      }
+    });
+  }
+
+  /**
    * A body's tables, or `unavailable` while the device is lost, or `failed` (its problem set).
    *
    * @param thickSlots - As the factory's ({@link AtmosphereTablesFactory}).
@@ -2873,6 +3177,8 @@ export class AtmosphereCache<T extends CachedTables = AtmosphereTables> {
       held.build.handle.cancel();
     }
     held.build = null;
+    // Its preparation, if any, goes unread.
+    held.making = null;
   }
 
   /** Disposes a body's tables, cancels its bakes and draws nothing of it. */

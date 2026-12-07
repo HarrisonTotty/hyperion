@@ -744,6 +744,13 @@ fn a_surface_holds_a_solid_state_and_its_conditions_regime() {
                     Modelled::Ok(modifiers) => Modelled::Ok(modifiers.clone()),
                     Modelled::NotModelled => Modelled::NotModelled,
                 })
+            })
+            // And its melt's own vapour (P14.T55.b), on the record from 35.
+            .map(|rebuilt| {
+                rebuilt.with_silicate_vapour(match surface.silicate_vapour() {
+                    Modelled::Ok(vapour) => Modelled::Ok(vapour.cloned()),
+                    Modelled::NotModelled => Modelled::NotModelled,
+                })
             });
             assert_eq!(rebuilt.as_ref(), Some(surface));
             for refused in [SurfaceState::GasEnvelope, SurfaceState::SteamEnvelope] {
@@ -2197,11 +2204,125 @@ fn radius_temperature_and_envelope_are_continuous_across_the_whole_window() {
     continuity(generated().iter().take(12), 1, window_years());
 }
 
-/// The continuity test on the whole ordinary sample.
+/// The continuity test on the whole ordinary sample; under [`CONTINUITY_CHECKPOINT`] system by
+/// system, resumably, and under [`CONTINUITY_SHARD`] one shard of the systems at a time
+/// ([`continuity_checkpointed`]): on a pod at 36 it ran past six hours on its one thread.
 #[test]
 #[ignore = "slow: steps every body of 400 real systems through ±H a year at a time"]
 fn radius_temperature_and_envelope_are_continuous_across_the_window_slow() {
+    if let Some(path) = std::env::var_os(CONTINUITY_CHECKPOINT) {
+        let shard = std::env::var(CONTINUITY_SHARD).ok().map(|text| {
+            let (k, n) = text.split_once('/').expect("a shard is k/n");
+            let (k, n) = (k.parse().expect("k"), n.parse().expect("n"));
+            assert!(k < n, "shard {k} of {n}");
+            (k, n)
+        });
+        let path = std::path::Path::new(&path);
+        if let Some(checked) = continuity_checkpointed(generated(), 1, window_years(), path, shard)
+        {
+            assert!(checked > 4_000, "{checked} steps");
+        }
+        return;
+    }
     continuity(generated().iter(), 1, window_years());
+}
+
+/// The environment variable naming the whole sample's continuity test's checkpoint file: a header
+/// naming the run, then one line per finished system, `system <index> <steps checked> end`, which
+/// a run whose header is the same reads first and whose systems it skips (LANE-RULES, "Long
+/// runs"); a run of another header refuses the file. Unset, nothing is written or read.
+const CONTINUITY_CHECKPOINT: &str = "HYPERION_CONTINUITY_CHECKPOINT";
+
+/// The environment variable that gives a checkpointed run one shard of the systems, `k/n`: those
+/// whose index is k modulo n, so that n runs started by hand, each on its own thread, share the
+/// file. A shard's run checks its own systems' steps and asserts no total; the run without a
+/// shard checks what the file lacks and asserts the total.
+const CONTINUITY_SHARD: &str = "HYPERION_CONTINUITY_SHARD";
+
+/// [`continuity_checked`] over `systems` one system at a time, each finished system's steps
+/// appended to the checkpoint at `path` in one write (whole lines, so that shards appending at once
+/// never interleave), and the systems it already holds under the run's header read back, not
+/// stepped again. Each system's steps are a pure function of the system, so the total is the
+/// uninterrupted run's exactly. `Some(total)` once every system is in the file, unless `shard`
+/// gives the run one share (`(k, n)`), which steps its share and answers `None`.
+fn continuity_checkpointed(
+    systems: &[(SystemContext, PlanetarySystem)],
+    step_years: i64,
+    half_years: i64,
+    path: &std::path::Path,
+    shard: Option<(usize, usize)>,
+) -> Option<u64> {
+    use std::collections::BTreeMap;
+    use std::io::Write as _;
+
+    let ids = format!(
+        "{:?}",
+        systems.iter().map(|(_, s)| s.system()).collect::<Vec<_>>()
+    );
+    let digest = ids.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    let header = format!(
+        "continuity v{} systems {} step {step_years} half {half_years} {digest:#018x}",
+        crate::GENERATOR_VERSION.get(),
+        systems.len()
+    );
+    let mut done: BTreeMap<usize, u64> = BTreeMap::new();
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    if !text.is_empty() {
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next(),
+            Some(header.as_str()),
+            "the checkpoint {} is another run's",
+            path.display()
+        );
+        for line in lines {
+            if let ["system", index, checked, "end"] = line.split(' ').collect::<Vec<_>>()[..]
+                && let (Ok(index), Ok(checked)) = (index.parse(), checked.parse())
+            {
+                done.insert(index, checked);
+            }
+        }
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("the checkpoint opens");
+    if text.is_empty() {
+        file.write_all(format!("{header}\n").as_bytes())
+            .expect("the checkpoint writes");
+    } else if !text.ends_with('\n') {
+        // A line cut short by a stopped run ends here, so that the next system's starts afresh.
+        file.write_all(b"\n").expect("the checkpoint writes");
+    }
+    let mine = |index: usize| shard.is_none_or(|(k, n)| index % n == k);
+    let todo: Vec<usize> = (0..systems.len())
+        .filter(|&i| mine(i) && !done.contains_key(&i))
+        .collect();
+    eprintln!(
+        "continuity: {} systems, {} from the checkpoint, {} to step{}",
+        systems.len(),
+        done.len(),
+        todo.len(),
+        shard.map_or_else(String::new, |(k, n)| format!(" in shard {k} of {n}"))
+    );
+    for index in todo {
+        let checked = continuity_checked(std::iter::once(&systems[index]), step_years, half_years);
+        file.write_all(format!("system {index} {checked} end\n").as_bytes())
+            .expect("the checkpoint writes");
+        file.flush().expect("the checkpoint flushes");
+        done.insert(index, checked);
+    }
+    shard.is_none().then(|| {
+        assert_eq!(
+            done.len(),
+            systems.len(),
+            "every system stepped or read back"
+        );
+        done.values().sum()
+    })
 }
 
 /// H, the clock window's half-width, in whole years.
@@ -2215,12 +2336,23 @@ fn window_years() -> i64 {
 }
 
 /// Steps the systems `systems` through ±`half_years` about the epoch at `step_years`, and checks
-/// every step (see [`radius_temperature_and_envelope_are_continuous_across_the_window`]).
+/// every step (see [`radius_temperature_and_envelope_are_continuous_across_the_window`]), more than
+/// 4,000 in all.
 fn continuity<'a>(
     systems: impl Iterator<Item = &'a (SystemContext, PlanetarySystem)>,
     step_years: i64,
     half_years: i64,
 ) {
+    let checked = continuity_checked(systems, step_years, half_years);
+    assert!(checked > 4_000, "{checked} steps");
+}
+
+/// [`continuity`]'s steps of `systems`, each checked, and how many there were.
+fn continuity_checked<'a>(
+    systems: impl Iterator<Item = &'a (SystemContext, PlanetarySystem)>,
+    step_years: i64,
+    half_years: i64,
+) -> u64 {
     let steps = 2 * half_years / step_years;
     let start = UniverseTime::EPOCH
         .checked_sub(Span::from_julian_years(half_years).unwrap())
@@ -2271,7 +2403,48 @@ fn continuity<'a>(
             previous = Some((phases, snapshot));
         }
     }
-    assert!(checked > 4_000, "{checked} steps");
+    checked
+}
+
+/// [`continuity_checkpointed`] over the first four systems three years either side of the epoch, in
+/// two shards and then whole, checks [`continuity_checked`]'s steps, the shards' lines read back and
+/// none stepped twice; resumed from its checkpoint cut short mid-line, it steps only the systems
+/// it lost; a checkpoint of another run is refused.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn a_checkpointed_continuity_run_resumes_to_the_uninterrupted_steps() {
+    const HALF_YEARS: i64 = 3;
+    let systems = &generated()[..4];
+    let whole = continuity_checked(systems.iter(), 1, HALF_YEARS);
+    let path = std::env::temp_dir().join(format!(
+        "hyperion-continuity-checkpoint-{}.txt",
+        std::process::id()
+    ));
+    // A file left by an earlier run under this process's ID is stale; none is the usual case.
+    let _ = std::fs::remove_file(&path);
+    let run = |shard| continuity_checkpointed(systems, 1, HALF_YEARS, &path, shard);
+    assert_eq!((run(Some((0, 2))), run(Some((1, 2)))), (None, None));
+    let sharded = run(None);
+    let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+    assert_eq!(text.lines().count(), systems.len() + 1, "{text}");
+    // Keep the header and the first system's line whole, and cut the next one short.
+    let mut kept: Vec<&str> = text.lines().take(2).collect();
+    let cut = text.lines().nth(2).expect("a third line");
+    kept.push(&cut[..cut.len() - 2]);
+    std::fs::write(&path, kept.join("\n")).expect("the checkpoint is cut");
+    let resumed = run(None);
+    let text = std::fs::read_to_string(&path).expect("the checkpoint was written");
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        continuity_checkpointed(systems, 1, HALF_YEARS + 1, &path, None)
+    }));
+    std::fs::remove_file(&path).expect("the checkpoint is removed");
+    assert_eq!((sharded, resumed), (Some(whole), Some(whole)));
+    assert_eq!(
+        text.lines().filter(|line| line.ends_with(" end")).count(),
+        systems.len(),
+        "{text}"
+    );
+    assert!(refused.is_err());
 }
 
 /// T28's states in whole systems: a body that has ended stays ended, and one present at +H was
@@ -5425,10 +5598,11 @@ fn under_their_own_tides_a_regular_moon_s_published_ocean_is_its_branch_s() {
 ///   most 10⁻³. Its class: a diagonal jump (residual above `JUMP_RESIDUAL`), a context jump, a
 ///   lossless frost or a fixed point, and whether it took the second round. Derived twice, the
 ///   same. A fixed point's residual is at most the bracket's 2⁻³² times its crossing's slope, under
-///   10⁻⁹ where that is gentle; from generator version 27 seven cross steeply, at 1.4 × 10⁻⁹ to
-///   7.1 × 10⁻⁷, under `JUMP_RESIDUAL`'s continuous slope of −4,000 (five gas envelopes, three
-///   giants and two sub-Neptunes, at a `T_eq` of 250.00–250.05 K under their own Bond albedos,
-///   P14.T24.h.b part 5, and two icy `Snowball`s): listed and counted, pinned as measured.
+///   10⁻⁹ where that is gentle; from generator version 32 eight cross steeply, at 1.0 × 10⁻⁹ to
+///   7.1 × 10⁻⁷, under `JUMP_RESIDUAL`'s continuous slope of −4,000 (six gas envelopes, three
+///   giants and three sub-Neptunes, at a `T_eq` of 250.00–250.16 K under their own Bond albedos,
+///   P14.T24.h.b part 5, and two icy `Snowball`s; seven from 27, the envelope column read whole at
+///   32 adding a sub-Neptune): listed and counted, pinned as measured.
 /// - **The limits** (over all bodies, item 5): at most 3% bracketed and 1% jumping, and planets
 ///   jumping at most 2%. Reported by kind with each kind's pass histogram.
 /// - **The lid** (P14.T54.a's C3; the first relay's sample test 11, item 17's constraint 1): every
@@ -6129,7 +6303,7 @@ fn under_the_batch_the_photometry_states_the_derivation_s_albedo() {
         steep.len(),
         steep.join("\n  ")
     );
-    assert_eq!(steep.len(), 7, "{steep:#?}");
+    assert_eq!(steep.len(), 8, "{steep:#?}");
     // The ruling's measures, over all bodies (decision-p14-t54a-passes §1.8 and item 5): at most
     // 1% jumping, a diagonal or a context jump, at most 3% bracketed. Above either goes to main.
     // From 24 both are missed, a finding pinned as it stands (P14.T54.b.l, to main): 24 of 954
@@ -6961,19 +7135,24 @@ const THERMOSTAT_RAISED: [&str; 18] = [
     "01ffeb2c60020000.0400",
 ];
 
-/// The 18 bodies whose partials alone move under P14.T51.l's secant steps, beyond 10⁻⁹ of max(each,
+/// The 24 bodies whose partials alone move under P14.T51.l's secant steps, beyond 10⁻⁹ of max(each,
 /// 10⁻⁶ Pa), with `T_eq` within 3.1 × 10⁻¹⁰, `T_s` within 10⁻⁶ and every discrete member the same:
 /// at jumps across the diagonal or steep crossings, where both roots stop within 2⁻³² of the
-/// crossing, in the walk's order. Re-measured at generator version 28: 41ffecb1ffc00007.0d00,
+/// crossing, in the walk's order. Re-measured at generator version 36 (P11.T15's slow re-run):
+/// eight join 28's 18 (41ffecb200000005.1600 again, 02001b2ba0010000.e405, 02002b2d1ffe0000.e101,
+/// 02002b2bdfff0000.e107, 01ffdb2ce0020000.0800, 41ffecb5ffc00007.e103, 2200365780000000.e102 and
+/// 01ffdb2da0000000.e303) and two leave (41ffecb1ffc00007.e101 and 01fffb2ce0030000.0400).
+/// Re-measured at generator version 28: 41ffecb1ffc00007.0d00,
 /// whose orbit about its pair P14.T9.d's placement margin widens (440 → 453 Gm), an N₂ `Snowball`
 /// on the 100 Pa line from 28, joins them, and 41ffecb200000005.1600's partials stay within the
 /// bound; at 27 the other 17 and 1600. To 26 they were 19, two of which, 01fffb2bdfff0001.0600
 /// and `close_binary`'s 0900, end at 27 at another crossing, and three more still move their
 /// partials, 01ffeb2d20000000.e101, 41ffecb1ffc00007.e101 and 01ffcb2ba0010000.0700: mostly icy
 /// N₂ and methane `Snowball`s and cold airless or tenuous members, bracketed under both roots.
-const SECANT_PARTIALS_ONLY: [&str; 18] = [
+const SECANT_PARTIALS_ONLY: [&str; 24] = [
     "02000b2ca0000000.0800",
     "02001b2ca0000000.0300",
+    "41ffecb200000005.1600",
     "01ffeb2c20000000.0500",
     "02001b2c9ffe0000.0500",
     "01ffdb2c1fff0001.0501",
@@ -6984,18 +7163,25 @@ const SECANT_PARTIALS_ONLY: [&str; 18] = [
     "02003b2c1fff0000.0900",
     "01ffdb2c60020000.0400",
     "02003b2ce0010000.0400",
+    "02001b2ba0010000.e405",
+    "02002b2d1ffe0000.e101",
+    "02002b2bdfff0000.e107",
     "41ffecb1ffc00007.0d00",
-    "41ffecb1ffc00007.e101",
-    "01fffb2ce0030000.0400",
     "01ffeb2d5fff0001.0800",
+    "01ffdb2ce0020000.0800",
+    "41ffecb5ffc00007.e103",
     "01ffdb2d1ffd0001.0400",
     "01ffcb2ba0010000.0700",
+    "2200365780000000.e102",
+    "01ffdb2da0000000.e303",
 ];
 
 /// The bodies whose secant root is another crossing of the diagonal than the halvings', in the
 /// walk's order (P14.T51.l's record; `under_the_secant_root_the_passes_and_movers_are_stated`):
-/// 12 at generator version 28, 27's 11 and 41ffecb1ffc00007.0d01, a moon of the planet 0d00 that
-/// P14.T9.d's placement margin moves out about its pair, which from 28 ends at another fixed point
+/// 11 at generator version 36, 28's but the gas envelope 41ffecb5ffc00004.0400, which at 36 ends
+/// where the halvings do (P11.T15's slow re-run); 12 at generator version 28, 27's 11 and
+/// 41ffecb1ffc00007.0d01, a moon of the planet 0d00 that P14.T9.d's placement margin moves out
+/// about its pair, which from 28 ends at another fixed point
 /// (`T_eq` 45.6 → 62.0 K, `T_s` 46.9 → 81.2 K, its argon no longer capped and its jump gone). At
 /// 27, re-measured, 01fffb2bdfff0001.0600, an N₂ `Snowball`, ends at
 /// another fixed point (`T_eq` 51.1 → 59.6 K, `T_s` 52.1 → 78.1 K, its argon no longer capped and
@@ -7005,11 +7191,10 @@ const SECANT_PARTIALS_ONLY: [&str; 18] = [
 /// them a jump under the secant steps alone. To 26 they were three: 01ffdb2c1fff0001.0b00 and
 /// 02003b2d1ffe0001.0200, which at 27 end where the halvings do, and 41ffecb200000004.0200, gone
 /// from the sample with its system at 27.
-const SECANT_OTHER_CROSSINGS: [&str; 12] = [
+const SECANT_OTHER_CROSSINGS: [&str; 11] = [
     "01fffb2bdfff0001.0600",
     "02001b2ce0020002.0800",
     "21ffd65a7ff80001.0700",
-    "41ffecb5ffc00004.0400",
     "41ffecb1ffc00007.0d01",
     "41ffecb600000005.0500",
     "02003b2c60010001.0600",
@@ -7279,9 +7464,9 @@ fn under_the_secant_root_the_passes_and_movers_are_stated() {
     let slowest = rounds.iter().copied().max().unwrap_or(0);
     assert!(slowest < SECANT_STEPS, "a round took {slowest} steps");
     assert!(halvings.len() > 2_000, "{}", halvings.len());
-    // Pinned as measured (P14.T51.l's record, re-measured at 28). Twelve bodies end at another
-    // crossing of the diagonal (`SECANT_OTHER_CROSSINGS`): two at another fixed point, a gas
-    // envelope on its steep crossing, and nine `Snowball`s on a jump's other side. The rest move
+    // Pinned as measured (P14.T51.l's record, re-measured at 28 and 36). Eleven bodies end at
+    // another crossing of the diagonal (`SECANT_OTHER_CROSSINGS`): two at another fixed point and
+    // nine `Snowball`s on a jump's other side; to 35 a gas envelope on its steep crossing too. The rest move
     // only their partials, at jumps or steep crossings where both roots stop within 2⁻³² of the
     // crossing. To 26 three ended at another crossing: 41ffecb200000004.0200, whose 2-cycle's
     // bracket held another fixed point than the plain passes' (T_eq 0.37 K warmer);
@@ -9403,10 +9588,10 @@ fn under_every_24_hold_the_golden_systems_unlit_records_read_their_night_floor()
 /// are counted, with their argon ices; and so are the airs whose `T_eq` lies under their floor,
 /// which rise with their greenhouse's base (the follow-up's D1.3).
 ///
-/// Re-measured at generator version 30, on 30's sample (landing round 4): the unlit records are 2,
-/// both airless members of `0x8200_b2df_f000_0002`, neither holding an argon ice; 1,157 lit
-/// airless records stand at their floor, 1,038 with an argon ice; and 9 airs rise from under their
-/// floor. At 28, on 28's sample, whose folds move or remove some of its bodies, they were 2, 1,100,
+/// Re-measured at generator version 36, on 36's sample (P11.T15's slow re-run): the unlit records
+/// are 2, neither holding an argon ice; 1,155 lit airless records stand at their floor, 1,036 with
+/// an argon ice; and 9 airs rise from under their floor. At 30, on 30's sample (landing round 4),
+/// they were 2, both airless members of `0x8200_b2df_f000_0002`, 1,157, 1,038 and 9. At 28, on 28's sample, whose folds move or remove some of its bodies, they were 2, 1,100,
 /// 985 and 8. At 27, on 27's sample, they were 2, 1,110, 996 and 8;
 /// to 26 18 (bless-note-23's), 1,359, 1,202 and 13; B3 counted 1,365, 1,121 and 7 on
 /// P14.T54.b.k's tree, every 24 hold lifted at 23, before P14.T53.a's thick CO₂ closure landed
@@ -9432,7 +9617,7 @@ fn under_every_24_hold_the_sample_s_unlit_records_read_their_night_floor() {
         "{:#?}",
         census.unlit
     );
-    assert_eq!((census.raised, census.raised_argon), (1_157, 1_038));
+    assert_eq!((census.raised, census.raised_argon), (1_155, 1_036));
     assert_eq!(census.raised_airs.len(), 9, "{:#?}", census.raised_airs);
     eprintln!(
         "raised {}, argon ices {} (means {:?}); airs raised {}",
@@ -12090,7 +12275,7 @@ fn present_census() -> &'static PresentCensus {
 /// The census's five decked runaways about M dwarfs (decision-absurd-states-24 R3.1), each
 /// published under Venus's deck at 273–360 K by P14.T53.a's batch; from generator version 25
 /// (P14.T53.e) all but [`DECKED_DESERTS`]' two are runaways solved without the deck.
-const DECKED_FIVE: [&str; 5] = [
+pub(super) const DECKED_FIVE: [&str; 5] = [
     "220016587ff80000.0900",
     "02001b2c9ffe0000.0200",
     "01fffb2c20000001.0200",
@@ -13839,6 +14024,9 @@ pub(crate) struct ThinAirBody {
     pub(crate) liquid_cover: f64,
     /// Whether its record's aerosols are modelled (a value, an inventory, empty or not).
     pub(crate) aerosols_modelled: bool,
+    /// Its record's aerosols' modes' τ(550), summed, where they are modelled (P14.T55.n's
+    /// census): NaN for a mode whose τ is not resolved.
+    pub(crate) aerosol_tau: Option<f64>,
     /// Its record's vertical structure: `None` where not modelled, else whether it holds a
     /// profile (`false`, computed as no air).
     pub(crate) structure: Option<bool>,
@@ -13955,6 +14143,7 @@ impl ThinAirBody {
             g,
             liquid_cover: figures.ocean_fraction(),
             aerosols_modelled: matches!(surface.aerosols(), Modelled::Ok(_)),
+            aerosol_tau: modes_optical_depth(surface.aerosols()),
             structure: match surface.vertical_structure() {
                 Modelled::NotModelled => None,
                 Modelled::Ok(profile) => Some(profile.is_some()),
@@ -14025,6 +14214,23 @@ impl ThinAirBody {
              [{gases}]{dominant}",
             self.state, self.t_s, self.coldest, self.p, self.column
         )
+    }
+}
+
+/// The τ(550) of the modes of `aerosols`, summed, where they are modelled: NaN for a mode whose τ
+/// is not resolved ([`ThinAirBody::aerosol_tau`]).
+fn modes_optical_depth(
+    aerosols: crate::planetary::record::Modelled<
+        &crate::planetary::hooks::aerosols::AerosolInventory,
+    >,
+) -> Option<f64> {
+    match aerosols {
+        crate::planetary::record::Modelled::Ok(inventory) => {
+            Some(inventory.modes().iter().fold(0.0, |sum, mode| {
+                sum + mode.optical_depth().map_or(f64::NAN, |depth| depth.value())
+            }))
+        }
+        crate::planetary::record::Modelled::NotModelled => None,
     }
 }
 

@@ -68,12 +68,12 @@ import { fieldCellIndex } from "./coverage";
 import { LiveFrameTerrain } from "./frameTerrain";
 import { allocationTally } from "./gpu/allocationTally";
 import { datumGroundUnder } from "./grounded";
-import { limbDistanceM, pixelAngleRad } from "./handover";
+import { handoverTauPx, limbDistanceM, pixelAngleRad } from "./handover";
 import { childKeys, type PatchKey, patchKeyString } from "./patchKey";
 import { MAX_CONTACTS } from "./gpu/uniforms";
 import { CASCADE_BYTES, casterReachM } from "./shadows/cascades";
 import { SHADOW_PLACEHOLDER, SHADOW_PLACEHOLDER_NAME } from "./shadows/terrainShadows";
-import { PRIMARY_VIEW_WEIGHT, SECONDARY_VIEW_WEIGHT } from "./priority";
+import { BULK_VIEW_WEIGHT, PRIMARY_VIEW_WEIGHT, SECONDARY_VIEW_WEIGHT } from "./priority";
 import {
   photorealRangeRatio,
   REGIME_HOLD_SHARE,
@@ -83,7 +83,7 @@ import {
   terrainPassViewOf,
   type TerrainViewReport,
 } from "./session";
-import { classCellFade } from "./handover";
+import { classCellFade, terrainEdgeWeight } from "./handover";
 import type {
   TerrainPass,
   TerrainView,
@@ -93,7 +93,11 @@ import type {
 import { type HorizonLayerSetting, PALETTE_NONE, type TerrainLayers } from "./workers/messages";
 import { MAX_CONSECUTIVE_WORKER_FAILURES } from "./workers/pool";
 import { type GeometrySettings, SETTINGS, type TerrainSettings } from "../quality/qualitySetting";
+import { decorationLevel, decorationSeed } from "../surface/decoration/decorationLattice";
+import { finestLevel } from "./cube";
+import { DETAIL_KERNELS } from "../surface/decoration/detailTextureBake";
 import type { DrawItem } from "../engine/types";
+import { selectionTolerancePx } from "./selectionTolerance";
 import { terrainSlotLayout } from "./slotLayout";
 
 const UNIVERSE: UniverseIdHex = "000000000000002a";
@@ -684,6 +688,144 @@ describe("the terrain session's passes (R10.T16.b; decision-r10-live-path, D3 an
   });
 });
 
+/** The names of the detail sets' kernels `engine` was asked to compile (plan R11, R11.T2.c). */
+function detailKernels(engine: CountingRenderEngine): string[] {
+  return engine.kernelPairs
+    .map((pair) => pair.name)
+    .filter((name) => name.startsWith("R11 detail"));
+}
+
+describe("the terrain session's detail sets (plan R11, R11.T2.c; Design note 21)", () => {
+  /** A basalt and a regolith of the moon's palette, as its patches' layers name them. */
+  const MATERIALS = [
+    { classCode: 5, entry: 0, albedoBvr: [0.08, 0.1, 0.12], weathering: null },
+    { classCode: 1, entry: 1, albedoBvr: [0.1, 0.12, 0.14], weathering: null },
+  ] as const;
+
+  it("compiles the generator's four kernels when made on the high setting, and none on the low", async () => {
+    const high = await harness("high");
+    expect(detailKernels(high.engine)).toEqual(DETAIL_KERNELS.map((pair) => pair.name));
+    // A hand-over compiles none (R10.T14.d).
+    await handedOver(high);
+    expect(detailKernels(high.engine)).toHaveLength(DETAIL_KERNELS.length);
+    high.session.dispose();
+    const low = await harness("low");
+    await handedOver(low);
+    expect(detailKernels(low.engine)).toEqual([]);
+    expect(low.session.passBodies.size).toBe(1);
+    expect(low.session.pass(MOON)?.detailSets ?? null).toBeNull();
+  });
+
+  it("gives a lit pass its body's sets on high, keyed by its detail seed", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const sets = h.session.pass(MOON)?.detailSets ?? null;
+    expect(sets?.body.seed).toBe(decorationSeed(SEED));
+    const radiusM = moonLikeHeader(MOON).equatorial_radius_m;
+    expect(sets?.body.level).toBe(decorationLevel(radiusM, 2));
+    expect(sets?.body.startLevel).toBe(finestLevel(radiusM));
+    // A kept scene's body has no record, and so no gravity term (R11.T2.b).
+    expect(sets?.body.surfaceGravityMps2).toBeNull();
+  });
+
+  it("generates a layer a step, and none while a view's frame-rate floor has stepped it down", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const sets = h.session.pass(MOON)?.detailSets ?? null;
+    if (sets === null) {
+      throw new Error("the lit pass has no detail sets on high");
+    }
+    sets.noteMaterials(MATERIALS, sets.body.startLevel);
+    expect(sets.waiting).toBe(2);
+    h.session.noteView(PRIMARY, handing(5e6, { floorStepped: true }));
+    h.session.step();
+    expect(sets.waiting).toBe(2);
+    h.session.noteView(PRIMARY, handing(5e6));
+    h.session.step();
+    expect([sets.waiting, sets.layers.length]).toEqual([1, 1]);
+    h.session.step();
+    h.session.step();
+    expect([sets.waiting, sets.layers.length]).toEqual([0, 2]);
+    expect(h.tally.liveBytes("decoration")).toBe(sets.memoryBytes);
+  });
+
+  it("asks the workers once for a decorated pass's body's scars and winds, and gives them to its pass (R11.T2.b)", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const pass = h.session.pass(MOON);
+    expect(pass?.decoration).not.toBeNull();
+    h.session.step();
+    h.session.step();
+    const queries = h.workers.flatMap((w) => w.pendingDecorationBodies.map((q) => ({ w, q })));
+    expect(queries.map(({ q }) => q.body)).toEqual([MOON]);
+    const [first] = queries;
+    expect(first?.q.diametersM).toHaveLength(4);
+    first?.w.reply({
+      kind: "decoration-body",
+      id: first.q.id,
+      body: MOON,
+      answer: {
+        cumulativePerKm2: Float64Array.from(first.q.diametersM, (dM) => 0.079 / (dM / 1_000) ** 2),
+        windSpeedsMps: new Float64Array(256),
+      },
+    });
+    await settle();
+    expect(pass?.decoration?.scarShares).toEqual([1, 1, 1, 1]);
+    h.session.step();
+    expect(h.workers.flatMap((w) => w.pendingDecorationBodies)).toEqual([]);
+    h.session.dispose();
+  });
+
+  it("asks again for a decorated pass's body only once a block of it lands where none answered, and sets its season each step (R11.T2.b)", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const pass = h.session.pass(MOON);
+    if (pass === null) {
+      throw new Error("no pass of the moon");
+    }
+    const season = vi.spyOn(pass, "setDecorationSeason");
+    h.session.step();
+    expect(season).toHaveBeenCalled();
+    const pending = (): number => h.workers.flatMap((w) => w.pendingDecorationBodies).length;
+    const [first] = h.workers.flatMap((w) => w.pendingDecorationBodies.map((q) => ({ w, q })));
+    first?.w.reply({ kind: "decoration-body", id: first.q.id, body: MOON, answer: null });
+    await settle();
+    h.session.step();
+    h.session.step();
+    expect(pending()).toBe(0);
+    // A block of the body lands: the next step asks again.
+    h.session.noteSurfaceRevisions([{ body: MOON, revision: 2 }]);
+    await answerField(h, 2, [2]);
+    for (const worker of h.workers.filter((w) => w.fieldMessages.length > 1)) {
+      answerBlock(worker, 1, blockChange(FIELD_LEVEL, runsOf([2])));
+    }
+    h.session.step();
+    expect(pending()).toBe(1);
+    h.session.dispose();
+  });
+
+  it("frees a body's sets with its pass, and the kernels with the session", async () => {
+    const h = await harness("high");
+    await handedOver(h);
+    const sets = h.session.pass(MOON)?.detailSets ?? null;
+    sets?.noteMaterials(MATERIALS, sets.body.startLevel);
+    h.session.step();
+    expect(h.tally.liveBytes("decoration")).toBeGreaterThan(0);
+    // Beyond twice the range: the field and the pass go, and the sets with them.
+    h.session.noteView(PRIMARY, notHanding(7e7));
+    h.session.step();
+    expect(h.tally.liveBytes("decoration")).toBe(0);
+    expect(sets?.texture ?? null).toBeNull();
+    const released = vi.spyOn(h.engine, "releaseCompute");
+    h.session.dispose();
+    expect(
+      released.mock.calls
+        .map(([kernel]) => kernel.name)
+        .filter((name) => name.startsWith("R11 detail")),
+    ).toHaveLength(DETAIL_KERNELS.length);
+  });
+});
+
 describe("the terrain session's level bounds (R10.T4.b)", () => {
   it("hands its pass each block's σ by level with the block's table", async () => {
     const h = await harness();
@@ -1005,16 +1147,70 @@ describe("the scene's craft as a pass's contacts (R10.T16.b; R05 Design note 9)"
       },
       selectionPx: SESSION_PRESENTED,
     });
-    const view = terrainPassViewOf(PRIMARY, retina, moon);
+    const view = terrainPassViewOf(PRIMARY, retina, moon, "lit");
     expect([view?.view.viewport, view]).toEqual([
       SESSION_PRESENTED,
-      terrainPassViewOf(PRIMARY, handing(6e6), moon),
+      terrainPassViewOf(PRIMARY, handing(6e6), moon, "lit"),
     ]);
+  });
+
+  it("takes a still's own view into the pass at the bulk weight and priority, and every other view as before (R11.T10.e)", () => {
+    const of = (streamPriority: TerrainViewReport["streamPriority"]) => {
+      const view = terrainPassViewOf(PRIMARY, handing(6e6, { streamPriority }), moon, "lit");
+      return [view?.weight, view?.bulk];
+    };
+    expect([of("primary"), of("secondary"), of("bulk")]).toEqual([
+      [PRIMARY_VIEW_WEIGHT, undefined],
+      [SECONDARY_VIEW_WEIGHT, undefined],
+      [BULK_VIEW_WEIGHT, true],
+    ]);
+  });
+
+  it("takes a view into a lit pass at τ times its lit τ scale, and into a wireframe pass at its own τ (perf-terrain-selection-scale)", () => {
+    const plain = terrainPassViewOf(PRIMARY, handing(6e6), moon, "lit");
+    const scaled = handing(6e6, { litTauScale: 1.25 });
+    const lit = terrainPassViewOf(PRIMARY, scaled, moon, "lit");
+    expect([lit?.tauPx, lit?.view, terrainPassViewOf(PRIMARY, scaled, moon, "wire")]).toEqual([
+      1.25 * (plain?.tauPx ?? Number.NaN),
+      plain?.view,
+      plain,
+    ]);
+  });
+
+  it("reselects a lit pass at its view's new lit τ scale, and leaves a wireframe pass's selection as it was (perf-terrain-selection-scale)", async () => {
+    const selectedTauPx = async (
+      style: "photorealistic" | "wireframe",
+    ): Promise<ReadonlyArray<number>> => {
+      const h = await harness();
+      const report = handing(5e6, { style, drawnStyle: style });
+      h.session.noteView(PRIMARY, report);
+      h.session.step();
+      await answerField(h, 1, [fieldCellIndex({ face: 2, level: FIELD_LEVEL, i: 16, j: 16 })]);
+      h.session.step();
+      const pass = style === "photorealistic" ? h.session.pass(MOON) : h.session.wirePass(MOON);
+      if (pass === null) {
+        throw new Error(`no ${style} pass to observe`);
+      }
+      const taus: number[] = [];
+      pass.observe({
+        onSelect: (input) => {
+          taus.push(input.views[0]?.tauPx ?? Number.NaN);
+        },
+      });
+      h.session.noteView(PRIMARY, { ...report, litTauScale: 1.25 });
+      h.session.step();
+      h.session.noteView(PRIMARY, report);
+      h.session.step();
+      return taus;
+    };
+    const tauPx = selectionTolerancePx(handoverTauPx("photorealistic", "high"));
+    expect(await selectedTauPx("photorealistic")).toEqual([1.25 * tauPx, tauPx]);
+    expect(await selectedTauPx("wireframe")).toEqual([]);
   });
 
   it("weighs a view by its budget's streaming priority: a secondary's a quarter of a primary's", () => {
     const weightOf = (streamPriority: "primary" | "secondary"): number | undefined =>
-      terrainPassViewOf(INSTRUMENT, handing(6e6, { streamPriority }), moon)?.weight;
+      terrainPassViewOf(INSTRUMENT, handing(6e6, { streamPriority }), moon, "lit")?.weight;
     expect([weightOf("primary"), weightOf("secondary")]).toEqual([
       PRIMARY_VIEW_WEIGHT,
       SECONDARY_VIEW_WEIGHT,
@@ -1179,6 +1375,16 @@ describe("a disc's terrain warmed before its hand-over (HANDOVER_AT_CELLS; lane 
     ]).toEqual([18_000, null, 18_000]);
   });
 
+  it("gives a view its body's edges' relief while it withholds the hand-over's (fix-jagged-biome-edges)", async () => {
+    const h = await harness();
+    h.session.noteView(PRIMARY, handing(5e6));
+    h.session.step();
+    await answerField(h);
+    h.session.noteView(INSTRUMENT, handing(5e6, { regimes: new Map([[MOON, "disc"]]) }));
+    const reliefs = h.session.reliefsFor(INSTRUMENT);
+    expect([reliefs.reliefM(MOON), reliefs.edgeReliefM?.(MOON)]).toEqual([null, 18_000]);
+  });
+
   it("judges each warming view by its own patches: the first's drawn at the cells gives it the relief, the second's still coarse withholds its", async () => {
     const h = await harness();
     // 2,000 km from the moon's centre over its north pole, the horizon 30° from the pole: no ground
@@ -1225,13 +1431,33 @@ describe("a disc's terrain warmed before its hand-over (HANDOVER_AT_CELLS; lane 
       reads.mockRestore();
       return draw.mock.calls[0]?.[1].classSets;
     };
-    const fade = classCellFade(photorealRangeRatio(handing(1.5e7), MOON, 18_000));
+    const weightGiven = async (corners: boolean): Promise<unknown> => {
+      const h = await harness("high");
+      await handedOver(h);
+      const reads = vi.spyOn(ClassMapStore.prototype, "readsCellCorners").mockReturnValue(corners);
+      const pass = h.session.pass(MOON);
+      if (pass === null) {
+        throw new Error("no pass");
+      }
+      const draw = vi.spyOn(pass, "drawFor");
+      h.session.noteView(PRIMARY, handing(1.5e7));
+      h.session.drawTerrain(PRIMARY, MOON, frameAt(0));
+      reads.mockRestore();
+      return draw.mock.calls[0]?.[1].edgeWeight;
+    };
+    const ratio = photorealRangeRatio(handing(1.5e7), MOON, 18_000);
+    const fade = classCellFade(ratio);
     expect([
       await classSetsGiven(true),
       await classSetsGiven(false),
       await classSetsGiven(true, false),
       fade > 0 && fade < 1,
     ]).toEqual([{ cellFade: fade, morph: true }, undefined, undefined, true]);
+    // Its classes' edges' weight whether or not it takes class sets (fix-jagged-biome-edges).
+    expect([await weightGiven(true), await weightGiven(false)]).toEqual([
+      terrainEdgeWeight(ratio),
+      terrainEdgeWeight(ratio),
+    ]);
   });
 
   it("refines a level-7 field's seen survey to level 1, its cells' patches, where the rule off leaves its roots", async () => {
@@ -1337,7 +1563,7 @@ describe("each view's frame terrain through the session (R10.T16.c)", () => {
       ["terrain-id-cluster-baked-offsets-still"],
       false,
     ]);
-    expect(forward).toContain("terrain-lit-cluster-baked-offsets-still");
+    expect(forward).toContain("terrain-lit-cluster-baked-offsets-decorated-still");
   });
 
   it("gives the terrain's depth for the symbology of each body it draws", async () => {
@@ -1913,14 +2139,15 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
    * (R14.T4.c) and the edge patches' fin forms (R14.T1.g) among them.
    */
   const HIGH = [
-    "terrain-lit-baked-offsets",
-    "terrain-lit-cluster-baked-offsets",
-    "terrain-lit-fin-baked-offsets",
+    // The lit forms decorated, where the high setting draws decoration (plan R11, R11.T2.b).
+    "terrain-lit-baked-offsets-decorated",
+    "terrain-lit-cluster-baked-offsets-decorated",
+    "terrain-lit-fin-baked-offsets-decorated",
     "terrain-cluster-shadow-baked-offsets",
     "terrain-fin-shadow-baked-offsets",
     "terrain-cluster-depth-baked-offsets",
     "terrain-fin-depth-baked-offsets",
-    "terrain-lit-interior-baked-offsets",
+    "terrain-lit-interior-baked-offsets-decorated",
     "terrain-shadow-baked-offsets",
     "terrain-depth-baked-offsets",
     "terrain-wire-baked-offsets",
@@ -1930,13 +2157,16 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
   /** {@link HIGH}, then their still forms (R10.T16.i), compiled after them. */
   const HIGH_FORMS = [...HIGH, ...HIGH.map((name) => `${name}-still`)];
 
+  /** The high setting's decorative scatter's material, compiled after its forms (R11.T6.a). */
+  const SCATTER = ["scatter-pebbles-baked-offsets"];
+
   /**
    * What the moon's passes draw with on the high setting ({@link drawnWith}): its patches by the
    * survey's edge last by the edge patches' fin form on the cluster path (R14.T1.g), each by its
    * still form, the frames mixing no heights (R10.T16.i).
    */
   const HIGH_DRAWN = [
-    "terrain-lit-fin-baked-offsets-still",
+    "terrain-lit-fin-baked-offsets-decorated-still",
     "terrain-depth-baked-offsets-still",
     "terrain-wire-baked-offsets-still",
   ];
@@ -1957,25 +2187,46 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
 
   it("compiles its setting's lit, depth, caster and wireframe materials as it is made", async () => {
     const h = await harness();
-    expect([await h.session.compiled, compiled(h)]).toEqual([HIGH_FORMS.length, HIGH_FORMS]);
+    expect([await h.session.compiled, await h.session.scatterKernels?.ready, compiled(h)]).toEqual([
+      HIGH_FORMS.length,
+      true,
+      [...HIGH_FORMS, ...SCATTER],
+    ]);
+  });
+
+  it("compiles the plain lit forms on high where the geometry's decoration is off, the lever's B side (plan R11, R11.T2.b)", async () => {
+    const h = await harness("high", undefined, undefined, undefined, undefined, {
+      ...SETTINGS.high.geometry,
+      decoration: "off",
+    });
+    await h.session.compiled;
+    const plain = [...HIGH, ...HIGH.map((name) => `${name}-still`)].map((name) =>
+      name.replace("-decorated", ""),
+    );
+    expect(compiled(h).slice(0, plain.length)).toEqual(plain);
+    expect(compiled(h).some((name) => name.includes("-decorated"))).toBe(false);
+    h.session.dispose();
   });
 
   it("compiles the low setting's on face differences", async () => {
     const h = await harness("low");
     await h.session.compiled;
     expect(compiled(h)).toEqual(LOW_FORMS);
+    // The low setting draws no scatter, and compiles none (R11.T6.b).
+    expect(h.session.scatterKernels).toBeNull();
   });
 
   it("compiles nothing at a hand-over in either style, its passes drawing its materials", async () => {
     const h = await harness();
     await h.session.compiled;
+    await h.session.scatterKernels?.ready;
     await handedOverBy(h, BOTH);
     await streamBakesOf(h, 4, BOTH_OVER_FIRST_CELLS);
-    expect([compiled(h, HIGH_FORMS.length), drawnWith(h), h.engine.live.materials]).toEqual([
-      [],
-      HIGH_DRAWN,
-      HIGH_FORMS.length,
-    ]);
+    expect([
+      compiled(h, HIGH_FORMS.length + SCATTER.length),
+      drawnWith(h),
+      h.engine.live.materials,
+    ]).toEqual([[], HIGH_DRAWN, HIGH_FORMS.length + SCATTER.length]);
   });
 
   it("compiles nothing at a hand-over on the low setting either", async () => {
@@ -2000,17 +2251,26 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
   it("compiles its materials once again after a device loss, and its passes none", async () => {
     const h = await harness();
     await h.session.compiled;
+    await h.session.scatterKernels?.ready;
     await handedOverBy(h, BOTH);
     await streamBakesOf(h, 4, BOTH_OVER_FIRST_CELLS);
     h.engine.loseDevice();
     h.engine.restore();
     await settle();
     await streamBakesOf(h, 4, BOTH_OVER_FIRST_CELLS);
+    await h.session.scatterKernels?.ready;
+    // The scatter's material once again (R11.T6.a), whenever its restore asks it among the rest.
+    const again = compiled(h, HIGH_FORMS.length + SCATTER.length);
+    expect(again.filter((name) => SCATTER.includes(name))).toEqual(SCATTER);
     // The setting's again, two at a time, but for the wireframe's material, which the instrument's
     // pass, made again at the restore, waits for its first frame on and asks ahead of the rest; and
     // their still forms after them, which no pass's ask hurries.
     const wire = "terrain-wire-baked-offsets";
-    expect([compiled(h, HIGH_FORMS.length), drawnWith(h), h.engine.live.materials]).toEqual([
+    expect([
+      again.filter((name) => !SCATTER.includes(name)),
+      drawnWith(h),
+      h.engine.live.materials,
+    ]).toEqual([
       [
         ...HIGH.slice(0, 2),
         wire,
@@ -2018,20 +2278,21 @@ describe("the terrain session's materials (R10.T14.d; decision-r10-t14a §1)", (
         ...HIGH.map((name) => `${name}-still`),
       ],
       HIGH_DRAWN,
-      HIGH_FORMS.length,
+      HIGH_FORMS.length + SCATTER.length,
     ]);
   });
 
   it("releases its materials only at its teardown, not with a pass", async () => {
     const h = await harness();
     await h.session.compiled;
+    await h.session.scatterKernels?.ready;
     await handedOverBy(h, BOTH);
     h.session.noteView(PRIMARY, notHanding(7e7));
     h.session.noteView(INSTRUMENT, wireAt(7e7, { streamPriority: "secondary" }));
     h.session.step();
     const kept = [h.session.passBodies.size, h.engine.live.materials];
     h.session.dispose();
-    expect([kept, h.engine.live.materials]).toEqual([[0, HIGH_FORMS.length], 0]);
+    expect([kept, h.engine.live.materials]).toEqual([[0, HIGH_FORMS.length + SCATTER.length], 0]);
   });
 });
 

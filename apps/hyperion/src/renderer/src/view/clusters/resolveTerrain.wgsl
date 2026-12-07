@@ -9,9 +9,10 @@
 // is discarded; the draw writes no depth, the raster's standing. Composed after the interior form's
 // source, its lit vertex stage the function `lit_vertex`, its fragment stage the function
 // `lit_fragment` over the face's edges, its lights and contacts read from the view's resolve frame
-// (`resolve_frame` below) in place of their storage buffers, and terrainCluster.wgsl's decode
-// (`terrainMaterial.ts`' `terrainResolveMaterialSpec`). The TypeScript twins are `resolve.ts`'
-// `visibleTemplate`, `templateTriangle` and `clipBarycentrics`.
+// (`resolve_frame` below) in place of their storage buffers, terrainCluster.wgsl's decode and the
+// resolves' barycentrics (`resolveBarycentrics.wgsl`; `terrainMaterial.ts`'
+// `terrainResolveMaterialSpec`). The TypeScript twins are `resolve.ts`' `visibleTemplate`,
+// `templateTriangle` and `clipBarycentrics`.
 
 // The view's IDs (`clusters/visibility.ts`' `VisibilityBuffer`), read a whole texel at a time.
 @group(2) @binding(25) var visibility_ids : texture_2d<u32>;
@@ -84,39 +85,6 @@ fn resolve_corners(which : u32, triangle : u32) -> array<vec3f, 3> {
   return array<vec3f, 3>(vec3f(k, 0.0, 1.0), vec3f(next, 0.0, 1.0), vec3f(k, 0.0, 0.0));
 }
 
-// Clip position `c` with its place on a frame of `size` px snapped to the nearest cell of the
-// rasteriser's sub-pixel grid, the draw's `resolveLists.w` cells a pixel, as the rasteriser snaps a
-// corner before it covers and interpolates; a corner behind the eye kept whole, since the
-// rasteriser snaps the corners it clips to the near plane instead (`resolve.ts`' `snappedClip`).
-fn resolve_snapped(c : vec4f, size : vec2f) -> vec4f {
-  if (!(c.w > 0.0)) {
-    return c;
-  }
-  let cells = draw.resolveLists.w;
-  let px = vec2f((0.5 + 0.5 * c.x / c.w) * size.x, (0.5 - 0.5 * c.y / c.w) * size.y);
-  let snapped = round(px * cells) / cells;
-  return vec4f((2.0 * snapped.x / size.x - 1.0) * c.w, (1.0 - 2.0 * snapped.y / size.y) * c.w, c.z, c.w);
-}
-
-// The perspective-correct barycentrics of the point at normalised device coordinates `ndc` on the
-// triangle of clip positions `c0`, `c1` and `c2`: b ∝ u × v, u_i = x_i − X w_i and v_i = y_i − Y w_i,
-// each at least 0 and summing to 1, the first corner's alone for a triangle seen edge-on
-// (`resolve.ts`' `clipBarycentrics`). Clamped to the triangle: a pixel's centre may still fall a hair
-// outside it (on a grid other than the one taken, or at a corner clipped), where a triangle seen near
-// edge-on would carry the weights far beyond it.
-fn resolve_barycentrics(c0 : vec4f, c1 : vec4f, c2 : vec4f, ndc : vec2f) -> vec3f {
-  let u = vec3f(c0.x - ndc.x * c0.w, c1.x - ndc.x * c1.w, c2.x - ndc.x * c2.w);
-  let v = vec3f(c0.y - ndc.y * c0.w, c1.y - ndc.y * c1.w, c2.y - ndc.y * c2.w);
-  let b = cross(u, v);
-  // Oriented by the triangle's side, det(w, x, y), the same at every pixel (`clipBarycentrics`).
-  let w = max(sign(dot(b, vec3f(c0.w, c1.w, c2.w))) * b, vec3f(0.0));
-  let total = w.x + w.y + w.z;
-  if (total > 0.0) {
-    return w / total;
-  }
-  return vec3f(1.0, 0.0, 0.0);
-}
-
 @vertex
 fn vertexMain(@location(0) position : vec3f) -> @builtin(position) @invariant vec4f {
   // At reversed depth's near end, so that every pixel passes the depth test; it writes none.
@@ -166,8 +134,14 @@ fn fragmentMain(@builtin(position) pixel : vec4f) -> @location(0) vec4f {
     in.horizonSt = b.x * at[0].horizonSt + b.y * at[1].horizonSt + b.z * at[2].horizonSt;
     in.morph = b.x * at[0].morph + b.y * at[1].morph + b.z * at[2].morph;
     in.gridHeightM = b.x * at[0].gridHeightM + b.y * at[1].gridHeightM + b.z * at[2].gridHeightM;
-    // The geometric normal is the face's, from its edges (`cascade_geometric_normal` orients it).
-    colour = lit_fragment(in, at[1].fromCameraBf - at[0].fromCameraBf, at[2].fromCameraBf - at[0].fromCameraBf);
+    // The geometric normal is the face's, from its edges (`cascade_geometric_normal` orients it);
+    // the patch's quad from the ratio of its cell coordinates' and its place's spans across them
+    // (lane fix-jagged-biome-edges), as the lit fragment takes it from their rates.
+    let face_uv = abs(at[1].patchUv - at[0].patchUv) + abs(at[2].patchUv - at[0].patchUv);
+    let face_st = abs(at[1].horizonSt - at[0].horizonSt) + abs(at[2].horizonSt - at[0].horizonSt);
+    colour = lit_fragment(
+      in, at[1].fromCameraBf - at[0].fromCameraBf, at[2].fromCameraBf - at[0].fromCameraBf, face_uv, face_st
+    );
   }
   if (!kept) {
     discard;

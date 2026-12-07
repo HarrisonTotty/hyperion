@@ -225,7 +225,7 @@ pure module as its reference.
 - The `DECORATION ON` annunciation, whose nomenclature R02 drafts, after the survey line's middle
   dot (`view/terrain/readouts.ts`' `surveyLines`, on R10.T12's lower plate, where the guide places
   it), or among `displays/view/viewRun.ts`' `labelStatements` where no survey line stands
-  (re-validated 2026-11-02); `STILLS SUSPENDED` in the still control; in R05's `ViewSettings` and
+  (re-validated 2026-11-02); `STILLS LIMITED` in the still control; in R05's `ViewSettings` and
   `SETTINGS`: the entries of Design note 18.
 - For R12: the pass labels of Design note 18, each for one of R12's `BudgetRow`s; R01
   `MemoryCategory` names on every allocation (`clouds`, `ocean`, `rings`, `scatter`, `stills`); and
@@ -250,12 +250,15 @@ ambiguous, the design note that reads it is named.
   and `readBuffer(buffer, access?)`, not harness-only; each throws `PresentationOnlyReadback` for a
   resource a `presentation-only` kernel wrote last, which T10.b's read-back must not meet, and
   `access: "tolerance"`, which lifts that refusal, is the smoke harness's alone); `MemoryCategory`,
-  the union later plans extend, on every creation; the device-loss and GPU-process-loss fault and
+  the union later plans extend, on every creation (`view/engine/memory.ts`; R11 adds `clouds`, and
+  T9 `rings`, not there yet; re-validated 2026-11-02); the device-loss and GPU-process-loss fault and
   its three-loss rule; the preload's `HyperionApi`, to which this plan adds `ipcRenderer.invoke`
   handlers of its own, validating the sender itself (R01 sets no invoke convention); the SwiftShader
   smoke harness, `just test-render`, into whose `WGSL_CATALOGUE` every shader here is registered for
   its no-f16 and no-subgroup runs.
-- **R02:** the camera, camera-relative `f64` differencing and per-patch origins; `BodyFixedPosition`
+- **R02:** the camera, camera-relative `f64` differencing and per-patch origins; the rings'
+  ellipses, `ringEllipse(ring: RingGeometry, projection, viewport)` in `view/wireframe/bodies.ts`
+  (re-validated 2026-11-02); `BodyFixedPosition`
   and its client mirror; the fixed reversed-Z infinite projection; `transparentLayerOrder`
   (R02.T7.b: opaque first, then per body back to front, within a body the shells above the camera by
   descending altitude, then the rings' plane, then the shells below by ascending altitude, as
@@ -296,7 +299,9 @@ ambiguous, the design note that reads it is named.
 - **R06:** each host's `HostDisc`: `angular_radius`, `mean_luminance` (cd/m², per channel) and its
   limb-darkening `PowerTwo`, for the planet's penumbra on a ring. The star's direction comes from
   R03's scene positions and its illuminance from R07's `starIlluminance(disc, distanceM)` (lux).
-- **R07:** the photorealistic style's pass list, with the slots it leaves for this plan's passes;
+- **R07:** the photorealistic style's pass list (`photoreal/passes.ts`, its `clouds` slot after the
+  atmosphere's; `METER_CLASS` in `post/meter.ts`; re-validated 2026-11-02), with the slots it leaves
+  for this plan's passes;
   `shaders/litBody.wgsl`'s `body_brdf`, `sphere_irradiance` and `eclipse_visible`, which the ring
   and ocean passes call; `METER_CLASS`, which each pass writes in the HDR target's alpha, keeping
   the destination alpha wherever it blends, as every transparent pass here does (its Design note
@@ -305,11 +310,15 @@ ambiguous, the design note that reads it is named.
   in R07's tone-mapping pass (its Design note 12); `post/tonemap.wgsl`, which applies R02's AgX;
   bloom, run once on a still's assembled image; `starIlluminance(disc, distanceM)`; the
   analytic-disc and point regimes, whose far ring annulus this plan supplies in place of R02's cased
-  ellipse (Design note 14; R07 expects it in its Scope and its Consumes of R11); several views
+  ellipse (Design note 14; R07 expects it in its Scope and its Consumes of R11; re-validated
+  2026-11-02: the `disc` of `LitRegime` in `view/bodies/regime.ts`, the rings R02's cased ellipses
+  in `photoreal/overlay.ts`, the `rings` slot `built: false` in `photoreal/passes.ts`); several views
   sharing one `QualitySetting` with per-view budgets (`viewBudgets(views, setting, …)`), one
   photorealistic at a time on the low setting (`photorealisticAllowed`); and `litBody.wgsl`'s call
   of this plan's `ring_shadow_on_body(p, sun) -> vec3f` for a ringed body, through a stub returning
-  1 until `ringShadow.wgsl` replaces it, skipped where `ringShadowOnBody` is off (Design note 14).
+  1 until `ringShadow.wgsl` replaces it, skipped where `ringShadowOnBody` is off (Design note 14;
+  re-validated 2026-11-02: the stub is called in `bodyDisc.wgsl`'s and `discAir.wgsl`'s light loops,
+  `p` the point from the body's centre ÷ a along the galactic axes, the disc record its data).
 - **R08:** `HillaireAtmosphere`, whose `aerialPerspective(view)` exposes the volume and the
   transmittance table, for lighting clouds (a 2D array texture, one layer a curvature slice, read
   through `oblate.wgsl`'s slice lookup at the ray's latitude and azimuth, never as one texture;
@@ -333,8 +342,10 @@ ambiguous, the design note that reads it is named.
   `heightM`, `atmosphereM` and `sphere`, which is `{ bottomRadiusM, horizonAngleRad }` on a sphere
   and `null` on an oblate body, with `skyViewColumnOf(table, d)` for each azimuth's R_α and β
   (corrected 2026-10-14); `surfaceLighting.wgsl`'s
-  `atmosphere_sun_transmittance(altitude_m, mu_sun, latitude_rad, sun_azimuth_rad) -> vec3f` and
-  `atmosphere_sky_irradiance(altitude_m, mu_sun, latitude_rad) -> vec3f` (R08.T9.b), through
+  `atmosphere_sun_transmittance(altitude_m, mu_sun, latitude_rad, sun_azimuth_rad, curve) -> vec3f`
+  and `atmosphere_sky_irradiance(altitude_m, mu_sun, latitude_rad, curve) -> vec3f` (R08.T9.b;
+  re-validated 2026-11-02: `curve : u32` is the light's slot, and an includer binds the eight
+  tables of `surfaceLightingTextures(first)` from `surfaceLightingTablesOf(tables)`), through
   which lit clouds, oceans and rings take each sun's light and the sky's, each call at the lit
   point's geodetic height and latitude and the sun's azimuth from local north there (R08 Design
   note 17); `modeOptics(mode, wavelengthNm)`, the per-wavelength asymmetry and single-scattering
@@ -343,7 +354,8 @@ ambiguous, the design note that reads it is named.
   `CLOUD_DECK_SPLIT_OPTICAL_DEPTH` and `classifyRegime(medium, cover: BodyCover)`, whose
   `cover.cloudFraction` is P14.T24.b's and whose per-body rule gives `cloudDeck` exactly where
   Design note 9 does; and R08's reference tracer beside which the ring subcommand sits in
-  `hyperion-fit` (its Design note 10, whose output is JSON fixtures; this plan's is a shipped
+  `hyperion-fit` (`atmosphere-reference` and `atmosphere-sweep`, `cli.rs`' `Command`, re-validated
+  2026-11-02; its Design note 10, whose output is JSON fixtures; this plan's is a shipped
   TypeScript module, a further kind of `hyperion-fit` output, Design note 15).
   Every read of R08's tables (the aerial volume, the transmittance slices, the sky table) takes
   R08's texel mapping (R08 Design note 19), through R08's lookups or `texelUvFromUnit` in R08's
@@ -353,7 +365,8 @@ ambiguous, the design note that reads it is named.
 - **R09:** `FieldView`, with `CoarseField` on the server and `PartialField` on the client
   (`is_surveyed`); `FieldHeader` (`sea_level`, `craters: CraterParams`, and `surface_age: Gyr` and
   `surface_pressure: Pascals`, plan 14's figures carried for this plan's `RockSite`);
-  `SynthesisCell` (`water_surface_mm`, `ice`, `class`); `ClimateCell` at level L − 1 (each
+  `SynthesisCell` (`water_surface_mm`, `ice`, `class`); `ClimateCell` (`field/cells.rs`: `wind`,
+  `month_precipitation`, `month_anomaly`, re-validated 2026-11-02) at level L − 1 (each
   month's anomaly, precipitation, the labelled heuristic, and 10 m wind: the resultant's direction
   and the mean speed), on R09's months of equal eccentric anomaly of the seasonal orbit, found from
   the scene's time through `month_blend` and `FieldHeader.season_eccentricity`; `CoarseCrater`
@@ -386,8 +399,12 @@ ambiguous, the design note that reads it is named.
   ladder entries into its `SettingSnapshot`, maps its pass labels to `BudgetRow`s, counts its
   allocations by `MemoryCategory` and audits Design note 18's quality limits.
 - **Galaxy plan 14:** `RingDto` (`ring_kind`, `material`, `inner_edge_m`, `outer_edge_m`,
-  `optical_depth`, `gaps` with `radius_m`) and the sim's `planetary::rings::RING_PARTICLE_RADII`;
-  P14.T14's poles and `body_fixed_at`; P14.T24.b's cloud, ocean and ice fractions, surface age and
+  `optical_depth`, `gaps` with `radius_m`, and an optional `normal`; the client's `Ring` in
+  `lib/system/model.ts`, and the view's `ViewRing` in `view/scene/model.ts`, which T9 extends, re-validated
+  2026-11-02) and the sim's `planetary::rings::RING_PARTICLE_RADII` (1 cm, 5 m);
+  P14.T14's poles and `body_fixed_at`; P14.T24.b's cloud, ocean and ice fractions (re-validated
+  2026-11-02: `BodySurface.cloudFraction`, `lib/system/model.ts`; the decks P14.T52.c's
+  `BodySurface.aerosols`' `decks` and `modes`, a mode's `opticalDepth` in-cloud), surface age and
   crater density, and P14.T13.c's surface state, once the surface section carries them; the rocks
   read the surface age and pressure through R09's `FieldHeader`, not from plan 14 directly, and
   the `AIRLESS_PRESSURE` constant. **Asked of plan 14**,
@@ -579,7 +596,8 @@ ambiguous, the design note that reads it is named.
     shell (a ray–sphere intersection, well under 0.1 ms, with the diffuse part into
     `terrain_sky_factor`), is built and tested beside it behind the `cloudShadows` ladder entry, off
     on the low setting, and a correction proposing to turn it on there goes to the README's
-    brainstorm corrections for the owner. The high setting marches the volume at quarter resolution
+    brainstorm corrections for the owner (amended 2026-10-09, the README's corrections: on for both
+    settings; applied by R11.T7.b). The high setting marches the volume at quarter resolution
     with temporal reprojection (Nubis 2015: a 128³ base noise, a 32³ detail noise and a 128² curl
     noise, single-channel `r8unorm` as Frostbite did, about 2 MiB in all), Hillaire 2016's
     energy-conserving integration, a two-lobe Henyey–Greenstein phase whose weighted asymmetry
@@ -761,7 +779,7 @@ ambiguous, the design note that reads it is named.
     single dispatch or draw may exceed about 50 ms, by construction from the measured cost per
     workgroup; i915's 640 ms preemption timeout and 2,500 ms heartbeat are confirmed on the UHD 620
     laptop. The first device or GPU-process loss while a still is in flight suspends stills for the
-    session on that client (`STILLS SUSPENDED` in the control), allowing only an explicit re-request
+    session on that client (`STILLS LIMITED` in the control), allowing only an explicit re-request
     at the smallest batch with growth capped at half the batch that was in flight; a second disables
     them, since three losses disable WebGPU. The still asks the server for nothing the view could
     not, and uses only cells surveyed at the request: its patches stream at bulk priority through
@@ -794,7 +812,7 @@ ambiguous, the design note that reads it is named.
     (high; low): `decoration` (on; off),
     `scatterDensity` (1; 0, the fraction of the decorative instance density drawn, which R12 may
     tune, with 0 creating no scatter pipeline), `clouds` (`volume`; `layer`), `cloudShadows` (on;
-    off), `oceanComponents` (32; 8), `oceanRefraction` and `whitecaps` (on; off), `rings`
+    on, amended 2026-10-09), `oceanComponents` (32; 8), `oceanRefraction` and `whitecaps` (on; off), `rings`
     (`particles`; `annulus`) and `ringShadowOnBody` (on; off). The pass labels, each mapped to one
     of R12's `BudgetRow`s: `decoration` (inside R10's terrain pass, timed as its increment),
     `rocks`, `scatter`, `clouds`, `cloudShadow`, `ocean`, `rings` and `still`. Every GPU allocation
@@ -808,7 +826,9 @@ ambiguous, the design note that reads it is named.
 19. **Motion.** Clouds move with the simulation's wind and waves with its time: that is the world
     moving, which guide item 8's reduced-motion rule does not stop ("the world cannot be frozen").
     The month is found from the seasonal orbit's mean anomaly at the scene's time with R09's
-    `month_blend`, called through R10's wasm field or a TypeScript twin tested against it. The
+    `month_blend`, called through R10's wasm field or a TypeScript twin tested against it (re-validated
+    2026-11-02: `field::months::month_blend(header, mean_anomaly) -> MonthBlend`; neither it nor a
+    `ClimateCell` reader is exported by `wasm.rs`, so T7's stand-in turns with the subsolar latitude in place of months). The
     coverage, the wind and the sea state are blended between the two nearest months, so the seasons
     turn without a step at a month's edge, and on an eccentric orbit faster near periapsis, as the
     climate does. Both hold still when the scene's time rate is zero, and clouds fade to their mean
@@ -896,6 +916,8 @@ Rust files are under `crates/hyperion-surface/src/` and client files under
 
 ### R11.T1 The decoration setting and label
 
+Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T1.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T1.md).
+
 Add the ladder entries of Design note 18 as fields of R05's `ViewSettings`, with their high and low
 values in `SETTINGS` (`view/quality/qualitySetting.ts`) (`decoration`, `scatterDensity`,
 `clouds`, `cloudShadows`, `oceanComponents`, `oceanRefraction`, `whitecaps`, `rings`,
@@ -911,6 +933,8 @@ the setting alone; the low setting's defaults are Design note 18's, with no deco
 the label is text in the DOM, not canvas. Acceptance: `pnpm test`, `just ci`.
 
 ### R11.T2 GPU decoration
+
+Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T2.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T2.md).
 
 - **R11.T2.a The decoration library.** `decorationLattice.ts` and `decoration.wgsl`: an integer
   lattice hash of (face, level, cell, lattice point) in `u32`, band-limited gradient noise for
@@ -933,7 +957,7 @@ the label is text in the DOM, not canvas. Acceptance: `pnpm test`, `just ci`.
   renders one patch's depth with decoration on and off and asserts the read-backs equal bit for bit;
   every texel finite; the low setting's pipeline contains no decoration code. Bench: GPU time added
   to the terrain pass on the high setting, at 1080p on the development machine and, by the owner,
-  at 720p on the UHD 620.
+  at 720p on the UHD 620. _Built 2026-11-27._
 - **R11.T2.c Generated for the world.** Follows T2.a. T2.b may land first and sample the sets once
   they exist. The work, in `detailTextureBake.ts` and `detailTextureBake.wgsl` (Design note 21):
   - For each material the body's field names, a compute pass generates the material's detail set
@@ -967,6 +991,38 @@ ripples and scars read as ground, and turn off with the setting.
 
 ### R11.T3 Authoritative rocks in `hyperion-surface`
 
+Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T3.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T3.md).
+
+_The names T3 calls, re-validated against the code (2026-11-02): `QueryHeightError`,
+`Synthesiser`, `SynthCache` and `BakeHook` are as written; where the rest differ, these hold:_
+
+- `ground::ground_at(synth, cache, p: &[f64; 3]) -> Result<GroundPoint, QueryHeightError>`, the
+  height in `GroundPoint::height` and the point's foot in `dir`.
+- `material::material_at(synth, cache, at: FaceUv) -> Result<GroundMaterial, QueryHeightError>`:
+  `RockSite` holds its `MaterialClass` and its entry's `Option<MechanicsFamily>`, read from the
+  palette, not a `Material`.
+- `ObjectKey::surface_cell(face, level, i, j, instance: u16)`: `RockCellKey::object_key` takes a
+  `u16`.
+- `hyperion_surface::tags` (`domain_tags!` with its key-form table): `surface.scatter` is reserved,
+  not declared; T3.b declares it and `surface.scatter.shape`, both keyed by `surface_cell`.
+- `FieldHeader::surface_age() -> Gigayears` and `surface_pressure() -> Pascals`: the pressure is 0
+  airless and below 100 Pa tenuous (decision-r11-palette-liquids §2, item 5), so `AtmosphereClass`
+  is `Airless`, `Tenuous` or `Atmosphere`.
+- The sim's `AIRLESS_PRESSURE` (`planetary::derive::atmosphere`) is repeated as
+  `scatter::AIRLESS_PRESSURE`, as `material::THIN_ATMOSPHERE_PRESSURE` repeats its own.
+- `material::MaterialClass` (fifteen forms) and `field::MaterialPalette::get(entry)`'s
+  `PaletteEntry::mechanics`, which k_base reads for the entry.
+- The coarse craters: `FieldView::craters_reaching(coarse_cell)`, each a `CoarseCrater` with
+  `centre`, `diameter` and `age`.
+- `ROCK_OCTAVE_LEVELS` is the body's: `rock_octave_levels(figure)`, as R09's crater octaves'
+  levels are.
+- The goldens over the synthetic worlds live in the library (`scatter/golden.rs`, as
+  `ground/golden.rs`), since `ci`'s wasip1 run does not enable `testing` for `tests/`; the slow
+  test is a library `#[ignore = "slow: …"]` test.
+- No `GENERATOR_VERSION` bump: every rock was held at `ROCKS_VERSION` = 33 (rule B), and tests
+  reached the 33 rules through `scatter::with_rock_rules`, until train 33 folded the hold (records).
+- The sketches' `BodyFixed` and `Gyr` are `[f64; 3]` and `Gigayears`.
+
 - **R11.T3.a The law and the site.** `RockAbundance`, `exponential_integral_e1`, `RockSite`,
   `rock_site` (from R09's `FieldHeader.surface_age` and `surface_pressure`), `AtmosphereClass`,
   `atmosphere_class`, `rock_abundance`, `AUTHORITATIVE_ROCK_HEIGHT`, `AUTHORITATIVE_ROCK_DIAMETER`
@@ -984,6 +1040,7 @@ ripples and scars read as ground, and turn off with the setting.
   falls faster on an `Airless` body than on one with an `Atmosphere`, classed from
   `FieldHeader.surface_pressure` against `AIRLESS_PRESSURE`; k is zero on `Seabed`, `SeaIce` and
   `Sand`; `AUTHORITATIVE_ROCK_DIAMETER` equals the height over the ratio's upper bound.
+  _Built 2026-11-02._
 - **R11.T3.b Placement.** `RockCellKey`, `ROCK_OCTAVES`, `rocks_in_cell`, `Rock` and its shapes, and
   the tags `surface.scatter` and `surface.scatter.shape` (Design note 5). Tests: the same seed gives
   the same rocks twice; the counts over 10⁵ cells at three k match the law's expectation per octave
@@ -991,6 +1048,7 @@ ripples and scars read as ground, and turn off with the setting.
   height or more is present; drawn height ratios lie in [0.25, 0.5] and b/a in [0.55, 0.9]; every
   key is built from integers; a golden of the rocks of twelve pinned cells, one per face and at a
   cube corner.
+  _Built 2026-11-02._
 - **R11.T3.c Contact.** `Rock::top_above`, `Rock::exposed_height`, `rocks_near`, `RockCache` and
   `surface_height_with_rocks`. Tests: an ellipsoid's and a superquadric's top heights against closed
   forms; the exposed height above R10's `ground_at` equals the drawn one; the result is the ground's
@@ -998,6 +1056,7 @@ ripples and scars read as ground, and turn off with the setting.
   or at a cube corner is found from the neighbouring face; a query over a cell that is not surveyed
   on a `PartialField` returns `Err(RockError::Query(NotSurveyed))`, never a height without rocks;
   `hyperion_testkit::order::assert_order_independent` over the cache.
+  _Built 2026-11-02._
 - **R11.T3.d Goldens on three targets and the bump.** `.golden` files, under
   `crates/hyperion-surface/tests/golden/`, of `rocks_in_cell` and
   `surface_height_with_rocks` at pinned points, asserted equal on native, `wasm32-wasip1` and
@@ -1005,6 +1064,8 @@ ripples and scars read as ground, and turn off with the setting.
   that moves accounted for by `golden_diff.py`. Criterion bench `rocks_per_finest_patch` under
   `just bench`: the rocks of one 32 m finest patch at k = 0.18 and their base heights, against the
   budget's 40 ms patch bake; more than 4 ms (a tenth of it) is a finding.
+  _Built 2026-11-13._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T3.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T3.d.md).
 
 Files: `crates/hyperion-surface/src/scatter/{mod,law,site,place,shape,contact}.rs`,
 `hyperion_surface::tags`, `crates/hyperion-surface/tests/{scatter_golden,scatter_slow}.rs` (every
@@ -1023,6 +1084,8 @@ Acceptance: `cargo test -p hyperion-surface scatter`, `just ci` (both wasm targe
   patch vertex is. Tests: a patch's list equals `rocks_near` over its footprint (the wasm build in a
   worker against the same build on the main thread, in Vitest); every tessellated vertex lies on its
   analytic surface to the `f32` step; the chordal bound holds for 10³ random rocks.
+  _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.a.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.a.md).
 - **R11.T4.b Draw rules.** `rockSelection.ts`: `couldTouch` (Design note 7) from the scene's
   grounded and descending bodies, their footprints and a given path; which rocks are drawn for a
   camera, a setting and a style; and when `TERRAIN: DETAIL LIMITED` is raised for them. The
@@ -1031,12 +1094,16 @@ Acceptance: `cargo test -p hyperion-surface scatter`, `just ci` (both wasm targe
   function of pose, field of view, viewport, setting and bodies alone; the low setting raises the
   annunciation exactly when a finest-level patch with pixel-sized rocks is in view outside the
   region.
+  _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.b.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.b.md).
 - **R11.T4.c Collision agrees, with rocks.** R10's collision-agrees test (R10.T15.a) gains rocks. In
   Rust, on native and both wasm targets under R04's machinery, goldens of
   `surface_height_with_rocks` at 10⁴ sample points on four sampled worlds; in Vitest, against the
   wasm build of those same points, the drawn surface (R05's finest mesh formed in `Math.fround`
   from a committed bake fixture, and T4.a's rock meshes) agrees with them within the chordal bound
   where a rock stands and the `f32` step of the height texture elsewhere.
+  _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.c.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.c.md).
 - **R11.T4.d The swept region, into R05's selection.** In `rockSelection.ts`,
   `couldTouchContacts(bodies, sweepS)`, which sweeps each descending body's footprint along R03's
   `predictedPath` over `sweepS` = R05's `FORCED_REGION_RESIDENCY_S`, widened by
@@ -1047,6 +1114,8 @@ Acceptance: `cargo test -p hyperion-surface scatter`, `just ci` (both wasm targe
   descent in R05's harness never reaches a rock before its patch is drawn; an unpowered ballistic
   arc stays inside the widened sweep of its straight-line extrapolation over the horizon; a craft
   with a `planned_path` is swept along it without widening.
+  _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T4.d.md).
 
 Files: `surface/scatter/{rockLayer,rockMesh,rockSelection}.ts`,
 `surface/scatter/rock.wgsl`, `crates/hyperion-surface/src/scatter/bake.rs` (`RockBakeHook`), R05's
@@ -1057,10 +1126,13 @@ the wireframe, and the frame time is recorded with them.
 
 ### R11.T5 Craters between 1 and 2 m (open question 18)
 
+Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T5.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T5.md).
+
 Record Design note 20's ruling with its sources and revisit triggers, and propose to the owner the
 brainstorm's open question 18 status ("ruled decoration") and its corrected depths; the brainstorm
 itself is not edited here. No dip is built, no tag reserved and no version bumped. Files: this plan
 and the notes. Acceptance: the ruling is recorded and `pnpm format:check` passes.
+_Built 2026-11-13._
 
 ### R11.T6 Decorative scatter
 
@@ -1079,6 +1151,8 @@ and the notes. Acceptance: the ruling is recorded and `pnpm format:check` passes
 
 Files: `surface/scatter/{pebbles.wgsl,scatterCull.ts,scatterCull.wgsl}`, R01's `WGSL_CATALOGUE`,
 tests. Acceptance: `pnpm test`, `just ci`, `just test-render`, by hand at the surface.
+_Built 2026-11-18 (T6.a–b); the benches and the by-hand look at the surface are the owner's._
+Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T6.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T6.md).
 
 ### R11.T7 Clouds
 
@@ -1098,6 +1172,7 @@ tests. Acceptance: `pnpm test`, `just ci`, `just test-render`, by hand at the su
   R = [γ₁τ′ + (γ₃ − γ₁μ₀)(1 − e^(−τ′ ÷ μ₀))] ÷ (1 + γ₁τ′); Joseph, Wiscombe and Weinman 1976,
   Meador and Weaver 1980) and from a plane-parallel Henyey–Greenstein Monte Carlo of statistical
   error about 0.002, which the task re-runs in its Vitest reference at a smoke size:
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.a.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.a.md).
 
   | τ   | g    | μ₀  | Monte Carlo | δ-Eddington |
   | --- | ---- | --- | ----------- | ----------- |
@@ -1145,12 +1220,13 @@ tests. Acceptance: `pnpm test`, `just ci`, `just test-render`, by hand at the su
   height and latitude and the sun's azimuth, shaded by δ-Eddington, entered in R02's
   transparent-layer order; its direct transmittance along the sun, from one tap at the sun ray's
   crossing of the shell, into R10's `terrain_shadow_factor`, and its diffuse transmittance into
-  R10's `terrain_sky_factor`, behind the `cloudShadows` entry (off on the low setting, Design note
-  10); the low setting's clouds. Tests: under a τ = 10 column at μ₀ = 1 the direct factor is below
+  R10's `terrain_sky_factor`, behind the `cloudShadows` entry (on for both settings since the
+  amendment of 2026-10-09, Design note 10); the low setting's clouds. Tests: under a τ = 10 column at μ₀ = 1 the direct factor is below
   10⁻⁴ and the ground's total irradiance is within 2% of T_total times the unclouded total; with
   `cloudShadows` off neither hook is written; the smoke harness; every texel finite. Bench on the
   UHD 620 at 720p, by the owner, against about 1 ms and under 16 MB, with the development machine's
-  figure beside it.
+  figure beside it. _Built 2026-11-18, its bench pending the owner's runs._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.b.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.b.md).
   - _The `f32` twin of `deltaEddington`_ (R11.T7.a.1's notes, 2026-10-20). The shader's
     δ-Eddington follows `clouds/cloudOptics.ts`'s `f64` one, with these changes for `f32`:
     - only decaying exponentials: e^(−kτ′), e^(−2kτ′) as (e^(−kτ′))², and e^(−τ′ ÷ μ₀); the
@@ -1173,7 +1249,9 @@ tests. Acceptance: `pnpm test`, `just ci`, `just test-render`, by hand at the su
   doc comment; per column, the TypeScript reference march matches δ-Eddington for that column's τ to
   3–5% at μ₀ ≥ 0.5; per coverage cell, the mean of per-texel δ-Eddington equals the march's cell
   mean to 2%; the smoke harness. Bench on the discrete target (the development machine's RTX 3080)
-  against 1.5–3 ms and 10–20 MB, and by the owner on the UHD 620 for the record.
+  against 1.5–3 ms and 10–20 MB, and by the owner on the UHD 620 for the record. _Built 2026-11-18,
+  its noises, 3D density and transmittance map 2026-11-19; its bench pending the owner's runs._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.c.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.c.md).
   - _The `f32` twin and the reference's bias_ (R11.T7.a.1's notes, 2026-10-20). The volume's
     `f32` δ-Eddington follows T7.b's notes. Against a converged Monte Carlo, δ-Eddington's R at
     τ 1, g 0.85, μ₀ 1 is about 10% high (10.0 ± 0.2% and 10.2 ± 0.15% in two 10⁷-photon runs;
@@ -1183,12 +1261,29 @@ tests. Acceptance: `pnpm test`, `just ci`, `just test-render`, by hand at the su
   fields identical and the cell-mean brightness within the T7.c tolerance. By hand, recorded: an
   Earth-like world from orbit, from within the layer and from below, on both settings, and its zonal
   mean cover against ISCCP's or MODIS's pattern (high at the ITCZ, minima near ±20–30°, high near
-  ±55°).
+  ±55°). _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T7.d.md).
 
 Files: `clouds/*`, R10's hooks, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm test`, `just ci`,
 `just test-render`, and the recorded runs.
 
 ### R11.T8 Oceans and glint
+
+_Re-validated 2026-11-02 (the names T8 calls, as built):_
+
+- R08: `HillaireAtmosphere.skyView(view: AtmosphereCamera): SkyViewTable`
+  (`atmosphere/hillaire.ts`) as named; `surfaceLighting.wgsl`'s two lookups each take a last
+  `curve : u32`, the light's curve slot (R08.T6.c).
+- R07: `GlareSource` (`post/glare.ts`: `direction`, `angularRadiusRad`, `excessLuminance` above
+  the bloom threshold, `luminance`) rides `PhotorealFrame.glareSources` into `post/tonemap.wgsl`
+  through `post/bloomChain.ts`' `packGlareSources`; `METER_CLASS` (`post/meter.ts`) as named.
+- R10: `MaterialClass::SeaIce` (9) and `Seabed` (12) as named; `main_liquid` is
+  `SurfaceHeaderDto.main_liquid`, its record `PaletteEntryDto.liquid: LiquidDto` (the surface
+  crate's `LiquidProperties`); the bathymetry, `water_surface_mm` and `ice` stay in the workers.
+- R09: `ClimateCell.wind: [Wind; 12]` and `month_blend(header, mean_anomaly) -> MonthBlend`
+  (`field/months.rs`) as named; neither has a client export.
+- R01: `WGSL_CATALOGUE` (`engine/catalogue.ts`) as named; `MemoryCategory` (`engine/memory.ts`)
+  has no `ocean` yet.
 
 - **R11.T8.a Sea state.** `seaState.ts`, `gerstner.ts` and `liquids.ts` (Design note 12); the
   figures the notes mark "from memory" (Pierson–Moskowitz and JONSWAP constants, Monahan and
@@ -1201,6 +1296,7 @@ Files: `clouds/*`, R10's hooks, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm
   kA²); the fetch limit caps H_s for a basin and reaches Pierson–Moskowitz at full development;
   `equivalentWind` is the identity at Earth's parameters; a Titan-like sea at 0.3 m/s is at the
   floor and glints as a mirror.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.a.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.a.md).
 - **R11.T8.b From space.** `oceanMask.ts` and `oceanFar.wgsl`: the sea-level sphere where the mask
   says ocean, the anisotropic Cox–Munk BRDF filtered per pixel, Fresnel at the liquid's index, the
   sky reflected from R08's per-view sky-view table (`skyView`), the upwelling colour by Pope and
@@ -1209,14 +1305,17 @@ Files: `clouds/*`, R10's hooks, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm
   is a water surface above coarse elevation and never an ice-covered cell; a closed basin is drawn
   at its own level; no sea over unsurveyed cells; the specular point on the sphere against a CPU
   reflection solution for three geometries; the smoke harness.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.b.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.b.md).
 - **R11.T8.c Near the surface.** `oceanNear.wgsl`: below 20 km (Bruneton et al. 2010's switch) the
   projected grid under the camera, displaced by the Gerstner set, 32 components on the high setting
   and about 8 on the low, refraction on the high setting only, the unresolved variance kept in the
   BRDF, the water's thickness from depth within 10⁵ m and from the bathymetry beyond. Tests: the
   glint's integrated radiance over a patch of sea is continuous across the 20 km switch to 2% in the
   reference; the lower-layer cull at 10⁻⁶ of the camera distance.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.c.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.c.md).
 - **R11.T8.d The shoreline.** `shoreline.wgsl`: amplitude attenuated by depth, foam from depth and
   the terrain's slope, the depth fade. By hand, recorded: a coast from 1 km, 100 m and 2 m.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T8.d.md).
 - **R11.T8.e Benches.** Both GPUs (the development machine's RTX 3080, and the UHD 620 by the
   owner), against 1–2 ms on the target and 2–3 ms on the UHD 620's low
   setting, and by eye: a world with oceans is recognisable from orbit by its glint alone, and a
@@ -1236,9 +1335,10 @@ Files: `ocean/*`, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm test`, `just 
   0.20°, 0.26° and 0.28° for the three ring kinds and its amplitude falls with τ; a dense ring is
   darker from its unlit side than a sparse one, and a dusty ring is brighter back-lit than
   front-lit; the planet's shadow on the ring against a ray–sphere oracle, with a penumbra of the
-  stellar disc's angular diameter times the distance; the ring's shadow on the planet is exp(−τ(r) ÷
-  |μ₀|) at the plane crossing; each gap of a `RingDto` fixture is a band starting at its radius,
-  0.039 of the radius wide, at 0.1 of the ring's τ.
+  stellar disc's angular diameter times the distance; the ring's shadow on the planet is
+  exp(−τ(r) ÷ |μ₀|) at the plane crossing; each gap of a `RingDto` fixture is a band starting at
+  its radius, 0.039 of the radius wide, at 0.1 of the ring's τ.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.a.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.a.md).
 - **R11.T9.b The shadowing table.** A `ring-shadowing` subcommand of `hyperion-fit`, beside R08's
   reference tracer and outside the table manifest (Design note 15): photon tracing with multiple
   scattering, tallied by order, through a vertically Gaussian layer (H_eff ≡ √(2π) σ) of R⁻³
@@ -1251,14 +1351,16 @@ Files: `ocean/*`, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm test`, `just 
   0.44 ± 0.05 at 814 nm and 0.16 ± 0.03 at 336 nm; the 0.1–5 m cross-check is recorded beside them;
   a uniform layer at D = 0.05 fails the ratio (so the test has teeth); a fast Vitest reads the
   committed module and checks its header, size and bounds. Hapke's fallback is measured against the
-  table and its error recorded.
+  table and its error recorded. _Built 2026-11-14._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.b.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.b.md).
 - **R11.T9.c The slab.** `ringSlab.wgsl`: the annulus in the ring plane with the profile texture at
   the pixel's footprint, both faces, the planet's shadow on the ring on both settings and the ring's
   on the planet where `ringShadowOnBody` is on (the high setting, Design note 18), the table on both
   settings, R02's transparent-layer order and no depth bias; and the same photometry for R07's far
   annulus. Tests: the smoke harness;
   the ring projects to the same pixels in both styles as R02's wireframe ellipse to half a pixel.
-  Bench against 0.5–1 ms and under 0.5 ms.
+  Bench against 0.5–1 ms and under 0.5 ms. _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.c.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.c.md).
 - **R11.T9.d Close to.** `ringSplit.ts` and `ringParticles.wgsl` (Design note 16): the hand-over by
   angle, the instanced share ln(s_max ÷ s_pix) ÷ ln(s_max ÷ s_min) with s radii and s_pix half the
   pixel footprint, clamped to [0, 1], removed from the slab, the shearing cells, the local particle
@@ -1268,7 +1370,8 @@ Files: `ocean/*`, R01's `WGSL_CATALOGUE`, tests. Acceptance: `pnpm test`, `just 
   is 0 at a 10 m footprint, 0.371 at a 1 m footprint and 1 below 2 cm, and continuous; along 10⁴
   random rays through a split ring the expected photometric transmittance of slab and instances
   together equals the unsplit slab's to 1%; instances never appear on the low setting. Bench on the
-  discrete target, with SpaceEngine's published figures as the comparison.
+  discrete target, with SpaceEngine's published figures as the comparison. _Built 2026-11-18._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T9.d.md).
 
 Files: `rings/*`, `crates/hyperion-fit/src/rings/{mod,layer,trace}.rs` and its subcommand in
 `crates/hyperion-fit/src/cli.rs`, `rings/shadowingTable.ts` (generated), R01's `WGSL_CATALOGUE`,
@@ -1287,6 +1390,7 @@ on it.
   exceeds the cap less two quanta; with none, a controller fed round trips of GPU time plus a 3 ms
   overhead never proposes a batch whose GPU time exceeds the cap, grows by at most 1.5 times and
   halves after an overrun; no planned dispatch exceeds 50 ms at the measured cost per workgroup.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.a.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.a.md).
 - **R11.T10.b Rendering.** `stillJob.ts`: the scene snapshot with the cells surveyed at the request,
   the offscreen target through R01's `createRenderTarget`, every high-setting pipeline created
   asynchronously (`createMaterialAsync`, `createComputeAsync`) before the first batch, each tile
@@ -1297,16 +1401,43 @@ on it.
   with R01's fault. Tests: with a fake device, only one batch is ever in flight and no synchronous
   pipeline creation is called during a job; cells surveyed while the job runs are not used; a loss
   mid-job abandons it, reports once and suspends stills, a second disables them; the smoke harness
-  completes a small still on SwiftShader with every texel finite.
+  completes a small still on SwiftShader with every texel finite. _Built 2026-11-18, its render
+  hook to the leans in its record._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.b.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.b.md).
 - **R11.T10.c Label, store and control.** `StillLabel`, `pngLabel.ts`, `stillStore.ts` over the
   preload's `saveStill`, `listStills` and `readStill`, their handlers in `src/main/stills.ts` (the
   sender frame validated, arguments `unknown` until the size and the label's schema are checked, the
   write atomic by temporary file and rename), `StillControl` on the view (keyboard-operable, its
-  progress a `progress` element, `STILLS SUSPENDED` when suspended) and `StillList` (the saved
+  progress a `progress` element, `STILLS LIMITED` when suspended) and `StillList` (the saved
   stills with their labels in B612 Mono). Tests: the label carries every field of Design note 17;
   the PNG's `iTXt` label parses back equal to the sidecar; a still whose frustum had not streamed is
   labelled `TERRAIN: STREAMING`; the handlers refuse a foreign sender, an oversized image and a
   malformed label; the control and list by keyboard, through `getByRole`.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.c.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.c.md).
+- **R11.T10.e Stills at the output size, tiled, at the high setting's passes, with their own
+  terrain view** (decision-leans-54, rulings 4 to 6, 2026-11-18). Before T10.d, whose soak measures
+  the streaming wait and whether the tiles fit the memory ceiling. First the still's terrain view
+  (ruling 4a): the cells surveyed at the request frozen, its patches selected at the still's size and
+  streamed at bulk priority through R05, and a real `streamed()`, so that a still is taken with a
+  body handed over to terrain. Then, in order:
+  1. **The size.** The console's choice: by default the view's output size at scale 1, never below
+     it, up to `STILL_MAX_SIDE_PX`. R06's discs and the sprites are prepared at the still's viewport.
+  2. **The tiles.** R07's `bodyDisc.wgsl`, `bodyDiscDraw.wgsl` and `starSprite.wgsl` and R06's
+     `sky/shaders/disc.wgsl` take the off-axis projection M · P and a tile origin, drawn through
+     `tileProjection` and culled by `tileFrustum`. A frame's projection is the on-axis case, bit for
+     bit.
+  3. **The passes.** The high setting's passes, their pipelines and the atmospheres' kernels are made
+     asynchronously in `prepare()` on either setting, and `STILL_SAMPLES` is 8 on both, averaged in
+     linear HDR (ruling 5).
+
+  Tests: smoke part 28 takes a still with a body handed over to terrain; `stillLabel` shows
+  `TERRAIN: STREAMING` when the frustum has not streamed within `STILL_STREAMING_TIMEOUT_S`; a still
+  larger than the view has its disc and sprites on T10.a's predicted pixels; a 2 × 2-tiled still
+  equals an untiled still of the same size within the projection test's tolerance; test-render's
+  captures are byte-identical; no synchronous pipeline is created in a batch; the renderer test pins
+  8 samples on both settings. _Built 2026-11-18, to the leans in its record._
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.e.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.e.md).
+
 - **R11.T10.d The soak, by hand, recorded.** On the otherwise idle development machine (RTX 3080)
   and, by the owner, on an otherwise idle UHD 620, whose i915 preemption limit is the one the cap
   guards, at the batch cap: repeated
@@ -1314,6 +1445,7 @@ on it.
   live view's frame time, lost devices and GPU-process restarts (none allowed), the batch sizes the
   controller settled on with and without timestamps, the first still's pipeline-compile time, the
   streaming wait against the 20 s timeout, and whether 2,048² tiles fit the memory ceiling.
+  Records: [11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.d.md](11-surface-detail-clouds-oceans-rings-stills/records/R11.T10.d.md).
 
 Files: `stills/*`, `apps/hyperion/src/main/stills.ts`, `apps/hyperion/src/preload/api.ts`, tests.
 Acceptance: `pnpm test`, `just ci`, `just test-render` (T10.b's small still), and the recorded soak.
@@ -1367,6 +1499,8 @@ ejecta-block population), shape parameter or authoritative dip opens a new tag a
 
 ## Risks and open points
 
+Task records as built: [11-surface-detail-clouds-oceans-rings-stills/records/](11-surface-detail-clouds-oceans-rings-stills/records/), one file per task, each linked from its entry under Tasks.
+
 - **The rock site mapping** (Design note 4) is a ruling of medium to low confidence: no published
   law covers generated worlds, and on airless worlds the exponential law cannot fit the lunar size
   distribution, so small rocks there are knowingly wrong. A lunar boulder size distribution (for
@@ -1378,8 +1512,6 @@ ejecta-block population), shape parameter or authoritative dip opens a new tag a
 - **Plan 14's cloud fraction** (Design note 9's finding) gives a Mars-like world Earth's 67% and a
   Titan-like world none, until plan 14 makes it depend on the condensable. Until then this plan's
   clouds on those worlds are wrong in amount, though right in optics.
-- **The zonal climatology** is an ask of R09; until it exists the clouds over unsurveyed ground use
-  T7.a's provisional stand-in.
 - **The sea over unsurveyed ground** is not drawn (Design note 11), which removes the glint that
   makes an ocean world recognisable before a survey. A disc-statistical glint on R07's reference
   body restores it (Design note 11; `signoff-12.md`, item 33).
@@ -1400,10 +1532,8 @@ ejecta-block population), shape parameter or authoritative dip opens a new tag a
   and `FORCED_REGION_RESIDENCY_S` is provisional until R05.T18. A powered descent that manoeuvres
   off its extrapolation inside the horizon could reach ground whose rocks are not yet drawn; the
   sessions plan's or the flight model's `planned_path` removes the risk.
-- **Cloud shadows on the low setting** are off, as the brainstorm's ladder says, though they cost
-  under 0.1 ms; whether to turn them on is proposed to the owner as a brainstorm correction.
-- **Stills' timings** come from one probe under shared load; the tile size, the streaming timeout
-  and the controller's settled batches are measured in T10.d, and the tile constants may move.
+- **Cloud shadows on the low setting** are on since the owner's amendment of 2026-10-09 (the
+  README's corrections), at under 0.1 ms; `SETTINGS.low.cloudShadows` follows from R11.T7.b.
 - **The ocean on the quadtree.** Open question 7's risk is reduced by drawing near water on a
   projected grid and keeping waves out of the authoritative surface; a later ruling that waves are
   collidable, or a tide model, reopens it.
@@ -1436,209 +1566,12 @@ ejecta-block population), shape parameter or authoritative dip opens a new tag a
   - `liquids.ts`'s four rows become the registry's test values, and a CH₄–C₂H₆–N₂ liquid's index
     follows its composition (from memory, checked then).
   - R11.T4's rock k_base is by (class, entry).
-- **Deviations in T10.a, as built** (2026-10-20; lane `lane/58-r11-t10a-still-job`, from
-  `rendering-and-planets` at `ae4bd052`, merged with `b9515f03`; main's rulings (a)–(c) for
-  R11.T10.a).
-  - _Files._ New: `stills/stillPlan.ts` and `stills/batchController.ts`, with their tests. No wire,
-    protocol, DTO, golden, generator version, engine type or settings list changes; nothing outside
-    `stills/` changes.
-  - _The Consumes check (ruling (c), at `ae4bd052`)._ R01: `GpuCapabilities.maxTextureDimension2D`
-    (`engine/platform.ts`, on `RenderEngine.capabilities`), `GpuTimer` with `GraphicsStatus.timer`
-    (`engine/status.ts`, its doc naming "Dawn's 65,536 ns quantization"), `onPassTimes` and
-    `createRenderTarget(spec: RenderTargetSpec)` are as the row says; `PassTimes` holds `passes`, a
-    list of `{ label, ns, bracketed }`, not a map keyed by `FrameSubmission.label`; `readTexture`
-    takes a fourth parameter, `access?: "cpu" | "tolerance"`, which the row's
-    `readTexture(texture, level?, rect?)` does not show, and throws `PresentationOnlyReadback` for
-    a texture last written by a `presentation-only` kernel, which T10.b's read-back must not meet.
-    R02: the row's "fixed reversed-Z infinite
-    projection" is `perspectiveReversedInfinite(fovXRad, aspect, nearM)` in `camera/projection.ts`,
-    with `project(v, camera, viewport)`, `toViewAxes` and `NEAR_PLANE_M`, as the row says. R05:
-    `QualitySetting` (`"high" | "low"`) is as the row says; `SelectionInput.grounded` is
-    `ReadonlyArray<GroundContact>`, the row's `readonly GroundContact[]`; `selectPatches(input)`
-    on a `SelectionInput`, `screenSpaceErrorPx(boundM, distanceM, view)`, `ViewSelectionInput` and
-    `cull.ts`' `Frustum`, `frustumOf` and `inFrustum`, which T10.a reads, are in `terrain/` but not
-    named in the row.
-  - _The decoration-fade test is deferred._ It waits for T2 (the Tasks preamble; main's rulings) and
-    is added when T2's fade exists, in `stillPlan.test.ts`, with the fade taken at
-    `footprintView`'s pixel; T10.a's test line is complete only then, and main assigns the task that
-    adds it. The rest of T10.a's test line is built. _Assigned 2026-10-20 to R11.T2, the task that
-    builds the fade (main's ruling at T10.a's landing); T2.a's Tests carry it._
-  - _The names._ Provides kept: `planTiles`, `tileProjection`, `nextBatch(measured)` (a method of
-    the class `BatchController`) and `STILL_TILE_MAX_PX`. Added in `stillPlan.ts`:
-    `tileLimitPx(maxTextureDimension2D, setting)`; `tileFrustum(camera, tile, marginPx = 0)`, a
-    `cull.ts` `Frustum`; `footprintView(view, still)`, a `ViewSelectionInput`;
-    `splitDispatch(workgroups, costPerWorkgroupNs | null)`, a `DispatchSplit`; `MAX_DISPATCH_NS`;
-    `PROBE_WORKGROUPS`; the types `PixelRect`, `StillTile`, `StillTiling`, `DispatchPiece` and
-    `DispatchSplit`. In `batchController.ts`: `TIMESTAMP_QUANTUM_NS`, `EMPTY_SUBMIT_SAMPLES`,
-    `batchCapNs(setting, frameIntervalNs)`, `timestampBudgetNs(setting, frameIntervalNs)`,
-    `passTimeBoundNs(measuredNs, timer)`, `medianNs(samplesNs)` and the types `BatchTiming`,
-    `BatchControllerOptions`, `BatchMeasurement`, `MeasuredPass` and `Batch`. T10.b reads them
-    there.
-  - _Where the figures live._ `stillPlan.ts`: `STILL_TILE_MAX_PX`, `MAX_DISPATCH_NS` (50 ms) and the
-    64 px width step from the 256-byte rule. `batchController.ts`: q (`TIMESTAMP_QUANTUM_NS`), the
-    two-quantum margin, the caps (6 ms, T ÷ 4), the 1.5 times growth, the halving and the five
-    empty submits, each a module constant citing Design note 17.
-  - _The calls on the open points._
-    - A batch's unit is one whole pass, named by a label for its pass and tile, since units of one
-      label are predicted at one cost. The controller is built with the job's queue of units and
-      proposes runs of it.
-    - With timestamps, a unit is predicted at its label's latest pass time, the largest of one
-      measurement's passes of that label. Under `quantized` it is measured + q, since a difference
-      of two quantised timestamps is off the true time by less than one quantum, so the sum bounds
-      the batch's true time. The batch is filled to the cap less 2q, which is kept under `full`
-      too, the conservative reading.
-    - Without timestamps, the GPU time is the round trip less the median of five empty submits, at
-      least 0, and the cost per unit that time over the batch's units.
-    - The first batch is one unit in either mode. A dispatch's first piece, before any cost per
-      workgroup, is a probe of one workgroup; the rest is split by the probe's measured cost.
-    - Missing data never grows a batch. With timestamps, a unit whose label has not been measured
-      is proposed alone, unpredicted; without, the last size repeats.
-    - A still width that is not a multiple of 64 px: the last column's texture is padded to the next
-      multiple, under 64 px, and cropped on the CPU at assembly, so any still size works. The
-      grid is as few, and as equal, tiles as L allows: 3,840 px on low is two 1,920 px columns,
-      not 2,048 + 1,792.
-    - A tile's frustum culls against its rect, not its padded texture; `marginPx` lets T10.b
-      widen it by the jitter's reach.
-    - A single unit predicted over the budget, and a workgroup over 50 ms, is proposed alone and
-      flagged (`overBudget`, `over-bound`), never planned silently.
-    - _One departure from the test line._ Whole units cannot grow from one by at most 1.5 times,
-      since ⌊1.5⌋ = 1 would stall, so a batch of one grows to two; from two units on, growth is at
-      most ⌊1.5 n⌋. Either step is still limited to what fits the cap at the cost measured. The
-      test is written so.
-    - _Two readings of the test line._ With timestamps, a single unit predicted over the budget
-      (`overBudget`) and a unit not yet measured (`predictedNs` `null`) are proposed alone and are
-      exempt from "no proposed batch's predicted time exceeds the cap less two quanta"; T10.b
-      answers `overBudget` by splitting the pass. Without timestamps, "never proposes a batch whose
-      GPU time exceeds the cap" is checked at the cost per unit last measured, since a jump in cost
-      makes one overrun unavoidable, which the halving answers.
-    - A negative pass time, which a reset of the timestamp counter gives (R01 does not clamp it),
-      is skipped and its label keeps its last time, as the WebGPU specification's note on
-      timestamp queries allows.
-    - WebGPU has no base workgroup, so a `DispatchPiece` runs as a dispatch of its own count with
-      `firstWorkgroup` an offset its kernel adds (a uniform in T10.b's split kernels).
-    - After an overrun the next batch is ⌊n ÷ 2⌋ units, or fewer where the cost measured fits
-      fewer: at a threefold jump, 162 → 54, not 81.
-    - `maxUnits` caps a batch's units, which T10.b's re-request after a loss sets to half the
-      batch in flight.
-  - _Figures._ L at a limit of 8,192 and of 16,384: 2,048 and 2,048 on low, 4,096 and 4,096 on high.
-    3,840 × 2,160: 2 × 2 tiles of 1,920 × 1,080 on low (`bytesPerRow` 7,680), one tile of
-    3,840 × 2,160 on high (15,360). The caps less 2q: 5,868,928 ns on low; 4,039,678 ns on high at
-    T = 16.683 ms, whose cap is 4,170,750 ns. The projection test's tolerance, per point:
-    (w ÷ 2) × 2⁻²⁴ × (|m₀ x ÷ w_clip| + |m₈|) px in x, y likewise with h, m₅ and m₉, plus
-    64 ε (W + H) for the `f64` arithmetic; at most about 2⁻²⁴ W, 2.3 × 10⁻⁴ px at 3,840 px wide.
-  - _Sources re-checked_ (2026-10-20, by a research agent): 8,192 is WebGPU's default (the Limits
-    table, the Candidate Recommendation Draft of 15 September 2026); the 256-byte rule is
-    "validating GPUTexelCopyBufferInfo" (§11.2.2), from which `writeTexture` is exempt; 640 ms and
-    2,500 ms are `Kconfig.profile`'s defaults; `TdrDelay` is 2 s (Microsoft). Gen9 preempting
-    compute between thread groups and 3D work between draws is confirmed for Linux only (i915's
-    Gen9 workarounds, Mesa's ANV); Intel's Windows driver is not checked.
-- **Deferred findings (2026-10-13 rule) (R11.T10.a).**
-  - With timestamps, a batch's prediction sums its pass times and leaves out the gaps between
-    passes, which no timestamp covers. Under `quantized` the quantum added to each pass covers
-    them; under `full` only the two-quantum margin does. T10.d's soak shows whether `full` needs an
-    allowance per pass.
-- **Deviations in T7.a.1, as built** (2026-10-20; lane `lane/60-r11-t7a1-delta-eddington`, from
-  `rendering-and-planets` at `61f628e4`; main's rulings (a)–(i) for R11.T7.a.1).
-  - _Files._ New: `clouds/cloudOptics.ts`, `clouds/slabMonteCarlo.ts` and `clouds/slabFixtures.ts`,
-    with `cloudOptics.test.ts` and `slabMonteCarlo.test.ts`. Nothing outside `clouds/` changes; no
-    wire, protocol, DTO, golden, generator version, engine type or settings list moves.
-  - _The tolerance (ruling (e))._ δ-Eddington's R is held to 3% of the table's Monte Carlo column
-    at τ ≥ 10 and to 10% at τ = 1 at either μ₀. The test line's 2.5% fails the table's own τ 10,
-    g 0.85, μ₀ 0.5 row (2.54%), and its 10% at τ = 1, given for an oblique sun only, is extended to
-    μ₀ = 1, where the table's rows are 8.9% and 5.8%. The smoke holds |R_N − R_table| to
-    4√(σ_N² + 0.002²), σ_N = √(R_table(1 − R_table) ÷ N); δ-Eddington is never compared with the
-    smoke run, whose σ on a bias near 10% would make the result hang on the seed.
-  - _The names._ Provides kept: `deltaEddington({ tau, asymmetry, singleScatterAlbedo, mu0 })`.
-    Added in `cloudOptics.ts`: the types `DeltaEddingtonInput` and `SlabFluxFractions`
-    (`reflectance`, `directTransmittance`, `diffuseTransmittance`, `absorptance`) and
-    `CONSERVATIVE_CO_ALBEDO`. In `slabMonteCarlo.ts`: `slabMonteCarlo(input, uniform)` with
-    `SlabMonteCarloInput` (`tau`, `asymmetry`, `mu0`, `photons`) and `SlabMonteCarloResult`
-    (`photons`, `reflected`, `transmitted`, `reflectance`, `transmittance`). In `slabFixtures.ts`:
-    `SLAB_CASES` and `SlabCase`, the twelve cases as one fixture for both tests, in `clouds/`
-    because the lane could not edit `test/`.
-  - _The calls._
-    - The conservative switch: the conservative solution at 1 − ϖ₀ ≤ 10⁻¹²
-      (`CONSERVATIVE_CO_ALBEDO`), the rulings' lean. Across it R moves at most 8.0 × 10⁻¹¹ at
-      τ ≤ 50 (g 0–0.85, μ₀ 0.05–1), and the absorptance dropped is at most 1.2 × 10⁻¹⁰. The
-      scaled co-albedo is computed as (1 − ϖ₀) ÷ (1 − ϖ₀f), without the cancellation of 1 − ϖ′.
-    - kμ₀ = 1: within |1 − kμ₀| < 10⁻⁵ the scattered part (R, and T less the scaled direct beam
-      e^(−τ′ ÷ μ₀)) is interpolated linearly in μ₀ between the closed form at kμ₀ = 1 ∓ 10⁻⁵, and
-      e^(−τ′ ÷ μ₀) is added at μ₀ itself, so that ϖ₀ = 0 keeps T_diff = 0 exactly (interpolating
-      the whole T left T_diff at −4 × 10⁻¹² there). Inside the window the result is within
-      8.3 × 10⁻¹² of an 80-digit solution, and the step at the window's edges is up to
-      1.7 × 10⁻¹¹ in R or T; the tests hold the step to 10⁻⁹, and ϖ₀ = 0 there to 10⁻¹⁵.
-    - The Monte Carlo takes no ϖ₀: it is the table's conservative run, and R_N + T_N = 1 holds by
-      count. It draws isotropic scatterings below |g| = 10⁻⁸, where the inverse's 0 ÷ 0 loses
-      precision.
-    - The monotonic test allows a fall of 10⁻¹⁵, a few ulps, for `Math.exp`'s platform
-      differences; no fall occurs on the grid here.
-  - _Figures._
-    - The twelve cases: largest |R − table| 4.53 × 10⁻⁵, at τ 10, g 0.75, μ₀ 0.5 (0.695645).
-    - Against the Monte Carlo column: largest |R − R_MC| ÷ R_MC 2.53% at τ ≥ 10 (τ 10, g 0.85,
-      μ₀ 0.5) and 9.65% at τ = 1 (g 0.85, μ₀ 0.5).
-    - The ODE check at 20,000 RK4 steps: largest difference 5.1 × 10⁻¹⁴ for the general solution
-      (ϖ₀ 0.5–0.999), 5.1 × 10⁻¹³ for the conservative one, and 4.7 × 10⁻¹² at kμ₀ = 1 (ϖ₀ 0.5,
-      g 0.5; ϖ₀ 0.9, g 0.95). The review's 80-digit solution meets the code to 2 × 10⁻¹⁴ at 944
-      regular points, and the general solution just above the switch to 7 × 10⁻¹¹ down to
-      τ = 10⁻³.
-    - The closure grid (3 × 5 × 4 × 61): R + T + A within 1.1 × 10⁻¹⁶ of 1, no part below 0, A = 0
-      at ϖ₀ = 1, and no fall of R in τ. Main's 600-value grid (below), re-run here, shows none.
-    - The smoke: N = 20,000 photons a case, case i on `seededRandom(0x7a11 + i)`. The twelve cases
-      took 1.12 s under Vitest on the laptop at a 1-minute load of 2.1, and 1.2 s in plain Node at
-      2.3. Its largest deviation is 0.0061 against a bound of 0.0111 (τ 1, g 0.75, μ₀ 1), 0.55 of
-      it; the isotropic control is 0.430 off the g 0.85 row, against a bound of 0.016.
-  - _Main's checks (2026-10-20)._ A 2 × 10⁶-photon Monte Carlo reproduces the table's column within
-    0.0026; δ-Eddington's largest biases against it are 2.62% at τ ≥ 10 and 9.85% at τ = 1. The
-    grid of ϖ₀ {0.99, 0.999, 1}, eleven g, nine μ₀ and 600 τ over [10⁻⁴, 10⁴] shows no violation of
-    R ∈ [0, 1], A ≥ 0, T_diff ≥ 0 or R non-decreasing in τ.
-  - _Sources re-checked_ (2026-10-20, by a research agent, from the scanned pages). Every formula of
-    the rulings matches the papers read; no difference to raise.
-    - Joseph, Wiscombe and Weinman 1976, read in full: f = g² (eq. 5a), g′ = (g − f) ÷ (1 − f)
-      (eq. 2b) = g ÷ (1 + g) (eq. 5b), τ′ (eq. 13), ϖ′ (eq. 14). They give no closed-form R or T
-      themselves, and validated over g 0–0.95, τ 0.01–100, ϖ₀ 0.1–0.99 and μ₀ 0.1–1 (their
-      Table 1).
-    - Meador and Weaver 1980, read in full: γ₁–γ₃ (Table 1, the Eddington row; the table has no
-      δ-Eddington row, the scaled values going into the Eddington coefficients), γ₄ = 1 − γ₃
-      (eq. 21), the two-stream equations (eqs. 12 and 13), R and T for a collimated beam over a
-      black surface (eqs. 14 and 15), α₁, α₂ and k (eqs. 16–18) and the conservative solution
-      (eq. 24). Their τ′ is the layer's total optical thickness, not a scaled one.
-    - Henyey and Greenstein 1941, read in full: the phase function (eq. 2) and g as its mean
-      cosine (eq. 3). The inverse-CDF draw is not theirs; it is read as eq. 3.19 of Wang and
-      Jacques's MCML manual, which conditions it on g > 0 and gives 2ξ − 1 at g = 0, as built.
-    - Toon et al. 1989 not read (closed, and no open copy found); cited as the secondary statement
-      of the two-stream equations' form only.
-- **Deferred findings (2026-10-13 rule) (R11.T7.a.1).**
-  - δ-Eddington's absorptance is 2–10% below a plane-parallel Henyey–Greenstein Monte Carlo's at
-    ϖ₀ 0.99–0.999 (main's, 5 × 10⁵ photons, 2026-10-20). A by δ-Eddington against A by the Monte
-    Carlo, at ϖ₀ 0.99, g 0.85 and μ₀ 1 unless stated: 0.01124 against 0.01182 at τ 1; 0.16364
-    against 0.17627 at τ 10; 0.16130 against 0.17158 at τ 10, μ₀ 0.5; 0.48950 against 0.50001 at
-    τ 50; 0.01831 against 0.02036 at ϖ₀ 0.999, τ 10; 0.10275 against 0.10622 at ϖ₀ 0.999, τ 50. R
-    is within about 2% at τ ≥ 10, and 11% high at τ = 1. T7.c's octave fit and R12's audit read it.
-    Nothing changes, since visible cloud ϖ₀ is about 1 − 10⁻⁵.
-  - The removable singularity at kμ₀ = 1 is reachable at ϖ₀ ≥ 0.9 when g is near 1, since ϖ′ falls
-    to 0 as g rises to 1: from g 0.930 at ϖ₀ 0.9 (k 1.11 at g 0.95), from g 0.994 at ϖ₀ 0.99 and
-    from g 0.9994 at ϖ₀ 0.999. The rulings' "k ≤ 0.76 there" holds at g 0.85. `deltaEddington`
-    steps around it at every ϖ₀, so nothing changes here; T7.b's and T7.c's `f32` twins must step
-    around it too, with a window wide enough for `f32`.
-  - At τ 1, g 0.85, μ₀ 1, δ-Eddington's R (0.046669) is about 10% above a converged Monte Carlo:
-    10.0 ± 0.2% and 10.2 ± 0.15% in two 10⁷-photon runs (this lane's and its review's, 2026-10-20;
-    R_MC 0.04243 and 0.04235), against main's 9.85% at 2 × 10⁶. The table's 0.0429 sits about
-    0.0005 high, within its stated 0.002, so the 10% bound holds against the table's column but not
-    against a converged run. T7.c's octave fit and R12's audit should read it as about 10%.
-- **R11.T1, as built (2026-11-02).**
-  - `ViewSettings` extends `R11Ladder` (`surface/decoration/decorationSetting.ts`, with
-    `CloudRendering`, `RingRendering`, `DECORATION_ON`, `decorationAllowed(ladder, frame)` and
-    `decorationStatement(drawn, surveyReading)`); the values stand in `SETTINGS`.
-  - What was drawn travels `TerrainViewFrame.decorated` → `LiveFrameTerrain.decorated` →
-    `ViewFrameDrawn.decoration`; every pass sets `false` until T2.b sets the first.
-  - Where the label stands (lean, 2026-11-02, the guide's survey line): after the primary's survey
-    line's middle dot (`surveyLines`' `decoration`, `TerrainLabelInput.decoration`; the line's
-    tallest form holds it on high), else among `labelStatements` (its third argument) where that
-    line is a state or gives way for room; an instrument's in its label block, its survey line
-    standing on a `GROUND` page that may be closed.
 - **The terrain resolve's texture budget for R11 (ruled 2026-11-13, ux-calls-and-checklist-gaps;
   R14's records):** the resolve binds 15 of WebGPU's 16 sampled textures a stage. T9.a's rings'
   shadow, τ(r) at one crossing, goes in the resolve frame's `rgba32float` row (a storage buffer in
   the forward pass); T2.c's decoration sets are one `texture_2d_array`, a layer a material; T7.c's
   cloud shadow is its own texture, the room made by moving `phase_factor_table` (`rgba32float`)
   into the resolve frame as the lights were, which is bit for bit.
+- **VIEW's compact column at 1280 × 720 still cuts compound states** (2026-11-18; must fix, the
+  guide's Accessibility): up to 614.6 px in its 559 px box (`CAMERA`'s worst with a two-line stills
+  line). The owner's guide change: a give-way order at the floor, or shorter away stills lines.

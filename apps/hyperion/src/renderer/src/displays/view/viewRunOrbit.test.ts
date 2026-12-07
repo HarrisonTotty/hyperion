@@ -191,7 +191,12 @@ function earthRun(): ViewRun {
  * heights give it (`heldGroundUnder` over a stand-in for `TerrainPass.heights`).
  */
 function groundOf(run: ViewRun, groundM: number): OrbitGround {
-  return orbitGroundOver(FIXTURE_EARTH, earthDatum(run), { groundHeightAtM: () => groundM }, null);
+  return orbitGroundOver(
+    FIXTURE_EARTH,
+    earthDatum(run),
+    { groundHeightAtM: () => groundM, ceilingM: Math.max(groundM, 0) },
+    null,
+  );
 }
 
 /** The camera's height above ground drawn `groundM` above the datum, m, along its normal. */
@@ -266,7 +271,10 @@ describe("the ORBIT camera over drawn ground (plan R15, T4)", () => {
     const plateau = orbitGroundOver(
       FIXTURE_EARTH,
       earthDatum(run),
-      { groundHeightAtM: (d) => (dot(normalise(d), under) > 0.999_99 ? HIGH_M : 0) },
+      {
+        groundHeightAtM: (d) => (dot(normalise(d), under) > 0.999_99 ? HIGH_M : 0),
+        ceilingM: HIGH_M,
+      },
       null,
     );
     const lifted = frame(run, { orbitGround: plateau });
@@ -286,7 +294,7 @@ describe("the ORBIT camera over drawn ground (plan R15, T4)", () => {
     const sea = orbitGroundOver(
       FIXTURE_EARTH,
       earthDatum(run),
-      { groundHeightAtM: () => -4_000 },
+      { groundHeightAtM: () => -4_000, ceilingM: 0 },
       136,
     );
     const pose = frame(run, { orbitGround: sea }).camera.pose;

@@ -66,11 +66,15 @@
 //! σ `T_s`⁴ = σ `T_eq`⁴ + F, as its tides read it (P14.T55.j's record side): the record's `T_eq`
 //! stays the light's.
 
+mod deck_base;
 mod escaping;
 mod present;
 mod supercritical;
 mod surface_mix;
+mod vented;
 
+#[cfg(test)]
+pub(crate) use deck_base::{DECK_BASE_PRESSURE, reducing};
 use escaping::climate_class;
 pub(crate) use escaping::helium_left;
 #[cfg(test)]
@@ -99,6 +103,9 @@ pub(crate) use surface_mix::{
     PassWeathered, PassWeathering, SpunClimate, SpunColdTraps, WeatheringCase, pass_regolith,
     pass_resurfacing,
 };
+pub(crate) use vented::VentRoute;
+#[cfg(test)]
+pub(crate) use vented::{Outgassed, carbon_view};
 
 use crate::Seed;
 use crate::id::BodyId;
@@ -109,14 +116,16 @@ use crate::planetary::chem::partition::{
     Ground, dominance, exits_taken,
 };
 use crate::planetary::chem::redox::SNOW_LINE_TEMPERATURE;
-use crate::planetary::chem::tenuous::{ice_held_loss, ice_temperature};
+use crate::planetary::chem::tenuous::{
+    ice_held_loss, ice_temperature, methane_terrain_temperature,
+};
 use crate::planetary::context::XuvHistory;
 use crate::planetary::derive::PlanetClass;
 use crate::planetary::derive::composition::{MassFractions, SnowLineSide};
 use crate::planetary::derive::irradiation::BondAlbedo;
 use crate::planetary::derive::pass_record::{OpenWater, PassContext, WaterGate};
-use crate::planetary::derive::photometry::DiscColour;
 use crate::planetary::derive::photometry::area_mix::{self, reference_cloud_column};
+use crate::planetary::derive::photometry::{BrightShare, DiscColour};
 use crate::planetary::hooks::crust::CrustLid;
 use crate::planetary::hooks::figures::cover::FillSlot;
 use crate::planetary::hooks::structure::{DRY_LAPSE_FACTOR, adiabat_temperature};
@@ -134,8 +143,9 @@ use crate::units::consts::{
     SECONDS_PER_JULIAN_YEAR,
 };
 use crate::units::{
-    EarthFluxes, EarthMasses, JoulesPerSquareMetre, Kelvin, Kilograms, Metres, MetresPerSecond,
-    MetresPerSecondSquared, Pascals, SolarLuminosities, SolarMasses, WattsPerSquareMetre, Years,
+    Dex, EarthFluxes, EarthMasses, JoulesPerSquareMetre, Kelvin, Kilograms, Metres,
+    MetresPerSecond, MetresPerSecondSquared, Pascals, SolarLuminosities, SolarMasses,
+    WattsPerSquareMetre, Years,
 };
 
 /// The atomic mass constant, kg (CODATA 2022: 1.660 539 068 92 × 10⁻²⁷ kg), in which molecular
@@ -1108,6 +1118,8 @@ impl CarbonDioxideTerm {
             exponent,
             collisions,
         } = self;
+        // The vent's methane as carbon dioxide, from 36 (P14.T55.a.c's ruling 3).
+        let partials = &vented::carbon_view(partials);
         band * math::powf(broadened_variable(partials, gravity), exponent)
             + collisions * collision_variable(partials, gravity)
     }
@@ -1122,6 +1134,7 @@ impl CarbonDioxideTerm {
             exponent,
             collisions,
         } = self;
+        let partials = &vented::carbon_view(partials);
         let p = partials.of(Gas::CarbonDioxide).value().max(0.0);
         let surface = partials.total().value().max(0.0);
         let share = if surface > 0.0 { p / surface } else { 0.0 };
@@ -2209,6 +2222,10 @@ pub enum SurfaceState {
     ///   among them, under which its published mean surface temperature can lie below that
     ///   saturation temperature, with no water to condense (P14.T53.b part 1 (c);
     ///   decision-t53b-arm-c, decision-p14-t54b-k-hothouses).
+    /// - From 35 Venus's deck also needs the air it hangs in: a runaway whose surface pressure is
+    ///   below the deck's base, 1.375 bar, or whose air is reducing (hydrogen its largest gas by
+    ///   number, or no carbon dioxide, water or oxygen) is solved without it (P14.T53.b part 1
+    ///   (b)'s follow-up, `deck_base`).
     RunawayGreenhouse,
     /// Between the runaway limit and the maximum-greenhouse limit now, as on Earth and Mars.
     ///
@@ -2296,8 +2313,10 @@ pub enum RunawayDeck {
     /// version 23, and Venus's.
     #[default]
     Kept,
-    /// The climate under the deck is colder than [`ACID_CYCLING_TEMPERATURE`], so it is solved
-    /// without it: a runaway's sulphur passes once through, as a dry world's.
+    /// The climate under the deck is colder than [`ACID_CYCLING_TEMPERATURE`] or holds liquid
+    /// water, or from generator version 35 its air is thinner than the deck's base or reducing
+    /// (`deck_base`), so it is solved without it: a runaway's sulphur passes once through, as a
+    /// dry world's.
     Deckless,
 }
 
@@ -2511,6 +2530,44 @@ pub struct AtmosphereInputs {
     /// took it once before its passes, which do not move it (P14.T53.a); `None` for the atmosphere
     /// to take it from [`envelope_history`](Self::envelope_history), as a hand input's is.
     pub envelope_helium: Option<EnvelopeHelium>,
+    /// Where its volcanic vent outgasses, which its carriers read from generator version 36
+    /// (P14.T55.a.c; [`VentConditions`]): its mantle's ΔIW and the vent's temperature.
+    pub vent: VentConditions,
+}
+
+/// Where a body's volcanic vent outgasses (P14.T55.a.c), as plain values: its mantle's oxygen
+/// fugacity against the iron–wüstite buffer and its vent's temperature, at which
+/// [`VentGas::speciate`](crate::planetary::chem::outgassing::VentGas::speciate) gives the shares
+/// its carbon is airborne as.
+///
+/// The vent's pressure is not here: it is the air's own, the weight of what its retention keeps of
+/// the gases that do not condense, its carbon at the least share its climate's division leaves
+/// airborne (`vented`'s module documentation), which a body's derivation does not know before its
+/// atmosphere.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct VentConditions {
+    /// The mantle's ΔIW, log₁₀ units, finite
+    /// ([`ElementInventory::mantle_delta_iw`](crate::planetary::chem::inventory::ElementInventory::mantle_delta_iw),
+    /// P14.T50.a).
+    pub delta_iw: Dex,
+    /// The vent's temperature, K, within the gas species' records, 300–6,000 K
+    /// ([`vent_temperature`](crate::planetary::chem::outgassing::vent_temperature), or
+    /// [`DEFAULT_VENT_TEMPERATURE`](crate::planetary::chem::outgassing::DEFAULT_VENT_TEMPERATURE)).
+    pub temperature: Kelvin,
+}
+
+impl VentConditions {
+    /// A vent of a mantle at `delta_iw` erupting at a basaltic lava's 1,473.15 K
+    /// ([`DEFAULT_VENT_TEMPERATURE`](crate::planetary::chem::outgassing::DEFAULT_VENT_TEMPERATURE)),
+    /// as every body's is at generator version 36 (P14.T55.a.c's lean, 2026-11-25: a lid's own
+    /// eruption temperature is its pass's output).
+    #[must_use]
+    pub const fn basaltic(delta_iw: Dex) -> Self {
+        Self {
+            delta_iw,
+            temperature: crate::planetary::chem::outgassing::DEFAULT_VENT_TEMPERATURE,
+        }
+    }
 }
 
 /// A body's hydrogen and helium envelope's history, as its envelope's escape gives it (P14.T13.b,
@@ -2572,6 +2629,9 @@ pub struct Atmosphere {
     cloud_fraction: f64,
     /// The disc's albedo in the B, V and R bins ([`Atmosphere::band_albedo`]).
     band_albedo: Option<DiscColour>,
+    /// A gas envelope's bright haze's share of its hazes' light in those bins
+    /// ([`Atmosphere::bright_share`]).
+    bright_share: Option<BrightShare>,
     carbon_carrier: Option<CarbonCarrier>,
     column: PartialPressures,
     escape: Option<EscapeOutcome>,
@@ -2591,6 +2651,10 @@ pub struct Atmosphere {
     /// ([`carried_state`](Self::carried_state)): `None` before the area mix, where rules 1–4
     /// decide its state and where the rules agree with its climate's class.
     present: Option<PresentClimate>,
+    /// Why its carriers are, or are not, its vent's (P14.T55.a.c; [`vent`](Self::vent)): `None`
+    /// for a gas envelope and a body that holds nothing (of no mass or radius, or whose greenhouse
+    /// solve finds no air).
+    vent: Option<VentRoute>,
 }
 
 impl Atmosphere {
@@ -2801,9 +2865,12 @@ impl Atmosphere {
     /// luminosity alone that keeps water beyond its escape's capacity (from generator version
     /// 25): its present class holds what it kept, its ice crust's and its steam's, and what it lost
     /// to space is not on its surface ([`water_state`](Self::water_state) reads that class).
+    /// From generator version 36 it is less the water its vent's methane and shift took
+    /// (P14.T55.a.c, [`vent`](Self::vent)).
     #[must_use]
     pub(crate) fn surface_water_inventory(&self, inventory: Kilograms) -> Kilograms {
-        self.kept_water.unwrap_or(inventory)
+        // From 36 less the water its vent's route took (P14.T55.a.c).
+        escaping::vent_water_left(self.kept_water.unwrap_or(inventory), self.vent)
     }
 
     /// The water a past-only runaway kept beyond its escape's capacity, which its present class
@@ -2819,7 +2886,8 @@ impl Atmosphere {
     ///
     /// It is [`RunawayDeck::Deckless`] for a published [`SurfaceState::RunawayGreenhouse`] whose
     /// passes under the deck ended colder than [`ACID_CYCLING_TEMPERATURE`] (from generator
-    /// version 24), solved again without it, its cloud the water cloud's availability; and
+    /// version 24), or from 35 whose air is thinner than the deck's base or reducing
+    /// (`deck_base`), solved again without it, its cloud the water cloud's availability; and
     /// [`RunawayDeck::Kept`] for every other body, every runaway to version 23 and Venus among
     /// them. Only a body's passes (its derivation, its record and its moons') solve again: an
     /// atmosphere from [`atmosphere`] alone is one solve under the deck, so it can be a runaway
@@ -2920,11 +2988,23 @@ impl Atmosphere {
     /// under its cloud, its air's Rayleigh layer and its haze, as its Bond albedo sums them over
     /// its hosts' light, which the photometry's B and R read
     /// ([`PhotometryInputs::band_albedo`](crate::planetary::derive::photometry::PhotometryInputs::band_albedo)).
-    /// `None` below 31, before the area mix, for a disc of one albedo (a gas envelope, a melt, a
-    /// body of no mass or radius) and where its albedos are not a colour ([`DiscColour::new`]).
+    /// From 32 a gas envelope's is its own column's spherical albedo in those bins
+    /// (`envelope_bond`'s "The column read whole"). `None` below 31, before the area mix, for a
+    /// disc of one albedo (a gas envelope below 32 or with no column, a melt, a body of no mass or
+    /// radius) and where its albedos are not a colour ([`DiscColour::new`]).
     #[must_use]
     pub const fn band_albedo(&self) -> Option<DiscColour> {
         self.band_albedo
+    }
+
+    /// From generator version 32, a gas envelope's bright haze's share of its photochemical hazes'
+    /// scattering in the B, V and R bins (`envelope_bond::gas_envelope_light`), by which the
+    /// photometry weighs its phase integral
+    /// ([`PhotometryInputs::bright_share`](crate::planetary::derive::photometry::PhotometryInputs::bright_share)):
+    /// `None` below 32 and for a disc whose column holds no bright haze.
+    #[must_use]
+    pub const fn bright_share(&self) -> Option<BrightShare> {
+        self.bright_share
     }
 
     /// The species the body's carbon is airborne as (P14.T24.f): [`CarbonCarrier::Methane`] on a
@@ -2936,7 +3016,9 @@ impl Atmosphere {
     ///
     /// A change of carrier is a recorded state change, as a change of [`Self::state`] or of
     /// [`Self::retention`] is: the carbon's partial pressure moves from one species to the other
-    /// there.
+    /// there. From generator version 36 (P14.T55.a.c) a carbon dioxide carrier's air may hold its
+    /// vent's methane beside it: the carrier names P14.T24.f's species, its vent's shares the
+    /// air's.
     #[must_use]
     pub const fn carbon_carrier(&self) -> Option<CarbonCarrier> {
         self.carbon_carrier
@@ -2979,6 +3061,23 @@ impl Atmosphere {
         self.held_ice.of(gas)
     }
 
+    /// Why its carriers are, or are not, its vent's quenched gas (P14.T55.a.c, from generator
+    /// version 36): on P14.T24.f's methane arm, a hot air, an ice bulk, an air with no carbon, a
+    /// vent its gas refused, or the vent's carriers with what they made; `None` for a gas envelope
+    /// and a body that holds nothing (of no mass or radius, or whose greenhouse solve finds no
+    /// air).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the census's and the tests' until P14.T55.d reads the crust's graphite"
+        )
+    )]
+    #[must_use]
+    pub(crate) const fn vent(&self) -> Option<VentRoute> {
+        self.vent
+    }
+
     /// The same atmosphere with the Bond albedo `albedo`, for the tests of what reads it.
     #[cfg(test)]
     #[must_use]
@@ -3006,7 +3105,9 @@ pub enum CarbonCarrier {
     /// photolysis, as on Titan; and a body formed beyond the snow line supplies it from its ices
     /// and its water–rock chemistry. Every body beyond the snow line that keeps a nitrogen air
     /// carries methane (Titan, Triton, Pluto). Anywhere else carbon is carbon dioxide, standing in
-    /// for magmatic outgassing's CO₂ and CO (the model carries no CO): in almost all of Wogan,
+    /// for magmatic outgassing's CO₂ and CO (the model carries no CO; from generator version 36,
+    /// P14.T55.a.c, the vent's own shares where its air takes them, its dry CO still this
+    /// stand-in): in almost all of Wogan,
     /// Krissansen-Totton and Catling's outgassing calculations CO₂ and CO are much more abundant
     /// than methane (2020, PSJ 1, 58, Fig. 3 and §3.1, where 2–7% give more CH₄ than CO), which
     /// becomes a substantial share only below FMQ−3, at the extremes of Earth's and Mars's magmas,
@@ -3093,15 +3194,26 @@ impl HeldIce {
         }
     }
 
-    /// `inventory` with each held gas's controlling temperature its ice's own.
+    /// `inventory` with each held gas's controlling temperature its ice's own, each held as a
+    /// dominant condensable is, whatever its share ([`ColumnInventory::with_held_ice`];
+    /// P14.T55.e.a, from generator version 35), with the methane beside held nitrogen over its own
+    /// terrain, warmer than that ice ([`methane_terrain_temperature`]).
     #[must_use]
     fn on(self, inventory: ColumnInventory) -> ColumnInventory {
-        [Gas::Nitrogen, Gas::Argon]
-            .into_iter()
-            .fold(inventory, |inventory, gas| match self.of(gas) {
-                Some(ice) => inventory.with_ice_temperature(gas.substance(), ice),
-                None => inventory,
-            })
+        let inventory =
+            [Gas::Nitrogen, Gas::Argon]
+                .into_iter()
+                .fold(inventory, |inventory, gas| match self.of(gas) {
+                    Some(ice) => inventory.with_held_ice(gas.substance(), ice),
+                    None => inventory,
+                });
+        match self.nitrogen {
+            Some(ice) => inventory.with_terrain_temperature(
+                Gas::Methane.substance(),
+                methane_terrain_temperature(ice),
+            ),
+            None => inventory,
+        }
     }
 }
 
@@ -3186,7 +3298,8 @@ struct Airborne {
     water: f64,
     carbon_dioxide: f64,
     /// The carbon as methane, airborne in the carbon dioxide's place where
-    /// [`Self::carbon_carrier`] is methane (P14.T24.f).
+    /// [`Self::carbon_carrier`] is methane (P14.T24.f), or beside it where the carrier is carbon
+    /// dioxide and the vent made some (P14.T55.a.c, from generator version 36).
     methane: f64,
     nitrogen: f64,
     argon: f64,
@@ -3262,11 +3375,17 @@ impl Airborne {
             CarbonCarrier::Methane => (Gas::Methane, self.methane),
         };
         let some = |gas: Gas, mass: f64| (mass > 0.0).then_some((gas, mass));
+        // The vent's methane beside its carbon dioxide (P14.T55.a.c), where there is some.
+        let vent_methane = match self.carrier {
+            CarbonCarrier::CarbonDioxide => some(Gas::Methane, self.methane),
+            CarbonCarrier::Methane => None,
+        };
         let gases = [
             some(Gas::Hydrogen, self.hydrogen),
             some(Gas::Helium, self.helium),
             Some((Gas::Water, self.water)),
             Some(carbon),
+            vent_methane,
             Some((Gas::Nitrogen, self.nitrogen)),
             some(Gas::Oxygen, self.oxygen),
             Some((Gas::Argon, self.argon)),
@@ -3731,6 +3850,13 @@ impl<'a> StepClimate<'a> {
 /// carbon monoxide a desiccated carbon dioxide air makes under an M dwarf (Gao et al. 2015), on
 /// the record only. Each element's outcome is mass-conserving.
 ///
+/// From version 36 (P14.T55.a.c, `vented`) step 2 gives an air that is not hot
+/// (a runaway or a magma ocean by its division or its class), not on the methane arm of step 4
+/// and not an ice bulk's its vent's quenched gas: the vent's carbon shares at the mantle's ΔIW
+/// ([`AtmosphereInputs::vent`]), graphite's cap, carbon monoxide shifted to carbon dioxide where
+/// the air holds water, debiting it, and that hydrogen to escape; the vent's methane counts in
+/// carbon dioxide's term mole for mole (research-leans-58 rulings 1–5).
+///
 /// From version 24 P14.T53.b part 1 joins them (decision-absurd-states-24 R3–R4;
 /// decision-t53b-arm-c):
 ///
@@ -3766,11 +3892,12 @@ impl<'a> StepClimate<'a> {
 /// use hyperion_sim::planetary::context::XUV_SATURATION_FGK;
 /// use hyperion_sim::planetary::derive::atmosphere::{
 ///     AtmosphereInputs, Crust, EnvelopeHistory, Insolation, SurfaceMaterial, SurfaceState,
-///     VolatileDraws, atmosphere, earth_xuv_fluence, formation_temperature, volatile_inventory,
+///     VentConditions, VolatileDraws, atmosphere, earth_xuv_fluence, formation_temperature,
+///     volatile_inventory,
 /// };
 /// use hyperion_sim::planetary::derive::{PlanetClass, SnowLineSide, composition};
 /// use hyperion_sim::units::{
-///     EarthMasses, EarthFluxes, EarthRadii, Kelvin, Kilograms, Metres, MetresPerSecond,
+///     Dex, EarthMasses, EarthFluxes, EarthRadii, Kelvin, Kilograms, Metres, MetresPerSecond,
 ///     WattsPerSquareMetre, Years,
 /// };
 /// use hyperion_sim::units::consts::{EARTH_MASS_KG, EARTH_RADIUS_M, METRES_PER_AU};
@@ -3809,6 +3936,9 @@ impl<'a> StepClimate<'a> {
 ///     flux: EarthFluxes::new(1.0),
 ///     maximum_greenhouse_flux_ratio: 2.85,
 ///     envelope_helium: None,
+///     // What the carriers read from version 36: the mantle of Earth's table, IW+3.6, at a
+///     // basaltic vent.
+///     vent: VentConditions::basaltic(Dex::new(3.6)),
 /// });
 /// assert_eq!(earth.state(), SurfaceState::Temperate);
 /// assert!((earth.surface_temperature().value() - 288.0).abs() < 2.0);
@@ -3890,14 +4020,18 @@ fn retained(
 /// [`SurfaceState::RunawayGreenhouse`] under the deck whose mean surface temperature is below
 /// [`ACID_CYCLING_TEMPERATURE`], or from 26 whose published condensates list liquid water, since
 /// no acid haze is sustained over a sea (Loftus, Wordsworth and Morley 2019, ApJ 887, 231;
-/// research-census-25 §4, from 26). It reads that first solve alone, so that the second solve,
-/// whose deck is fixed, is published as it ends: no feedback, nothing returns to the decked branch,
-/// and a dry one at a temperature that is not a number keeps the deck.
+/// research-census-25 §4, from 26), or from 35 whose air is thinner than the deck's base or
+/// reducing ([`deck_base::drops_the_deck`]). It reads that first solve alone, so that the second
+/// solve, whose deck is fixed, is published as it ends: no feedback, nothing returns to the decked
+/// branch, and a dry one at a temperature that is not a number keeps the deck unless the deck
+/// base drops it.
 #[must_use]
 pub(crate) fn solved_without_the_deck(air: &Atmosphere) -> bool {
     air.state == SurfaceState::RunawayGreenhouse
         && air.runaway_deck == RunawayDeck::Kept
-        && (air.surface_temperature.value() < ACID_CYCLING_TEMPERATURE.value() || air.liquid_water)
+        && (air.surface_temperature.value() < ACID_CYCLING_TEMPERATURE.value()
+            || air.liquid_water
+            || deck_base::drops_the_deck(air))
 }
 
 /// The state a body's passes publish (P14.T53.b part 1 (c); decision-t53b-arm-c §4), as the pass's

@@ -82,14 +82,15 @@ use crate::planetary::hooks::modifiers::{
     SurfaceModifiers, SurfaceWeathering, WaterHistory, oxidisable, surface_weathering,
 };
 use crate::planetary::hooks::surface::{
-    ColdProfile, OceanWeight, SurfaceConditions, SurfaceInputs, night_floor,
-    published_surface_pressure, rotates,
+    ColdProfile, OceanWeight, SurfaceConditions, SurfaceInputs, atmosphere_mole_fractions,
+    night_floor, published_surface_pressure, rotates,
 };
 use crate::planetary::moons::tides::radiating_surface_temperature;
-use crate::substance::{SubstanceId, ice_ih_density};
+use crate::substance::{SubstanceId, ice_ih_density, mean_molar_mass_g_per_mol};
 use crate::units::consts::GRAVITATIONAL_CONSTANT;
 use crate::units::{
-    Kelvin, Kilograms, KilogramsPerSquareMetre, MetresPerSecondSquared, WattsPerSquareMetre,
+    Kelvin, Kilograms, KilogramsPerSquareMetre, MetresPerSecondSquared, Pascals,
+    WattsPerSquareMetre,
 };
 
 #[cfg(doc)]
@@ -876,8 +877,10 @@ fn bond_albedo(value: f64, state: SurfaceState, material: SurfaceMaterial) -> Bo
 /// fraction from the area mix over the surface `surface` in place of T13.c's table, and under the
 /// body's own climate the lid the pass takes ([`spun_lid`], P14.T54.a):
 ///
-/// - a gas envelope its class's ([`area_mix::giant_bond`]) at its heated temperature and for its
-///   planet class, under a full cover, which its class's albedo includes; it has no lid;
+/// - a gas envelope its own column's ([`envelope_bond::gas_envelope_light`]), or where that gives
+///   none its class's ([`area_mix::giant_bond`]) at its heated temperature and for its planet
+///   class, under a full cover, which its class's albedo includes, and from 32 its column's colour
+///   by band; it has no lid;
 /// - a magma ocean the melt's 0.10 ([`area_mix::melt_bond`]), cloudless, whatever its lid;
 /// - every other state the area mix over the condensates its pass publishes and its regolith, its
 ///   lid's row where it takes one, with the cloud fraction of its state and condensable at its
@@ -910,6 +913,9 @@ pub(super) fn area_mixed(
         }
     };
     let haze = pass_haze(air, inputs);
+    // A gas envelope's colour and its bright haze's share of its hazes' light, from 32 its
+    // column's, which no area mix lays.
+    let (mut envelope_colour, mut bright_share) = (None, None);
     let SurfaceMix {
         disc,
         bands,
@@ -920,19 +926,23 @@ pub(super) fn area_mixed(
         cold_traps,
         present,
     } = match air.state {
-        SurfaceState::GasEnvelope => SurfaceMix {
-            disc: Disc::Whole {
-                albedo: envelope_bond::gas_envelope_bond(shade, inputs),
-                cloud_fraction: area_mix::cloud_share_of_state(SurfaceState::GasEnvelope),
-            },
-            bands: None,
-            lid: None,
-            liquid_water: false,
-            deck_water: OpenWater::Dry,
-            maturity: Err(NoMaturity::NoRegolith),
-            cold_traps: Err(no_cold_traps(surface, NoColdTraps::Unqualified)),
-            present: None,
-        },
+        SurfaceState::GasEnvelope => {
+            let (albedo, colour, bright) = envelope_bond::gas_envelope_light(shade, inputs);
+            (envelope_colour, bright_share) = (colour, bright);
+            SurfaceMix {
+                disc: Disc::Whole {
+                    albedo,
+                    cloud_fraction: area_mix::cloud_share_of_state(SurfaceState::GasEnvelope),
+                },
+                bands: None,
+                lid: None,
+                liquid_water: false,
+                deck_water: OpenWater::Dry,
+                maturity: Err(NoMaturity::NoRegolith),
+                cold_traps: Err(no_cold_traps(surface, NoColdTraps::Unqualified)),
+                present: None,
+            }
+        }
         SurfaceState::MagmaOcean => {
             let lid = match surface.climate {
                 PassClimate::Spun(spun) => spun_lid(air, inputs, spun, None),
@@ -967,7 +977,9 @@ pub(super) fn area_mixed(
         spun_read::trace(lid.as_ref());
     }
     let albedo = floored(disc, air, inputs, (shade, haze));
-    let band_albedo = bands.and_then(|bands| bands.laid(disc, air, inputs, (shade, haze)));
+    let band_albedo = bands
+        .and_then(|bands| bands.laid(disc, air, inputs, (shade, haze)))
+        .or(envelope_colour);
     let runaway_deck = match air.state {
         SurfaceState::RunawayGreenhouse | SurfaceState::SteamEnvelope => surface.deck,
         SurfaceState::GasEnvelope
@@ -982,6 +994,7 @@ pub(super) fn area_mixed(
         albedo: bond_albedo(albedo, air.state, inputs.material),
         cloud_fraction: disc.cloud_fraction(),
         band_albedo,
+        bright_share,
         runaway_deck,
         liquid_water,
         deck_water,
@@ -1131,21 +1144,68 @@ impl DiscBands {
     }
 }
 
-/// The snapshot haze's τ(550) of the pass of the atmosphere `air` of the body `inputs` describes
-/// ([`area_mix::snapshot_haze_optical_depth`]), which its sediment and its haze layer read
-/// (P14.T24.h.b), once a pass; 0, unread, under both their holds and for a body of no mass or
-/// radius.
+/// The snapshot haze's τ(550) of the pass of the atmosphere `air` of the body `inputs` describes,
+/// which its sediment and its haze layer read (P14.T24.h.b), once a pass: a `Tenuous` air's its
+/// own law's from generator version 35 ([`tenuous_pass_haze`], P14.T55.n), every other air's
+/// T24.c's over its column ([`area_mix::snapshot_haze_optical_depth`]); 0, unread, under both
+/// their holds and for a body of no mass or radius.
 #[must_use]
 fn pass_haze(air: &Atmosphere, inputs: &AtmosphereInputs) -> f64 {
     let read = area_mix::OrganicSedimentRules::in_force()
         == area_mix::OrganicSedimentRules::Sediment
         || area_mix::HazeLayerRules::in_force() == area_mix::HazeLayerRules::Absorbing;
     match surface_gravity(inputs) {
+        Some(gravity) if read && air.state == SurfaceState::Tenuous => {
+            tenuous_pass_haze(air, inputs, gravity)
+        }
         Some(gravity) if read => {
             area_mix::snapshot_haze_optical_depth(&air.partials, gravity, inputs.hottest_host)
         }
         Some(_) | None => 0.0,
     }
+}
+
+/// The snapshot haze's τ(550) of the `Tenuous` air `air` of the body `inputs` describes, under the
+/// surface gravity `gravity` (P14.T55.n, from generator version 35; train 35's rider, main's lean
+/// taken, 2026-11-19): the tenuous haze law
+/// ([`tenuous_haze_optical_depth`](crate::planetary::hooks::aerosols::tenuous_haze_optical_depth))
+/// at what the record's inventory reads of the air, its conditions' (the hosts' orbit-averaged
+/// flux, the air's own surface pressure, and its gases by number at the ground with their mean
+/// molar mass, [`atmosphere_mole_fractions`]'s, as `SurfaceConditions` lists a tenuous air's), so
+/// that the albedo's haze is the record's. T24.c's over its column
+/// ([`area_mix::snapshot_haze_optical_depth`]), which it replaces, gave Pluto some 10⁻⁴, a lower
+/// bound, where the law gives about 10⁻² (Pluto's measured 0.013, Gladstone et al. 2016). None
+/// with no luminous host, whose ultraviolet makes it, as the snapshot's other haze; the record's
+/// photochemistry also takes none about a brown dwarf, whose light this reads (recorded).
+///
+/// The gravity is the pass's, G M ÷ R² of the inputs, which may differ from the record's bulk
+/// section's in its last bits.
+#[must_use]
+fn tenuous_pass_haze(
+    air: &Atmosphere,
+    inputs: &AtmosphereInputs,
+    gravity: MetresPerSecondSquared,
+) -> f64 {
+    use crate::planetary::hooks::aerosols::tenuous_haze_optical_depth;
+    if inputs.hottest_host.value() <= 0.0 {
+        return 0.0;
+    }
+    let gases = atmosphere_mole_fractions(&air.partials);
+    let Some(molar_mass) = mean_molar_mass_g_per_mol(&gases) else {
+        return 0.0;
+    };
+    let methane = Gas::Methane.substance();
+    let methane = gases
+        .iter()
+        .find(|&&(id, _)| id == methane)
+        .map_or(0.0, |&(_, x)| x);
+    tenuous_haze_optical_depth(
+        WattsPerSquareMetre::from(inputs.flux),
+        methane,
+        air.surface_pressure.unwrap_or(Pascals::ZERO),
+        gravity,
+        molar_mass,
+    )
 }
 
 /// The mean surface temperature of an airless body of equilibrium temperature `equilibrium` over

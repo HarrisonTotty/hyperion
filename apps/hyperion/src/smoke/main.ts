@@ -9,7 +9,10 @@
  * Its switches come from the `just test-render` recipe's command line, never from the client's
  * `graphicsSwitches`, which a test keeps free of the unsafe flag and the adapter override. The
  * page's variant and fixture arrive as `--smoke-variant=` and `--smoke-fixture=`, and the part of
- * its groups to run as `--smoke-part=1` to `24` (every group without it), and
+ * its groups to run as `--smoke-part=1` to `34`, `twins` (plan R07's airless twins), `scatter`
+ * (plan R11, R11.T6.b), `ladder`, `casters` (plan R14, R14.T6.c), `reverse`
+ * (fix-black-edges-reverse) or `decoration` (plan R11, R11.T2.b; every group without it), the
+ * ladder's at the quality setting `--smoke-setting=high` or `low` names (plan R12, R12.T7.a), and
  * `--smoke-twin-workers=<n>` the atmosphere twins' workers, at most 4 (a quarter of the hardware
  * threads, at most 4, without it);
  * `--smoke-gpu-timing=1` says the run lifted timestamp quantization (the hardware runs of T11),
@@ -43,7 +46,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, ipcMain, nativeImage, screen, session } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  type IpcMainInvokeEvent,
+  nativeImage,
+  screen,
+  session,
+} from "electron";
 
 import {
   type CancelledRequest,
@@ -60,6 +71,7 @@ import {
   transferSocketUrl,
 } from "./result";
 import { isOwnPage } from "../main/ipcSender";
+import { registerStillHandlers, StillFolder, STILLS_DIR_NAME } from "../main/stills";
 import { describeMachine, nodeMachineSources } from "../main/results";
 import { applyGraphicsSwitches, graphicsSwitches, launchModeOf } from "../main/graphics/switches";
 import {
@@ -88,6 +100,8 @@ const variant = argument("smoke-variant", "default");
 const fixture = argument("smoke-fixture", "none");
 /** The part of the page's groups to run, each its own run under its own watchdog, or `all`. */
 const part = argument("smoke-part", "all");
+/** The quality setting the `ladder` part runs at (plan R12, R12.T7.a), or "" for none. */
+const setting = argument("smoke-setting", "");
 /** The twin workers the page starts, or "" for its default (`twinPool.ts`). */
 const twinWorkers = argument("smoke-twin-workers", "");
 const gpuTiming = argument("smoke-gpu-timing", "0");
@@ -369,6 +383,18 @@ void app
             resize,
           })
         : (): Promise<void> => Promise.resolve();
+    // The client's still handlers (plan R11, R11.T10.c), over the run's own user-data directory,
+    // which part 28 saves and reads back through.
+    registerStillHandlers<IpcMainInvokeEvent>({
+      handle: (channel, listener) => {
+        ipcMain.handle(channel, listener);
+      },
+      isSender: (event) => isOwnPage(event.senderFrame, PAGE_URL, window.webContents.mainFrame),
+      folder: new StillFolder(join(app.getPath("userData"), STILLS_DIR_NAME)),
+      logError: (message, error) => {
+        process.stderr.write(`${message} ${String(error)}\n`);
+      },
+    });
     ipcMain.handle(SMOKE_RESULT_CHANNEL, async (event, report: unknown) => {
       if (!isOwnPage(event.senderFrame, PAGE_URL)) {
         return;
@@ -437,6 +463,7 @@ void app
         variant,
         fixture,
         part,
+        ...(setting === "" ? {} : { setting }),
         ...(twinWorkers === "" ? {} : { twinWorkers }),
         // The child-window run lifts the quantization with the client's own timing switch.
         gpuTiming: child === null ? gpuTiming : "1",

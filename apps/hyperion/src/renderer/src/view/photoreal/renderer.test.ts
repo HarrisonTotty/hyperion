@@ -1,4 +1,5 @@
 import { CLUSTER_CULL_KERNEL } from "../clusters/cull";
+import { INSTANCE_CULL_KERNEL } from "../clusters/instanceCull";
 import { VISIBILITY_IDS_TEXTURE } from "../clusters/resolve";
 import {
   VISIBILITY_LATE_RASTER_LABEL,
@@ -13,7 +14,16 @@ import {
 } from "../clusters/hzb";
 import { describe, expect, it, vi } from "vitest";
 
+import { aViewRing } from "../../test/ringFixtures";
+import {
+  RING_PARTICLE_MATERIAL,
+  RING_PARTICLE_PLACE_KERNEL,
+  RING_PARTICLES_PASS_LABEL,
+} from "../rings/ringParticles";
+import { RING_SCENE_DEPTH_TEXTURE, RING_SLAB_MATERIALS, RINGS_PASS_LABEL } from "../rings/ringSlab";
+
 import { vec3 } from "../../geometry/vec3";
+import { untilNextTask } from "../../lib/nextTask";
 import { sphereFootprint } from "../bodies/regime";
 import {
   earthBody,
@@ -46,9 +56,11 @@ import {
   BODY_DISC_CELLS_PACKED_KERNEL,
   type BodyFramePlan,
   DISC_CELLS_PASS,
+  leanCellKernel,
+  leanFormSpecs,
   type LitBodyInput,
 } from "../bodies/draw";
-import { LIMB_SAMPLES } from "../bodies/discShading";
+import { LEAN_CUTS, leanCutsOf, LIMB_SAMPLES } from "../bodies/discShading";
 import { packClassMap } from "../bodies/discSurface";
 import { rotationColumns } from "../bodies/smoothMesh";
 import { IDENTITY_QUATERNION } from "../camera/quaternion";
@@ -63,7 +75,7 @@ import type {
   ViewSize,
 } from "../engine/types";
 import { AU_M } from "../scenes/kept";
-import { BloomChain } from "../post/bloomChain";
+import { BLOOM_DOWN_MATERIAL, BLOOM_UP_MATERIAL, BloomChain } from "../post/bloomChain";
 import { HISTOGRAM_KERNEL, histogramParams, histogramWorkgroups } from "../post/histogram";
 import {
   GEOMETRY_BEFORE_R14,
@@ -77,6 +89,7 @@ import { OUTSIDE_VIEW_MARGIN_PX, type SurveyedDatumFrame } from "../wireframe/su
 import type { OverlayHider } from "./overlay";
 import {
   AERIAL_PERSPECTIVE_BELOW_DECK_KERNEL,
+  AERIAL_PERSPECTIVE_BELOW_DECK_THERMAL_KERNEL,
   AERIAL_PERSPECTIVE_KERNEL,
   ATMOSPHERE_BEHIND_PASS,
   ATMOSPHERE_COMPOSITE_PASS,
@@ -86,6 +99,7 @@ import {
   LIMB_KERNELS,
   MARCH_TABLE_ONLY_KERNELS,
   RAY_MARCH_BELOW_DECK_KERNEL,
+  RAY_MARCH_BELOW_DECK_THERMAL_KERNEL,
   RAY_MARCH_CENTRE_KERNEL,
   RAY_MARCH_CENTRE_ONE_BAND_KERNEL,
   RAY_MARCH_CENTRE_SPECIAL_KERNEL,
@@ -125,9 +139,11 @@ import {
   RAY_MARCH_THICK_TABLE_SPECIAL_KERNEL,
   THICK_LIMB_KERNELS,
   SKY_VIEW_BELOW_DECK_KERNEL,
+  SKY_VIEW_BELOW_DECK_THERMAL_KERNEL,
   SKY_VIEW_KERNEL,
   SKY_VIEW_THICK_KERNEL,
   tableRadiusM,
+  viewMarchOf,
 } from "../atmosphere/hillaire";
 import { EngineUnavailable } from "../engine/resilientEngine";
 import {
@@ -163,7 +179,7 @@ import {
   type PhotorealOverlay,
   PhotorealRenderer,
 } from "./renderer";
-import { TONEMAP_PASS } from "../post/tonemap";
+import { TONEMAP_MATERIAL, TONEMAP_PASS } from "../post/tonemap";
 import { whiteBalanceRows } from "../post/whiteBalance";
 import { starColour } from "../photometry/starColour";
 import { PHOTOREAL_PASS_LABELS, SKY_PASS_LABEL } from "./passes";
@@ -239,6 +255,95 @@ describe("the photorealistic renderer", () => {
     expect(renderer.render(view, frameWith([]))).toBeNull();
     renderer.dispose();
   });
+
+  it("makes its bloom kernel and its pipelines in tasks after the frame that asks for them (lane perf-long-tasks-3)", async () => {
+    const engine = await countingRenderEngine();
+    const view = new RecordingView();
+    const renderer = new PhotorealRenderer(engine, "test view");
+    engine.resetCounts();
+    expect(renderer.render(view, frameWith([]))).toBeNull();
+    // Nothing made in the frame's task, and nothing yet in the next: the bloom kernel's fit.
+    const inFrame = { ...engine.counts };
+    await untilNextTask();
+    const fitted = { ...engine.counts };
+    await untilNextTask();
+    expect([inFrame.materials, inFrame.kernels, fitted.materials, fitted.kernels]).toEqual([
+      0, 0, 0, 0,
+    ]);
+    expect(engine.counts.materials + engine.counts.kernels).toBeGreaterThan(0);
+    renderer.dispose();
+  });
+
+  // A still's renderer is made, and may be disposed, at each still (plan R11, R11.T10.b): each of
+  // the split making's awaits, the tasks after its frame (lane perf-long-tasks-3) and its pipelines'
+  // compiles, is a point a dispose abandons it at.
+  const makingSteps = [
+    { step: "the bloom kernel's fit", tasks: 0, held: [] },
+    { step: "the pipelines' task", tasks: 1, held: [] },
+    { step: "the pipelines' compile", tasks: 2, held: [TONEMAP_MATERIAL.name] },
+    {
+      step: "the bloom chain's compile",
+      tasks: 2,
+      held: [BLOOM_DOWN_MATERIAL.name, BLOOM_UP_MATERIAL.name],
+    },
+    // The rings' slabs and particles, made with the rest since R11.T9 landed (their own makings'
+    // release).
+    {
+      step: "the rings' slabs' compile",
+      tasks: 2,
+      held: [RING_SLAB_MATERIALS.attached.name, RING_SLAB_MATERIALS.sampled.name],
+    },
+    { step: "the ring particles' compile", tasks: 2, held: [RING_PARTICLE_MATERIAL.name] },
+  ] as const;
+  it.each(makingSteps)(
+    "leaks no material or mesh when disposed while its making waits on $step",
+    async ({ tasks, held }) => {
+      const engine = await countingRenderEngine();
+      const before = engine.live;
+      const create = engine.createMaterialAsync.bind(engine);
+      const holds: ReadonlySet<string> = new Set(held);
+      const compiles: Array<() => void> = [];
+      vi.spyOn(engine, "createMaterialAsync").mockImplementation((spec, targets, meshes) => {
+        const made = create(spec, targets, meshes);
+        return holds.has(spec.name)
+          ? new Promise((resolve) => {
+              compiles.push(() => {
+                resolve(made);
+              });
+            })
+          : made;
+      });
+      const renderer = new PhotorealRenderer(engine, "test view");
+      const making = renderer.prepare(VIEWPORT, "high", "eye", {
+        orientation: IDENTITY_QUATERNION,
+        fovXRad: Math.PI / 3,
+      });
+      for (let task = 0; task < tasks; task += 1) {
+        // Each task in turn, as the making's own come one after another.
+        // oxlint-disable-next-line no-await-in-loop
+        await untilNextTask();
+      }
+      const asked: ReadonlySet<string> = new Set(engine.compiles.map((each) => each.name));
+      const waiting = renderer.status;
+      renderer.dispose();
+      for (const compile of compiles) {
+        compile();
+      }
+      await making;
+      const { materials, meshes } = engine.live;
+      expect({
+        waiting,
+        asked: held.every((name) => asked.has(name)),
+        materials,
+        meshes,
+      }).toEqual({
+        waiting: "making",
+        asked: true,
+        materials: before.materials,
+        meshes: before.meshes,
+      });
+    },
+  );
 
   it("draws the sky and the stars, then the bodies over them, then tones onto the canvas", async () => {
     const engine = await countingRenderEngine();
@@ -565,7 +670,7 @@ describe("the photorealistic renderer", () => {
     renderer.dispose();
   });
 
-  it("resolves an emitting figure by the resolve's emissive form (plan R07, R08.T18.a)", async () => {
+  it("resolves an emitting figure by the resolve's emissive form, its lean form for a lean record once prepared (plan R07, R08.T18.a; perf-bodies-pass-3)", async () => {
     const { engine, renderer, frame } = await handedOver();
     await renderer.prepareEmissive();
     const field = surfaceTemperatureFieldOf(lavaWorldSurface());
@@ -574,16 +679,24 @@ describe("the photorealistic renderer", () => {
       throw new Error("the frame has its planet");
     }
     const glowing = { ...frame, bodies: [{ ...planet, thermal: field }], geometry: SCREEN_FIGURES };
+    const plan = renderer.render(new RecordingView(), glowing);
+    // The planet's lean form of its cuts (perf-bodies-pass-3), asked at its first frame and made in
+    // the task after, its resolve asked at the next frame and prepared off it.
+    await untilNextTask();
+    await microtasks();
     renderer.render(new RecordingView(), glowing);
     await microtasks();
     const from = engine.targetFrames.length;
     renderer.render(new RecordingView(), glowing);
-    expect(
+    const [record] = plan?.discs ?? [];
+    const cuts = record === undefined ? null : leanCutsOf(record, true);
+    expect([
+      cuts,
       engine.targetFrames
         .slice(from)
         .find((f) => f.label === PHOTOREAL_PASS_LABELS.figureResolve)
         ?.draws.map((draw) => draw.material.name),
-    ).toEqual(["bodies:figureResolveEmissive"]);
+    ]).toEqual([7, [leanFormSpecs("emissive", 7).resolve.name]]);
     renderer.dispose();
   });
 
@@ -1121,6 +1234,31 @@ describe("the photorealistic renderer's atmosphere (R08.T10.b)", () => {
         dispatches: engine.dispatched.filter((d) => d.pass === ATMOSPHERE_BEHIND_PASS).length,
         lever: composite?.draws[0]?.uniforms["levers"]?.[0],
       }).toEqual({ dispatches, lever });
+      renderer.dispose();
+      tables.dispose();
+    },
+  );
+
+  it.each([
+    ["high's own, 36 samples at full resolution", "high", undefined, { samples: 36, scale: 1 }],
+    ["the floor's middle step's, high's 36 at half", "low", true, { samples: 36, scale: 0.5 }],
+    ["low's, 16 at half", "low", undefined, { samples: 16, scale: 0.5 }],
+  ] as const)(
+    "draws a body's air at %s (lane perf-air-mac)",
+    async (_, atmosphereSetting, atmosphereMiddle, march) => {
+      const { engine, view, renderer } = await preparedRenderer();
+      const planet = bodyAt("0200080020000000.0300", vec3(0, 0, -3e7));
+      const tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, EARTH_RADIUS_M);
+      renderer.render(view, {
+        ...frameWith([]),
+        atmosphereSetting,
+        atmosphereMiddle,
+        bodies: [planet],
+        atmospheres: [airOf(planet, tables)],
+      });
+      const marched = engine.dispatched.find((d) => d.kernel.startsWith("atmosphere ray march"));
+      const uniform = marched?.bindings.uniforms["view"];
+      expect(uniform === undefined ? null : viewMarchOf(uniform)).toEqual(march);
       renderer.dispose();
       tables.dispose();
     },
@@ -1824,6 +1962,17 @@ async function overlayDatums(
 }
 
 /**
+ * The `disc cells` kernels' lean forms (perf-bodies-pass-2 and -3): each way's, of the plain and the
+ * emissive forms, under each cut.
+ */
+const LEAN_CELL_KERNELS: ReadonlyArray<KernelPair> = (["per-cell", "packed"] as const).flatMap(
+  (way) =>
+    (["plain", "emissive"] as const).flatMap((base) =>
+      LEAN_CUTS.map((cuts) => leanCellKernel(way, base, cuts)),
+    ),
+);
+
+/**
  * Every kernel VIEW makes on a device (plan R01, R01.T15): the photorealistic renderer's histogram
  * and disc cells, and since R08.T18.a the disc cells' emissive form, for a body above the thermal
  * emission's visibility cut (`withDiscEmission`), and since R08.T16.b their air form, for a body
@@ -1842,7 +1991,8 @@ async function overlayDatums(
  * (`withDeckRead`), for a body whose tables hold one; since R08.T15.b.2 the sky view, the aerial
  * perspective and the march beneath a deck (`belowDeckKernel`), for a camera under a deck over a
  * surface, and both deck marches' footprints in their thermal forms, for a self-luminous body over
- * a deck; its per-planet tables' four, and since
+ * a deck, and the three beneath a deck in theirs, for its camera under one; its per-planet tables'
+ * four, and since
  * R08.T14.d.4 the sky's irradiance over the thick table; since R08.T9.b's lever the sources'
  * transmittance, which the lit passes read on both settings, and the `disc cells` kernels' eight
  * table-only twins, which the app's engine makes for a body of one band (`SourceTableEngine`), and
@@ -1853,11 +2003,15 @@ async function overlayDatums(
  * the mesh bodies' figures' (`LitBodyRenderer.cullFigures`), made with the renderer; since R14.T3.d
  * the depth pyramid's, made with the renderer; since perf-body-shading the `disc cells` kernel's
  * four packed forms (`GeometrySettings.discCells`), its plain one made at the first frame with a
- * disc; and the sky bake's four. Each is a module constant,
+ * disc; since R11.T9.d the rings' particles' placement and R14's instance cull, made with the
+ * renderer on a setting that draws particles; since perf-bodies-pass-2 and -3 the `disc cells`
+ * kernels' lean forms, each way's of both forms under each cut ({@link LEAN_CELL_KERNELS}), and their
+ * table-only twins, each made at the first frame with a record of its cuts; and the sky bake's four.
+ * Each is a module constant,
  * its WGSL fixed text with no value of a medium, a body or a
  * setting in it (term counts, slices, bands and light slots are uniforms; the specialised and
  * one-band marches, the thick read and the deck read are variants of fixed text, chosen from the
- * tables), so the records a device's cache holds for VIEW are bounded by this list's length, 119,
+ * tables), so the records a device's cache holds for VIEW are bounded by this list's length,
  * however many bodies a session visits. The smoke's kernel
  * arm (`withKernelArmFormat`, twenty more) and its probes are the smoke's alone.
  */
@@ -1872,6 +2026,7 @@ const VIEW_KERNELS: ReadonlyArray<KernelPair> = [
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
   BODY_DISC_CELLS_PACKED_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
+  ...LEAN_CELL_KERNELS,
   SKY_VIEW_KERNEL,
   AERIAL_PERSPECTIVE_KERNEL,
   RAY_MARCH_CENTRE_KERNEL,
@@ -1912,6 +2067,9 @@ const VIEW_KERNELS: ReadonlyArray<KernelPair> = [
   SKY_VIEW_BELOW_DECK_KERNEL,
   AERIAL_PERSPECTIVE_BELOW_DECK_KERNEL,
   RAY_MARCH_BELOW_DECK_KERNEL,
+  SKY_VIEW_BELOW_DECK_THERMAL_KERNEL,
+  AERIAL_PERSPECTIVE_BELOW_DECK_THERMAL_KERNEL,
+  RAY_MARCH_BELOW_DECK_THERMAL_KERNEL,
   TRANSMITTANCE_KERNEL,
   MULTI_SCATTERING_KERNEL,
   SLOT_DEPTHS_KERNEL,
@@ -1927,12 +2085,15 @@ const VIEW_KERNELS: ReadonlyArray<KernelPair> = [
     BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
     BODY_DISC_CELLS_PACKED_AIR_KERNEL,
     BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
+    ...LEAN_CELL_KERNELS,
   ].flatMap((pair) => tableOnlyKernel(pair) ?? []),
   ...MARCH_TABLE_ONLY_KERNELS,
   RAY_MARCH_THICK_TABLE_KERNEL,
   RAY_MARCH_THICK_TABLE_SPECIAL_KERNEL,
   ...THICK_LIMB_KERNELS,
   CLUSTER_CULL_KERNEL,
+  RING_PARTICLE_PLACE_KERNEL,
+  INSTANCE_CULL_KERNEL,
   ...BAKE_KERNELS,
 ];
 
@@ -2105,6 +2266,10 @@ describe("the device's kernels over a session's bodies (R01.T15)", () => {
         bodies: [planet],
         atmospheres: [airOf(planet, tables)],
       });
+      // The packed limb's kernels a frame asks are begun in the task after it (lane
+      // perf-long-tasks-4), as a session's next frame would follow it.
+      // oxlint-disable-next-line no-await-in-loop
+      await untilNextTask();
       tables.dispose();
       held.push(count());
     }
@@ -2119,14 +2284,14 @@ describe("the device's kernels over a session's bodies (R01.T15)", () => {
     // (R08.T14.d.4), the thick read's six, made ahead; and the tables' five, the sources'
     // transmittance among them (R08.T9.b's lever). The thick pass makes
     // one more, the sky's irradiance over the thick table (R08.T14.d.4), and the deck's pass its four
-    // marches, 27 in all, bounded however many bodies follow. All but fifty-eight are made: the sky bake's four are the sky's, the `disc cells` kernels' eight twins and the marches' twenty-four the app's engine's (this test's engine makes none), the march's fill
+    // marches, 27 in all, bounded however many bodies follow. All but sixty-one are made: the sky bake's four are the sky's, the `disc cells` kernels' eight twins and the marches' twenty-four the app's engine's (this test's engine makes none), the march's fill
     // a reader's, which no frame asks, the tile cull's two centre ray's kernels its own cover's,
     // which a view takes only under a setting's `tiles` (R08.T11.d, R08.T8.d), the disc cells' emissive forms, per cell and packed, a body's above the
     // thermal cut, which none of these is (R08.T18.a), their air form a body's drawn by its disc
     // table, which none of these has (R08.T16.b), and their form for both and the per-frame
     // kernels' ten thermal forms (two over a deck, R08.T15.b.2) a glowing or self-luminous body's,
-    // which none of these is (R08.T18.b), and the three beneath a deck a camera's under one, which
-    // none of these frames is (R08.T15.b.2). Since R08.T8.d the cull's centre ray takes its six
+    // which none of these is (R08.T18.b), and the three beneath a deck and their three thermal forms
+    // a camera's under one, which none of these frames is (R08.T15.b.2). Since R08.T8.d the cull's centre ray takes its six
     // forms up front (its two general among the twenty-seven) where a setting takes `tiles`, and none
     // where both leave it off; and under `packed` the first frame of each read and form from above
     // the top makes that pair of the packed limb's fourteen, with the resolve and the dispatches, in
@@ -2134,14 +2299,19 @@ describe("the device's kernels over a session's bodies (R01.T15)", () => {
     // rest stay unmade. Since perf-thick-march the thick read's two marches from the sources' table
     // are made ahead too where a setting takes the table, and the thick pass makes the thick read's
     // packed pairs its kinds of air meet, per step or from the table, as the thin pass the thin
-    // read's.
+    // read's. The `disc cells` kernels' lean forms (perf-bodies-pass-2 and -3) add each way's of
+    // both forms under each cut, and their twins: those of the way the frames take and their lean
+    // records' cuts are made, the rest unmade.
     const made = new Set(engine.kernelPairs.map((pair) => pair.name));
+    const leanMade = LEAN_CELL_KERNELS.filter((pair) => made.has(pair.name)).length;
     const limbMade = LIMB_KERNELS.filter((pair) => made.has(pair.name)).length;
     expect(limbMade > 0).toBe(!leverOff((levers) => levers.limbRays === "packed"));
     const thickLimbMade = THICK_LIMB_KERNELS.filter((pair) => made.has(pair.name)).length;
     expect(thickLimbMade > 0).toBe(!leverOff((levers) => levers.limbRays === "packed"));
     const unmade =
-      54 +
+      57 +
+      2 * LEAN_CELL_KERNELS.length -
+      leanMade +
       (leverOff((levers) => levers.marchCover === "tiles") ? 4 : -2) +
       (LIMB_KERNELS.length - limbMade) +
       (leverOff((levers) => levers.marchSourceTransmittance === "table") ? 2 : 0) +
@@ -2155,6 +2325,203 @@ describe("the device's kernels over a session's bodies (R01.T15)", () => {
     // Each body's tables made their own handles all the while.
     expect(engine.counts.kernels).toBeGreaterThan(2 * airs.length);
     renderer.dispose();
+  });
+});
+
+describe("the photorealistic renderer's rings (R11.T9.c)", () => {
+  const planet = bodyAt("0200080020000000.0300", vec3(0, 0, -3e7));
+  const ring = aViewRing(
+    planet.id,
+    1.24 * EARTH_RADIUS_M,
+    2.27 * EARTH_RADIUS_M,
+    vec3(0, 0.96, 0.28),
+  );
+
+  it("makes its rings' slabs with its pipelines, so that its first frame with a ring draws it (R10.T14.f)", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    const compiled = new Set(engine.compiles.map((each) => each.name));
+    renderer.render(view, { ...frameWith([]), bodies: [planet], rings: [ring] });
+    expect([
+      [RING_SLAB_MATERIALS.attached.name, RING_SLAB_MATERIALS.sampled.name].every((name) =>
+        compiled.has(name),
+      ),
+      engine.targetFrames.map((f) => f.label).includes(RINGS_PASS_LABEL),
+    ]).toEqual([true, true]);
+    renderer.dispose();
+  });
+
+  it("draws no ring where its slabs' materials are refused, its frame drawn on", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const engine = await countingRenderEngine();
+    const create = engine.createMaterialAsync.bind(engine);
+    const refused = new Set([RING_SLAB_MATERIALS.attached.name, RING_SLAB_MATERIALS.sampled.name]);
+    vi.spyOn(engine, "createMaterialAsync").mockImplementation((spec, targets, meshes) =>
+      refused.has(spec.name) ? Promise.reject(new Error("refused")) : create(spec, targets, meshes),
+    );
+    const renderer = new PhotorealRenderer(engine, "test view");
+    await renderer.prepare(VIEWPORT, "high", "eye", {
+      orientation: IDENTITY_QUATERNION,
+      fovXRad: Math.PI / 3,
+    });
+    const plan = renderer.render(new RecordingView(), {
+      ...frameWith([]),
+      bodies: [planet],
+      rings: [ring],
+    });
+    expect([
+      renderer.status,
+      plan === null,
+      engine.targetFrames.map((f) => f.label).includes(RINGS_PASS_LABEL),
+    ]).toEqual(["ready", false, false]);
+    renderer.dispose();
+  });
+
+  it("draws each ring after the discs into the scene target once its slabs are made", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    await renderer.prepareRings();
+    renderer.render(view, { ...frameWith([]), bodies: [planet], rings: [ring] });
+    const labels = engine.targetFrames.map((f) => f.label);
+    const at = labels.indexOf(RINGS_PASS_LABEL);
+    expect(labels.slice(at - 1, at + 1)).toEqual([PHOTOREAL_PASS_LABELS.discs, RINGS_PASS_LABEL]);
+    const draws = engine.targetFrames[at]?.draws ?? [];
+    expect(draws.map((draw) => [draw.material.name, draw.uniforms["part"]?.[0]])).toEqual([
+      ["rings:slab", 0],
+    ]);
+    expect(engine.targetFrames[at]?.colourLoad).toBe("load");
+    renderer.dispose();
+  });
+
+  it("gives its overlay the bodies whose rings it drew", async () => {
+    const { view, renderer } = await preparedRenderer();
+    const given: Array<ReadonlyArray<string>> = [];
+    const frame = {
+      ...frameWith([]),
+      bodies: [planet],
+      rings: [ring],
+      overlay: (
+        _surveyed: ReadonlyMap<string, SurveyedDatumFrame>,
+        _hiders: ReadonlyArray<OverlayHider>,
+        ringsDrawn: ReadonlySet<string>,
+      ) => {
+        given.push([...ringsDrawn]);
+        return null;
+      },
+    };
+    renderer.render(view, frame);
+    expect(given).toEqual([[planet.id]]);
+    renderer.dispose();
+  });
+
+  it("draws a ring beyond its planet's air before the composite and the rest over it, reading the scene's depth", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    await renderer.prepareRings();
+    const tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, EARTH_RADIUS_M);
+    renderer.render(view, {
+      ...frameWith([]),
+      bodies: [planet],
+      atmospheres: [airOf(planet, tables)],
+      rings: [ring],
+    });
+    const frames = engine.targetFrames.filter(
+      (f) => f.label === RINGS_PASS_LABEL || f.label === ATMOSPHERE_COMPOSITE_PASS,
+    );
+    expect(frames.map((f) => f.label)).toEqual([
+      RINGS_PASS_LABEL,
+      ATMOSPHERE_COMPOSITE_PASS,
+      RINGS_PASS_LABEL,
+    ]);
+    const [beyond, , before] = frames;
+    expect(beyond?.draws.map((draw) => [draw.material.name, draw.uniforms["part"]?.[0]])).toEqual([
+      ["rings:slab", 1],
+    ]);
+    expect(before?.draws.map((draw) => [draw.material.name, draw.uniforms["part"]?.[0]])).toEqual([
+      ["rings:slabOverAir", 2],
+    ]);
+    expect(before?.draws[0]?.textures[RING_SCENE_DEPTH_TEXTURE]).toBeDefined();
+    // The shell's radius over the planet's: past its surface.
+    expect(before?.draws[0]?.uniforms["shellOverA"]?.[0]).toBeGreaterThan(1);
+    renderer.dispose();
+    tables.dispose();
+  });
+
+  it("draws no ring of a planet drawn as a point", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    await renderer.prepareRings();
+    const far = bodyAt(planet.id, vec3(0, 0, -3e11));
+    renderer.render(view, { ...frameWith([]), bodies: [far], rings: [ring] });
+    expect(engine.targetFrames.map((f) => f.label)).not.toContain(RINGS_PASS_LABEL);
+    renderer.dispose();
+  });
+
+  it("draws a ring's particles close to before the discs on high, their share taken from the slab (R11.T9.d)", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    await Promise.all([renderer.prepareRings(), renderer.prepareRingParticles("high")]);
+    // 300 m over the ring at 1.8 of its planet's radius, looking down at it.
+    const near = bodyAt(planet.id, vec3(-1.8 * EARTH_RADIUS_M, 0, -300));
+    const flat = aViewRing(planet.id, 1.24 * EARTH_RADIUS_M, 2.27 * EARTH_RADIUS_M, vec3(0, 0, 1));
+    renderer.render(view, {
+      ...frameWith([]),
+      bodies: [near],
+      rings: [flat],
+      sceneTime: { seconds: 1_000, nanos: 0 },
+      previousRegimes: new Map([[planet.id, "disc"]]),
+    });
+    const labels = engine.targetFrames.map((f) => f.label);
+    const at = labels.indexOf(RING_PARTICLES_PASS_LABEL);
+    expect(at).toBeGreaterThan(-1);
+    expect(labels.indexOf(PHOTOREAL_PASS_LABELS.discs)).toBeGreaterThan(at);
+    const slab = engine.targetFrames.find((f) => f.label === RINGS_PASS_LABEL);
+    expect(slab?.draws.length).toBe(1);
+    // The slab's record's row 4 w: the pixel's angle its particles are instanced at.
+    const records = engine.writes.findLast((write) => write.buffer === "test view:ring records");
+    const row4 = records === undefined ? null : new Float32Array(records.data.slice().buffer);
+    expect(row4?.[4 * 4 + 3] ?? 0).toBeGreaterThan(0);
+    renderer.dispose();
+  });
+
+  it("draws no ring particles on the low setting, and makes none of their pipelines even when asked to (R11.T9.d)", async () => {
+    const engine = await countingRenderEngine();
+    const view = new RecordingView();
+    const renderer = new PhotorealRenderer(engine, "test view");
+    await renderer.prepare(VIEWPORT, "low", "eye", {
+      orientation: IDENTITY_QUATERNION,
+      fovXRad: Math.PI / 3,
+    });
+    await Promise.all([renderer.prepareRings(), renderer.prepareRingParticles("low")]);
+    const near = bodyAt(planet.id, vec3(-1.8 * EARTH_RADIUS_M, 0, -300));
+    const flat = aViewRing(planet.id, 1.24 * EARTH_RADIUS_M, 2.27 * EARTH_RADIUS_M, vec3(0, 0, 1));
+    renderer.render(view, {
+      ...frameWith([]),
+      setting: "low",
+      bodies: [near],
+      rings: [flat],
+      sceneTime: { seconds: 1_000, nanos: 0 },
+      previousRegimes: new Map([[planet.id, "disc"]]),
+    });
+    expect(engine.targetFrames.map((f) => f.label)).not.toContain(RING_PARTICLES_PASS_LABEL);
+    expect(engine.compiles.map((each) => each.name)).not.toContain("rings:particles");
+    renderer.dispose();
+  });
+
+  it("releases its rings' slabs with the view", async () => {
+    const { engine, view, renderer } = await preparedRenderer();
+    const released: string[] = [];
+    engine.onAllocation((event) => {
+      if (event.kind === "destroyed") {
+        released.push(event.name);
+      }
+    });
+    await renderer.prepareRings();
+    renderer.render(view, { ...frameWith([]), bodies: [planet], rings: [ring] });
+    renderer.dispose();
+    expect(released).toEqual(
+      expect.arrayContaining([
+        "test view:ring shadowing",
+        "test view:ring ratios",
+        "test view:ring records",
+        "test view:ring profile",
+      ]),
+    );
   });
 });
 
@@ -2357,10 +2724,13 @@ describe("the photorealistic renderer when a pipeline is refused", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const engine = await countingRenderEngine();
     const chainDisposed = vi.spyOn(BloomChain.prototype, "dispose");
-    vi.spyOn(engine, "createMaterialAsync").mockImplementation((spec) =>
+    const create = engine.createMaterialAsync.bind(engine);
+    // The engine's own materials but the refused one, so that the rings' slabs, made with the
+    // rest (R11.T9.c), are released as the engine made them.
+    vi.spyOn(engine, "createMaterialAsync").mockImplementation((spec, targets, meshes) =>
       spec.name === "tone mapping"
         ? Promise.reject(new Error("refused"))
-        : Promise.resolve({ kind: "material", name: spec.name }),
+        : create(spec, targets, meshes),
     );
     const renderer = new PhotorealRenderer(engine, "test view");
     const camera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
@@ -2655,6 +3025,8 @@ describe("the photorealistic renderer's emissive cells (R08.T18.a)", () => {
         .slice(second)
         .filter((d) => d.pass === DISC_CELLS_PASS)
         .map((d) => d.kernel),
+      // Each small disc's lean kernel (perf-bodies-pass-3) asked, and made in the task after: the
+      // full kernels until then.
     ).toEqual([BODY_DISC_CELLS_PACKED_KERNEL.name, BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL.name]);
     renderer.dispose();
   });
@@ -2729,17 +3101,25 @@ describe("the photorealistic renderer's packed cells (plan R07, the owner's Mac)
     };
     const first = kernels(packed);
     await microtasks();
+    const second = kernels(packed);
+    const third = kernels(perCell);
+    // The packed kernel's lean form of the small discs' cuts (perf-bodies-pass-3), each lit by the
+    // other and uniform, asked at the first frame and made in the task after.
+    await untilNextTask();
+    await microtasks();
     expect([
       SETTINGS.high.geometry.discCells,
       first,
+      second,
+      third,
       kernels(packed),
-      kernels(perCell),
       engine.kernelPairs.filter((pair) => pair.name === BODY_DISC_CELLS_PACKED_KERNEL.name).length,
     ]).toEqual([
       "packed",
       [BODY_DISC_CELLS_KERNEL.name],
       [BODY_DISC_CELLS_PACKED_KERNEL.name],
       [BODY_DISC_CELLS_KERNEL.name],
+      [leanCellKernel("packed", "plain", 6).name],
       1,
     ]);
     renderer.dispose();

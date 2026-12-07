@@ -1,0 +1,21 @@
+pos:	0
+flags:	02104002
+mnt_id:	214
+ino:	207
+drm-driver:	i915
+drm-client-id:	4
+drm-pdev:	0000:00:02.0
+drm-total-system0:	69668 KiB
+drm-shared-system0:	23456 KiB
+drm-active-system0:	0
+drm-resident-system0:	23024 KiB
+drm-purgeable-system0:	232 KiB
+drm-total-stolen-system0:	0
+drm-shared-stolen-system0:	0
+drm-active-stolen-system0:	0
+drm-resident-stolen-system0:	0
+drm-purgeable-stolen-system0:	0
+drm-engine-render:	15193131076 ns
+drm-engine-copy:	0 ns
+drm-engine-video:	0 ns
+drm-engine-video-enhance:	0 ns

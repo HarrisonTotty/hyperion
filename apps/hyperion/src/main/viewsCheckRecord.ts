@@ -38,7 +38,9 @@ import type {
   InspectionReactComponent,
   InspectionTimingBytes,
   InspectionTimingCompile,
+  InspectionTimingCompositeCensus,
   InspectionTimingFirstFrame,
+  InspectionTimingMarchAir,
   InspectionTimingMarchCensus,
   InspectionTimingClusters,
   InspectionTimingMemory,
@@ -1304,8 +1306,9 @@ function times(value: unknown): ReadonlyArray<number> | null {
 }
 
 /**
- * One pass label's times over a profiled window: a label, its times, and, for a dispatched one, its
- * kernels' names and a workgroup count for each time; none of either for a render pass.
+ * One pass label's times over a profiled window: a label, its spans' times and its own times, one
+ * for each frame, and, for a dispatched one, its kernels' names and a workgroup count for each time;
+ * none of either for a render pass.
  */
 function timingPass(value: unknown): InspectionTimingPass | null {
   if (!isRecord(value)) {
@@ -1313,12 +1316,15 @@ function timingPass(value: unknown): InspectionTimingPass | null {
   }
   const { label } = value;
   const ms = times(value["ms"]);
+  const ownMs = times(value["ownMs"]);
   const kernels = strings(value["kernels"]);
   const workgroups = numbers(value["workgroups"]);
   if (
     typeof label !== "string" ||
     label.length === 0 ||
     ms === null ||
+    ownMs === null ||
+    ownMs.length !== ms.length ||
     kernels === null ||
     workgroups === null ||
     !workgroups.every(isCount) ||
@@ -1326,7 +1332,7 @@ function timingPass(value: unknown): InspectionTimingPass | null {
   ) {
     return null;
   }
-  return { label, ms, kernels, workgroups };
+  return { label, ms, ownMs, kernels, workgroups };
 }
 
 /** A count and its bytes, each a count. */
@@ -1601,6 +1607,8 @@ function timingCensus(value: unknown): InspectionTimingMarchCensus | null | unde
   }
   const { kernel, wholeMeans, centresInAir, tiles, limbTiles, rays, laneRays } = value;
   const texelsByNodes = numbers(value["texelsByNodes"]);
+  const composite = compositeCensus(value["composite"]);
+  const air = marchAir(value["air"]);
   return typeof kernel !== "string" ||
     kernel.length === 0 ||
     texelsByNodes === null ||
@@ -1613,9 +1621,70 @@ function timingCensus(value: unknown): InspectionTimingMarchCensus | null | unde
     limbTiles > tiles ||
     !isCount(rays) ||
     !isCount(laneRays) ||
-    laneRays < rays
+    laneRays < rays ||
+    composite === undefined ||
+    air === undefined
     ? undefined
-    : { kernel, texelsByNodes, wholeMeans, centresInAir, tiles, limbTiles, rays, laneRays };
+    : {
+        kernel,
+        texelsByNodes,
+        wholeMeans,
+        centresInAir,
+        tiles,
+        limbTiles,
+        rays,
+        laneRays,
+        composite,
+        air,
+      };
+}
+
+/**
+ * A march census's air (lane perf-air-mac): `null` where it has none, absent included; `undefined`
+ * where it is not one: its samples a whole number above 0 and its resolution's share in (0, 1].
+ */
+function marchAir(value: unknown): InspectionTimingMarchAir | null | undefined {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { samples, scale } = value;
+  return isCount(samples) && samples > 0 && isFiniteNumber(scale) && scale > 0 && scale <= 1
+    ? { samples, scale }
+    : undefined;
+}
+
+/**
+ * A march census's composite census (perf-composite-close): `null` where it has none, absent
+ * included; `undefined` where it is not one: its counts whole numbers, each class within the
+ * output's pixels and each subclass within its class (the discs the sky's).
+ */
+function compositeCensus(value: unknown): InspectionTimingCompositeCensus | null | undefined {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { pixels, outside, sky, skyFromMarch, skyPerPixel, surface, aerial, edges, discs } = value;
+  return !isCount(pixels) ||
+    !isCount(outside) ||
+    !isCount(sky) ||
+    !isCount(skyFromMarch) ||
+    !isCount(skyPerPixel) ||
+    !isCount(surface) ||
+    !isCount(aerial) ||
+    !isCount(edges) ||
+    !isCount(discs) ||
+    outside + sky + surface > pixels ||
+    skyFromMarch + skyPerPixel > sky ||
+    aerial > surface ||
+    edges > pixels ||
+    discs > sky
+    ? undefined
+    : { pixels, outside, sky, skyFromMarch, skyPerPixel, surface, aerial, edges, discs };
 }
 
 /**

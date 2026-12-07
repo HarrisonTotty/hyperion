@@ -41,6 +41,9 @@ import {
   DISC_ROWS,
   type DiscRecord,
   drawnThroughCells,
+  isLeanRecord,
+  LEAN_CUTS,
+  leanCutsOf,
   packDiscRecords,
   rasteriseDisc,
   viewRay,
@@ -48,18 +51,27 @@ import {
 import { hostAnnuli, type PlacedLight } from "../lighting/hostLights";
 import {
   BODY_DISC_CELLS_KERNEL,
+  BODY_DISC_CELLS_LEAN_KERNEL,
+  BODY_DISC_EMISSIVE_LEAN_MATERIALS,
+  BODY_DISC_LEAN_MATERIALS,
   type BodyFrameOptions,
   type BodyFramePlan,
   bodyLightSources,
   type DiscCellFrame,
   insideFigure,
+  leanCellKernel,
+  leanFormSpecs,
+  leanSource,
   LitBodyRenderer,
   type LitBodyInput,
   planLitBodies,
   pointFlux,
   SMOOTH_MESH_CLUSTER_MATERIAL,
+  SMOOTH_MESH_LEAN_CLUSTER_MATERIAL,
+  SMOOTH_MESH_LEAN_MATERIAL,
   SMOOTH_MESH_MATERIAL,
   BODY_DISC_MATERIALS,
+  BODY_DISC_EMISSIVE_MATERIALS,
 } from "./draw";
 import { bindingStages } from "../../test/wgslStages";
 import { datumNormalMap, UNREAD_TEXTURES, unreadNormalMap } from "../../test/normalMapFixtures";
@@ -67,12 +79,15 @@ import type { DiscSurface } from "../appearance/bodyAppearance";
 import { IDENTITY_ROTATION, rotation3FromRows } from "../coords/rotation";
 import { countingRenderEngine } from "../../test/countingRenderEngine";
 import { microtasks } from "../../test/opticsFakes";
+import { untilNextTask } from "../../lib/nextTask";
+import { TEXTURE_USAGE } from "../engine/gpuFlags";
+import { SETTINGS } from "../quality/qualitySetting";
 import { WIREFRAME_MATERIALS } from "../wireframe/submit";
 import type { DrawItem, TextureHandle } from "../engine/types";
 import bodyDiscWgsl from "../shaders/bodyDisc.wgsl?raw";
 import terrainPatchWgsl from "../terrain/shaders/terrainPatch.wgsl?raw";
 import { classMapSurface, type ClassMapTexels, packClassMap } from "./discSurface";
-import { stepAirPoints } from "./airPoint";
+import { airPointWork, stepAirPoints } from "./airPoint";
 import {
   AIR_SWITCH_CASES,
   AIR_SWITCH_FIXTURES,
@@ -91,8 +106,23 @@ import type { DiscGround } from "../atmosphere/AtmosphereCache";
 import type { SpheroidFigure } from "../atmosphere/oblate";
 import type { DiscAir } from "../atmosphere/discReflectance";
 import { DISC_LAYER_VALUES } from "../atmosphere/discTable";
-import { surfaceTemperatureFieldOf } from "../atmosphere/thermal";
-import { lavaWorldSurface } from "../../test/thermalSurfaces";
+import { type SurfaceTemperatureField, surfaceTemperatureFieldOf } from "../atmosphere/thermal";
+import {
+  lavaWorldSurface,
+  magmaOceanSurface,
+  warmAirlessSurface,
+} from "../../test/thermalSurfaces";
+import {
+  bakedDiscTable,
+  discAirOf,
+  greyColumn,
+  HOT_GIANT,
+  HOT_GIANT_DAYSIDE_K,
+  HOT_GIANT_RADIUS_M,
+} from "../../test/glowingAirs";
+import { aViewRing } from "../../test/ringFixtures";
+import { ringProfile } from "../rings/ringProfile";
+import { ringShadowRecordOf } from "../rings/ringShadows";
 
 const VIEWPORT: Viewport = { widthPx: 1920, heightPx: 1080 };
 const CAMERA: ProjectionCamera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
@@ -607,6 +637,253 @@ describe("an air body's disc drawn by its table and its point at the 3 px switch
       });
     }
   }
+});
+
+/** A value made at its first use, once: a case's baked table. */
+function once<T>(make: () => T): () => T {
+  let made: T | undefined;
+  return () => (made ??= make());
+}
+
+/** An air with a table of its own identity, its values shared: a glow's holder of its own. */
+function freshAir(given: DiscAir): DiscAir {
+  return { ...given, table: { ...given.table } };
+}
+
+/**
+ * The worst error a case's whole point allows, of the light in a channel: 1%, as the air switch's,
+ * but the locked lava world's at 165°, whose light is its reflection, its glow some 2% of it: there
+ * the airless point stands 1.3% over its disc's own exact flux and the disc's 8 × 8 cells 1.2% under
+ * it (`exactDiscFlux`; R07.T8.a's tests stop at 150°): pinned as measured (2026-11-10), a finding
+ * of the reflected point's.
+ */
+const wholeBoundOf = (name: string, phaseDeg: number): number =>
+  name === "the locked lava world" && phaseDeg === 165 ? 0.03 : 0.01;
+
+/**
+ * The worst error a case's glow allows, of its brightest channel: 1%, but the locked lava world's at
+ * 165°, where it glows from the sliver of its pool's cap past the limb, and the disc's 8 × 8 cells
+ * take 3.3% under the point, which stands within 2 × 10⁻³ of the disc's own exact glow: pinned as
+ * measured (2026-11-10), a finding of the disc's, as TEST VENUS's crescent.
+ */
+const glowBoundOf = (name: string, phaseDeg: number): number =>
+  name === "the locked lava world" && phaseDeg === 165 ? 0.04 : 0.01;
+
+/** A body without its glow: no ground field, its table without its thermal layers. */
+const unlit = (body: LitBodyInput): LitBodyInput => {
+  const { thermal: _thermal, air: given, ...rest } = body;
+  if (given === undefined) {
+    return rest;
+  }
+  const { thermalScale: _scale, ...table } = given.table;
+  return { ...rest, air: { ...given, table } };
+};
+
+/** The air switch's synthetic class map, its land class made `Melt`. */
+const meltMap = (): DiscSurface => {
+  const surface = airSwitchBodyOf(
+    airSwitchFixtureOf(AIR_SWITCH_FIXTURES["served-class-map"].json),
+  ).surface;
+  if (surface?.kind !== "class-map") {
+    throw new Error("the served case is drawn under a class map");
+  }
+  return { ...surface, meltClasses: [false, true] };
+};
+const lava = (): SurfaceTemperatureField => surfaceTemperatureFieldOf(lavaWorldSurface());
+const magma = (): SurfaceTemperatureField => surfaceTemperatureFieldOf(magmaOceanSurface());
+/** A body's class map's texels, or `null`. */
+const mapOf = (body: LitBodyInput): ClassMapTexels | null =>
+  body.surface?.kind === "class-map" ? body.surface.texels : null;
+describe("a glowing body's disc and its point at the 3 px switch (R08.T18)", () => {
+  const options: BodyFrameOptions = { ...OPTIONS, drawsAir: true };
+  const giantAir = once(() =>
+    discAirOf(bakedDiscTable(HOT_GIANT, HOT_GIANT_RADIUS_M, HOT_GIANT_DAYSIDE_K)),
+  );
+  const thinAir = once(() => discAirOf(bakedDiscTable(greyColumn(0.5, 0.3), 6.371e6, null)));
+  /** A rotation whose body-fixed z, a class map's pole, is the view's +y. */
+  const POLE_UP = rotation3FromRows([vec3(1, 0, 0), vec3(0, 0, 1), vec3(0, -1, 0)]);
+  /**
+   * The cases, each lit by the scene's Sun at 1 au, so that the point's reflected light, which the
+   * air switch's tests hold, is under its glow: the protocol fixture's locked lava world, its pool
+   * on its dayside; that world as a young magma ocean, molten everywhere; the magma ocean under a
+   * thin, cold grey air (τ 0.5), whose table dims its glow; the ultra-hot giant, its air isothermal
+   * at 2,700 K and opaque, which glows through its table alone; and the lava world under a class
+   * map whose land is `Melt`, whose point's reflection is the map's stand-in until the slices make
+   * its elements, so that its glow alone is held. Each call gives its holders anew: a field and a
+   * table of their own, so that no other test's held glows are its.
+   */
+  const CASES: ReadonlyArray<{
+    readonly name: string;
+    readonly radiusM: number;
+    readonly body: () => Partial<LitBodyInput>;
+    /** Whether its whole point is held, beside its glow. */
+    readonly whole: boolean;
+  }> = [
+    {
+      name: "the locked lava world",
+      radiusM: 6.371e6,
+      body: () => ({ thermal: lava() }),
+      whole: true,
+    },
+    {
+      name: "the young magma ocean",
+      radiusM: 6.371e6,
+      body: () => ({ thermal: magma() }),
+      whole: true,
+    },
+    {
+      name: "the magma ocean under a thin air",
+      radiusM: 6.371e6,
+      body: () => ({ thermal: magma(), air: freshAir(thinAir()) }),
+      whole: true,
+    },
+    {
+      name: "the ultra-hot giant",
+      radiusM: HOT_GIANT_RADIUS_M,
+      body: () => ({
+        air: freshAir(giantAir()),
+        photometry: photometryFor([0.05, 0.05, 0.05], [1.5, 1.5, 1.5], "lambert"),
+      }),
+      whole: true,
+    },
+    {
+      name: "the lava world under a class map with a Melt class",
+      radiusM: 6.371e6,
+      body: () => ({ thermal: lava(), surface: meltMap(), rotation: POLE_UP }),
+      whole: false,
+    },
+  ];
+  /**
+   * The case's body `px` across at the centre pixel's scale at phase `phaseDeg`, equator-on, its
+   * centre and its star moved `offsetPx` across the view at its distance.
+   */
+  const sceneOf = (
+    item: (typeof CASES)[number],
+    px: number,
+    phaseDeg: number,
+    offsetPx: readonly [number, number],
+  ): { readonly body: LitBodyInput; readonly hosts: PlacedLight[] } => {
+    const distance = item.radiusM / Math.sin(px / 2 / PX_PER_RAD);
+    const offset = vec3(
+      (offsetPx[0] * distance) / PX_PER_RAD,
+      (offsetPx[1] * distance) / PX_PER_RAD,
+      0,
+    );
+    const placed = scene(distance, phaseDeg, {
+      figure: { equatorialRadiusM: item.radiusM, polarRadiusM: item.radiusM, pole: vec3(0, 1, 0) },
+      ...item.body(),
+    });
+    return {
+      body: { ...placed.body, centreM: add(placed.body.centreM, offset) },
+      hosts: placed.hosts.map((host) => ({ disc: host.disc, centreM: add(host.centreM, offset) })),
+    };
+  };
+  /** The four offsets of the air switch's tests, px. */
+  const OFFSETS = [
+    [0, 0],
+    [0.5, 0],
+    [0, 0.5],
+    [0.5, 0.5],
+  ] as const;
+  for (const item of CASES.filter((each) => each.whole)) {
+    for (const phaseDeg of [0, 90, 165]) {
+      it(`draws one flux per channel on ${item.name}'s disc at 3.01 px and its point at 2.99 px, to ${String(100 * wholeBoundOf(item.name, phaseDeg))}%, at ${String(phaseDeg)}°`, () => {
+        let worst = 0;
+        for (const offsetPx of OFFSETS) {
+          const disc = sceneOf(item, 3.01, phaseDeg, offsetPx);
+          const point = sceneOf(item, 2.99, phaseDeg, offsetPx);
+          const drawn = discFlux(disc.body, disc.hosts, [], options);
+          const flux = airPointFlux(point.body, point.hosts);
+          const reflected = airPointFlux(unlit(point.body), point.hosts);
+          // Both at one distance: F Δ².
+          const k = (norm(point.body.centreM) / norm(disc.body.centreM)) ** 2;
+          for (const c of [0, 1, 2] as const) {
+            // A signed channel, a cool glow's negative blue under its reflected light, is held
+            // to the light in it, |reflected| + |glow|, not to what is left of their sum.
+            const light = Math.abs(reflected[c]) + Math.abs(flux[c] - reflected[c]);
+            worst = Math.max(worst, Math.abs(drawn[c] - flux[c] * k) / (light * k));
+          }
+        }
+        expect(worst).toBeLessThan(wholeBoundOf(item.name, phaseDeg));
+      });
+    }
+  }
+  for (const item of CASES) {
+    for (const phaseDeg of [0, 90, 165]) {
+      it(`draws one glow per channel on ${item.name}'s disc at 3.01 px and its point at 2.99 px, to ${String(100 * glowBoundOf(item.name, phaseDeg))}%, at ${String(phaseDeg)}°`, () => {
+        let worst = 0;
+        for (const offsetPx of OFFSETS) {
+          const disc = sceneOf(item, 3.01, phaseDeg, offsetPx);
+          const point = sceneOf(item, 2.99, phaseDeg, offsetPx);
+          const map = mapOf(disc.body);
+          // Each one's light less its reflected light: the disc's own pixels' and the point's own.
+          const drawn = discFlux(disc.body, disc.hosts, [], options, map);
+          const drawnReflected = discFlux(unlit(disc.body), disc.hosts, [], options, map);
+          const flux = airPointFlux(point.body, point.hosts);
+          const reflected = airPointFlux(unlit(point.body), point.hosts);
+          const k = (norm(point.body.centreM) / norm(disc.body.centreM)) ** 2;
+          const glow = [0, 1, 2].map((c) => ((flux[c] ?? 0) - (reflected[c] ?? 0)) * k);
+          // Held to its brightest channel: a cool glow's green and blue are what is left of the
+          // matching functions' lobes cancelling, a few thousandths of its red at 1,400 K.
+          const brightest = Math.max(...glow.map((value) => Math.abs(value)));
+          for (const c of [0, 1, 2] as const) {
+            const own = drawn[c] - drawnReflected[c];
+            worst = Math.max(worst, Math.abs(own - (glow[c] ?? 0)) / brightest);
+          }
+        }
+        expect(worst).toBeLessThan(glowBoundOf(item.name, phaseDeg));
+      });
+    }
+    it(`misses ${item.name}'s disc at 0° by more than 1% in red without its glow`, () => {
+      const disc = sceneOf(item, 3.01, 0, [0, 0]);
+      const point = sceneOf(item, 2.99, 0, [0, 0]);
+      const map = mapOf(disc.body);
+      const drawn = discFlux(disc.body, disc.hosts, [], options, map);
+      const drawnReflected = discFlux(unlit(disc.body), disc.hosts, [], options, map);
+      const reflected = airPointFlux(unlit(point.body), point.hosts);
+      const k = (norm(point.body.centreM) / norm(disc.body.centreM)) ** 2;
+      // The disc's glow, against what the point drew without one: the light it went dark by.
+      expect((drawn[0] - drawnReflected[0]) / (reflected[0] * k)).toBeGreaterThan(0.01);
+    });
+  }
+
+  /** A 300 K world's point, 2.99 px across at 90°, under the air `given`, where it is. */
+  const coolOf = (
+    given: DiscAir | null,
+  ): { readonly body: LitBodyInput; readonly hosts: PlacedLight[] } =>
+    sceneOf(
+      {
+        name: "a 300 K world",
+        radiusM: 6.371e6,
+        body: () => ({
+          thermal: surfaceTemperatureFieldOf(warmAirlessSurface()),
+          ...(given === null ? {} : { air: given }),
+        }),
+        whole: true,
+      },
+      2.99,
+      90,
+      [0, 0],
+    );
+
+  it("keeps the point's flux of an airless body under the thermal cut to the bit", () => {
+    const { body, hosts } = coolOf(null);
+    expect(pointFlux(body, hosts, [], DISC_ANNULI_HIGH)).toEqual(
+      pointFlux(unlit(body), hosts, [], DISC_ANNULI_HIGH),
+    );
+  });
+
+  it("queues no glow for an airless body under the thermal cut", () => {
+    drainAirPoints();
+    const { body, hosts } = coolOf(null);
+    pointFlux(body, hosts, [], DISC_ANNULI_HIGH);
+    expect(airPointWork().refreshes).toBe(0);
+  });
+
+  it("keeps the point's flux of a body under the cut whose table holds no thermal layer to the bit", () => {
+    const { body, hosts } = coolOf(freshAir(thinAir()));
+    expect(airPointFlux(body, hosts)).toEqual(airPointFlux(unlit(body), hosts));
+  });
 });
 
 describe("the disc's geometry", () => {
@@ -1168,6 +1445,21 @@ function f32(values: ReadonlyArray<number>): number[] {
 }
 
 describe("the records", () => {
+  it("gives a ringed body's record its ring in units of its own a, and a body without none (R11.T9.a)", () => {
+    const { body, hosts } = scene(6.371e6 / Math.sin(40 / PX_PER_RAD), 0);
+    const a = body.figure.equatorialRadiusM;
+    const ring = aViewRing(body.id, 1.2 * a, 2.3 * a, vec3(0, 0, 1));
+    const ringed: LitBodyInput = {
+      ...body,
+      ring: { profile: ringProfile(ring), normal: ring.normal },
+    };
+    const [withRing] = planLitBodies([ringed], hosts, OPTIONS, new Map([[body.id, "disc"]])).discs;
+    const [without] = planLitBodies([body], hosts, OPTIONS, new Map([[body.id, "disc"]])).discs;
+    expect(withRing?.ring).toEqual(ringShadowRecordOf(ringProfile(ring), ring.normal, a));
+    expect(withRing?.ring?.innerOverA).toBeCloseTo(1.2, 12);
+    expect(without?.ring).toBeUndefined();
+  });
+
   it("packs DISC_ROWS rows per disc with the law, the lights, the annuli and the occluders where the shader reads them", () => {
     const { body, hosts } = scene(6.371e6 / Math.sin(40 / PX_PER_RAD), 0);
     const second: PlacedLight = {
@@ -1919,7 +2211,7 @@ describe("the renderer", () => {
         released.push(event.name);
       }
     });
-    // Sixteen discs need 16 × 4,928 bytes (DISC_ROWS rows of 16), past the 16,384 two took.
+    // Sixteen discs need 16 × 5,088 bytes (DISC_ROWS rows of 16), past the 16,384 two took.
     const many = planOf(16);
     expect(many.discs).toHaveLength(16);
     renderer.draws(many);
@@ -1927,7 +2219,7 @@ describe("the renderer", () => {
     renderer.dispose();
   });
 
-  it("releases the buffers and textures it made when disposed", async () => {
+  it("releases the buffers, textures, meshes and materials it made when disposed", async () => {
     const engine = await countingRenderEngine();
     const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
     renderer.draws(planOf());
@@ -1938,6 +2230,7 @@ describe("the renderer", () => {
       }
     });
     renderer.dispose();
+    expect(engine.live.materials).toBe(0);
     expect(released.toSorted()).toEqual(
       [
         "bodies:discs",
@@ -1958,6 +2251,13 @@ describe("the renderer", () => {
         "bodies:no disc table",
         // Plan R14's figures' cluster records (R14.T4.a); their buckets are made at a first cull.
         "bodies:figure cluster records",
+        // Its meshes' buffers (plan R11, R11.T10.b): the disc's quad, the figures' patch and their
+        // cluster template.
+        "bodies:quad:position",
+        "bodies:smooth patch:indices",
+        "bodies:smooth patch:position",
+        "figure clusters:indices",
+        "figure clusters:position",
       ].toSorted(),
     );
   });
@@ -1984,6 +2284,297 @@ describe("the renderer", () => {
 /** A disc draw's corner depths. */
 function depthsOf(draw: DrawItem): number[] {
   return Array.from(draw.uniforms["depths"] ?? []);
+}
+
+describe("the lean forms (perf-bodies-pass-2)", () => {
+  const LEAN = "const LEAN_FORM : bool = true;";
+  const FULL = "const LEAN_FORM : bool = false;";
+
+  it("sets bodyDisc.wgsl's lean flag once in a module, and refuses one without it", () => {
+    expect(bodyDiscWgsl.split(FULL)).toHaveLength(2);
+    const lean = leanSource(BODY_DISC_MATERIALS.interior.fragmentWgsl);
+    expect(lean.split(LEAN)).toHaveLength(2);
+    expect(lean.split(LEAN).join(FULL)).toBe(BODY_DISC_MATERIALS.interior.fragmentWgsl);
+    expect(() => leanSource("fn main() {}")).toThrow(/LEAN_FORM once, found 0/u);
+  });
+
+  it("compiles the planetshine and eclipse loops and the ring's shadow out by the flag alone", () => {
+    const shade = bodyDiscWgsl.slice(bodyDiscWgsl.indexOf("fn shade("));
+    expect(shade).toContain(
+      "let occluders = select(min(u32(counts.w), MAX_DISC_OCCLUDERS), 0u, LEAN_FORM);",
+    );
+    expect(shade).toContain(
+      "let secondaries = select(min(u32(disc_row(SECONDARY_COUNT_ROW).x), MAX_DISC_SECONDARIES), 0u, LEAN_FORM);",
+    );
+    expect(shade).toContain(
+      "var ring = vec3f(1.0);\n    if (!LEAN_FORM) {\n      ring = ring_shadow_on_body(q, towards);\n    }",
+    );
+    expect(shade.match(/ring_shadow_on_body\(/gu)).toHaveLength(1);
+  });
+
+  it("makes each lean form from its full form's every binding, uniform and state, its source by the flag", () => {
+    const pairs = [
+      [BODY_DISC_MATERIALS.interior, BODY_DISC_LEAN_MATERIALS.interior],
+      [BODY_DISC_MATERIALS.limb, BODY_DISC_LEAN_MATERIALS.limb],
+      [BODY_DISC_EMISSIVE_MATERIALS.interior, BODY_DISC_EMISSIVE_LEAN_MATERIALS.interior],
+      [SMOOTH_MESH_MATERIAL, SMOOTH_MESH_LEAN_MATERIAL],
+      [SMOOTH_MESH_CLUSTER_MATERIAL, SMOOTH_MESH_LEAN_CLUSTER_MATERIAL],
+    ] as const;
+    for (const [full, lean] of pairs) {
+      const { name: _f, displayName: _fd, vertexWgsl: fv, fragmentWgsl: ff, ...fullRest } = full;
+      const { name: _l, displayName: _ld, vertexWgsl: lv, fragmentWgsl: lf, ...leanRest } = lean;
+      expect(leanRest).toEqual(fullRest);
+      expect([lv, lf]).toEqual([leanSource(fv), leanSource(ff)]);
+      expect(lean.name).toContain("Lean");
+    }
+    expect(BODY_DISC_CELLS_LEAN_KERNEL.reference).toBe(
+      leanSource(BODY_DISC_CELLS_KERNEL.reference),
+    );
+  });
+
+  it("sets each cut's lines alone, and refuses a module without them (perf-bodies-pass-3)", () => {
+    const full = BODY_DISC_MATERIALS.interior.fragmentWgsl;
+    const lines = [
+      ["const UNKEYED_FORM : bool = false;", "const UNKEYED_FORM : bool = true;"],
+      ["const UNMATURED_FORM : bool = false;", "const UNMATURED_FORM : bool = true;"],
+      ["const MATURITY_TERMS : u32 = 16u;", "const MATURITY_TERMS : u32 = 1u;"],
+      ["const MATURED_LAWS : u32 = SURFACE_LAWS;", "const MATURED_LAWS : u32 = 1u;"],
+    ] as const;
+    for (const [line] of [[FULL], ...lines]) {
+      expect(bodyDiscWgsl.split(line)).toHaveLength(2);
+    }
+    const leanest = leanSource(full, 7);
+    // Every line set, and nothing else: setting them back gives the full form.
+    let restored = leanest.split(LEAN).join(FULL);
+    for (const [fullLine, leanLine] of lines) {
+      expect(leanest.split(leanLine)).toHaveLength(2);
+      restored = restored.split(leanLine).join(fullLine);
+    }
+    expect(restored).toBe(full);
+    // The edges' cut alone sets its flag alone.
+    expect(leanSource(full, 2).split(LEAN)).toHaveLength(1);
+    expect(leanSource(full, 2).split(lines[1][0])).toHaveLength(2);
+    expect(() => leanSource("fn main() {}", 2)).toThrow(/UNKEYED_FORM once, found 0/u);
+    expect(() => leanSource("fn main() {}", 4)).toThrow(/UNMATURED_FORM once, found 0/u);
+  });
+
+  it("compiles the edges' shaping and the maturity out by their flags alone (perf-bodies-pass-3)", () => {
+    const surfaceAt = bodyDiscWgsl.slice(
+      bodyDiscWgsl.indexOf("fn surface_at("),
+      bodyDiscWgsl.indexOf("// A normal-map texel holds no normal"),
+    );
+    expect(surfaceAt).toContain(
+      "if (!UNKEYED_FORM) {\n    let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;",
+    );
+    expect(surfaceAt).toContain("if (UNMATURED_FORM || !body.maturity) {\n    return out;\n  }");
+    expect(bodyDiscWgsl.match(/edge_shape_disc\(&out/gu)).toHaveLength(1);
+    expect(bodyDiscWgsl).toContain("body.maturity = !UNMATURED_FORM && y_row.w > 0.5;");
+    expect(bodyDiscWgsl).toContain("if (!UNKEYED_FORM && classes > 0.0) {");
+    expect(bodyDiscWgsl).toContain("b : array<f32, MATURITY_TERMS>,");
+    expect(bodyDiscWgsl).toContain("albedo : array<vec3f, MATURED_LAWS>,");
+    const shade = bodyDiscWgsl.slice(bodyDiscWgsl.indexOf("fn shade("));
+    expect(shade).toContain("var footprint = 0.0;\n  if (!UNKEYED_FORM) {");
+  });
+
+  it("names each lean form by its full form and its cuts, and makes it once (perf-bodies-pass-3)", () => {
+    expect(
+      LEAN_CUTS.map((cuts) => [
+        leanFormSpecs("plain", cuts).mesh.name,
+        leanFormSpecs("emissive", cuts).resolve.name,
+        leanCellKernel("packed", "plain", cuts).name,
+      ]),
+    ).toEqual([
+      [
+        "bodies:smoothMeshLean",
+        "bodies:figureResolveEmissiveLean",
+        "BODY DISC CELLS, packed, lean",
+      ],
+      [
+        "bodies:smoothMeshUnkeyed",
+        "bodies:figureResolveEmissiveUnkeyed",
+        "BODY DISC CELLS, packed, unkeyed",
+      ],
+      [
+        "bodies:smoothMeshLeanUnkeyed",
+        "bodies:figureResolveEmissiveLeanUnkeyed",
+        "BODY DISC CELLS, packed, lean, unkeyed",
+      ],
+      [
+        "bodies:smoothMeshUnmatured",
+        "bodies:figureResolveEmissiveUnmatured",
+        "BODY DISC CELLS, packed, unmatured",
+      ],
+      [
+        "bodies:smoothMeshLeanUnmatured",
+        "bodies:figureResolveEmissiveLeanUnmatured",
+        "BODY DISC CELLS, packed, lean, unmatured",
+      ],
+      [
+        "bodies:smoothMeshUnkeyedUnmatured",
+        "bodies:figureResolveEmissiveUnkeyedUnmatured",
+        "BODY DISC CELLS, packed, unkeyed, unmatured",
+      ],
+      [
+        "bodies:smoothMeshLeanUnkeyedUnmatured",
+        "bodies:figureResolveEmissiveLeanUnkeyedUnmatured",
+        "BODY DISC CELLS, packed, lean, unkeyed, unmatured",
+      ],
+    ]);
+    // perf-bodies-pass-2's forms are the loops' cut's, and each form is made once.
+    expect(leanFormSpecs("plain", 1).mesh).toBe(SMOOTH_MESH_LEAN_MATERIAL);
+    expect(leanCellKernel("per-cell", "plain", 1)).toBe(BODY_DISC_CELLS_LEAN_KERNEL);
+    expect(leanFormSpecs("emissive", 6)).toBe(leanFormSpecs("emissive", 6));
+    const { name: _n, vertexWgsl, fragmentWgsl, ...rest } = leanFormSpecs("plain", 6).meshCluster;
+    const {
+      name: _f,
+      vertexWgsl: fv,
+      fragmentWgsl: ff,
+      ...fullRest
+    } = SMOOTH_MESH_CLUSTER_MATERIAL;
+    expect(rest).toEqual(fullRest);
+    expect([vertexWgsl, fragmentWgsl]).toEqual([leanSource(fv, 6), leanSource(ff, 6)]);
+  });
+
+  /** A plan of two 20 px discs, the second given an occluder, so that only the first is lean. */
+  function planOfTwo(): BodyFramePlan {
+    const { body, hosts } = scene(6.371e6 / Math.sin(20 / PX_PER_RAD), 30);
+    const bodies: LitBodyInput[] = [];
+    for (const i of [0, 1]) {
+      bodies.push({
+        ...body,
+        id: `0200080020000000.${(0x100 + i).toString(16).padStart(4, "0")}`,
+        centreM: vec3((i - 1) * 2e7, 0, body.centreM.z * (1 + i * 0.5)),
+      });
+    }
+    const plan = planLitBodies(
+      bodies,
+      hosts,
+      OPTIONS,
+      new Map(bodies.map((b) => [b.id, "disc" as const])),
+    );
+    const [first, second] = plan.discs;
+    if (first === undefined || second === undefined) {
+      throw new Error("the plan has two discs");
+    }
+    // The first alone, the second under an occluder.
+    const alone = { ...first, secondaries: [], occluders: [] };
+    const occluded = { ...second, occluders: [{ centre: vec3(0, 0, 40), radius: 0.5 }] };
+    return { ...plan, discs: [alone, occluded] };
+  }
+
+  it("draws a lean record by the lean forms once they are prepared, and the rest by the full forms", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const names = (plan: BodyFramePlan): string[] =>
+      renderer
+        .draws(plan)
+        .map((draw) => `${draw.material.name} ${String(draw.uniforms["disc"]?.[0])}`);
+    const first = planOfTwo();
+    expect(first.discs.map(isLeanRecord)).toEqual([true, false]);
+    // Its first plan asks for them, drawn by the full forms meanwhile: the same bytes.
+    expect(names(first).some((name) => name.includes("Lean"))).toBe(false);
+    // Both uniform, so unkeyed and unmatured (perf-bodies-pass-3): the lone one's all three cuts,
+    // the occluded one's the edges' and the maturity's, each drawn by its full forms until its own
+    // cuts' are prepared.
+    expect(first.discs.map((record) => leanCutsOf(record, true))).toEqual([7, 6]);
+    await renderer.prepareLean([7]);
+    const drawn = names(planOfTwo());
+    expect(drawn.filter((name) => name.endsWith(" 0"))).toEqual([
+      "bodies:discLeanUnkeyedUnmatured 0",
+      "bodies:discLimbLeanUnkeyedUnmatured 0",
+    ]);
+    expect(drawn.filter((name) => name.endsWith(" 1"))).toEqual([
+      "bodies:disc 1",
+      "bodies:discLimb 1",
+    ]);
+    await renderer.prepareLean([6]);
+    expect(names(planOfTwo()).filter((name) => name.endsWith(" 1"))).toEqual([
+      "bodies:discUnkeyedUnmatured 1",
+      "bodies:discLimbUnkeyedUnmatured 1",
+    ]);
+    renderer.dispose();
+  });
+
+  it("makes the lean forms in a task after the plan that asks for them, none in its own", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const before = engine.counts.materials;
+    renderer.draws(planOfTwo());
+    renderer.draws(planOfTwo());
+    expect(engine.counts.materials).toBe(before);
+    await untilNextTask();
+    // The disc's interior and limb, the figure's two and its resolve (perf-bodies-pass-3), once for
+    // each record's cuts' form: the lone one's and the occluded one's.
+    expect(engine.counts.materials).toBe(before + 10);
+    renderer.dispose();
+  });
+
+  it("draws a keyed record by a form keeping its edges' shaping where the geometry shapes them, and by the edges' cut's where it shapes none (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const law = PROVISIONAL_PHOTOMETRY.law;
+    const map = classMapSurface(
+      engine,
+      "test keyed map",
+      packClassMap(1, 2, () => [0.5, 0.5]),
+      [law, law],
+      law,
+    );
+    const keyedPlan = (): BodyFramePlan => {
+      const plan = planOfTwo();
+      const [alone, ...rest] = plan.discs;
+      if (alone === undefined) {
+        throw new Error("the plan has its lone disc");
+      }
+      // Its classes on the uniform law's row of the phase table.
+      const row = alone.tableRows[0] ?? 0;
+      const keyed: DiscRecord = {
+        ...alone,
+        surface: { ...map, edgeKeys: [0x51f00d, 0x2c0ffe], rotation: IDENTITY_ROTATION },
+        tableRows: [row, row, row],
+      };
+      return { ...plan, discs: [keyed, ...rest] };
+    };
+    const [keyed] = keyedPlan().discs;
+    if (keyed === undefined) {
+      throw new Error("the plan has its keyed disc");
+    }
+    await renderer.prepareLean([5, 7]);
+    // The keyed record's draws, the first disc's.
+    const namesOf = (plan: BodyFramePlan): string[] =>
+      renderer
+        .draws(plan)
+        .filter((draw) => draw.uniforms["disc"]?.[0] === 0)
+        .map((draw) => draw.material.name);
+    const shaped = namesOf(keyedPlan());
+    renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges: "off" });
+    const off = namesOf(keyedPlan());
+    expect([leanCutsOf(keyed, true), leanCutsOf(keyed, false), shaped, off]).toEqual([
+      5,
+      7,
+      ["bodies:discLeanUnmatured", "bodies:discLimbLeanUnmatured"],
+      ["bodies:discLeanUnkeyedUnmatured", "bodies:discLimbLeanUnkeyedUnmatured"],
+    ]);
+    renderer.dispose();
+    engine.releaseTexture(map.weights);
+  });
+
+  it("draws every record by the full forms where made without its lean forms", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, {
+      leanForms: false,
+    });
+    await renderer.prepareLean();
+    const drawn = renderer.draws(planOfTwo()).map((draw) => draw.material.name);
+    expect(drawn.some((name) => name.includes("Lean"))).toBe(false);
+    expect(drawn.filter((name) => name.startsWith("bodies:disc"))).toHaveLength(4);
+    renderer.dispose();
+  });
+});
+
+/** A record lit by no planetshine source and shadowed by no occluder. */
+function withoutNeighbours(record: DiscRecord): DiscRecord {
+  return { ...record, secondaries: [], occluders: [] };
 }
 
 describe("mesh bodies (T9)", () => {
@@ -2058,6 +2649,47 @@ describe("mesh bodies (T9)", () => {
       idsAsked.length,
       reported.mock.calls.filter(([text]) => String(text).includes("could not be prepared")).length,
     ]).toEqual([false, true, true, [false, false], 4, 2]);
+    renderer.dispose();
+  });
+
+  it("resolves a lean mesh body on the screen path by its full form's resolve until its lean form's is prepared, then by that (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const ids = engine.createTexture({
+      name: "test figure ids",
+      size: { width: VIEWPORT.widthPx, height: VIEWPORT.heightPx, depthOrArrayLayers: 1 },
+      dimension: "2d",
+      format: "r32uint",
+      mips: 1,
+      usage: TEXTURE_USAGE.TEXTURE_BINDING,
+      category: "other",
+    });
+    // Every record lean: no planetshine source and no occluder.
+    const leanPlan = (): BodyFramePlan => {
+      const plan = promotedPlan();
+      return { ...plan, discs: plan.discs.map(withoutNeighbours) };
+    };
+    const resolves = (): string[] => {
+      const plan = leanPlan();
+      return renderer.screenReady(plan)
+        ? renderer.figureResolveDraws(plan, ids).map((draw) => draw.material.name)
+        : [];
+    };
+    expect(leanPlan().discs.every(isLeanRecord)).toBe(true);
+    // The full form's resolve first, the lean forms not yet made; the records uniform, so that they
+    // take all three cuts (perf-bodies-pass-3).
+    resolves();
+    await microtasks();
+    const full = resolves();
+    await renderer.prepareLean([7]);
+    // The lean form's resolve asked at the next plan, and drawn once prepared.
+    const meanwhile = resolves();
+    await microtasks();
+    expect([full, meanwhile, resolves()]).toEqual([
+      ["bodies:figureResolve", "bodies:figureResolve"],
+      ["bodies:figureResolve", "bodies:figureResolve"],
+      ["bodies:figureResolveLeanUnkeyedUnmatured", "bodies:figureResolveLeanUnkeyedUnmatured"],
+    ]);
     renderer.dispose();
   });
 
@@ -2529,6 +3161,51 @@ describe("the hand-over to terrain (R10.T10.e)", () => {
     expect(planAt(1.35, first.handedOver, "terrain").handedOver.get(id)).toBe(start);
     // A disc keeps no start.
     expect(planAt(0.5, first.handedOver, "terrain").handedOver.size).toBe(0);
+  });
+
+  /** The body handed over to terrain, the camera 50 m under its datum, as over a basin below it. */
+  function planBelowDatum(): BodyFramePlan {
+    const { body, hosts } = scene(6.371e6 - 50, 30, { handoverReliefM: 2_000 });
+    return planLitBodies([body], hosts, OPTIONS, new Map([[body.id, "terrain"]]));
+  }
+
+  it("keeps a body handed over in its plan with the camera under its datum (fix-black-edges-reverse)", () => {
+    expect(planBelowDatum().meshes.map(({ role }) => role.kind)).toEqual(["handed-over"]);
+  });
+
+  it("marks a handed-over body seen from under its datum as seen from inside", () => {
+    expect(planBelowDatum().meshes[0]?.inside).toBe(true);
+  });
+
+  it("keeps a handed-over body's record for its terrain with the camera under its datum", () => {
+    expect(planBelowDatum().discs).toHaveLength(1);
+  });
+
+  it("draws no figure of a handed-over body seen from under its datum", () => {
+    expect(planBelowDatum().meshes[0]?.mesh.patches).toEqual([]);
+  });
+
+  it("puts no limb of a handed-over body seen from under its datum in the sequence", () => {
+    expect(planBelowDatum().steps.filter((step) => step.kind === "limb")).toEqual([]);
+  });
+
+  it("shades none of the cells of a handed-over body seen from under its datum", async () => {
+    const frame: DiscCellFrame = {
+      viewRotation: viewRotation4(CAMERA.orientation),
+      projection: perspectiveReversedInfinite(
+        CAMERA.fovXRad,
+        VIEWPORT.widthPx / VIEWPORT.heightPx,
+        NEAR_PLANE_M,
+      ),
+      size: VIEWPORT,
+    };
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    renderer.dispatchCells(planBelowDatum(), engine.createCompute(BODY_DISC_CELLS_KERNEL), frame);
+    const jobs = engine.writes.findLast((w) => w.buffer === "bodies:disc cell jobs")?.data;
+    renderer.dispose();
+    const values = jobs === undefined ? new Int32Array() : new Int32Array(jobs.buffer);
+    expect(values.filter((_, at) => at % 4 === 0 && values[at] === 0)).toHaveLength(0);
   });
 
   it("draws a body handed over as a mesh body, its limb in the sequence and its figure the reference surface", () => {

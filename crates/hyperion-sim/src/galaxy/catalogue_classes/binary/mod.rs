@@ -21,12 +21,15 @@
 //! engine, on the census of the pairs the generator itself draws (refitted at generator version
 //! 29): `tables::binary`'s samplers, one for each accreting class and the X-ray binaries', and
 //! their rows of the share table, read where the galaxy is built (the share matrix's class shares)
-//! and where a class's process is built.
+//! and where a class's process is built. The X-ray binaries' sampler's high-mass side is pinned to
+//! its intrinsic count (P11.T8.b's fix, from generator version 32).
 
 mod awd;
 pub(crate) mod feature;
 #[cfg(test)]
 mod fitted_tables;
+#[cfg(test)]
+mod high_mass_side_tests;
 mod hosts;
 mod merger;
 mod nsm;

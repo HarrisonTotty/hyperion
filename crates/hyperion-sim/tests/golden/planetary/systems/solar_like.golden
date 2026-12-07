@@ -1,4 +1,4 @@
-# generator_version = 31
+# generator_version = 36
 solar_like 0x42006cba00000009: OldThinDisc, 1 stars
 fe_h = 0x3fc6a07c81f7d043  # 0.17677265497298053
 age_at_epoch_yr = 0x41f933962dc857e6  # 6764978908.52146
@@ -400,7 +400,7 @@ iron = 0x3fc9b70b87481ee4  # 0.20089859109452057
 rock = 0x3fe9923d1e2df847  # 0.7991014089054794
 water = 0x0000000000000000  # 0.0
 envelope = 0x0000000000000000  # 0.0
-t_eq_k = 0x40606a9c32c598d6  # 131.33156717866103
+t_eq_k = 0x40606a9c30ee7ebe  # 131.3315663011653
 moons: []
 rings: []
 population: NotApplicable
@@ -438,9 +438,9 @@ figure_pole_y = 0xbfeb5a90e06654e0  # -0.8548054106528546
 figure_pole_z = 0xbfb4838fbc92a012  # -0.0801324687369063
 moment_of_inertia_factor = 0x3fd51eb851eb851f  # 0.33
 photometry: Snowball, provisional true
-geometric_albedo_b = 0x3fea41cfce3e6a56  # 0.8205336597632804
-geometric_albedo_v = 0x3fea1d916a9d6eef  # 0.8161093790363035
-geometric_albedo_r = 0x3fe9de19bf6823f9  # 0.8083618868269006
+geometric_albedo_b = 0x3fea41cfd0917e59  # 0.820533664093044
+geometric_albedo_v = 0x3fea1d916d0ae265  # 0.8161093835579548
+geometric_albedo_r = 0x3fe9de19c203ada2  # 0.8083618916838768
 phase_exponent_b = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_v = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_r = 0x3fe55bee197c94b6  # 0.6674719331537264
@@ -448,26 +448,26 @@ phase_integral_b = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_v = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_r = 0x3ff028f5c28f5c29  # 1.01
 lunar_lambert_share = 0x3ff0000000000000  # 1.0
-bond_albedo = 0x3fea815a45ff4e34  # 0.8282901160368454
-bond_ratio = 0x3fefd83ea50b71d7  # 0.9951470588235293
+bond_albedo = 0x3fea815a48760829  # 0.828290120625984
+bond_ratio = 0x3fefd83ea50b71d8  # 0.9951470588235294
 surface_state: Snowball, Rock; climate Efficient, Seasonal, CO2, EnergyBalance
-mean_surface_temperature_k = 0x4061ded69b397f28  # 142.96369706373048
-equator_pole_contrast_k = 0x4016d9a467986c20  # 5.712541216543315
-day_night_contrast_k = 0x3f9b671ed7aa6000  # 0.026760560906581077
-surface_pressure_pa = 0x40eec81f9b0249a3  # 63040.98767198927
-sigma_h_m = 0x40aa1791121c676a  # 3339.7833413006056
+mean_surface_temperature_k = 0x4061dee913f5edb6  # 142.96595190079614
+equator_pole_contrast_k = 0x4016db2aa481c440  # 5.714029856129002
+day_night_contrast_k = 0x3f9b671df0966000  # 0.026760547456063932
+surface_pressure_pa = 0x40eec8206c65ffe3  # 63041.01323223093
+sigma_h_m = 0x40aa178c39d9a5b4  # 3339.7738788618826
 continental_fraction = 0x0000000000000000  # 0.0
 heat_flow_w_m2 = 0x3fa2c3e5d0c1f88b  # 0.03665083096801521
 surface_age_yr = 0x41cc4809b7d0d6f7  # 948966255.6315602
 ocean_fraction = 0x0000000000000000  # 0.0
-ice_fraction = 0x3ff0000000000000  # 1.0
+ice_fraction = 0x3fefffffffffffff  # 0.9999999999999999
 condensate: CO2, Solid, seasonal true
-reservoir_kg_m2 = 0x41240089cd1a82a6  # 655428.9005928829
-reservoir_gel_m = 0x4078e20cc7f08d3b  # 398.1281203648138
-area_fraction = 0x3fca67839d3ffd0f  # 0.20628400018902268
+reservoir_kg_m2 = 0x41240089c7125740  # 655428.8888118044
+reservoir_gel_m = 0x4078e20d3cbb1210  # 398.1282317454761
+area_fraction = 0x3fca6784192e7fef  # 0.20628405789921042
 condensate: H2O, Solid, seasonal false
-reservoir_kg_m2 = 0x40b54dfea5fe8675  # 5453.994720371081
-reservoir_gel_m = 0x40176e3ecc24000d  # 5.85766142816284
+reservoir_kg_m2 = 0x40b33820b0a18068  # 4920.12769517312
+reservoir_gel_m = 0x4015231ad896b06d  # 5.284282097050988
 area_fraction = 0x3ff0000000000000  # 1.0
 crust: lid Secondary; primary ultramafic, secondary basalt_fe, tertiary none, bulk none; provinces basalt_fe; Oxidised, RockMelted(MagmaOcean)
 melt_area_fraction = 0x0000000000000000  # 0.0
@@ -496,7 +496,7 @@ iron = 0x3f9f8c3ae843c209  # 0.03080837290412045
 rock = 0x3faf40f6032e9642  # 0.06104248799173863
 water = 0x3fbb74f30587b73c  # 0.1072532547475164
 envelope = 0x3fe9a0f067da01a4  # 0.8008958843566245
-t_eq_k = 0x405ccefcb69ea911  # 115.23417439932042
+t_eq_k = 0x405cbe7a19d326fc  # 114.97620244617787
 moons: [0501, 0502, 0503, 0504, 0505, 0506, 0507]
 rings: [0580]
 population: NotApplicable
@@ -534,9 +534,9 @@ figure_pole_y = 0xbfec56d745e5925b  # -0.8856006970568829
 figure_pole_z = 0x3fd4ebe218227fc2  # 0.32689716679487557
 moment_of_inertia_factor = 0x3fcf3526e6f07dba  # 0.2438095691331748
 photometry: Jupiter, provisional false
-geometric_albedo_b = 0x3fdab7876d6754e5  # 0.4174517219920076
-geometric_albedo_v = 0x3fe0391f61a34bd3  # 0.5069729716291199
-geometric_albedo_r = 0x3fddda5cf5556943  # 0.4664528270565322
+geometric_albedo_b = 0x3fdb016b3e840af1  # 0.4219616041665822
+geometric_albedo_v = 0x3fe065fd826beae8  # 0.5124499842925987
+geometric_albedo_r = 0x3fde2ced2456497b  # 0.47149208591977015
 phase_exponent_b = 0x3ff0000000000000  # 1.0
 phase_exponent_v = 0x3ff0000000000000  # 1.0
 phase_exponent_r = 0x3ff0000000000000  # 1.0
@@ -544,7 +544,7 @@ phase_integral_b = 0x3ff4fccd045b90a7  # 1.3117189569684713
 phase_integral_v = 0x3ff4fccd045b90a7  # 1.3117189569684713
 phase_integral_r = 0x3ff4fccd045b90a7  # 1.3117189569684713
 lunar_lambert_share = 0x0000000000000000  # 0.0
-bond_albedo = 0x3fdcf3e202dd90e1  # 0.45238542823632427
+bond_albedo = 0x3fdd43f4c3bc150c  # 0.45727271189419194
 bond_ratio = 0x3ff7851d829b2126  # 1.4699988462253457
 envelope: Ok
 body 0501 A f I: Moon(Regular) about Some(Body(BodyIndex(1280))), Present
@@ -2423,7 +2423,7 @@ iron = 0x3fc9b70b87481ee4  # 0.20089859109452057
 rock = 0x3fe9923d1e2df847  # 0.7991014089054794
 water = 0x0000000000000000  # 0.0
 envelope = 0x0000000000000000  # 0.0
-t_eq_k = 0x40606a9c368b77e5  # 131.33156897773657
+t_eq_k = 0x40606a9c34b45dcf  # 131.3315681002409
 moons: []
 rings: []
 population: NotApplicable
@@ -2461,9 +2461,9 @@ figure_pole_y = 0xbfeb5a90e06654e0  # -0.8548054106528546
 figure_pole_z = 0xbfb4838fbc92a012  # -0.0801324687369063
 moment_of_inertia_factor = 0x3fd51eb851eb851f  # 0.33
 photometry: Snowball, provisional true
-geometric_albedo_b = 0x3fea41cfcf259b1c  # 0.8205336614454128
-geometric_albedo_v = 0x3fea1d916b837edc  # 0.8161093807102264
-geometric_albedo_r = 0x3fe9de19c04c39e9  # 0.8083618884864424
+geometric_albedo_b = 0x3fea41cfd178af18  # 0.8205336657751756
+geometric_albedo_v = 0x3fea1d916df0f24e  # 0.8161093852318773
+geometric_albedo_r = 0x3fe9de19c2e7c38d  # 0.8083618933434181
 phase_exponent_b = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_v = 0x3fe55bee197c94b6  # 0.6674719331537264
 phase_exponent_r = 0x3fe55bee197c94b6  # 0.6674719331537264
@@ -2471,26 +2471,26 @@ phase_integral_b = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_v = 0x3ff028f5c28f5c29  # 1.01
 phase_integral_r = 0x3ff028f5c28f5c29  # 1.01
 lunar_lambert_share = 0x3ff0000000000000  # 1.0
-bond_albedo = 0x3fea815a46e8cd2c  # 0.8282901177357522
-bond_ratio = 0x3fefd83ea50b71d8  # 0.9951470588235294
+bond_albedo = 0x3fea815a495f871d  # 0.8282901223248903
+bond_ratio = 0x3fefd83ea50b71d9  # 0.9951470588235295
 surface_state: Snowball, Rock; climate Efficient, Seasonal, CO2, EnergyBalance
-mean_surface_temperature_k = 0x4061ded69f8e0ccb  # 142.96369912857185
-equator_pole_contrast_k = 0x4016d9a47ada6f80  # 5.71254150350785
-day_night_contrast_k = 0x3f9b671ef0e1a000  # 0.026760562374334995
-surface_pressure_pa = 0x40eec81f9b243242  # 63040.98768815819
-sigma_h_m = 0x40aa17914590b956  # 3339.783733866333
+mean_surface_temperature_k = 0x4061dee9184a2fbd  # 142.96595396508738
+equator_pole_contrast_k = 0x4016db2ab7c214a0  # 5.7140301429946305
+day_night_contrast_k = 0x3f9b671e09cda000  # 0.02676054892381785
+surface_pressure_pa = 0x40eec8206c87e89e  # 63041.01324840005
+sigma_h_m = 0x40aa178c6d4e0055  # 3339.7742714286237
 continental_fraction = 0x0000000000000000  # 0.0
 heat_flow_w_m2 = 0x3fa2c3e5a83f7f3e  # 0.03665082625206971
 surface_age_yr = 0x41cc480a6956bc92  # 948966610.6776297
 ocean_fraction = 0x0000000000000000  # 0.0
-ice_fraction = 0x3ff0000000000000  # 1.0
+ice_fraction = 0x3fefffffffffffff  # 0.9999999999999999
 condensate: CO2, Solid, seasonal true
-reservoir_kg_m2 = 0x41240089cd1a4adb  # 655428.9005912201
-reservoir_gel_m = 0x4078e20cc869a3ef  # 398.1281208159043
-area_fraction = 0x3fca67839dc07b06  # 0.20628400042274836
+reservoir_kg_m2 = 0x41240089c7121f76  # 655428.8888101417
+reservoir_gel_m = 0x4078e20d3d3426ac  # 398.12823219653615
+area_fraction = 0x3fca678419aefbac  # 0.20628405813292028
 condensate: H2O, Solid, seasonal false
-reservoir_kg_m2 = 0x40b54dfea5fe8675  # 5453.994720371081
-reservoir_gel_m = 0x40176e3ecc322fac  # 5.857661428988575
+reservoir_kg_m2 = 0x40b33820b0a18068  # 4920.12769517312
+reservoir_gel_m = 0x4015231ad8a37bca  # 5.284282097795719
 area_fraction = 0x3ff0000000000000  # 1.0
 crust: lid Secondary; primary ultramafic, secondary basalt_fe, tertiary none, bulk none; provinces basalt_fe; Oxidised, RockMelted(MagmaOcean)
 melt_area_fraction = 0x0000000000000000  # 0.0
@@ -2519,7 +2519,7 @@ iron = 0x3f9f8c3ae843c209  # 0.03080837290412045
 rock = 0x3faf40f6032e9642  # 0.06104248799173863
 water = 0x3fbb74f30587b73c  # 0.1072532547475164
 envelope = 0x3fe9a0f067da01a4  # 0.8008958843566245
-t_eq_k = 0x405ccefcc0005915  # 115.23417663606627
+t_eq_k = 0x405cbe7a23253767  # 114.97620466837326
 moons: [0501, 0502, 0503, 0504, 0505, 0506, 0507]
 rings: [0580]
 population: NotApplicable
@@ -2557,9 +2557,9 @@ figure_pole_y = 0xbfec56d745e5925b  # -0.8856006970568829
 figure_pole_z = 0x3fd4ebe218227fc2  # 0.32689716679487557
 moment_of_inertia_factor = 0x3fcf3526e6f07dba  # 0.2438095691331748
 photometry: Jupiter, provisional false
-geometric_albedo_b = 0x3fdab787666025c6  # 0.4174517154466141
-geometric_albedo_v = 0x3fe0391f5d5eca15  # 0.5069729636800867
-geometric_albedo_r = 0x3fddda5ced7b0945  # 0.46645281974283065
+geometric_albedo_b = 0x3fdb016b37ba9ed8  # 0.42196159784587683
+geometric_albedo_v = 0x3fe065fd7e4ce9fe  # 0.5124499766164374
+geometric_albedo_r = 0x3fde2ced1cc0ec6f  # 0.471492078857131
 phase_exponent_b = 0x3ff0000000000000  # 1.0
 phase_exponent_v = 0x3ff0000000000000  # 1.0
 phase_exponent_r = 0x3ff0000000000000  # 1.0
@@ -2567,7 +2567,7 @@ phase_integral_b = 0x3ff4fccd045b90a7  # 1.3117189569684713
 phase_integral_v = 0x3ff4fccd045b90a7  # 1.3117189569684713
 phase_integral_r = 0x3ff4fccd045b90a7  # 1.3117189569684713
 lunar_lambert_share = 0x0000000000000000  # 0.0
-bond_albedo = 0x3fdcf3e1fb3fd201  # 0.4523854211431911
+bond_albedo = 0x3fdd43f4bc614452  # 0.45727270504454964
 bond_ratio = 0x3ff7851d829b2126  # 1.4699988462253457
 envelope: Ok
 body 0501 A f I: Moon(Regular) about Some(Body(BodyIndex(1280))), Present

@@ -20,6 +20,7 @@ import {
 import type {
   FramePacingName,
   GeometryOverride,
+  PerfLaunch,
   QualitySettingName,
   SpikeLaunch,
   ViewsCheckLaunch,
@@ -33,6 +34,7 @@ import { planetViewerSwitch } from "../preload/planetViewerLaunch";
 import { qualitySwitch } from "../preload/qualityLaunch";
 import { serverUrlSwitch } from "../preload/serverUrl";
 import { spikeSwitch } from "../preload/spikeLaunch";
+import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { CdpTracing } from "./cdpTracing";
 import {
@@ -54,7 +56,7 @@ import {
   SOFTWARE_MODE_SWITCH,
 } from "./graphics/switches";
 import { reduceProfileFile } from "./inspectionTiming";
-import { isOwnPage } from "./ipcSender";
+import { isOwnPage, isWindowsOwnPage } from "./ipcSender";
 import { PageProfiler } from "./pageProfile";
 import { reduceTraceFile } from "./reduceTrace";
 import {
@@ -74,6 +76,7 @@ import {
 } from "./spike";
 import { workerPartials } from "./spikePartialsWorker";
 import { SpikeSession } from "./spikeSession";
+import { registerStillHandlers, StillFolder, STILLS_DIR_NAME } from "./stills";
 import {
   INSPECTION_TIMING_DIR,
   reduceWindowFile,
@@ -83,10 +86,13 @@ import {
   viewsCheckWatchdogMs,
 } from "./viewsCheck";
 import { GpuProcessMonitor } from "./graphics/gpuProcessMonitor";
-import { softwareModeRefusal } from "./graphics/softwareMode";
+import { SOFTWARE_WAIT_FACTOR, softwareModeRefusal } from "./graphics/softwareMode";
+import { registerPerfHandlers } from "./perf/handlers";
+import { isLoopback, PERF_RUN_ENV, preparePerfSession } from "./perf/session";
 import { x11RelaunchArgs } from "./graphics/x11Relaunch";
 import { isSafeExternalUrl, isSameDocument } from "./navigation";
 import { machinePerformanceThreads } from "./performanceThreads";
+import { perfGpuTiming, perfSwitches, perfSwitchesInForce, perfWindowSize } from "./perf/launch";
 import { denyPermissionRequests } from "./permissions";
 
 function reportLoadFailure(error: unknown): void {
@@ -125,7 +131,7 @@ interface SpikeWindow {
 const SPIKE_HIDDEN_ENV = "HYPERION_SPIKE_HIDDEN";
 
 /** The spike window's content size: Design note 21's 1080p for high and 720p for low. */
-function spikeSize(launch: SpikeLaunch | ViewsCheckLaunch): {
+function spikeSize(launch: Pick<SpikeLaunch | ViewsCheckLaunch, "setting">): {
   readonly width: number;
   readonly height: number;
 } {
@@ -182,8 +188,9 @@ function createWindow(
   spike: SpikeWindow | null,
   check: ViewsCheckWindowRun | null = null,
   planetViewer = false,
+  perf: PerfWindow | null = null,
 ): BrowserWindow {
-  const run = spike ?? check;
+  const run = spike ?? check ?? perf;
   const size =
     check !== null
       ? // Offscreen rendering draws at a device-pixel ratio of 1, whatever the display's, times
@@ -193,15 +200,19 @@ function createWindow(
           check.hidden ? 1 : screen.getPrimaryDisplay().scaleFactor,
           check.zoom,
         )
-      : run === null
-        ? { width: 1600, height: 900 }
-        : spikeSize(run.launch);
+      : perf !== null
+        ? // A perf run's from its scene: the station's 1080p on both settings.
+          perfWindowSize(perf.launch)
+        : spike === null
+          ? { width: 1600, height: 900 }
+          : spikeSize(spike.launch);
   const window = new BrowserWindow({
     ...size,
     useContentSize: run !== null,
-    // The spike holds its size; the check's may meet a smaller display, and records what it got.
-    minWidth: spike === null ? 1024 : size.width,
-    minHeight: spike === null ? 640 : size.height,
+    // The spike and a perf run hold their size; the check's may meet a smaller display, and
+    // records what it got.
+    minWidth: spike === null && perf === null ? 1024 : size.width,
+    minHeight: spike === null && perf === null ? 640 : size.height,
     show: false,
     backgroundColor: "#05080d",
     autoHideMenuBar: true,
@@ -222,6 +233,7 @@ function createWindow(
         planetViewerSwitch(planetViewer),
         ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
         ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
+        ...(perf === null ? [] : [perfSwitch(perf.launch)]),
         ...(run?.geometry === undefined ? [] : [geometrySwitch(run.geometry)]),
         ...(run?.compileBudget === undefined ? [] : [compileBudgetSwitch(run.compileBudget)]),
       ],
@@ -277,6 +289,15 @@ function createWindow(
   return window;
 }
 
+/** A perf run's window (plan R12, R12.T4.b): its setting's size, shown unless hidden. */
+interface PerfWindow {
+  readonly launch: PerfLaunch;
+  /** A hidden run never shows its window and renders offscreen (the recipe's `--hidden`). */
+  readonly hidden: boolean;
+  readonly geometry: undefined;
+  readonly compileBudget: undefined;
+}
+
 /** The variable naming the `nvidia-smi -q -x` reading the recipe took before the launch. */
 const SPIKE_NVIDIA_BASELINE_ENV = "HYPERION_SPIKE_NVIDIA_BASELINE";
 
@@ -285,8 +306,8 @@ const SPIKE_NVIDIA_BASELINE_ENV = "HYPERION_SPIKE_NVIDIA_BASELINE";
  * 18): the recipe reads `nvidia-smi` before Electron starts, since the GPU process can start
  * before the main process could; `null` without a reading (off NVIDIA, or not the recipe).
  */
-function nvidiaBaseline(): number | null {
-  const path = process.env[SPIKE_NVIDIA_BASELINE_ENV];
+function nvidiaBaseline(variable: string = SPIKE_NVIDIA_BASELINE_ENV): number | null {
+  const path = process.env[variable];
   if (path === undefined) {
     return null;
   }
@@ -305,6 +326,29 @@ function pageUrl(): string {
   return !app.isPackaged && devServerUrl !== undefined
     ? devServerUrl
     : pathToFileURL(join(__dirname, "../renderer/index.html")).href;
+}
+
+/**
+ * Registers the stills' handlers (plan R11, R11.T10.c), once a process, before any window: each
+ * call is checked against the main frame of the window it came from, at the window's own page.
+ */
+function registerStills(): void {
+  const page = pageUrl();
+  registerStillHandlers<IpcMainInvokeEvent>({
+    handle: (channel, listener) => {
+      ipcMain.handle(channel, listener);
+    },
+    isSender: (event) =>
+      isWindowsOwnPage(
+        event.senderFrame,
+        page,
+        BrowserWindow.fromWebContents(event.sender)?.webContents.mainFrame ?? null,
+      ),
+    folder: new StillFolder(join(app.getPath("userData"), STILLS_DIR_NAME)),
+    logError: (message, error) => {
+      console.error(message, error);
+    },
+  });
 }
 
 /** Writes one line of a spike run's or a views check's log to stdout, where the recipe reads it. */
@@ -449,6 +493,101 @@ function startSpikeSession(
     if (!spikeSession.ended) {
       process.stdout.write("descent spike: FAIL the window was closed before the run ended\n");
       app.exit(1);
+    }
+  });
+}
+
+/**
+ * Starts a perf run (plan R12, R12.T4.b; Design note 14): the preconditions, the server and the
+ * samplers first, then the run window, its trace and its handlers, each call checked against the
+ * window's own page; the GPU or renderer process gone, or the window closed, ends the run as
+ * failed, with a record where a repetition has ended.
+ */
+async function startPerfRun(
+  args: ClientArgs,
+  launch: PerfLaunch,
+  graphics: GraphicsLaunch,
+  switches: ReadonlyArray<ChromiumSwitch>,
+): Promise<void> {
+  if (graphics.launchMode === "safe") {
+    process.stderr.write("perf run: REFUSED safe mode has no WebGPU to measure\n");
+    app.exit(2);
+    return;
+  }
+  const hidden = process.env[PERF_RUN_ENV.hidden] === "1";
+  let window: BrowserWindow | null = null;
+  const perfSession = await preparePerfSession({
+    launch,
+    graphics,
+    // Every switch in force (Design note 5): the recipe's on the command line, then perf mode's.
+    switches: perfSwitchesInForce(process.argv, app.isPackaged, switches),
+    hidden,
+    remoteUrl: isLoopback(args.address) ? null : serverUrlOf(args),
+    patience: graphics.launchMode === "software" ? SOFTWARE_WAIT_FACTOR : 1,
+    env: process.env,
+    // The built main process is `apps/hyperion/out/main/index.js`.
+    repoRoot: resolve(__dirname, "../../../.."),
+    userData: app.getPath("userData"),
+    appVersion: __APP_VERSION__,
+    gpuInfo: (kind) => app.getGPUInfo(kind),
+    appMetrics: () => app.getAppMetrics(),
+    display: () => (window === null ? null : screen.getDisplayMatching(window.getBounds())),
+    nvidiaBaselineBytes: nvidiaBaseline(PERF_RUN_ENV.nvidiaBaseline),
+    log: logLine,
+    exit: (code) => {
+      app.exit(code);
+    },
+  });
+  if (perfSession === null) {
+    app.exit(2);
+    return;
+  }
+  const { runner } = perfSession;
+  const opened = createWindow(
+    serverUrlOf(args),
+    graphics,
+    launch.setting,
+    args.framePacing,
+    null,
+    null,
+    false,
+    { launch, hidden, geometry: undefined, compileBudget: undefined },
+  );
+  window = opened;
+  perfSession.attachWindow(opened.webContents.debugger);
+  // A perf run shows the renderer's console nowhere else: its warnings and errors go to the run's
+  // log, so that a run that stalls is placed.
+  opened.webContents.on("console-message", (details) => {
+    if (details.level === "warning" || details.level === "error") {
+      for (const line of details.message.split("\n")) {
+        logLine(`perf run: renderer: ${line}`);
+      }
+    }
+  });
+  const page = pageUrl();
+  registerPerfHandlers<IpcMainInvokeEvent>({
+    handle: (channel, listener) => {
+      ipcMain.handle(channel, listener);
+    },
+    isSender: (event) => isOwnPage(event.senderFrame, page, opened.webContents.mainFrame),
+    operations: runner.operations(),
+  });
+  const fault = (reason: string): void => {
+    void runner.fault(reason).catch((error: unknown) => {
+      console.error("perf run: the run could not be ended:", error);
+    });
+  };
+  opened.webContents.once("render-process-gone", (_event, details) => {
+    fault(`the renderer exited (${details.reason})`);
+  });
+  app.on("child-process-gone", (_event, details) => {
+    if (details.type === "GPU" && !runner.ended) {
+      fault(`the GPU process exited (${details.reason})`);
+    }
+  });
+  opened.once("closed", () => {
+    if (!runner.ended) {
+      fault("the window was closed before the run ended");
     }
   });
 }
@@ -635,6 +774,7 @@ function startViewsCheckSession(
 function prepareGraphics(
   spike: SpikeLaunch | undefined,
   viewsCheck: boolean,
+  perf: PerfLaunch | undefined,
 ):
   | { readonly graphics: GraphicsLaunch; readonly switches: ReadonlyArray<ChromiumSwitch> }
   | undefined {
@@ -655,6 +795,14 @@ function prepareGraphics(
     safe: app.commandLine.hasSwitch(SAFE_MODE_SWITCH),
     software,
   });
+  if (perf !== undefined) {
+    // Perf mode's are R01's with the timing toggle, the control run's without it, and no other
+    // switch (plan R12, R12.T4.a; Design note 4).
+    const control = { mode, control: perf.control };
+    const switches = perfSwitches({ platform: process.platform, ...control });
+    applyGraphicsSwitches(app.commandLine, switches);
+    return { graphics: { launchMode: mode, gpuTiming: perfGpuTiming(control) }, switches };
+  }
   // The timing toggle lifts the quantization in every mode that draws with WebGPU, safe mode's
   // none. A spike run always asks for it (T14.b's `launchSwitches`), and so does a views check
   // (R07.T20).
@@ -685,8 +833,10 @@ async function main(): Promise<void> {
         ? "views check"
         : args.spike !== undefined
           ? "descent spike"
-          : null,
-    out: args.viewsCheck?.out ?? args.spike?.out ?? null,
+          : args.perf !== undefined
+            ? "perf run"
+            : null,
+    out: args.viewsCheck?.out ?? args.spike?.out ?? args.perf?.out ?? null,
     cwd: process.cwd(),
     // The built main process is `apps/hyperion/out/main/index.js`.
     repoRoot: resolve(__dirname, "../../../.."),
@@ -698,7 +848,7 @@ async function main(): Promise<void> {
   }
   const serverUrl = serverUrlOf(args);
   // Also before `ready`: Chromium reads its switches when the GPU process starts.
-  const prepared = prepareGraphics(args.spike, args.viewsCheck !== undefined);
+  const prepared = prepareGraphics(args.spike, args.viewsCheck !== undefined, args.perf);
   if (prepared === undefined) {
     return;
   }
@@ -719,6 +869,11 @@ async function main(): Promise<void> {
 
   await app.whenReady();
   denyPermissionRequests(session.defaultSession);
+  registerStills();
+  if (args.perf !== undefined) {
+    await startPerfRun(args, args.perf, graphics, switches);
+    return;
+  }
   const spike = args.spike;
   if (spike !== undefined) {
     const hidden = spike.smoke || process.env[SPIKE_HIDDEN_ENV] === "1";

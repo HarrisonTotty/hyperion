@@ -186,6 +186,99 @@ describe("the geometry override's hand-off (plan R14, Design note 17)", () => {
     }
   });
 
+  it("reads and writes the detail sets' lever, after the terrain's planetshine in the fields' order (plan R11, R11.T2.c)", () => {
+    const override = parseGeometryOverride("decorationSets=off,terrainPlanetshine=brightest");
+    expect([
+      override,
+      geometryText(override),
+      parseGeometryOverride("decorationSets=generated"),
+    ]).toEqual([
+      { decorationSets: "off", terrainPlanetshine: "brightest" },
+      "terrainPlanetshine=brightest,decorationSets=off",
+      { decorationSets: "generated" },
+    ]);
+    for (const text of ["decorationSets=on", "decorationSets=false", "decorationSets="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("decorationSets is generated or off");
+    }
+  });
+
+  it("reads and writes the decorative scatter's lever, after the detail sets' in the fields' order (plan R11, R11.T6.a)", () => {
+    const override = parseGeometryOverride("scatter=off,decorationSets=off");
+    expect([override, geometryText(override), parseGeometryOverride("scatter=drawn")]).toEqual([
+      { scatter: "off", decorationSets: "off" },
+      "decorationSets=off,scatter=off",
+      { scatter: "drawn" },
+    ]);
+    for (const text of ["scatter=on", "scatter=false", "scatter="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("scatter is drawn or off");
+    }
+  });
+
+  it("reads and writes the decoration's lever, after the decorative scatter's in the fields' order (plan R11, R11.T2.b)", () => {
+    const override = parseGeometryOverride("decoration=off,scatter=off");
+    expect([override, geometryText(override), parseGeometryOverride("decoration=on")]).toEqual([
+      { decoration: "off", scatter: "off" },
+      "scatter=off,decoration=off",
+      { decoration: "on" },
+    ]);
+    for (const text of ["decoration=drawn", "decoration=false", "decoration="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("decoration is on or off");
+    }
+  });
+
+  it("reads and writes the lit terrain's selection scale, after the detail sets and the scatter in the fields' order (perf-terrain-selection-scale)", () => {
+    const override = parseGeometryOverride("selectionScale=rendered,terrainPlanetshine=brightest");
+    expect([
+      override,
+      geometryText(override),
+      parseGeometryOverride("selectionScale=presented"),
+    ]).toEqual([
+      { selectionScale: "rendered", terrainPlanetshine: "brightest" },
+      "terrainPlanetshine=brightest,selectionScale=rendered",
+      { selectionScale: "presented" },
+    ]);
+    for (const text of ["selectionScale=device", "selectionScale=css", "selectionScale="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("selectionScale is presented or rendered");
+    }
+  });
+
+  it("reads and writes the classes' edges, last in the fields' order (fix-jagged-biome-edges)", () => {
+    const override = parseGeometryOverride("classEdges=off,terrainPlanetshine=brightest");
+    expect([
+      override,
+      geometryText(override),
+      parseGeometryOverride("classEdges=shaped"),
+      // Shaped but in the disc cells pass (perf-bodies-pass-3), the Mac pair biome-edges-cells' B.
+      parseGeometryOverride("classEdges=drawn"),
+    ]).toEqual([
+      { classEdges: "off", terrainPlanetshine: "brightest" },
+      "terrainPlanetshine=brightest,classEdges=off",
+      { classEdges: "shaped" },
+      { classEdges: "drawn" },
+    ]);
+  });
+
+  it("refuses the classes' edges other than shaped, off or drawn (fix-jagged-biome-edges)", () => {
+    for (const text of ["classEdges=on", "classEdges=noise", "classEdges="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("classEdges is shaped, off or drawn");
+    }
+  });
+
+  it("reads and writes the meshes' casters, last in the fields' order (plan R14, R14.T6.c)", () => {
+    const override = parseGeometryOverride("meshCasters=off,classEdges=off");
+    expect([override, geometryText(override), parseGeometryOverride("meshCasters=cast")]).toEqual([
+      { meshCasters: "off", classEdges: "off" },
+      "classEdges=off,meshCasters=off",
+      { meshCasters: "cast" },
+    ]);
+  });
+
+  it("refuses the meshes' casters other than cast or off (plan R14, R14.T6.c)", () => {
+    for (const text of ["meshCasters=on", "meshCasters=true", "meshCasters="]) {
+      expect(() => parseGeometryOverride(text)).toThrow("meshCasters is cast or off");
+    }
+  });
+
   it("refuses a figure's shading other than forward or screen (plan R07)", () => {
     for (const text of ["figureShading=visibility", "figureShading=deferred", "figureShading="]) {
       expect(() => parseGeometryOverride(text)).toThrow("figureShading is forward or screen");

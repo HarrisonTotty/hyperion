@@ -19,11 +19,15 @@
  * (`lib/vsyncPacing.ts`; the owner's frame rate). {@link FramePacer} holds either for a loop.
  */
 
-import type { FramePacingName } from "../../../../preload/api";
+import type { FloorAirName, FramePacingName } from "../../../../preload/api";
 import { drawsNow, VsyncClock, vsyncsPerDraw } from "../../lib/vsyncPacing";
 import type { PassTimes } from "../engine/types";
+import { FloorAir, type FloorAirKind, floorAirModeOf, type FloorAirStep } from "./floorAir";
 import { gpuTimeMs, ResolutionController, type ScaleBounds } from "./resolutionController";
+import { SelectionScaleHold, selectionScaleStep } from "./selectionScale";
 import type { ViewBudget } from "./viewBudget";
+
+export { AIR_TUNING, CALM_FRAMES, CALM_INTERVAL_SHARE } from "./floorAir";
 
 /** The animation frames a view's rate spans: 1 at 60 Hz, 2 at 30 Hz. */
 function frameDivisor(rateHz: 60 | 30): number {
@@ -141,7 +145,7 @@ interface PendingFrame {
   readonly first: number;
   readonly last: number;
   received: number;
-  /** The GPU time of the resolves received, ms. */
+  /** The GPU time of the resolves received, ms: the sum of each one's {@link gpuTimeMs}. */
   ms: number;
 }
 
@@ -155,6 +159,10 @@ interface PendingFrame {
  * loss). A group still awaited when a later one completes is discarded without an entry: one of its
  * resolves was dropped, or its read failed, and a frame short of part of its time would read as
  * cheaper than it was. A late report of a discarded group is ignored.
+ *
+ * Each resolve's time is the union of its passes' spans ({@link gpuTimeMs}; lane fix-mac-gpu-time),
+ * and a group's the sum of its resolves': Metal's spans overlap within a resolve, and resolves share
+ * no origin to unite them by.
  *
  * @example
  * ```ts
@@ -256,45 +264,59 @@ function sameBounds(a: ScaleBounds, b: ScaleBounds): boolean {
 }
 
 /**
- * How a frame-rate floor's air comes back to its setting's sizes (the owner's report, 2026-11-01):
- * once its scale is back at its max, its frames' GPU time must stay under this share of the floor's
- * budget (without a timer, its intervals under {@link CALM_INTERVAL_SHARE} of its period) for
- * {@link CALM_FRAMES} frames in a row, so that the air drawn at the low setting's sizes, whose
- * frames are cheaper, returns only where its own may fit.
- */
-export const CALM_SHARE = 0.5;
-
-/**
- * Without a timer, the share of the floor's period under which a frame's interval is calm: frames
- * drawn at a 60 Hz display's every vsync, 16.7 ms against the floor's 33.3, are; at its 30 Hz not.
- */
-export const CALM_INTERVAL_SHARE = 0.6;
-
-/** The frames in a row a floor's air waits through under {@link CALM_SHARE} before it returns. */
-export const CALM_FRAMES = 60;
-
-/**
  * The primary view's internal scale from its budget: the budget's `renderScale`, or, while its
  * `control` is set, the scale of a {@link ResolutionController} made from it when it first
  * appears, retargeted when its target changes and dropped when it returns to `null`.
  *
  * @remarks
  * Under its frame-rate floor (`ScaleControl.kind` `floor`; the owner's report, 2026-11-01) it also
- * holds whether the view's air is stepped to the low setting's sizes ({@link
- * BudgetedScale.airStepped}): from the frame its scale first drops below its max, until its scale
- * is back at its max and its frames have stayed calm, under {@link CALM_SHARE} of the budget, for
- * {@link CALM_FRAMES} frames in a row.
+ * holds the sizes the view's air is drawn at, high's own, the floor's middle step's under a frame
+ * profile's `--floor-air middle` (lane perf-air-mac) or the low setting's ({@link
+ * BudgetedScale.airStep}, {@link BudgetedScale.airStepped}; `floorAir.ts`, lane fix-floor-calm),
+ * or a probe's held sizes: stepped down under the pass timer from the
+ * frame its controller's drop aims below the floor's lowest step, until its frames, given the cost
+ * the step saved and carried to that step, would fit there with the controller's margin; without
+ * a timer from the frame its scale drops below its max, until its scale is back there and its
+ * intervals have stayed calm. Each change of the air under the pass timer restarts the
+ * controller's windows and waits.
+ *
+ * It holds the scale the lit terrain counts a rendered pixel at too ({@link
+ * BudgetedScale.selectionScale}; perf-terrain-selection-scale): while its `control` is set, the
+ * controller's scale snapped up to the floor's steps and held (`selectionScale.ts`); else the
+ * budget's `renderScale`.
  */
 export class BudgetedScale {
   #controller: ResolutionController | null = null;
   #bounds: ScaleBounds | null = null;
-  #airStepped = false;
+  readonly #air = new FloorAir();
+  /** The step a probe holds the view's air at whatever its frames (lane perf-air-mac), or `null`. */
+  #held: FloorAirStep | null = null;
   #lowest = false;
-  #calm = 0;
+  readonly #selection = new SelectionScaleHold();
+  #selectionScale = 1;
 
-  /** Whether the frame-rate floor has stepped the view's air to the low setting's sizes. */
+  /**
+   * The sizes the view's air is drawn at: high's own, the frame-rate floor's middle step's or the
+   * low setting's (`floorAir.ts`), or those a probe holds it at (lane perf-air-mac).
+   */
+  get airStep(): FloorAirStep {
+    return this.#held ?? this.#air.step;
+  }
+
+  /** Whether the frame-rate floor has stepped the view's air down from its own sizes. */
   get airStepped(): boolean {
-    return this.#airStepped;
+    return this.airStep !== "own";
+  }
+
+  /**
+   * The cost of the floor's air at the step above the one it stands at as a share of a frame at
+   * that one (`FloorAir.costRatio`), which its next return is judged by: high's own over low's
+   * under the floor's own steps; under the middle step high's own over the middle step's while it
+   * stands at its own or the middle step, the middle step's over low's at low's. Each is its last
+   * pair's measure, or its prior.
+   */
+  get airCostRatio(): number {
+    return this.#air.costRatio;
   }
 
   /**
@@ -312,24 +334,53 @@ export class BudgetedScale {
   }
 
   /**
+   * The internal scale the lit terrain's selection counts a rendered pixel at under
+   * `GeometrySettings.selectionScale` `rendered` (perf-terrain-selection-scale), as of the last
+   * {@link BudgetedScale.update}: the scale it returned snapped up to the floor's steps
+   * (`selectionScaleStep` of the control's bounds), a new step taken once it has stood for
+   * `SELECTION_SCALE_HOLD_FRAMES` frames in a row; the budget's `renderScale` while no control is
+   * set; 1 before an update.
+   */
+  get selectionScale(): number {
+    return this.#selectionScale;
+  }
+
+  /**
    * The scale of the primary's next frame, from its budget and the measurements of the frames
    * since the last call (once a primary frame).
    *
    * @param gpuFramesMs - {@link PrimaryFrameTimes.take}, or `undefined` while
    *   `GraphicsStatus.timer` is `absent`.
    * @param intervalMs - The interval between the primary's last two frames, ms; 0 for the first.
+   * @param floorAir - How its floor steps its air (a frame profile's `--floor-air`; lane
+   *   perf-air-mac): `low`, the floor's own, by default; a `held-` probe holds it at its sizes
+   *   whatever the control, the scale still the controller's.
    */
   update(
     budget: ViewBudget,
     gpuFramesMs: ReadonlyArray<number> | undefined,
     intervalMs: number,
+    floorAir: FloorAirName = "low",
   ): number {
+    const mode = floorAirModeOf(floorAir);
+    let steps: FloorAirKind = "low";
+    switch (mode.kind) {
+      case "held":
+        this.#held = mode.step;
+        break;
+      case "floor":
+        this.#held = null;
+        steps = mode.steps;
+        break;
+    }
     const { control } = budget;
     if (control === null) {
       this.#controller = null;
       this.#bounds = null;
-      this.#airStepped = false;
+      this.#air.leave();
       this.#lowest = false;
+      this.#selection.reset();
+      this.#selectionScale = budget.renderScale;
       return budget.renderScale;
     }
     if (
@@ -337,48 +388,39 @@ export class BudgetedScale {
       this.#bounds === null ||
       !sameBounds(this.#bounds, control.bounds)
     ) {
+      if (this.#controller !== null) {
+        // The frames in flight were drawn at the old controller's scale.
+        this.#air.restartWindows();
+      }
       this.#controller = new ResolutionController(control.bounds, control.target);
       this.#bounds = control.bounds;
+      // A new controller starts at its bounds' max, which the selection takes at once.
+      this.#selection.reset();
     } else {
       this.#controller.retarget(control.target);
     }
-    const scale = this.#controller.update(gpuFramesMs, intervalMs);
-    this.#stepAir(control, scale, gpuFramesMs, intervalMs);
+    const controller = this.#controller;
+    const scale = controller.update(gpuFramesMs, intervalMs);
+    this.#selectionScale = this.#selection.update(selectionScaleStep(scale, control.bounds));
+    if (control.kind !== "floor" || this.#held !== null) {
+      // Beside instruments the air is its own; under a probe's hold the floor steps none.
+      this.#air.leave();
+    } else if (
+      this.#air.update(
+        {
+          framesMs: gpuFramesMs,
+          intervalMs,
+          scale,
+          wantedBelowMin: controller.wantedBelowMin,
+          bounds: control.bounds,
+          target: control.target,
+        },
+        steps,
+      )
+    ) {
+      controller.restart();
+    }
     this.#lowest = control.kind === "floor" && scale <= control.bounds[0];
     return scale;
-  }
-
-  /** Steps the floor's air down as its scale drops, and back once its frames have stayed calm. */
-  #stepAir(
-    control: NonNullable<ViewBudget["control"]>,
-    scale: number,
-    gpuFramesMs: ReadonlyArray<number> | undefined,
-    intervalMs: number,
-  ): void {
-    if (control.kind !== "floor") {
-      this.#airStepped = false;
-      return;
-    }
-    if (scale < control.bounds[1]) {
-      this.#airStepped = true;
-      this.#calm = 0;
-      return;
-    }
-    if (!this.#airStepped) {
-      return;
-    }
-    const measured =
-      gpuFramesMs === undefined
-        ? intervalMs > 0
-          ? [intervalMs <= CALM_INTERVAL_SHARE * control.target.periodMs]
-          : []
-        : gpuFramesMs.map((ms) => ms <= CALM_SHARE * control.target.gpuBudgetMs);
-    for (const calm of measured) {
-      this.#calm = calm ? this.#calm + 1 : 0;
-    }
-    if (this.#calm >= CALM_FRAMES) {
-      this.#airStepped = false;
-      this.#calm = 0;
-    }
   }
 }

@@ -8,13 +8,19 @@
  * `no-subgroups` requests it with subgroups and `depth-clip-control` withheld (T9.c; R10.T9.b's
  * pulled-back cascades). A fixture adds a broken shader to the
  * catalogue or makes external requests, either of which must fail the run. The part does too: the
- * groups are in twenty-three parts, each a run of its own under the harness's watchdog (perf-smoke,
- * 2026-10-13), parts 2 to 6 and 8 to 14 the atmosphere's CPU-twin groups (R08.T6, R08.T7,
+ * groups are in thirty-four parts, 1 to 34, each a run of its own under the harness's
+ * watchdog (perf-smoke, 2026-10-13), parts 2 to 6, 8 to 14 and 30 the atmosphere's CPU-twin groups
+ * (R08.T6, R08.T7,
  * R08.T9.b, R08.T8.a, R08.T8.b, R08.T8.c, R08.T8.e, R08.T11, R08.T14.c, R08.T14.f, R08.T15.a.2),
  * part 4 with R05.T12.e's marches before them and part 6 with R05.T12.c's frames, parts 7, 15, 20
  * and 21 R10's terrain groups and part 16 R14.T3.c's ground under a grounded craft, part 17 R08.T8.d's
  * packed far limb's kernels and their general forms' check, part 13 R08.T14.c's thick read and R08.T14.f's correction, part 14
- * R08.T15.a.2's deck, and part 1 every other; with no part given the page runs them all, in its
+ * R08.T15.a.2's deck, part 25 R11.T2.a's decoration library, part 26 R11.T7.b's clouds, part 30
+ * R08.T18.b's thermal forms and R08.T11's (T) row, part 32 R11.T9.c's ring slab (its materials'
+ * catalogue and its frames against their twin; its captures stay with part 1's) and R11.T9.d's
+ * particles (their field's placement against its twin and their frames), parts 33 and 34 R11.T4's
+ * rocks (with R14.T5.c, and by the visibility buffer, R14.T5.e), the `scatter` part R11.T6's
+ * decorative scatter, and part 1 every other; with no part given the page runs them all, in its
  * order.
  * Each part checks its path (T9.c) itself. R08.T6.f's slices and bands run in two groups: the
  * Saturn-class figure's in part 5, with R08.T6.i's layer edges, and Earth's, which took R08.T6.g's
@@ -34,7 +40,7 @@
  * the top, in part 4 after R05.T12.e's marches, and its low pick, which has no twin, in part 1;
  * R08.T8.c's far limb's footprint, its frames from 10⁸ m at the output's own pixel, in part 11;
  * R08.T11's routes' rows, each its twins and its row's frame drawn untimed, last in its part: (T)'s
- * in part 12, whose catalogue compiles its thermal forms, (R)'s in part 13, whose compiles its thick
+ * in part 30, whose catalogue compiles its thermal forms, (R)'s in part 13, whose compiles its thick
  * read, and (S)'s and (U)'s, their deck's marches compiled in their groups, in parts 6 and 2;
  * R08.T14.c's thick read in part 13, its kernels' catalogue first, then its kernels against their
  * twins on Earth, R08.T14.f's correction alone against its twins on Earth and its specialised march, and its kernels against their twins on a Saturn-class
@@ -42,8 +48,12 @@
  * classes' curve in the lit-body kernel, R10.T10.c's
  * survey edge, R10.T11's wireframe terrain and R10.T9.b's cascades, part 21 R10.T16.b's shared pass
  * (on an engine of its own, whose device it destroys), part 15 R10.T16.c's frame with relief and
- * R14's levers' frames on it, and part 20 its surfaces on the datum and its symbology. Three groups
- * of part 1 run only when asked:
+ * R14's levers' frames on it, and part 20 its surfaces on the datum and its symbology; part 27
+ * plan R11's far ocean (R11.T8.b), its kernels and its twin; part 28 R11.T10.c's PNG round trip
+ * through the harness's main process and VIEW's still mount, whose R11.T10.b job draws a small
+ * still of flat colours into render targets of its own; part 31 R11.T10.e's stills of a body handed
+ * over to its terrain, at twice the view's size and 2 × 2-tiled. Three groups of part 1 run only
+ * when asked:
  * R08.T8.c's far limb's timings and, after them, R08.T11's photorealistic frame's timings
  * (`frameTiming.ts`), after the low pick, when the run lifted timestamp quantization (`gpuTiming`,
  * the hardware runs of R01.T11), and R08.T8.c's far limb captures, after R07.T10.c's eclipse
@@ -51,10 +61,26 @@
  * captures after them; a plain
  * `just test-render` runs none of them.
  *
+ * The `twins` part (plan R07, perf-bodies-pass) holds the airless twins' catalogue and the checks
+ * that the lit modules drawn by them draw their modules' bytes on an airless body (`cellPass.ts`,
+ * `litTerrain.ts`, `airlessPasses.ts`): named, as the ladder is, not numbered. The rocks' twins are
+ * checked in part 34's frames, whose world the rocks need (`terrainFrame.ts`' `checkRocksByIds`).
+ *
+ * The `ladder` part (plan R12, R12.T7.a; `ladder.ts`) runs at the setting its query names, `high` or
+ * `low`: what that setting's own code makes, made and drawn at it, and found in the catalogue, so
+ * that a setting left to rot fails the run; with no part given the page runs it at both.
+ *
+ * The `reverse` part (fix-black-edges-reverse; `reverse.ts`) draws the lit terrain from low over the
+ * ground backing away from it, as the free camera's reverse flies, and fails on a terrain texel
+ * drawn black: named, as the casters' is. Then it flies the same reverse through the live pass over
+ * steep ground below the datum (fix-seam-pinholes; `reverseGround.ts`), and fails on a pinhole
+ * through a seam between patches.
+ *
  * With `transfer` in its query (`--smoke-transfer`; plan R10, R10.T15.b) the page runs R03.T15's
  * transfer check instead of every group (`transfer.ts`): no adapter, only the server's socket.
  */
 
+import { checkPlacedRocks, checkRockBake } from "./rocks";
 import {
   ATMOSPHERE_DECK_ENTRIES,
   ATMOSPHERE_LIMB_ENTRIES,
@@ -66,8 +92,20 @@ import {
   DISC_EMISSIVE_AIR_ENTRIES,
   THERMAL_ENTRIES,
   TABLE_ONLY_ENTRIES,
+  AIRLESS_ENTRIES,
   MARCH_TABLE_ONLY_ENTRIES,
+  OCEAN_ENTRIES,
+  RING_ENTRIES,
   PACKED_CELL_ENTRIES,
+  CLOUD_ENTRIES,
+  DECORATION_ENTRIES,
+  INSTANCE_ENTRIES,
+  LEAN_BODY_ENTRIES,
+  LEANER_BODY_ENTRIES,
+  LEANER_TWIN_ENTRIES,
+  ROCK_ENTRIES,
+  SCATTER_ENTRIES,
+  TERRAIN_DECORATION_ENTRIES,
   WGSL_CATALOGUE,
 } from "../view/engine/catalogue";
 import { loadRenderEngine } from "../view/engine/loadEngine";
@@ -133,12 +171,16 @@ import {
 } from "./atmosphere";
 import { checkAtmosphereFrame } from "./atmosphereFrame";
 import {
+  checkAirlessTwins,
   checkCellPassEveryRecord,
+  checkLeanCuts,
+  checkLeanForms,
+  checkLeanScreen,
   checkSourceTableFrames,
   checkSourceTableTwins,
 } from "./cellPass";
 import { checkDiscAir, checkJupiterDiscAir } from "./discAir";
-import { checkThermalDiscs } from "./thermal";
+import { checkThermalDiscs, checkThermalLeanForms } from "./thermal";
 import { captureDatum, checkDatumFrame } from "./datumFrame";
 import { checkRoutedRow, type RoutedRow, timeAtmosphereFrame } from "./frameTiming";
 import {
@@ -152,8 +194,22 @@ import {
 } from "./frameTimingScene";
 import { checkBlendComputeCube, checkMaterialState, checkSplatRefused } from "./blending";
 import { checkBloom } from "./bloom";
+import {
+  checkCloudCatalogue,
+  checkCloudLayerDraw,
+  checkCloudTwins,
+  checkCloudVolumeDraw,
+  captureClouds,
+} from "./clouds";
+import { captureCloudScenes } from "./cloudScenes";
 import { BROKEN_ENTRY, checkCatalogue, makeExternalRequests, type SmokeFixture } from "./catalogue";
 import { checkIdTarget } from "./idTarget";
+import { checkInstanceCull, checkInstancesAboveClusters, checkParticleFaces } from "./instances";
+import { captureRings, checkRingSlab } from "./rings";
+import { checkRingParticles } from "./ringParticles";
+import { checkPebbles, checkScatterCull } from "./scatter";
+import { checkReverseEdges } from "./reverse";
+import { checkReverseGround } from "./reverseGround";
 import { checkDepthLayers } from "./depthLayers";
 import { captureEclipse, checkEclipse } from "./eclipse";
 import { captureViewLight } from "./viewLight";
@@ -162,8 +218,17 @@ import { addCanvas, checkClearAndTriangle, checkDepthCullBias, checkThreeCanvase
 import { Checks } from "./harness";
 import { checkHeightWorker } from "./heightWorker";
 import { checkHistogram } from "./histogram";
+import {
+  captureCoast,
+  checkOceanCloudShadow,
+  checkOceanFar,
+  checkOceanNear,
+  checkOceanPass,
+  checkOceanShore,
+} from "./ocean";
 import { checkClassCurveSeam, checkLitBody } from "./litBody";
-import { checkLitTerrain } from "./litTerrain";
+import { checkLitTerrain, checkLitTerrainAirlessTwins } from "./litTerrain";
+import { checkAirlessPassTwins } from "./airlessPasses";
 import { checkClusterCull } from "./clusterCull";
 import { checkClusterGrid } from "./clusterGrid";
 import { checkOcclusionCull } from "./occlusionCull";
@@ -180,19 +245,32 @@ import {
 } from "./bodies";
 import { runChildWindow } from "./childWindow";
 import { checkTransfer } from "./transfer";
+import { checkLadder } from "./ladder";
+import { QUALITY_SETTINGS, type QualitySetting } from "../view/quality/qualitySetting";
 import { runSoak } from "./soak";
 import { captureSpike } from "./spike";
 import { captureTerrain, checkTerrainFrames, checkTerrainResources } from "./terrain";
 import { checkTonemap } from "./tonemap";
 import { TwinPool, twinWorkerCount } from "./twinPool";
 import { checkTwins } from "./twins";
+import { checkDecorationTwin, checkTerrainDecorationTwin } from "./decoration";
+import { checkDetailSets } from "./detailSets";
 import { checkSpatialStrokeContrast } from "./spatial";
 import { checkStrokeContrast } from "./strokeContrast";
+import { checkStills, checkStillsAtSize, smokeStills } from "./stills";
 import { checkWireframe } from "./wireframe";
-import { checkShadowCascades, checkSharedPass, checkVisibilityCascades } from "./sharedPass";
+import {
+  checkMeshCasters,
+  checkShadowCascades,
+  checkSharedPass,
+  checkVisibilityCascades,
+} from "./sharedPass";
 import {
   checkOcclusionByIds,
+  checkRocksByIds,
   checkStridesUnderCraft,
+  checkDecorationThroughPass,
+  checkScatterThroughPass,
   checkTerrainFrame,
   checkTerrainFrameSymbology,
   checkVisibilityFrame,
@@ -237,7 +315,7 @@ const VARIANTS: Readonly<Record<string, CapabilityOverrides | undefined>> = {
 };
 
 /**
- * A part of the page's groups: 2 to 6 and 8 to 12 the atmosphere's CPU-twin groups (R08.T6,
+ * A part of the page's groups: 2 to 6, 8 to 14 and 30 the atmosphere's CPU-twin groups (R08.T6,
  * R08.T7, R08.T9.b, R08.T8.a, R08.T8.b, R08.T8.c, R08.T8.e, R08.T11), whose twins outweigh their
  * GPU work (2 R08.T6.b's but its medium of four absorbers, 3 R08.T6.g's, 4 R08.T8.b's far limb, with the
  * composite from above the top, 5 R08.T6.f's Saturn-class figure and R08.T6.i's layer edges, 6
@@ -300,7 +378,11 @@ const VARIANTS: Readonly<Record<string, CapabilityOverrides | undefined>> = {
  * its specialised march. At the last four gates parts 9, 11 and 12 had run 51 to 131 s, 86 to
  * 133 s and 46 to 135 s, which the catalogue, the Earth's twins and the specialised march would
  * take to some 160 to 166 s at their slowest, so part 13 joined, with those three; the
- * Saturn-class figure's twins, the smallest, went to part 3 (67 to 126 s) (2026-10-27).
+ * Saturn-class figure's twins, the smallest, went to part 3 (67 to 126 s) (2026-10-27). The datum
+ * group moved again, to part 24 (49 s) after plan R07's packed cells, when the airless twins'
+ * compiles beside part 10 took it past its watchdog (346 s of 360 at BASE alone at a pod's load of
+ * 36 to 49; 2026-11-19): part 10 then held 251 s and part 24 218 s (in the twins' part beside their
+ * checks it took that part to 320 s).
  * R08.T15.a.2's deck brought its marches' catalogue and its twins on Earth and on a Saturn-class
  * figure, which part 13 (156 s on a pod at R08.T14.d.1's gate) and part 9 (112 s) could not take
  * whole, so part 14 joined, with both (2026-10-30). R14's levers took part 7 to 238 to 242 s of
@@ -325,7 +407,36 @@ const VARIANTS: Readonly<Record<string, CapabilityOverrides | undefined>> = {
  * part 22 composes its frames as the renderer does (2026-11-06; parts 20 and 21 on their lane).
  * Plan R07's packed `disc cells` kernels, every form with its table-only twin (some 63 s on a pod),
  * took parts 9, 16 and 17 past their watchdogs under a pod's load (2026-11-05), so they took part
- * 24, alone (their lane's part 20).
+ * 24, alone (their lane's part 20). Plan R11's decoration library against its reference (R11.T2.a),
+ * its kernels' catalogue and the generated detail sets (R11.T2.c) took part 25, alone, so that no
+ * part near its watchdog grows (2026-11-13). Plan R11's clouds (R11.T7.b), their kernels'
+ * catalogue, their field, optics and ground's tap against their twins and their layer's draw, took
+ * part 26, alone (2026-11-13). Plan R11's far ocean (R11.T8.b), its kernels and its twin, took part
+ * 27, its own (2026-11-14). Part 12 stood at 324 to 336 s of its 360 s under a pod's load and ended
+ * gates on its watchdog, so R08.T18.b's thermal forms, their twins and R08.T11's (T) row, which
+ * draws by them, took part 30 (2026-11-14; parts 28 and 29 then other lanes'). Plan R11's still
+ * mount and its PNG round trip through the harness's main process (R11.T10.c) and its job's small
+ * still of flat colours (R11.T10.b) took part 28, alone (2026-11-14). Plan R14's instance path
+ * (R14.T5.d) took part 29, alone: its kernels' catalogue, the instance cull against its twin over
+ * 10⁶ instances and their SwiftShader frame, a particle's faces, and the instances above the
+ * cluster cull folded past 65,535 (2026-11-13; parts 25 to 28 are the lanes' beside it). Plan
+ * R11's authoritative rocks (R11.T4, with R14.T5.c) took part 33, alone: their materials'
+ * catalogue, the height worker's bake of finest patches with their rocks and its cost, the
+ * procedural builder's worker against the render thread, and placed rocks drawn (2026-11-18). Their
+ * frame by the visibility buffer against the forward one (R14.T5.e), which streams a world of its
+ * own about a grounded craft, took part 34, alone (2026-11-18). Plan R11's decorative scatter
+ * (R11.T6.a–b) took a part of its own by name, `scatter`, alone: its kernels' and materials'
+ * catalogue, the cull against its twin, and the pass over a generated world on each vertex path
+ * (2026-11-18; landed beside the rocks as a named part, its lane's part 31 being the stills').
+ * Plan R14's rocks cast into the cascades (R14.T6.c), which streams a high pass and a low one of
+ * its own about a grounded craft, took a named part, `casters`, alone (2026-11-25): named, so that
+ * the lanes landing beside it, which add numbered parts, take none of the same number. The free
+ * camera's reverse over the lit terrain (fix-black-edges-reverse) took one too, `reverse`.
+ * Plan R11's
+ * decoration on the terrain (R11.T2.b) took a named part, `decoration`, alone (2026-11-26): its
+ * decorated forms', their twins' and its hook's twin's catalogue, the hook against its reference,
+ * and a decorated pass over a generated world with its sets, drawn against itself with decoration
+ * withheld, by the plain forms and by its airless twins.
  */
 type PagePart =
   | 1
@@ -351,7 +462,29 @@ type PagePart =
   | 21
   | 22
   | 23
-  | 24;
+  | 24
+  | 25
+  | 26
+  | 27
+  | 28
+  | 29
+  | 30
+  | 31
+  | 32
+  | 33
+  | 34
+  // Plan R07's airless twins (perf-bodies-pass), a part of their own by name.
+  | "twins"
+  // Plan R12's ladder (R12.T7.a): a run per setting, which its query names (`ladder.ts`).
+  | "ladder"
+  // Plan R11's decorative scatter (R11.T6.a–b): a part of its own, by name, beside the ladder.
+  | "scatter"
+  // Plan R14's rocks cast into the cascades (R14.T6.c).
+  | "casters"
+  // The free camera's reverse over the lit terrain (fix-black-edges-reverse).
+  | "reverse"
+  // Plan R11's decoration on the terrain (R11.T2.b).
+  | "decoration";
 
 /** The part a run's query names, `all` for none, or `null` for one that is not a part. */
 function partOf(value: string | null): PagePart | "all" | null {
@@ -407,9 +540,46 @@ function partOf(value: string | null): PagePart | "all" | null {
       return 23;
     case "24":
       return 24;
+    case "25":
+      return 25;
+    case "26":
+      return 26;
+    case "27":
+      return 27;
+    case "28":
+      return 28;
+    case "29":
+      return 29;
+    case "30":
+      return 30;
+    case "31":
+      return 31;
+    case "32":
+      return 32;
+    case "33":
+      return 33;
+    case "34":
+      return 34;
+    case "twins":
+      return "twins";
+    case "ladder":
+      return "ladder";
+    case "scatter":
+      return "scatter";
+    case "casters":
+      return "casters";
+    case "reverse":
+      return "reverse";
+    case "decoration":
+      return "decoration";
     default:
       return null;
   }
+}
+
+/** The setting a `ladder` run's query names, or `null` for none or one that is not a setting. */
+function settingOf(value: string | null): QualitySetting | null {
+  return value === "high" || value === "low" ? value : null;
 }
 
 /** Whether `value` is a known fixture. */
@@ -454,6 +624,7 @@ async function run(
   variant: string,
   fixture: SmokeFixture,
   part: PagePart | "all" | null,
+  ladderSetting: QualitySetting | null,
 ): Promise<Report> {
   const failed = (setupError: string): Report => ({
     variant,
@@ -463,7 +634,12 @@ async function run(
     setupError,
   });
   if (part === null) {
-    return failed("the part asked for is not 1 to 24 or all");
+    return failed(
+      "the part asked for is not 1 to 34, twins, scatter, ladder, casters, reverse, decoration or all",
+    );
+  }
+  if (part === "ladder" && ladderSetting === null) {
+    return failed("the ladder's part runs at a setting, high or low, and none was given");
   }
   const gpu: unknown = Reflect.get(navigator, "gpu");
   if (gpu === undefined) {
@@ -532,7 +708,7 @@ async function run(
   // on a slower machine (4 vCPU, 2026-10-29). R08.T18.a's emissive forms are compiled in part 9 too,
   // the lightest, beside their twin's group, and R08.T16.b's air forms after them, and R08.T18.b's
   // forms with both after those. R08.T18.b's thermal forms of the per-frame kernels are compiled in
-  // part 12, beside their twins' group.
+  // part 30, beside their twins' group.
   const thin = WGSL_CATALOGUE.filter(
     (entry) =>
       !ATMOSPHERE_LIMB_ENTRIES.includes(entry) &&
@@ -544,9 +720,22 @@ async function run(
       !DISC_AIR_ENTRIES.includes(entry) &&
       !DISC_EMISSIVE_AIR_ENTRIES.includes(entry) &&
       !TABLE_ONLY_ENTRIES.includes(entry) &&
+      !AIRLESS_ENTRIES.includes(entry) &&
       !MARCH_TABLE_ONLY_ENTRIES.includes(entry) &&
       !PACKED_CELL_ENTRIES.includes(entry) &&
-      !ATMOSPHERE_THICK_LEVER_ENTRIES.includes(entry),
+      !CLOUD_ENTRIES.includes(entry) &&
+      !DECORATION_ENTRIES.includes(entry) &&
+      !INSTANCE_ENTRIES.includes(entry) &&
+      !LEAN_BODY_ENTRIES.includes(entry) &&
+      !LEANER_BODY_ENTRIES.includes(entry) &&
+      !LEANER_TWIN_ENTRIES.airless.includes(entry) &&
+      !LEANER_TWIN_ENTRIES.tableOnly.includes(entry) &&
+      !ROCK_ENTRIES.includes(entry) &&
+      !SCATTER_ENTRIES.includes(entry) &&
+      !TERRAIN_DECORATION_ENTRIES.includes(entry) &&
+      !ATMOSPHERE_THICK_LEVER_ENTRIES.includes(entry) &&
+      !RING_ENTRIES.includes(entry) &&
+      !OCEAN_ENTRIES.includes(entry),
   );
   const entries = fixture === "broken-wgsl" ? [...thin, BROKEN_ENTRY] : thin;
   await group(1, "T9.b catalogue", () => checkCatalogue(engine, status, entries, checks));
@@ -560,9 +749,50 @@ async function run(
   await group(16, "T9.b catalogue: the table-only twins", () =>
     checkCatalogue(engine, status, TABLE_ONLY_ENTRIES, checks),
   );
+  // Plan R07's airless twins, in their own part, beside their checks (perf-bodies-pass).
+  await group("twins", "T9.b catalogue: the airless twins", () =>
+    checkCatalogue(engine, status, AIRLESS_ENTRIES, checks),
+  );
+  await group("twins", "plan R07: airless bodies drawn by their airless twins", () =>
+    checkAirlessTwins(engine, checks),
+  );
+  await group("twins", "plan R07: the lit terrain drawn by its airless twins", () =>
+    checkLitTerrainAirlessTwins(engine, checks),
+  );
+  await group("twins", "plan R07: the clouds and the seas drawn by their airless twins", () =>
+    checkAirlessPassTwins(engine, checks),
+  );
   // R08.T8.e's table's march twins, in part 16 after R08.T9.b's.
   await group(16, "T9.b catalogue: the march's table-only twins", () =>
     checkCatalogue(engine, status, MARCH_TABLE_ONLY_ENTRIES, checks),
+  );
+  // R11.T9.c's ring slab, in part 32 with its frames' checks (plan R11's own part, as part 1 stood
+  // near its watchdog).
+  await group(32, "T9.b catalogue: the rings' slabs", () =>
+    checkCatalogue(engine, status, RING_ENTRIES, checks),
+  );
+  await group(32, "R11.T9.c the ring slab", () => checkRingSlab(engine, checks));
+  await group(32, "R11.T9.d the ring particles", () => checkRingParticles(engine, checks));
+  // R11.T8.b's far ocean, in part 27 with its twin's check (plan R11's own part).
+  await group(27, "T9.b catalogue: the ocean's kernels", () =>
+    checkCatalogue(engine, status, OCEAN_ENTRIES, checks),
+  );
+  await group(27, "R11.T8.b the far ocean against its twin", () => checkOceanFar(engine, checks));
+  await group(27, "R11.T8.b the ocean pass against its twin", () => checkOceanPass(engine, checks));
+  await group(27, "R11.T7.c the sea beneath the clouds' shadow map against its twin", () =>
+    checkOceanCloudShadow(engine, checks),
+  );
+  await group(27, "R11.T8.c the near sea against its twin", () => checkOceanNear(engine, checks));
+  await group(27, "R11.T8.d the shoreline against its twin", () => checkOceanShore(engine, checks));
+  // The emissive lean forms' check and perf-bodies-pass-3's lone bodies of the other cuts in part 27
+  // after the ocean's (3 s at perf-bodies-pass-2's gate): part 29, with the lean forms' catalogue
+  // and their checks, took 331 s of its 360 s with them on a loaded pod (2026-11-26), and the lean
+  // forms' checks are spread over parts 25 to 33.
+  await group(27, "perf-bodies-pass-2: lean emitting bodies drawn by the emissive lean forms", () =>
+    checkThermalLeanForms(engine, checks),
+  );
+  await group(27, "perf-bodies-pass-3: lone bodies drawn by the lean forms of their cuts", () =>
+    checkLeanCuts(engine, checks, "lone"),
   );
   // R08.T15.a.2's deck's marches, in part 14 with its twins, first.
   await group(14, "T9.b catalogue: the deck's marches", () =>
@@ -624,6 +854,7 @@ async function run(
   await group(1, "R07.T9 mesh bodies", () => checkMeshBodies(engine, checks));
   await group(1, "R07.T10.c the eclipse scene", () => checkEclipse(engine, checks));
   await group(1, "R07.T8.a the photorealistic frame", () => checkPhotorealFrame(engine, checks));
+
   await group(6, "R05.T12.c the atmosphere's frames", () => checkAtmosphereFrames(engine, checks));
   await group(4, "R05.T12.e the marches' steps", () => checkAtmosphereSteps(engine, checks));
   await group(2, "R08.T6.b the kernels over N terms", () =>
@@ -773,6 +1004,130 @@ async function run(
   await group(24, "T9.b catalogue: the packed disc cells' kernels", () =>
     checkCatalogue(engine, status, PACKED_CELL_ENTRIES, checks),
   );
+  // Plan R11's clouds (R11.T7.b), in part 26, alone: their kernels compiled, then their field,
+  // optics and ground's tap against their twins, and their layer drawn from above and below.
+  await group(26, "T9.b catalogue: the clouds' kernels", () =>
+    checkCloudCatalogue(engine, status, checks),
+  );
+  await group(
+    26,
+    "R11.T7.b–c the clouds' field, optics, ground light and volume against their twins",
+    () => checkCloudTwins(engine, checks),
+  );
+  await group(26, "R11.T7.b the cloud layer drawn", () => checkCloudLayerDraw(engine, checks));
+  await group(26, "R11.T7.c the cloud volume drawn", () => checkCloudVolumeDraw(engine, checks));
+  // Perf-bodies-pass-3's lean forms of the cuts but the loops' alone, in part 26 after the clouds'
+  // (12 s at perf-bodies-pass-2's gate): 84 modules, their twins in parts 25 and 33.
+  await group(26, "T9.b catalogue: the lean forms of the other cuts", () =>
+    checkCatalogue(engine, status, LEANER_BODY_ENTRIES, checks),
+  );
+  // Perf-bodies-pass-3's lean resolves on the screen path (`figureShading` `screen`), after them.
+  await group(26, "perf-bodies-pass-3: lean mesh bodies resolved by the lean resolves", () =>
+    checkLeanScreen(engine, checks),
+  );
+  // R11.T7.d's clouds by hand, both settings, for the zonal check against ISCCP's pattern.
+  if (captures) {
+    await group(26, "R11.T7.d the clouds' captures", async () => {
+      const frames = await captureClouds(engine);
+      images = [...images, ...frames];
+      checks.check(
+        "R11.T7.d the clouds' captures",
+        frames.length > 0,
+        `${String(frames.length)} frames`,
+      );
+    });
+  }
+  // In part 28, alone: R11.T10.c's PNG round trip through the harness's main process and VIEW's
+  // still mount, whose R11.T10.b job draws a small still of flat colours into targets of its own,
+  // then a small still of a lit body through the photorealistic renderer's hook (R11.T10.b), each
+  // into targets of its own, so that no other part's frame moves (parts 25 to 27 are other lanes').
+  await group(28, "R11.T10.c the still mount, the job, the hook and the PNG round trip", () =>
+    checkStills(checks, smokeStills(), engine, device),
+  );
+  // Plan R11's stills of R11.T10.e in part 31, alone, for part 28's watchdog: a still of a body
+  // handed over to its terrain, its own terrain view streamed, whole and 2 × 2-tiled, then a still
+  // at twice its view's size on T10.a's pixels, and that still tiled.
+  await group(31, "R11.T10.e a still's terrain, its size and its tiles", () =>
+    checkStillsAtSize(checks, engine),
+  );
+  // Plan R14's instance path (R14.T5.d) in part 29, alone: its kernels' catalogue, the instance
+  // cull against its twin over 10⁶ instances and their SwiftShader frame, a particle's faces, and
+  // the instances above the cluster cull folded past 65,535.
+  await group(29, "T9.b catalogue: the instance path's kernels", () =>
+    checkCatalogue(engine, status, INSTANCE_ENTRIES, checks),
+  );
+  await group(29, "R14.T5.d the instance cull against its twin over 10⁶ instances", () =>
+    checkInstanceCull(engine, checks),
+  );
+  await group(29, "R14.T5.d a particle's faces", () => checkParticleFaces(engine, checks));
+  await group(29, "R14.T5.d instances above the cluster cull, folded past 65,535", () =>
+    checkInstancesAboveClusters(engine, checks),
+  );
+  // Perf-bodies-pass-2's lean forms of the lit bodies in part 29 after the instance path's (15 s at
+  // the last gate), not in part 1 or 9, for their watchdogs: their catalogue, and their bytes against
+  // the full forms' and their airless and table-only twins' against theirs.
+  await group(29, "T9.b catalogue: the lit bodies' lean forms", () =>
+    checkCatalogue(engine, status, LEAN_BODY_ENTRIES, checks),
+  );
+  // Their bytes with the Sun 80° off the line of sight here, and at 120° in part 33.
+  await group(29, "perf-bodies-pass-2: lean bodies drawn by the lean forms and their twins", () =>
+    checkLeanForms(engine, checks, 80),
+  );
+  // Plan R11's authoritative rocks (R11.T4; plan R14, R14.T5.c) in part 33, alone: their
+  // materials' catalogue, the height worker's bake of finest patches with their rocks and its cost,
+  // the procedural builder's worker against the render thread, and placed rocks drawn through the
+  // cluster path.
+  await group(33, "T9.b catalogue: the rocks' materials", () =>
+    checkCatalogue(engine, status, ROCK_ENTRIES, checks),
+  );
+  await group(33, "R11.T4.a the rocks baked with their patch, and R14.T5.c their builder", () =>
+    checkRockBake(checks),
+  );
+  await group(33, "R11.T4.b placed rocks drawn through the cluster path", () =>
+    checkPlacedRocks(engine, checks),
+  );
+  // Perf-bodies-pass-3's lean forms of the other cuts' airless twins in part 33 after the rocks'
+  // (8 s at perf-bodies-pass-2's gate), their table-only twins in part 25 and the forms in part 26,
+  // apart from parts 16, 29 and `twins`, which stand near their watchdogs.
+  await group(33, "T9.b catalogue: the lean forms of the other cuts' airless twins", () =>
+    checkCatalogue(engine, status, LEANER_TWIN_ENTRIES.airless, checks),
+  );
+  await group(
+    33,
+    "perf-bodies-pass-2: lean bodies at 120° drawn by the lean forms and their twins",
+    () => checkLeanForms(engine, checks, 120),
+  );
+  // In part 34, alone: the rocks of a grounded craft's region by the visibility buffer against
+  // their forward frame (plan R14, R14.T5.e), its own pass streamed about the craft.
+  await group(34, "R14.T5.e the rocks by the visibility buffer", () =>
+    checkRocksByIds(engine, checks),
+  );
+  // Plan R11's decorative scatter (R11.T6.a–b) in the `scatter` part, alone: its kernels' and
+  // materials' catalogue, the cull against its twin, and the pass over a generated world's finest
+  // patches on each vertex path, its placement against its twin, its density and its frame.
+  await group("scatter", "T9.b catalogue: the decorative scatter's kernels and materials", () =>
+    checkCatalogue(engine, status, SCATTER_ENTRIES, checks),
+  );
+  await group("scatter", "R11.T6.b the scatter's cull against its twin", () =>
+    checkScatterCull(engine, checks),
+  );
+  await group("scatter", "R11.T6.a–b the pebbles over a generated world", async () => {
+    images = [...images, ...(await checkPebbles(engine, checks, captures))];
+  });
+  await group("scatter", "R11.T6.a the scatter through a lit pass at the surface", () =>
+    checkScatterThroughPass(engine, checks),
+  );
+  // Plan R11's decoration on the terrain (R11.T2.b) in the `decoration` part, alone: its forms',
+  // their twins' and its hook's twin's catalogue, the hook against its reference, and the passes.
+  await group("decoration", "T9.b catalogue: the terrain's decorated forms and their twins", () =>
+    checkCatalogue(engine, status, TERRAIN_DECORATION_ENTRIES, checks),
+  );
+  await group("decoration", "R11.T2.b the decorated hook against its reference", () =>
+    checkTerrainDecorationTwin(engine, checks),
+  );
+  await group("decoration", "R11.T2.b the decoration through a lit pass at the surface", () =>
+    checkDecorationThroughPass(engine, checks),
+  );
   await group(17, "R08.T8.d the far limb's node rays packed in the general forms", () =>
     checkMarchPackedGeneral(engine, checks, summary.fallback),
   );
@@ -837,6 +1192,26 @@ async function run(
       shared.dispose();
     }
   });
+  // In its own named part, on the page's engine, whose variant decides the cascades' capability
+  // path: the rocks cast into the cascades (plan R14, R14.T6.c), a high pass and a low one streamed
+  // about a grounded craft.
+  await group("casters", "R14.T6.c the rocks' casters on the cluster cull", () =>
+    checkMeshCasters(engine, checks),
+  );
+  // In its own named part (fix-black-edges-reverse): the lit terrain from low over the ground and
+  // backing away, as the free camera's reverse flies, no terrain texel drawn black; then the same
+  // through the live pass over steep ground below the datum, no pinhole through a seam
+  // (fix-seam-pinholes).
+  await group(
+    "reverse",
+    "fix-black-edges-reverse the lit terrain backing away from the ground",
+    () => checkReverseEdges(engine, checks),
+  );
+  await group(
+    "reverse",
+    "fix-seam-pinholes the live pass low over steep ground below the datum, backing away",
+    () => checkReverseGround(engine, checks),
+  );
   await group(10, "R08.T7 several suns, and the sky through the air", () =>
     checkSeveralSuns(engine, checks, twins),
   );
@@ -868,12 +1243,13 @@ async function run(
   await group(10, "perf-thick-march the thick read's march levers over the shared read", () =>
     checkThickMarchLeversShared(engine, checks, summary.fallback),
   );
-  // R08.T18.b's thermal forms of the per-frame kernels, compiled and held to their twins, in part 12,
-  // the lightest (54 s at 03e12ec's tree).
-  await group(12, "T9.b catalogue: the thermal forms", () =>
+  // R08.T18.b's thermal forms of the per-frame kernels, compiled and held to their twins, in part 30
+  // with (T)'s row, which draws by them: with the three, part 12 stood at 324 to 336 s of its 360 s
+  // under a pod's load (2026-11-14).
+  await group(30, "T9.b catalogue: the thermal forms", () =>
     checkCatalogue(engine, status, ATMOSPHERE_THERMAL_ENTRIES, checks),
   );
-  await group(12, "R08.T18.b the medium's own light against its twins", () =>
+  await group(30, "R08.T18.b the medium's own light against its twins", () =>
     checkThermalFrameTwins(engine, checks, twins),
   );
   // R08.T11's routes' rows on SwiftShader, each its twins and its row's frame, untimed: (T)'s here,
@@ -902,8 +1278,27 @@ async function run(
   await group(2, "R08.T11 (U) venus-92bar's deck route's row and its twins", () =>
     routedRow("(U)", venusDeckMedium),
   );
-  await group(12, "R08.T11 (T) a self-luminous medium's row and its twins", () =>
+  await group(30, "R08.T11 (T) a self-luminous medium's row and its twins", () =>
     routedRow("(T)", () => Promise.resolve(selfLuminousEarthMedium())),
+  );
+  // R11.T2.a's decoration library against its reference, one dispatch, in part 25, alone (part 7,
+  // the terrain's, stands near its watchdog, and part 12 holds the atmosphere's twins).
+  await group(25, "R11.T2.a the decoration library against its reference", () =>
+    checkDecorationTwin(engine, checks),
+  );
+  // Plan R11's decoration kernels (R11.T2.a's twin, R11.T2.c's generator), in part 25 beside their
+  // checks, and the world's generated detail sets on the device (R11.T2.c).
+  await group(25, "T9.b catalogue: the decoration's kernels", () =>
+    checkCatalogue(engine, status, DECORATION_ENTRIES, checks),
+  );
+  await group(25, "R11.T2.c the world's generated detail sets", () =>
+    checkDetailSets(engine, checks),
+  );
+  await group(25, "T9.b catalogue: the lean forms of the other cuts' table-only twins", () =>
+    checkCatalogue(engine, status, LEANER_TWIN_ENTRIES.tableOnly, checks),
+  );
+  await group(25, "perf-bodies-pass-3: ringed bodies drawn by the lean forms of their cuts", () =>
+    checkLeanCuts(engine, checks, "ringed"),
   );
   // In part 13, last: in part 6 it took the part to its watchdog (180 s), and beside the thin one
   // in part 12 to 166 to 172 s under load.
@@ -937,7 +1332,7 @@ async function run(
   await group(11, "R08.T9.c a drawn surface's transmittance per channel", () =>
     checkSurfaceTransmittance(engine, checks),
   );
-  await group(10, "R10.T16.g the datum inside the figure", () => checkDatumFrame(engine, checks));
+  await group(24, "R10.T16.g the datum inside the figure", () => checkDatumFrame(engine, checks));
   await group(1, "R05.T11.a the terrain's resources", () => checkTerrainResources(engine, checks));
   await group(1, "R05.T11.b the terrain's frames", () => checkTerrainFrames(engine, checks));
   await group(1, "R06.T13.d the sky's band", () => checkSkyBand(engine, checks));
@@ -1003,6 +1398,18 @@ async function run(
   }
 
   if (captures) {
+    await group(1, "R11.T9.c the ring captures", async () => {
+      const frames = await captureRings(engine);
+      images = [...images, ...frames];
+      checks.check(
+        "R11.T9.c the ring captures",
+        frames.length === 6,
+        `${String(frames.length)} frames`,
+      );
+    });
+  }
+
+  if (captures) {
     await group(1, "fix-view-light the view's light with the Sun in frame", async () => {
       images = [...images, ...(await captureViewLight(engine, checks))];
     });
@@ -1020,6 +1427,21 @@ async function run(
     });
   }
 
+  // R11.T7.c's 3D clouds through the photorealistic renderer under R05's air, at the owner's views
+  // from the ground to orbit, for the eye check (2026-11-19): in part 1, whose watchdog grows with
+  // the captures, where part 26's does not (some 270 s on a pod took it past its watchdog).
+  if (captures) {
+    await group(1, "R11.T7.c the clouds' scenes", async () => {
+      const frames = await captureCloudScenes(engine);
+      images = [...images, ...frames];
+      checks.check(
+        "R11.T7.c the clouds' scenes",
+        frames.length > 0,
+        `${String(frames.length)} frames`,
+      );
+    });
+  }
+
   if (captures) {
     await group(1, "R02.T19 the datum captures", async () => {
       const frames = await captureDatum(engine);
@@ -1029,6 +1451,13 @@ async function run(
         frames.length > 0,
         `${String(frames.length)} frames`,
       );
+    });
+  }
+  // R11.T8.d's coast from 1 km, 100 m and 2 m, in part 27 with the ocean's groups, so that
+  // `--part=27` takes it without part 1's captures.
+  if (captures) {
+    await group(27, "R11.T8.d the coast captures", async () => {
+      images = [...images, ...(await captureCoast(engine, checks))];
     });
   }
   // R10.T10.g's planetshine on slopes and R10.T10.c's limb over the survey, in part 7 with the
@@ -1046,6 +1475,20 @@ async function run(
         `${String(frames.length)} frames`,
       );
     });
+  }
+
+  // Plan R12's ladder (R12.T7.a): what each setting makes, made and drawn at it, in a part of its
+  // own, a run per setting; a run of every part takes both.
+  const ladderSettings: ReadonlyArray<QualitySetting> =
+    part === "ladder" && ladderSetting !== null
+      ? [ladderSetting]
+      : part === "all"
+        ? QUALITY_SETTINGS
+        : [];
+  for (const setting of ladderSettings) {
+    // The settings run in turn: each reads its frame back before the next makes its own.
+    // oxlint-disable-next-line no-await-in-loop
+    await checkLadder(engine, setting, checks, (name, work) => checks.group(name, work));
   }
 
   // T9.i's refusal, on a second engine with float32-blendable withheld.
@@ -1185,7 +1628,12 @@ void (
       ? soak()
       : childSeconds > 0
         ? childWindow()
-        : run(variant, fixture, partOf(parameters.get("part")))
+        : run(
+            variant,
+            fixture,
+            partOf(parameters.get("part")),
+            settingOf(parameters.get("setting")),
+          )
 )
   .catch((error: unknown): Report => ({
     variant,

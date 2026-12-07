@@ -10,7 +10,8 @@
  *   for each wanted body a {@link CoverageMask} (T10.c), fed from the pool's `onFieldChange` (each
  *   block's newly surveyed cells, at once) and from the store's coverage, and forgotten when the
  *   workers drop the body's field; T10.d's {@link ClassMapStore}, which asks for a body's map once
- *   its detail seed is held; and the detail seed itself.
+ *   its detail seed is held; the detail seed itself; and plan R11's {@link OceanMapStore}
+ *   (R11.T8.b), which asks for the ocean map of a body whose header names a main liquid.
  * - **The views.** Each view's loop tells the session what it drew each frame it draws
  *   ({@link TerrainSession.noteView}: its scene, pose, field of view, presented size, style, the
  *   setting, its budget's streaming priority and its last plan's regimes), and the primary's frame
@@ -27,8 +28,16 @@
  *   {@link TerrainSession.setLinkUp} the link's state: each asks the store for the new cells with the
  *   revision held.
  * - **What it gives the views**: {@link TerrainSession.classMaps} and {@link TerrainSession.reliefsFor},
- *   `PhotorealInputs`' `classMaps` and `reliefs`, for every view's frames.
- * - **Memory.** The masks and maps are under `coarse-field-gpu` (R12 Design note 6); the
+ *   `PhotorealInputs`' `classMaps` and `reliefs`, and {@link TerrainSession.oceans}, its `oceans`
+ *   (plan R11, R11.T8.b), for every view's frames.
+ * - **The seas (plan R11, R11.T8.b).** Each wanted body whose header names a main liquid has its ocean
+ *   map asked for, its winds blended at its seasonal orbit's mean anomaly at the scene's time, as the
+ *   readout's season is found ({@link TerrainSession.readoutSeasonRad}; periapsis where no orbit is
+ *   held), and packed in the frame's slice after the class maps' takes; it is released with the
+ *   body. {@link TerrainSession.oceans} gives each body's sea with its header's liquid, air, datum
+ *   and sea level and its class map's `Seabed` albedo.
+ * - **Memory.** The masks and maps are under `coarse-field-gpu` (R12 Design note 6), the ocean maps
+ *   under `ocean`; the
  *   session's report ({@link TerrainSession.memory}) gives the workers' copies of the fields, the
  *   pool's kept blocks and the session's own GPU bytes by category.
  * - **The shadow cascades (R10.T9.b; Design note 11; decision-r10-t9b-design D2, D3 and D9).** The
@@ -109,10 +118,13 @@ import {
 
 import { add, norm, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import { type KeplerOrbit, meanAnomalyAt } from "../../lib/orbit";
+import { secondsBetween } from "../../lib/scene/lightTime";
 import {
   bodyDetailSeed,
   bodyRecordOrbit,
   bodyRecordSeasons,
+  bodyRecordSpinRate,
+  bodyRecordSurfaceGravity,
   type RecordSeasons,
   toBodyDetailRequest,
 } from "../../lib/system/bodiesWire";
@@ -126,14 +138,42 @@ import type { Viewport } from "../camera/projection";
 import { type RenderStyle, sceneFrameFor, type ViewId } from "../camera/state";
 import { differenceM, type ViewPosition } from "../coords/position";
 import { relativeToCamera } from "../coords/relative";
+import { rotate } from "../camera/quaternion";
 import { rotateToBodyFixed } from "../coords/rotation";
 import { type MemoryCategory, textureBytes, type TextureSpec } from "../engine/memory";
 import { EngineUnavailable } from "../engine/resilientEngine";
 import type { DrawItem, RenderEngine, TextureHandle } from "../engine/types";
 import { isLitBody } from "../lighting/retarded";
-import type { GeometrySettings, QualitySetting, TerrainSettings } from "../quality/qualitySetting";
+import {
+  type GeometrySettings,
+  type QualitySetting,
+  SETTINGS,
+  TERRAIN_SETTINGS,
+  type TerrainSettings,
+} from "../quality/qualitySetting";
+import {
+  decorationLevelOrNull,
+  largestCellM,
+  SCAR_LEVEL_OFFSET,
+  scarDiametersM,
+  scarSharesAt,
+} from "../surface/decoration/decorationLattice";
+import {
+  DETAIL_LAYERS_PER_FRAME,
+  detailBodyOf,
+  DetailKernelSet,
+  type DetailSetSource,
+} from "../surface/decoration/detailTextureBake";
+import {
+  couldTouchSweep,
+  finestPatchGridUnder,
+  type PatchGrid,
+  type SweptBody,
+  type SweptPath,
+} from "../surface/scatter/rockSelection";
 import {
   cameraSceneOf,
+  type PathPose,
   sceneOrigins,
   type ViewBody,
   type ViewCraft,
@@ -145,6 +185,8 @@ import {
   type TerrainFault,
 } from "./annunciation";
 import { type ClassMapSource, ClassMapStore } from "./classMap";
+import { type OceanSea, oceanSeaOf, type OceanSource } from "../ocean/oceanBody";
+import { OceanMapStore } from "../ocean/oceanMap";
 import {
   CoarseFieldStore,
   type FieldCandidate,
@@ -152,18 +194,22 @@ import {
   type FieldStatus,
 } from "./coarseFieldStore";
 import { CoverageMask, type CoverageView } from "./coverage";
+import { fittedTerrainLayout } from "./gpu/resources";
 import { MAX_CONTACTS } from "./gpu/uniforms";
 import {
   craftContact,
+  FORCED_REGION_RESIDENCY_S,
   finestPatchSizeM,
   type GroundContact,
   type GroundUnderFunction,
   heldGroundUnder,
+  isDescending,
 } from "./grounded";
 import {
   cellPatchLevel,
   HANDOVER_AT_CELLS,
   classCellFade,
+  terrainEdgeWeight,
   handoverRangeRatio,
   type HandoverReliefSource,
   handoverTauPx,
@@ -175,8 +221,8 @@ import {
 import { SELECTION_RULE } from "./levelBounds";
 import { TerrainMaterialSet } from "./materialSet";
 import { unreachable } from "./patchKey";
-import { type BodyFigure, type BodyFixedVec3, planetGeometry } from "./planet";
-import { PRIMARY_VIEW_WEIGHT, SECONDARY_VIEW_WEIGHT } from "./priority";
+import { bandLimitM, type BodyFigure, type BodyFixedVec3, planetGeometry } from "./planet";
+import { BULK_VIEW_WEIGHT, PRIMARY_VIEW_WEIGHT, SECONDARY_VIEW_WEIGHT } from "./priority";
 import { MAX_SELECTION_VIEWS } from "./select";
 import { type ShadowCasters, TerrainShadows } from "./shadows/terrainShadows";
 import { SurveyedCells } from "./surveyLookup";
@@ -187,7 +233,10 @@ import {
   type TerrainViewFrameInput,
 } from "./terrainPass";
 import { wireframeTerrainSettings } from "./terrainWire";
+import type { RockSource } from "./terrainPass";
 import { hullBoundingRadiusM } from "../wireframe/hulls";
+import { craftBox, hullBox, nearGround, type ScatterBox } from "../surface/scatter/scatterCull";
+import { ScatterKernelSet } from "../surface/scatter/scatterKernels";
 import type { BakeSettings, SlopeBaselineM, SurfaceGroundReadout } from "./workers/messages";
 import {
   defaultHeightWorkers,
@@ -195,6 +244,7 @@ import {
   type HeightWorkerLane,
   HeightWorkerPool,
   type WorkerLike,
+  type WorkerMemory,
 } from "./workers/pool";
 import type {
   HorizonLayerSetting,
@@ -294,6 +344,11 @@ export interface TerrainSessionOptions {
    * one frame's cost; absent, the setting's.
    */
   readonly litTerrain?: TerrainSettings;
+  /**
+   * Where its passes build their finest patches' authoritative rocks (plan R11, R11.T4.b;
+   * `TerrainPassOptions.rocks`): the app's the rocks' worker; absent, its passes draw no rock.
+   */
+  readonly rocks?: RockSource;
 }
 
 /**
@@ -316,6 +371,14 @@ export interface TerrainViewReport {
    * `presentedPx`, as at a ratio of 1.
    */
   readonly selectionPx?: Viewport;
+  /**
+   * The factor its lit passes' τ takes, at least 1 (`GeometrySettings.selectionScale` `rendered`;
+   * perf-terrain-selection-scale): {@link TerrainViewReport.selectionPx}'s width over the width its
+   * photorealistic image is rendered at, at its held selection scale (`renderedTauScale`), so that
+   * they select, band and stride at τ of the larger of a CSS and a rendered pixel. Its hand-over,
+   * its fields' want and its wireframe passes take none. Absent, 1: τ at its CSS px, as before.
+   */
+  readonly litTauScale?: number;
   /** The style its budget draws (`ViewBudget.style`), whose τ judges its range (Design note 13). */
   readonly style: RenderStyle;
   /**
@@ -328,8 +391,12 @@ export interface TerrainViewReport {
   readonly drawnStyle: RenderStyle;
   /** The quality setting it draws at, whose τ the photorealistic style takes. */
   readonly setting: QualitySetting;
-  /** Its budget's terrain streaming priority (`ViewBudget.streamPriority`), for R10.T16.b's weights. */
-  readonly streamPriority: ViewBudget["streamPriority"];
+  /**
+   * Its budget's terrain streaming priority (`ViewBudget.streamPriority`), for R10.T16.b's weights;
+   * `bulk` for a still's own terrain view (plan R11, R11.T10.e), which streams after every other
+   * view's demand.
+   */
+  readonly streamPriority: ViewBudget["streamPriority"] | "bulk";
   /**
    * Its last photorealistic plan's regimes (`ViewFrameDrawer.regimes`), by which R10.T16.b's passes
    * take the bodies it hands over (T10.e's `terrain`, and under `HANDOVER_AT_CELLS` the discs and
@@ -351,6 +418,12 @@ export interface TerrainViewReport {
    * modelled ({@link TerrainSession.terrainFaults}; decision-r10-t12-commit3 §6).
    */
   readonly readoutBody?: BodyIdHex | null;
+  /**
+   * Whether its frame-rate floor has stepped it down (`BudgetedScale.airStepped`; the owner's
+   * report, 2026-11-01): while any view's has, no body's detail sets are generated (plan R11,
+   * R11.T2.c). Absent, `false`.
+   */
+  readonly floorStepped?: boolean;
 }
 
 /**
@@ -502,14 +575,20 @@ export function viewFieldCandidates(
 /**
  * One view's part in a body's pass (R10.T16.b): its camera from the body's centre as it last drew,
  * in the body's non-rotating axes (the galactic axes, the body frame's), at its style's τ
- * (`handoverTauPx`), its selection size ({@link TerrainViewReport.selectionPx}) and its weight
- * (`PRIMARY_VIEW_WEIGHT` or `SECONDARY_VIEW_WEIGHT`, from its budget's `streamPriority`); `null`
- * for a body whose rotation is not known, which is never handed over.
+ * (`handoverTauPx`), times its {@link TerrainViewReport.litTauScale} in a lit pass, its selection
+ * size ({@link TerrainViewReport.selectionPx}) and its weight (`PRIMARY_VIEW_WEIGHT` or
+ * `SECONDARY_VIEW_WEIGHT`, from its budget's `streamPriority`, or a still's `BULK_VIEW_WEIGHT` at
+ * bulk priority, plan R11, R11.T10.e); `null` for a body whose rotation is
+ * not known, which is never handed over.
+ *
+ * @param shading - The pass's: a lit pass's τ takes the view's lit τ scale, a wireframe pass's
+ *   none.
  */
 export function terrainPassViewOf(
   id: ViewId,
   report: TerrainViewReport,
   body: ViewBody,
+  shading: PassShading,
 ): TerrainPassView | null {
   const rotation = body.rotation;
   if (rotation === null) {
@@ -529,9 +608,31 @@ export function terrainPassViewOf(
       fovXRad: report.fovXRad,
       viewport: report.selectionPx ?? report.presentedPx,
     },
-    tauPx: handoverTauPx(report.style, report.setting),
-    weight: report.streamPriority === "primary" ? PRIMARY_VIEW_WEIGHT : SECONDARY_VIEW_WEIGHT,
+    tauPx:
+      shading === "lit" && report.litTauScale !== undefined
+        ? handoverTauPx(report.style, report.setting) * report.litTauScale
+        : handoverTauPx(report.style, report.setting),
+    ...streamWeightOf(report.streamPriority),
   };
+}
+
+/** A view's streaming weight and tier by its stream priority (Design note 24; R11.T10.e). */
+function streamWeightOf(
+  priority: TerrainViewReport["streamPriority"],
+): Pick<TerrainPassView, "weight" | "bulk"> {
+  let weight: Pick<TerrainPassView, "weight" | "bulk">;
+  switch (priority) {
+    case "primary":
+      weight = { weight: PRIMARY_VIEW_WEIGHT };
+      break;
+    case "secondary":
+      weight = { weight: SECONDARY_VIEW_WEIGHT };
+      break;
+    case "bulk":
+      weight = { weight: BULK_VIEW_WEIGHT, bulk: true };
+      break;
+  }
+  return weight;
 }
 
 /**
@@ -830,6 +931,224 @@ export function sceneContacts(
   return contacts;
 }
 
+/**
+ * The velocity of the body-fixed point `positionM` in the body's non-rotating frame, along the
+ * body-fixed axes, m/s: ω × r, ω the rotation along the body-fixed pole, +z, at `spinRadPerS`.
+ *
+ * @remarks
+ * The rotation law turns the prime meridian about the pole in the positive sense at its rate
+ * (`bodyFixedAxesAt`: meridian cos W x̂ + sin W ŷ and east −sin W x̂ + cos W ŷ, so their rate is W′
+ * ẑ × each), and the simulation's rates are never negative (`RotationLaw`'s 2π ÷ period, and p n
+ * ÷ q locked): a retrograde spin is an obliquity past 90°. So ω_bf = W′ ẑ, and a velocity v in the
+ * non-rotating frame is v − ω × r in the turning one (the transport theorem; Goldstein, Poole and
+ * Safko 2002, _Classical Mechanics_, 3rd ed., §4.9).
+ */
+export function groundTurningMps(spinRadPerS: number, positionM: Vec3): Vec3 {
+  return vec3(-spinRadPerS * positionM.y, spinRadPerS * positionM.x, 0);
+}
+
+/** `p` turned by `angleRad` about the body-fixed pole, +z. */
+function turnedAboutPole(p: Vec3, angleRad: number): Vec3 {
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+  return vec3(cos * p.x - sin * p.y, sin * p.x + cos * p.y, p.z);
+}
+
+/**
+ * The scene's descending craft over `body` as the rocks' sweep takes them (plan R11, T4.d): each
+ * craft {@link sceneContacts} passes as descending (`isDescending` over `ground`), at its hull's
+ * bounding radius, along its predicted path, R03's `predictedPath`: the planned path's poses where
+ * it has one, else the straight line of its pose at its velocity against the body, body-fixed.
+ *
+ * @remarks
+ * - **The pull.** The line is widened by `pull`'s gravity, the body's bulk surface gravity from
+ *   its record ({@link TerrainSession.sweepPull}), the most the arc's pull reaches near the
+ *   ground; `null`, before the record or for a kept scene's body, leaves it unwidened.
+ * - **The turning frame.** Where `pull`'s spin is known, a craft's velocity against the body's
+ *   non-rotating frame ({@link craftVelocityAgainst}), every frame but the body's fixed one, is
+ *   taken against the turning ground, Rᵀv − ω × r ({@link groundTurningMps}); its descent is judged
+ *   as {@link sceneContacts} judges it, ω × r having no part along the normal of a figure of
+ *   revolution. A planned pose with its time is turned by the body's rotation at that time,
+ *   R(t) = R(t₀) R_z(ω (t − t₀)) for the rotation R(t₀) the body is drawn at, t₀ the scene's time,
+ *   over a horizon its rate does not measurably change in. Where the spin is not known, as before
+ *   (lean, 2026-11-18).
+ */
+export function sceneSweeps(
+  scene: ViewScene,
+  body: ViewBody,
+  ground: GroundUnderFunction,
+  pull: SweepPull,
+): SweptBody[] {
+  const rotation = body.rotation;
+  if (rotation === null) {
+    return [];
+  }
+  const origins = cameraSceneOf(scene).origins;
+  const centre = { kind: "body", body: body.id, m: vec3(0, 0, 0) } as const;
+  const bodyFixed = (position: ViewPosition): Vec3 =>
+    rotateToBodyFixed(rotation, differenceM(position, centre, origins));
+  const spin = pull.spinRadPerS;
+  const swept: SweptBody[] = [];
+  for (const craft of scene.craft) {
+    if (!placeableAgainst(craft.pose.position, body, scene)) {
+      continue;
+    }
+    const positionM = bodyFixed(craft.pose.position);
+    const against = craftVelocityAgainst(craft, body, scene);
+    if (against === null) {
+      continue;
+    }
+    const velocityMps = rotateToBodyFixed(rotation, against);
+    const under = ground(positionM);
+    const n = under.normal;
+    const vertical = velocityMps.x * n.x + velocityMps.y * n.y + velocityMps.z * n.z;
+    if (!isDescending(under.heightM, vertical)) {
+      continue;
+    }
+    const turning = spin !== null && craft.pose.position.kind !== "body_fixed";
+    const planned = craft.predictedPath;
+    swept.push({
+      radiusM: hullBoundingRadiusM(craft.hull),
+      ownGroundM: under.groundPointM,
+      path:
+        planned === null
+          ? {
+              kind: "extrapolated",
+              positionM,
+              velocityMps: turning
+                ? sub(velocityMps, groundTurningMps(spin, positionM))
+                : velocityMps,
+              gravityMps2: pull.gravityMps2,
+            }
+          : plannedSweep(planned, scene.time, bodyFixed, spin),
+    });
+  }
+  return swept;
+}
+
+/**
+ * A planned path as the sweep takes it ({@link sceneSweeps}): its poses body-fixed, each turned by
+ * the body's rotation at its time where `spinRadPerS` is known and the pose is not already in the
+ * body's fixed frame, with their times from `now` where every pose has one.
+ */
+function plannedSweep(
+  poses: ReadonlyArray<PathPose>,
+  now: UniverseTime,
+  bodyFixed: (position: ViewPosition) => Vec3,
+  spinRadPerS: number | null,
+): SweptPath {
+  const timesS: number[] = [];
+  for (const { time } of poses) {
+    if (time === undefined) {
+      break;
+    }
+    timesS.push(secondsBetween(time, now));
+  }
+  const timed = timesS.length === poses.length;
+  return {
+    kind: "planned",
+    positionsM: poses.map(({ position }, k) => {
+      const at = bodyFixed(position);
+      const tS = timesS[k];
+      return spinRadPerS === null || position.kind === "body_fixed" || !timed || tS === undefined
+        ? at
+        : turnedAboutPole(at, -spinRadPerS * tS);
+    }),
+    timesS: timed ? timesS : null,
+  };
+}
+
+/** The ground a body's pass lays the rocks' sweep on ({@link sceneSweepContacts}). */
+export interface SweepGround {
+  readonly figure: Pick<BodyFigure, "equatorialRadiusM" | "polarRadiusM">;
+  /** The ground under a body-fixed point, as {@link sceneContacts} takes it. */
+  readonly ground: GroundUnderFunction;
+  /** The finest patch's edge on the body, metres (`finestPatchSizeM`). */
+  readonly patchSizeM: number;
+  /** The finest patch under a ground point, as the chain counts by it (`finestPatchGridUnder`). */
+  readonly patchGrid: (groundM: Vec3) => PatchGrid;
+  /** The pass's selection budget, patches (`TerrainPass.maxPatches`). */
+  readonly maxPatches: number;
+}
+
+/** The rocks' sweep over a body ({@link sceneSweepContacts}). */
+export interface SceneSweep {
+  /** The chain, beside the craft's own contacts. */
+  readonly contacts: ReadonlyArray<GroundContact>;
+  /**
+   * The horizon t* it covers, s: R05's `FORCED_REGION_RESIDENCY_S` where the cap does not bind,
+   * less where it does (`couldTouchSweep`); `null` where no craft is swept.
+   */
+  readonly horizonS: number | null;
+}
+
+/**
+ * The rocks' sweep over `body` as its pass's contacts beside the craft's own (plan R11, T4.d): the
+ * chain `couldTouchSweep` lays over R05's `FORCED_REGION_RESIDENCY_S` along {@link sceneSweeps}'
+ * paths, widened by `pull`'s gravity and, in the body's turning frame, its spin, the patches it
+ * forces beyond the craft's own held to half the budget's by the horizon it covers.
+ */
+export function sceneSweepContacts(
+  scene: ViewScene,
+  body: ViewBody,
+  on: SweepGround,
+  pull: SweepPull,
+): SceneSweep {
+  const bodies = sceneSweeps(scene, body, on.ground, pull);
+  const { contacts, horizonS } = couldTouchSweep(bodies, FORCED_REGION_RESIDENCY_S, {
+    figure: on.figure,
+    ground: on.ground,
+    patchSizeM: on.patchSizeM,
+    patchGrid: on.patchGrid,
+    maxForcedPatches: Math.floor(on.maxPatches / 2),
+    ...(pull.spinRadPerS === null ? {} : { spinRadPerS: pull.spinRadPerS }),
+  });
+  return { contacts, horizonS: bodies.length === 0 ? null : horizonS };
+}
+
+/**
+ * The scene's craft over `body` whose boxes come within 0.2 m of the ground (plan R11, R11.T6.a;
+ * Design note 7), body-fixed, against which the body's decorative scatter is culled
+ * (`scatterCull.ts`): each craft's hull box (`hullBox`) placed at its position against the body and
+ * turned by its attitude into the body's fixed axes, kept where `nearGround` over `ground` holds;
+ * none for a body whose rotation is not known, and none for a craft the scene cannot place against
+ * it.
+ *
+ * @param ground - The ground under a body-fixed point, as {@link sceneContacts} takes it.
+ */
+export function sceneScatterBoxes(
+  scene: ViewScene,
+  body: ViewBody,
+  ground: GroundUnderFunction,
+): ScatterBox[] {
+  const rotation = body.rotation;
+  if (rotation === null) {
+    return [];
+  }
+  const origins = cameraSceneOf(scene).origins;
+  const boxes: ScatterBox[] = [];
+  for (const craft of scene.craft) {
+    if (!placeableAgainst(craft.pose.position, body, scene)) {
+      continue;
+    }
+    const fromCentreM = differenceM(
+      craft.pose.position,
+      { kind: "body", body: body.id, m: vec3(0, 0, 0) },
+      origins,
+    );
+    const { attitude } = craft.pose;
+    const box = craftBox(
+      rotateToBodyFixed(rotation, fromCentreM),
+      (v) => rotateToBodyFixed(rotation, rotate(attitude, v)),
+      hullBox(craft.hull),
+    );
+    if (nearGround(box, ground)) {
+      boxes.push(box);
+    }
+  }
+  return boxes;
+}
+
 /** What the session's masks and maps make on its engine. */
 type TextureEngine = Pick<
   RenderEngine,
@@ -919,6 +1238,17 @@ type SeasonState =
    */
   | { readonly kind: "none" };
 
+/** What the rocks' sweep over a body takes of its record ({@link TerrainSession.sweepPull}). */
+export interface SweepPull {
+  /** Its bulk surface gravity, m/s², or `null` where not known. */
+  readonly gravityMps2: number | null;
+  /**
+   * Its spin rate, rad/s, about the body-fixed pole in the rotation law's positive sense
+   * ({@link groundTurningMps}), or `null` where not known.
+   */
+  readonly spinRadPerS: number | null;
+}
+
 /** A wanted body as the session holds it. */
 interface SessionBody {
   /** Its survey's GPU coverage mask. */
@@ -928,6 +1258,17 @@ interface SessionBody {
   seed: SeedState;
   /** The orbit that sets its seasons, from the record its seed is read from (R10.T12). */
   season: SeasonState;
+  /**
+   * Its bulk surface gravity, m/s², from the same record (plan R11, R11.T8.b), its sea's where its
+   * air is not drawn, and the rocks' sweep's (R11.T4.d); `null` before the record, or for a kept
+   * scene's body.
+   */
+  surfaceGravityMps2: number | null;
+  /**
+   * Its spin rate, rad/s, from the same record at its time (plan R11, R11.T4.d), the rocks' sweep's
+   * turning frame; `null` before the record, for a kept scene's body, or where it holds no rotation.
+   */
+  spinRadPerS: number | null;
   /**
    * The store's latest coverage held back from the mask while its pass's rebakes are due, with the
    * blocks posted when it came, which the workers must take first.
@@ -948,7 +1289,7 @@ interface HandingView {
  * A body's passes by their shading (R10.T11): the photorealistic style's, lit, and the
  * wireframe's.
  */
-type PassShading = "lit" | "wire";
+export type PassShading = "lit" | "wire";
 
 /** No view shows the terrain's fault. */
 const NO_FAULTS: ReadonlyMap<ViewId, TerrainFault> = new Map();
@@ -993,16 +1334,55 @@ export class TerrainSession {
   readonly #pool: HeightWorkerPool;
   readonly #store: CoarseFieldStore;
   readonly #classMaps: ClassMapStore;
+  /** The bodies' ocean maps (plan R11, R11.T8.b), asked for where a header names a main liquid. */
+  readonly #oceanMaps: OceanMapStore;
+  /** Each body's sea as last handed out, with what it was made from (R11.T8.b). */
+  readonly #seas = new Map<
+    BodyIdHex,
+    {
+      readonly from: readonly [unknown, unknown, unknown, unknown, unknown];
+      readonly sea: OceanSea | null;
+    }
+  >();
+  readonly #oceanSource: OceanSource = { oceanOf: (body) => this.#oceanOf(body) };
+  /** The bodies whose sea's season could not be found, reported once each (R11.T8.b). */
+  readonly #seasonReported = new Set<BodyIdHex>();
   readonly #reliefs: HandoverReliefSource;
   readonly #engine: RenderEngine;
   /** The materials every pass draws with, compiled at its making on its setting (R10.T14.d). */
   readonly #materials: TerrainMaterialSet;
+  /**
+   * The detail sets' kernels (plan R11, R11.T2.c), compiled when the session is made on a setting
+   * that draws decoration, so that a hand-over compiles none; `null` on the others.
+   */
+  readonly #detailKernels: DetailKernelSet | null;
+  /** The decorative scatter's handles (plan R11, R11.T6.a), on a setting that draws it, or `null`. */
+  readonly #scatterKernels: ScatterKernelSet | null;
   /** The shadow cascades every lit pass draws with, on the high setting (R10.T9.b). */
   readonly #shadows: TerrainShadows;
   readonly #bodies = new Map<BodyIdHex, SessionBody>();
   readonly #reports = new Map<ViewId, TerrainViewReport>();
+  /**
+   * The bodies whose survey a still holds as it stood at its request ({@link
+   * TerrainSession.holdSurvey}; plan R11, R11.T10.e): the holds on each, and the field's blocks and
+   * the store's coverage kept back meanwhile, in the order they came.
+   */
+  readonly #heldSurvey = new Map<
+    BodyIdHex,
+    {
+      holds: number;
+      readonly kept: Array<
+        | { readonly kind: "block"; readonly block: ArrayBuffer }
+        | { readonly kind: "coverage"; readonly coverage: CoverageView }
+      >;
+    }
+  >();
   /** Each handed-over body's pass (R10.T16.b), from its first hand-over to its field's release. */
   readonly #passes = new Map<BodyIdHex, TerrainPass>();
+  /** The lit passes whose decoration's body the workers have been asked for (plan R11, R11.T2.b). */
+  readonly #decorationAsked = new WeakSet<TerrainPass>();
+  /** The bodies whose decoration's answer was none or failed, asked again at their next block. */
+  readonly #decorationWaiting = new Set<BodyIdHex>();
   /**
    * Each body handed over in the wireframe's pass (R10.T11), from its first hand-over in a
    * wireframe view to its field's release.
@@ -1014,6 +1394,7 @@ export class TerrainSession {
   readonly #unsubscribe: ReadonlyArray<() => void>;
   readonly #horizonMap: HorizonLayerSetting;
   readonly #lookaheadClockMs: (() => number) | null;
+  readonly #rockSource: RockSource | null;
   /** Its passes' geometry (plan R14), `null` for their setting's. */
   readonly #geometry: GeometrySettings | null;
   readonly #morphInMs: number | undefined;
@@ -1048,6 +1429,7 @@ export class TerrainSession {
       );
     this.#horizonMap = options.horizonMap ?? "baked";
     this.#lookaheadClockMs = options.lookaheadClockMs ?? null;
+    this.#rockSource = options.rocks ?? null;
     this.#geometry = options.geometry ?? null;
     this.#morphInMs = options.morphInMs;
     this.#budgetHoldMargin = options.budgetHoldMargin;
@@ -1067,9 +1449,16 @@ export class TerrainSession {
         pool.fieldInit(body, block);
       },
       fieldChunk: (body, block) => {
-        pool.fieldChunk(body, block);
+        const held = this.#heldSurvey.get(body);
+        if (held === undefined) {
+          pool.fieldChunk(body, block);
+        } else {
+          held.kept.push({ kind: "block", block });
+        }
       },
       fieldRelease: (body) => {
+        // A field let go is not held: what was kept back of it is for a field that is gone.
+        this.#heldSurvey.delete(body);
         this.#fieldReleased(body);
         pool.fieldRelease(body);
       },
@@ -1083,13 +1472,19 @@ export class TerrainSession {
       ...(options.scope === undefined ? {} : { scope: options.scope }),
     });
     this.#classMaps = new ClassMapStore(this.#textures, pool);
+    this.#oceanMaps = new OceanMapStore(this.#textures, pool);
     this.#reliefs = storeReliefSource(this.#store);
     this.#unsubscribe = [
       pool.onFieldChange((change) => {
         this.#blockTaken(change);
       }),
       this.#store.onRevision((body, coverage) => {
-        this.#coverageTaken(body, coverage);
+        const held = this.#heldSurvey.get(body);
+        if (held === undefined) {
+          this.#coverageTaken(body, coverage);
+        } else {
+          held.kept.push({ kind: "coverage", coverage });
+        }
       }),
       this.#textures.onRestored(() => {
         this.#restored();
@@ -1100,7 +1495,33 @@ export class TerrainSession {
     this.#shadows = new TerrainShadows(options.engine, { cascades: options.setting === "high" });
     // Last, so that nothing before it can throw and leave it compiling, and before any pass, so that
     // its restore listener runs before any pass's resources' (`materialSet.ts`).
-    this.#materials = new TerrainMaterialSet(options.engine, options.setting);
+    // Its lit forms decorated where the setting draws decoration and the geometry's lever leaves it
+    // on (plan R11, R11.T2.b): the low setting's, and the lever's B side's, hold none.
+    this.#materials = new TerrainMaterialSet(
+      options.engine,
+      options.setting,
+      SETTINGS[options.setting].decoration &&
+        (this.#geometry ?? SETTINGS[options.setting].geometry).decoration === "on",
+    );
+    // Cannot throw: its compile is asynchronous, and none is made on the low setting (R11.T2.c).
+    this.#detailKernels = DetailKernelSet.forSetting(SETTINGS[options.setting], options.engine);
+    // The decorative scatter's, on the lit layout's path, compiled after the terrain's materials,
+    // which a hand-over's first frame waits for; none on the low setting (R11.T6.a–b).
+    const litPath = fittedTerrainLayout(
+      TERRAIN_SETTINGS[options.setting],
+      options.engine.capabilities,
+      "lit",
+    )?.vertexPath;
+    this.#scatterKernels =
+      litPath === undefined
+        ? null
+        : ScatterKernelSet.forSetting(
+            SETTINGS[options.setting],
+            this.#geometry ?? SETTINGS[options.setting].geometry,
+            litPath,
+            options.engine,
+            this.#materials.compiled,
+          );
   }
 
   /**
@@ -1121,6 +1542,15 @@ export class TerrainSession {
   }
 
   /**
+   * The seas every view's photorealistic frames draw (plan R11, R11.T8.b; `PhotorealInputs.oceans`):
+   * a wanted body's once its header names a main liquid whose record it carries and its ocean map
+   * holds open water.
+   */
+  get oceans(): OceanSource {
+    return this.#oceanSource;
+  }
+
+  /**
    * The normal map a wanted body's disc shades with (R10.T10.g; `ClassMapStore.normalMapOf`), or
    * `null` for none: the hand-over check's μ floor reads it (plan R10, R10.T15.b).
    */
@@ -1135,11 +1565,17 @@ export class TerrainSession {
    * warmed pass's last selection draws the field's cells where that view sees it
    * (`TerrainPass.drawsCellsFor`): the view's first terrain frame then draws them as its settled one
    * does, whatever another view has handed over. Without the rule every view reads the store's.
+   * Its edges' relief (`edgeReliefM`) is the store's header's whatever the rule, so that a disc's
+   * class edges are held out by its range before it hands over.
    */
   reliefsFor(view: ViewId): HandoverReliefSource {
     let reliefs = this.#frameReliefs.get(view);
     if (reliefs === undefined) {
-      reliefs = { reliefM: (body) => this.#frameReliefM(body, view) };
+      reliefs = {
+        reliefM: (body) => this.#frameReliefM(body, view),
+        // The header's alone, which no hand-over rule withholds (lane fix-jagged-biome-edges).
+        edgeReliefM: (body) => this.#reliefs.edgeReliefM?.(body) ?? null,
+      };
       this.#frameReliefs.set(view, reliefs);
     }
     return reliefs;
@@ -1183,6 +1619,14 @@ export class TerrainSession {
    */
   get compiled(): Promise<number> {
     return this.#materials.compiled;
+  }
+
+  /**
+   * The decorative scatter's handles (plan R11, R11.T6.a), compiled after its materials on a
+   * setting that draws scatter, or `null`: none on the low setting.
+   */
+  get scatterKernels(): ScatterKernelSet | null {
+    return this.#scatterKernels;
   }
 
   /** When its materials' compile began, as it was made, `performance.now()` ms (R10.T14.d). */
@@ -1274,7 +1718,9 @@ export class TerrainSession {
   }
 
   /**
-   * `input` with the class sets `view`'s lit terrain of `body` takes (`TerrainFrameInput.classSets`;
+   * `input` with its classes' edges' weight (`TerrainFrameInput.edgeWeight`, lane
+   * fix-jagged-biome-edges) where the view's range is known, and the class sets `view`'s lit
+   * terrain of `body` takes (`TerrainFrameInput.classSets`;
    * lane fix-coast-class-map): under `HANDOVER_AT_CELLS`, where the body's class map was read at its
    * refined texels' cells' corners (the worker's map from generator version 28), its fade to its patches'
    * ancestors of the field's cells' level at the view's range ratio ({@link classCellFade}) and its
@@ -1287,16 +1733,27 @@ export class TerrainSession {
   ): TerrainViewFrameInput {
     const report = this.#reports.get(view);
     const reliefM = this.#reliefs.reliefM(body);
+    // The classes' edges' weight wherever the view's range is known, by the header's relief, so
+    // that the terrain holds them out near the switch whether or not it takes class sets (lane
+    // fix-jagged-biome-edges, part 2); held out where it is not.
+    const edgeReliefM = this.#reliefs.edgeReliefM?.(body) ?? reliefM;
+    const weighted: TerrainViewFrameInput =
+      report === undefined || edgeReliefM === null
+        ? input
+        : {
+            ...input,
+            edgeWeight: terrainEdgeWeight(photorealRangeRatio(report, body, edgeReliefM)),
+          };
     if (
       !this.#handoverAtCells ||
       report === undefined ||
       reliefM === null ||
       !this.#classMaps.readsCellCorners(body)
     ) {
-      return input;
+      return weighted;
     }
     const ratio = photorealRangeRatio(report, body, reliefM);
-    return { ...input, classSets: { cellFade: classCellFade(ratio), morph: true } };
+    return { ...weighted, classSets: { cellFade: classCellFade(ratio), morph: true } };
   }
 
   /**
@@ -1359,6 +1816,77 @@ export class TerrainSession {
   }
 
   /**
+   * Holds the survey of `bodies` as it stands (plan R11, R11.T10.e; ruling 4a of decision-leans-54:
+   * a still's cells frozen at its request): each block of their fields the store posts from now on,
+   * and each coverage it revises them to, is kept back from the workers, the survey and the masks
+   * until the hold's release, when they are given in the order they came. So no bake, selection or
+   * mask meets a cell surveyed after the hold, in the still or in any view meanwhile, the price of a
+   * still that draws only the cells surveyed at its request. Blocks posted before the hold reach the
+   * workers as ever. A field let go meanwhile is held no more.
+   *
+   * @returns The release, which a second call does nothing for.
+   */
+  holdSurvey(bodies: Iterable<BodyIdHex>): () => void {
+    const held = [...new Set(bodies)];
+    for (const body of held) {
+      const was = this.#heldSurvey.get(body);
+      if (was === undefined) {
+        this.#heldSurvey.set(body, { holds: 1, kept: [] });
+      } else {
+        was.holds += 1;
+      }
+    }
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      for (const body of held) {
+        this.#releaseSurvey(body);
+      }
+    };
+  }
+
+  /** Lets go of one hold of `body`'s survey, giving what was kept back once none holds it. */
+  #releaseSurvey(body: BodyIdHex): void {
+    const held = this.#heldSurvey.get(body);
+    if (held === undefined) {
+      return;
+    }
+    held.holds -= 1;
+    if (held.holds > 0) {
+      return;
+    }
+    this.#heldSurvey.delete(body);
+    if (this.#disposed) {
+      return;
+    }
+    for (const each of held.kept) {
+      if (each.kind === "block") {
+        this.#pool.fieldChunk(body, each.block);
+      } else {
+        this.#coverageTaken(body, each.coverage);
+      }
+    }
+  }
+
+  /**
+   * Whether view `id`'s frustum has streamed to the level its pixels warrant over each of `bodies`
+   * at the last step (plan R11, R11.T10.e; `TerrainPass.streamedFor`): `false` where a body has no
+   * lit pass, which draws none of its terrain yet.
+   */
+  streamedFor(id: ViewId, bodies: Iterable<BodyIdHex>): boolean {
+    for (const body of bodies) {
+      const pass = this.#passes.get(body);
+      if (pass === undefined || !pass.streamedFor(id)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * One step, once a primary frame before it draws: wants and releases the bodies' fields as every
    * view's last report judges them (T7's `follow` over {@link viewFieldCandidates}), makes or
    * releases each body's mask, detail seed and class map with its want, and steps each body's
@@ -1385,6 +1913,14 @@ export class TerrainSession {
     // switch.
     const sliceStartMs = sliceClock();
     this.#classMaps.step(CLASS_MAP_POINT_SLICE_MS, sliceClock);
+    // The seas' winds at the scene's season, then their packing in what is left (plan R11, R11.T8.b).
+    this.#seasonOceans();
+    // The decorated passes' ripples at it too (R11.T2.b).
+    this.#seasonDecoration();
+    this.#oceanMaps.step(
+      Math.max(0, CLASS_MAP_POINT_SLICE_MS - (sliceClock() - sliceStartMs)),
+      sliceClock,
+    );
     stepClassMapPoints(
       Math.max(0, CLASS_MAP_POINT_SLICE_MS - (sliceClock() - sliceStartMs)),
       sliceClock,
@@ -1407,12 +1943,215 @@ export class TerrainSession {
       this.#store.follow(candidates);
       this.#followWants();
     }
+    this.#followOceans();
     if (this.#computationFailed) {
       // Halted for good (R10.T16.e): no pass is stepped or made, and the fault follows the views.
       this.#followFaults(handingIds(this.#handingViews(), this.#wireHandingViews()));
       return;
     }
     this.#stepPasses();
+    this.#stepDetailSets();
+  }
+
+  /**
+   * Asks for the ocean map of each held body whose header names a main liquid, and lets go of the
+   * map of one whose header no longer does (plan R11, R11.T8.b); a body dropped lets its map go with
+   * it ({@link TerrainSession}'s `#drop`).
+   */
+  #followOceans(): void {
+    for (const body of this.#bodies.keys()) {
+      const liquid = this.#store.header(body)?.main_liquid ?? null;
+      if (liquid === null) {
+        this.#oceanMaps.release(body);
+        this.#seas.delete(body);
+      } else {
+        this.#oceanMaps.want(body);
+      }
+    }
+  }
+
+  /**
+   * Sets each sea's winds at its seasonal orbit's mean anomaly at its scene's time (plan R11,
+   * R11.T8.b; Design note 19), periapsis where no orbit of it is held.
+   */
+  #seasonOceans(): void {
+    for (const body of this.#oceanMaps.bodies) {
+      const seen = this.#sceneBody(body);
+      if (seen === null) {
+        continue;
+      }
+      let meanAnomalyRad: number | undefined;
+      try {
+        meanAnomalyRad = this.readoutSeasonRad(body, seen.time);
+      } catch (error: unknown) {
+        if (!(error instanceof RangeError)) {
+          throw error;
+        }
+        if (!this.#seasonReported.has(body)) {
+          this.#seasonReported.add(body);
+          console.warn(
+            `the season of ${body}'s sea could not be found; it is taken at periapsis:`,
+            error,
+          );
+        }
+      }
+      this.#oceanMaps.season(body, meanAnomalyRad ?? 0);
+    }
+  }
+
+  /**
+   * Sets each lit pass's decoration's season at its body's scene's time (plan R11, R11.T2.b), as the
+   * seas' ({@link TerrainSession}'s `#seasonOceans`), periapsis where no orbit of it is held; and
+   * asks the workers, once a body, for what its decoration reads of it ({@link TerrainSession}'s
+   * `#askDecoration`).
+   */
+  #seasonDecoration(): void {
+    for (const [body, pass] of this.#passes) {
+      if (pass.decoration === null) {
+        continue;
+      }
+      this.#askDecoration(body, pass);
+      const seen = this.#sceneBody(body);
+      if (seen === null) {
+        continue;
+      }
+      let meanAnomalyRad = 0;
+      try {
+        meanAnomalyRad = this.readoutSeasonRad(body, seen.time) ?? 0;
+      } catch (error: unknown) {
+        // Reported once by the seas' where the body has one; taken at periapsis here.
+        if (!(error instanceof RangeError)) {
+          throw error;
+        }
+      }
+      pass.setDecorationSeason(meanAnomalyRad);
+    }
+  }
+
+  /**
+   * Asks the workers once for what `pass`'s decoration reads of `body` (plan R11, R11.T2.b): its
+   * N(>D) at its scar octaves' diameters (`scarDiametersM` of its coarsest scar lattice's largest
+   * cell) and the winds' speeds, which the pass takes while it is still `body`'s; asked again once
+   * a block of the body lands where no field answered or the query failed ({@link TerrainSession}'s
+   * `#blockTaken`), not at every step.
+   */
+  #askDecoration(body: BodyIdHex, pass: TerrainPass): void {
+    if (this.#decorationAsked.has(pass)) {
+      return;
+    }
+    const header = this.#store.header(body);
+    const level =
+      header === null ? null : decorationLevelOrNull(header.equatorial_radius_m, bandLimitM());
+    if (header === null || level === null) {
+      return;
+    }
+    const coarsestCellM = largestCellM(header.equatorial_radius_m, level - SCAR_LEVEL_OFFSET);
+    this.#decorationAsked.add(pass);
+    void this.#takeDecoration(body, pass, coarsestCellM);
+  }
+
+  /**
+   * Asks the workers for `body`'s N(>D) at the scar octaves' diameters of a coarsest cell of
+   * `coarsestCellM` and the winds' speeds, and gives `pass` them while it is still `body`'s; never
+   * rejects: where no field answers, or the query fails (reported), `body` waits for its next block
+   * to be asked again.
+   */
+  async #takeDecoration(body: BodyIdHex, pass: TerrainPass, coarsestCellM: number): Promise<void> {
+    try {
+      const answer = await this.#pool.decorationBody(body, scarDiametersM(coarsestCellM));
+      if (answer === null) {
+        this.#decorationWaiting.add(body);
+      } else if (!this.#disposed && this.#passes.get(body) === pass) {
+        pass.setDecorationBody({
+          scarShares: scarSharesAt(answer.cumulativePerKm2, coarsestCellM),
+          windSpeedsMps: answer.windSpeedsMps,
+        });
+      }
+    } catch (error: unknown) {
+      this.#decorationWaiting.add(body);
+      console.error(`the decoration of ${body} could not be asked for:`, error);
+    }
+  }
+
+  /**
+   * `body`'s sea (plan R11, R11.T8.b; {@link TerrainSession.oceans}): the same object frame after
+   * frame until its map, texture, header or bed's albedo changes; `null` where it has none, and for
+   * a record the module cannot read, reported once.
+   */
+  #oceanOf(body: BodyIdHex): OceanSea | null {
+    if (this.#disposed) {
+      return null;
+    }
+    const map = this.#oceanMaps.oceanMapOf(body);
+    const header = this.#store.header(body);
+    if (map === null || header === null) {
+      return null;
+    }
+    const bed = this.#classMaps.seabedAlbedoOf(body);
+    const gravity = this.#bodies.get(body)?.surfaceGravityMps2 ?? null;
+    const from = [map.texels, map.texture, header, bed, gravity] as const;
+    const held = this.#seas.get(body);
+    if (held !== undefined && held.from.every((each, k) => each === from[k])) {
+      return held.sea;
+    }
+    let sea: OceanSea | null = null;
+    try {
+      sea = oceanSeaOf(header, map, bed, gravity);
+    } catch (error: unknown) {
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
+      console.error(`the sea of ${body} could not be drawn:`, error);
+    }
+    this.#seas.set(body, { from, sea });
+    return sea;
+  }
+
+  /**
+   * Generates the bodies' detail sets a layer a step (plan R11, R11.T2.c; `DETAIL_LAYERS_PER_FRAME`),
+   * of the first pass in order whose body has one waiting, unless a view's frame-rate floor has
+   * stepped it down ({@link TerrainViewReport.floorStepped}), when the frame's time is the floor's.
+   */
+  #stepDetailSets(): void {
+    if (this.#detailKernels === null) {
+      return;
+    }
+    for (const report of this.#reports.values()) {
+      if (report.floorStepped === true) {
+        return;
+      }
+    }
+    let made = 0;
+    for (const pass of this.#passes.values()) {
+      if (made >= DETAIL_LAYERS_PER_FRAME) {
+        return;
+      }
+      if (pass.stepDetailSets()) {
+        made += 1;
+      }
+    }
+  }
+
+  /**
+   * What `body`'s detail sets are made from on a lit pass (plan R11, R11.T2.c), its `header`'s and
+   * its record's bulk surface gravity's (R11.T2.b), or `null` where the session draws no decoration
+   * or the body's lattice would pass its last level.
+   */
+  #detailSetsOf(
+    body: BodyIdHex,
+    header: SurfaceHeaderDto,
+    detailSeed: DetailSeedHex,
+  ): DetailSetSource | null {
+    const kernels = this.#detailKernels;
+    if (kernels === null) {
+      return null;
+    }
+    const level = decorationLevelOrNull(header.equatorial_radius_m, bandLimitM());
+    if (level === null) {
+      return null;
+    }
+    const gravity = this.#bodies.get(body)?.surfaceGravityMps2 ?? null;
+    return { kernels, body: detailBodyOf(header, detailSeed, level, gravity) };
   }
 
   /**
@@ -1545,6 +2284,21 @@ export class TerrainSession {
     return this.#bodies.get(body)?.mask.whole ?? false;
   }
 
+  /**
+   * What the rocks' sweep over a wanted body takes of its record (plan R11, R11.T4.d): its bulk
+   * surface gravity, which widens a descent's straight line by its arc's fall, and its spin rate,
+   * by its turning frame's Coriolis and centrifugal drift (`rockSelection.ts`' `sweptWideningM`);
+   * each `null` before the record, for a kept scene's body or one not wanted, or where the record
+   * holds none.
+   */
+  sweepPull(body: BodyIdHex): SweepPull {
+    const held = this.#bodies.get(body);
+    return {
+      gravityMps2: held?.surfaceGravityMps2 ?? null,
+      spinRadPerS: held?.spinRadPerS ?? null,
+    };
+  }
+
   /** A wanted body's detail seed, once held; `null` before, for a body without hooks or not wanted. */
   detailSeed(body: BodyIdHex): DetailSeedHex | null {
     const seed = this.#bodies.get(body)?.seed;
@@ -1647,6 +2401,15 @@ export class TerrainSession {
     return held?.season.kind === "held" ? meanAnomalyAt(held.season.orbit, time) : undefined;
   }
 
+  /**
+   * Each running height worker's own report, its coarse-field copy and its WebAssembly memory's
+   * byte length (the pool's `workerMemory`; plan R12, R12.T3.b), which a perf record lists worker
+   * by worker beside {@link TerrainSession.memory}'s sums.
+   */
+  get workerMemory(): ReadonlyArray<WorkerMemory> {
+    return this.#pool.workerMemory;
+  }
+
   /** The session's memory report: the fields' copies and its GPU bytes. */
   memory(): TerrainSessionMemory {
     const gpuBytes = new Map(this.#textures.bytesByCategory());
@@ -1663,7 +2426,7 @@ export class TerrainSession {
   /**
    * Tears the session down, in order: its passes (their resources and meshes released, their lanes
    * ended), the terrain's materials (R10.T14.d), the shadow cascades and their placeholder
-   * (R10.T9.b), the class-map store, the masks (with the detail
+   * (R10.T9.b), the class-map and ocean-map stores, the masks (with the detail
    * seeds' requests and the session's listeners), the store (its requests cancelled and its fields
    * released) and the pool (its workers terminated). Nothing is left: no worker, request, timer,
    * listener or GPU handle.
@@ -1679,10 +2442,14 @@ export class TerrainSession {
     this.#passes.clear();
     this.#wirePasses.clear();
     this.#materials.dispose();
+    this.#detailKernels?.dispose();
+    this.#scatterKernels?.dispose();
     this.#shadows.dispose();
     this.#wireHanded.clear();
     this.#faultListeners.clear();
     this.#classMaps.dispose();
+    this.#oceanMaps.dispose();
+    this.#seas.clear();
     for (const unsubscribe of this.#unsubscribe) {
       unsubscribe();
     }
@@ -1708,6 +2475,13 @@ export class TerrainSession {
    * `TerrainPass.fieldChanged`), with the block's level table to the pass.
    */
   #blockTaken(change: FieldChange): void {
+    // A body whose decoration found no field, or failed, is asked again now (plan R11, R11.T2.b).
+    if (this.#decorationWaiting.delete(change.body)) {
+      const pass = this.#passes.get(change.body);
+      if (pass !== undefined) {
+        this.#decorationAsked.delete(pass);
+      }
+    }
     const held = this.#bodies.get(change.body);
     if (held === undefined) {
       return;
@@ -1834,7 +2608,7 @@ export class TerrainSession {
         }
       }
       for (const [body, pass] of passes) {
-        this.#stepPass(body, pass, views.get(body) ?? []);
+        this.#stepPass(body, pass, views.get(body) ?? [], shading);
       }
     }
     this.#followFaults(handingIds(handing, wireHanding));
@@ -1879,22 +2653,48 @@ export class TerrainSession {
     }
   }
 
-  /** Steps `body`'s pass over the views that hand it over, with the scene's craft as its contacts. */
-  #stepPass(body: BodyIdHex, pass: TerrainPass, views: ReadonlyArray<HandingView>): void {
+  /**
+   * Steps `body`'s pass, of `shading`, over the views that hand it over, with the scene's craft as
+   * its contacts.
+   */
+  #stepPass(
+    body: BodyIdHex,
+    pass: TerrainPass,
+    views: ReadonlyArray<HandingView>,
+    shading: PassShading,
+  ): void {
     const passViews = views
-      .flatMap(({ id, report, body: seen }) => terrainPassViewOf(id, report, seen) ?? [])
+      .flatMap(({ id, report, body: seen }) => terrainPassViewOf(id, report, seen, shading) ?? [])
       .slice(0, MAX_SELECTION_VIEWS);
     const seen = this.#sceneWith(body);
-    const grounded =
-      seen === null
-        ? []
-        : sceneContacts(
-            seen.scene,
-            seen.body,
-            heldGroundUnder(pass.planet.figure, pass.heights),
-            finestPatchSizeM(pass.planet),
-          );
-    pass.step({ views: passViews, grounded });
+    let grounded: GroundContact[] = [];
+    let scatterBodies: ScatterBox[] = [];
+    let sweepHorizonS: number | null = null;
+    if (seen !== null) {
+      const ground = heldGroundUnder(pass.planet.figure, pass.heights);
+      const patchSizeM = finestPatchSizeM(pass.planet);
+      const own = sceneContacts(seen.scene, seen.body, ground, patchSizeM);
+      // The rocks' sweep beside them (R11.T4.d), widened by the record's gravity and spin.
+      const swept = sceneSweepContacts(
+        seen.scene,
+        seen.body,
+        {
+          figure: pass.planet.figure,
+          ground,
+          patchSizeM,
+          patchGrid: finestPatchGridUnder(pass.planet),
+          maxPatches: pass.maxPatches,
+        },
+        this.sweepPull(body),
+      );
+      grounded = [...own, ...swept.contacts].slice(0, MAX_CONTACTS);
+      sweepHorizonS = swept.horizonS;
+      // The decorative scatter's culling bodies, those at the ground (R11.T6.a), beside them.
+      if (pass.scatter !== null) {
+        scatterBodies = sceneScatterBoxes(seen.scene, seen.body, ground);
+      }
+    }
+    pass.step({ views: passViews, grounded, scatterBodies, sweepHorizonS });
   }
 
   /**
@@ -2024,6 +2824,7 @@ export class TerrainSession {
     // The workers' latest level bounds: the table, σ by level (R10.T4.b) and the level charge
     // (R09.T8.d (b3)).
     const bounds = this.#pool.fieldBounds(body);
+    const detailSets = shading === "lit" ? this.#detailSetsOf(body, header, detailSeed) : null;
     let pass: TerrainPass;
     try {
       pass = new TerrainPass({
@@ -2068,6 +2869,25 @@ export class TerrainSession {
         ...(shading === "lit" && this.#handoverAtCells
           ? { surveyedFloorLevel: cellPatchLevel(header.level) }
           : {}),
+        // Its body's generated detail sets, on a setting that draws decoration (R11.T2.c).
+        ...(detailSets === null ? {} : { detailSets }),
+        // Its body's conditions for its decoration's ripples, where its forms draw it (R11.T2.b).
+        ...(shading === "lit" && this.#materials.decorated
+          ? {
+              decoration: {
+                surfacePressurePa: header.surface_pressure_pa,
+                months: header.months,
+                seasonEccentricity: header.season_eccentricity,
+              },
+            }
+          : {}),
+        // The finest patches' rocks, lit or in the wireframe (plan R11, R11.T4.b).
+        ...(this.#rockSource === null ? {} : { rocks: this.#rockSource }),
+        // The decorative scatter's handles, compiled with the session's, where it draws scatter
+        // (R11.T6.a): only a lit pass takes them.
+        ...(shading === "lit" && this.#scatterKernels !== null
+          ? { scatter: this.#scatterKernels }
+          : {}),
       });
     } catch (error: unknown) {
       if (error instanceof EngineUnavailable) {
@@ -2111,6 +2931,8 @@ export class TerrainSession {
       survey: new SurveyedCells(),
       seed: { kind: "none" },
       season: { kind: "none" },
+      surfaceGravityMps2: null,
+      spinRadPerS: null,
       pendingCoverage: null,
       epoch: 0,
     };
@@ -2133,6 +2955,7 @@ export class TerrainSession {
    */
   #drop(body: BodyIdHex, held: SessionBody): void {
     this.#disposePasses(body);
+    this.#decorationWaiting.delete(body);
     this.#bodies.delete(body);
     if (held.seed.kind === "asking") {
       held.seed.cancel();
@@ -2141,6 +2964,9 @@ export class TerrainSession {
       held.season.cancel();
     }
     this.#classMaps.release(body);
+    this.#oceanMaps.release(body);
+    this.#seas.delete(body);
+    this.#seasonReported.delete(body);
     held.mask.release();
   }
 
@@ -2190,6 +3016,8 @@ export class TerrainSession {
       }
       if (outcome.ok) {
         const { record } = outcome.response;
+        held.surfaceGravityMps2 = bodyRecordSurfaceGravity(record);
+        held.spinRadPerS = bodyRecordSpinRate(record, outcome.response.time);
         const seed = bodyDetailSeed(record);
         if (seed === null) {
           held.seed = { kind: "none" };

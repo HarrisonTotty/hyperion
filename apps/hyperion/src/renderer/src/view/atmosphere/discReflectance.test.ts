@@ -12,7 +12,15 @@ import {
   warmAirlessSurface,
 } from "../../test/thermalSurfaces";
 import type { DiscRecord } from "../bodies/discShading";
-import { discCellJobs, packDiscRecords, shadeDiscPoint } from "../bodies/discShading";
+import {
+  DISC_ROWS,
+  discCellJobs,
+  isLeanRecord,
+  type LeanCuts,
+  leanCutsOf,
+  packDiscRecords,
+  shadeDiscPoint,
+} from "../bodies/discShading";
 import {
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
   BODY_DISC_CELLS_KERNEL,
@@ -21,6 +29,8 @@ import {
   type BodyFramePlan,
   type DiscCellFrame,
   type LitBodyEngine,
+  type LeanBase,
+  leanCellKernel,
   type LitBodyInput,
   LitBodyRenderer,
   planLitBodies,
@@ -35,6 +45,7 @@ import {
   type Viewport,
   viewRotation4,
 } from "../camera/projection";
+import type { ComputeHandle } from "../engine/types";
 import { kernelBindings } from "../engine/webgpu/compute";
 import type { PlacedLight } from "../lighting/hostLights";
 import { PLANETSHINE_SOURCES_HIGH } from "../lighting/planetshine";
@@ -186,13 +197,31 @@ function digestOf(source: string): string {
  * as written, whose table-only twins the lever's second step draws a body of one band by. The
  * figure and the terrain's again by the shared stride bands (fix-r14-t3c-shared-bands): the
  * record's `edgeBands` and the slot record's `blockErrors`, which the figure's structs step over,
- * and the stride morph's bands from them, which an instance with no scale skips.
+ * and the stride morph's bands from them, which an instance with no scale skips. Every one
+ * re-pinned by plan R11's ring shadow (R11.T9.a): `litBody.wgsl`'s stub of 1 taken out, which the
+ * terrain never called (its `terrain_ring_shadow` is 1); and the disc's three and the figure by
+ * `ringShadow.wgsl` in its place, which returns 1 before any arithmetic for a record with no ring
+ * band, and by the record's ten ring rows (`DISC_ROWS` 318), every other row where it was. The
+ * disc's three, the figure and the terrain's again by lane fix-jagged-biome-edges (2026-11-10 to
+ * 14): the classes' edges noise-shaped (`classEdge.wgsl`), which a map or a palette of no edge keys
+ * skips, every lookup as before, a pixel's footprint and a lattice's spacing by the library's own
+ * functions, the disc's and the terrain's alike, the terrain's texel's quad from its rates, and the
+ * record's four edge key rows past the ring's (`DISC_ROWS` 322); and by the hand-over's hold, the
+ * disc's edges weighted out by its record's row 46's w, 0 as before for every other record, and the
+ * terrain's cells' set unshaped. Every one re-pinned by R08.T15.b.2's route's horizon read beneath a
+ * deck (`belowDeck.wgsl`'s belowDeckTravelPlace), which none of them calls: their arithmetic is as
+ * before. Every one re-pinned again by R11.T10.e.2's tiled stills: each composes `frame.wgsl`, whose
+ * Frame gains the tile's origin, 0 for every view's frame, and the disc's and the figure's pixels and
+ * rays take M's off-axis terms, 0 for a frame's on-axis projection, so every value is as before.
+ * The disc's three and the figure re-pinned by the lean forms' flags (perf-bodies-pass-2 and -3):
+ * `LEAN_FORM`, `UNKEYED_FORM` and `UNMATURED_FORM`, false as written, and `MATURITY_TERMS` and
+ * `MATURED_LAWS` at the lengths they replace, which only a lean form changes: every value as before.
  */
 const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
-  ["the disc's interior", BODY_DISC_MATERIALS.interior.fragmentWgsl, "e7b14fcb5f01f65b"],
-  ["the disc's limb", BODY_DISC_MATERIALS.limb.fragmentWgsl, "e7b14fcb5f01f65b"],
-  ["the mesh regime's figure", SMOOTH_MESH_MATERIAL.fragmentWgsl, "49927419c3954ac3"],
-  ["the disc cells", BODY_DISC_CELLS_KERNEL.reference, "46e64646aac1ecc4"],
+  ["the disc's interior", BODY_DISC_MATERIALS.interior.fragmentWgsl, "55ac5833befc9fed"],
+  ["the disc's limb", BODY_DISC_MATERIALS.limb.fragmentWgsl, "55ac5833befc9fed"],
+  ["the mesh regime's figure", SMOOTH_MESH_MATERIAL.fragmentWgsl, "aaebe079854e0fd7"],
+  ["the disc cells", BODY_DISC_CELLS_KERNEL.reference, "9aea50d015768710"],
   // Re-pinned by plan R14's `@invariant` clip position (terrainLit.wgsl's `LitVertexOut`), which
   // holds every pipeline that places a patch's vertex to the same bits; the arithmetic is as before.
   // And by the seamless lane's sub-patches (R10.T16.h): the instance record's `sub` and a
@@ -204,21 +233,29 @@ const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
   // of the terrain's own detail (R10.T15.b.2): the place a texel is lit at (`ShadePlace`), the
   // horizon map's share and the disc's normal map at 24, which at a share of 1, wherever no fade
   // stands, are the texel's own place, map and normal, bit for bit; the depth and the casters
-  // compose the shared module alone.
+  // compose the shared module alone. Re-pinned by fix-black-edges-reverse: `shade_terrain`'s μ at
+  // its grazing limit where a texel's shading normal faces away from the eye, which drew black,
+  // every texel whose normal faces the eye as before, bit for bit; the depth and the casters again
+  // by the module's text alone. Re-pinned by fix-seam-pinholes: `lit_place`'s skirt foot at
+  // min(h − max(d, 1 m), 0) (`skirt_foot_m`), every patch whose bake's skirt depth is a metre or
+  // more hanging as before, bit for bit.
+  // Every terrain one re-pinned again by plan R11's decoration hook (R11.T2.b): `terrain_decoration`
+  // over the texel's class sets, called after them, its texel's own here, and `shade_terrain`'s
+  // `decorated`, μ then the terrain normal's as before.
   ...[
-    ["terrain-lit-baked-offsets", "668eed68be5a355d"],
-    ["terrain-lit-face-differences", "5f0040c820c8d3b0"],
+    ["terrain-lit-baked-offsets", "ea714cd450b9232d"],
+    ["terrain-lit-face-differences", "b42139ad5367bec0"],
     // Re-pinned by R10.T16.c's grazing fix, whose depth is pushed by its constant fraction alone.
-    ["terrain-depth-baked-offsets", "11f7131327ee7353"],
-    ["terrain-depth-face-differences", "e7fd37f97c3e8d7e"],
-    ["terrain-shadow-baked-offsets", "e74780fb767c0151"],
-    ["terrain-shadow-face-differences", "c752b29432651eb4"],
-    ["terrain-lit-baked-offsets-still", "4042cbc54a28d19a"],
-    ["terrain-lit-face-differences-still", "6c8f6c1ec962836b"],
-    ["terrain-depth-baked-offsets-still", "bdeb8d4bd738941a"],
-    ["terrain-depth-face-differences-still", "b5f1320f459781eb"],
-    ["terrain-shadow-baked-offsets-still", "11e8146a4feb4a0a"],
-    ["terrain-shadow-face-differences-still", "b387aed1b874bb5b"],
+    ["terrain-depth-baked-offsets", "ae737fba2d55aa00"],
+    ["terrain-depth-face-differences", "a57d35409b0286d9"],
+    ["terrain-shadow-baked-offsets", "319d5d1458143a9c"],
+    ["terrain-shadow-face-differences", "c1c59890ccc18155"],
+    ["terrain-lit-baked-offsets-still", "1df6a0b0e4dd2ba"],
+    ["terrain-lit-face-differences-still", "e98951efd6cab4cb"],
+    ["terrain-depth-baked-offsets-still", "f42fa5653f380755"],
+    ["terrain-depth-face-differences-still", "8965f2bc7073e2f8"],
+    ["terrain-shadow-baked-offsets-still", "33b109557e514347"],
+    ["terrain-shadow-face-differences-still", "c7e0cb58fde56232"],
   ].map(([name = "", digest = ""]): readonly [string, string, string] => {
     const still = name.endsWith("-still");
     const spec = [
@@ -233,7 +270,7 @@ const PLAIN_DIGESTS: ReadonlyArray<readonly [string, string, string]> = [
 
 /** The line `withDiscEmission` adds to `shade`. */
 const EMISSION_LINE =
-  "  out.radiance = out.radiance + disc_emission(body, normal, surface, laws);\n";
+  "  out.radiance = out.radiance + disc_emission(body, normal, &surface, laws);\n";
 
 /** The emissive form undone: its added line and its appended modules taken out. */
 function plainOf(emissive: string): string {
@@ -312,10 +349,10 @@ describe("the disc's emission (R08.T18.a)", () => {
       throw new Error("the lava world is above the cut");
     }
     const packed = packDiscRecords([record]);
-    // Row 46's y: the block's first row, the record's 308 rows being the buffer's first.
-    expect(packed[46 * 4 + 1]).toBe(308);
-    expect(packed.length).toBe((308 + DISC_EMISSION_ROWS) * 4);
-    expect([...packed.subarray(308 * 4)]).toEqual([...packDiscEmission(emission, EXPOSURE)]);
+    // Row 46's y: the block's first row, the record's DISC_ROWS rows being the buffer's first.
+    expect(packed[46 * 4 + 1]).toBe(DISC_ROWS);
+    expect(packed.length).toBe((DISC_ROWS + DISC_EMISSION_ROWS) * 4);
+    expect([...packed.subarray(DISC_ROWS * 4)]).toEqual([...packDiscEmission(emission, EXPOSURE)]);
   });
 
   it("lights a young magma ocean's night side by itself alone: its radiance there is the emission term, its reflected light 0", () => {
@@ -432,7 +469,10 @@ describe("the disc's emission (R08.T18.a)", () => {
 describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
   it("makes none for a frame with no emitting record", async () => {
     const engine = await countingRenderEngine();
-    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    // Without the lean forms (perf-bodies-pass-2), which a lean record's first frame makes.
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, {
+      leanForms: false,
+    });
     const materials = engine.counts.materials;
     renderer.draws(planOf(null, 1, 60));
     expect(engine.counts.materials).toBe(materials);
@@ -441,7 +481,10 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
 
   it("draws an emitting record as the plain forms do until its forms are prepared, then by them", async () => {
     const engine = await countingRenderEngine();
-    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    // The full emissive forms, without their lean forms (perf-bodies-pass-2), below.
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, {
+      leanForms: false,
+    });
     const field = groundFieldOf(lavaWorldSurface());
     const first = renderer.draws(planOf(field, 0.048, 60));
     expect(first.map((draw) => draw.material.name)).toEqual(["bodies:disc", "bodies:discLimb"]);
@@ -462,13 +505,18 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
       "bodies:discLimbEmissive",
     ]);
     const rewritten = engine.writes.findLast((write) => write.buffer === "bodies:discs");
-    expect(new Float32Array(rewritten?.data.buffer ?? new ArrayBuffer(0))[46 * 4 + 1]).toBe(308);
+    expect(new Float32Array(rewritten?.data.buffer ?? new ArrayBuffer(0))[46 * 4 + 1]).toBe(
+      DISC_ROWS,
+    );
     renderer.dispose();
   });
 
   it("draws an emitting mesh body's figure and limb by the emissive forms", async () => {
     const engine = await countingRenderEngine();
-    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    // The full emissive forms, without their lean forms (perf-bodies-pass-2), below.
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, {
+      leanForms: false,
+    });
     await renderer.prepareEmissive();
     const plan = planOf(groundFieldOf(magmaOceanSurface()), 0.048, 90, 96, true);
     expect(plan.regimes.get(plan.discs[0]?.body ?? "0200080020000000.0300")).toBe("mesh");
@@ -485,7 +533,10 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
 
   it("makes and prepares its emissive forms again after a device loss, at the next emitting record", async () => {
     const engine = await countingRenderEngine();
-    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    // The full emissive forms, without their lean forms (perf-bodies-pass-2), below.
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, {
+      leanForms: false,
+    });
     const field = groundFieldOf(lavaWorldSurface());
     await renderer.prepareEmissive();
     const prepared = (): number =>
@@ -502,6 +553,24 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
     expect(renderer.draws(planOf(field, 0.048, 60)).map((draw) => draw.material.name)).toEqual([
       "bodies:discEmissive",
       "bodies:discLimbEmissive",
+    ]);
+    renderer.dispose();
+  });
+
+  it("draws a lean emitting record by the emissive forms' lean form of its cuts once prepared (perf-bodies-pass-2 and -3)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const field = groundFieldOf(lavaWorldSurface());
+    await renderer.prepareEmissive();
+    // The loops' cut's forms ahead; a uniform world's record takes all three cuts, whose forms
+    // `prepareLean` makes.
+    expect(engine.prepares.map((each) => each.name)).toEqual(
+      expect.arrayContaining(["bodies:discEmissiveLean", "bodies:smoothMeshEmissiveLean"]),
+    );
+    await renderer.prepareLean([7], ["emissive"]);
+    expect(renderer.draws(planOf(field, 0.048, 60)).map((draw) => draw.material.name)).toEqual([
+      "bodies:discEmissiveLeanUnkeyedUnmatured",
+      "bodies:discLimbEmissiveLeanUnkeyedUnmatured",
     ]);
     renderer.dispose();
   });
@@ -540,6 +609,12 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
         material.name.endsWith("Emissive")
           ? Promise.reject(new Error(`${material.name} is refused`))
           : engine.prepareMaterial(material, targets, meshes),
+      releaseMaterial: (...args) => {
+        engine.releaseMaterial(...args);
+      },
+      releaseMesh: (...args) => {
+        engine.releaseMesh(...args);
+      },
     };
     const reported = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const renderer = new LitBodyRenderer(refusing, WIREFRAME_MATERIALS.starSprite);
@@ -550,6 +625,27 @@ describe("the lit bodies' renderer's emissive forms (R08.T18.a)", () => {
     );
     const draws = renderer.draws(planOf(groundFieldOf(lavaWorldSurface()), 0.048, 60));
     expect(draws.map((draw) => draw.material.name)).toEqual(["bodies:disc", "bodies:discLimb"]);
+    renderer.dispose();
+  });
+
+  it("shades a lean emitting small disc's cells with the emissive kernel's lean form where it is given (perf-bodies-pass-2)", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    await renderer.prepareEmissive();
+    const plain = await engine.createComputeAsync(BODY_DISC_CELLS_KERNEL);
+    const emissive = await engine.createComputeAsync(BODY_DISC_CELLS_EMISSIVE_KERNEL);
+    const field = groundFieldOf(lavaWorldSurface());
+    const plan = planOf(field, 0.048, 60, 13);
+    expect(plan.discs.map(isLeanRecord)).toEqual([true]);
+    // A uniform world: all three cuts (perf-bodies-pass-3).
+    const cuts = plan.discs.map((record) => leanCutsOf(record, true));
+    expect(cuts).toEqual([7]);
+    const leanest = leanCellKernel("per-cell", "emissive", 7);
+    const lean = await engine.createComputeAsync(leanest);
+    const leans = (base: LeanBase, of: LeanCuts): ComputeHandle | null =>
+      base === "emissive" && of === 7 ? lean : null;
+    expect(renderer.dispatchCells(plan, plain, FRAME, emissive, null, null, leans)).toBe(true);
+    expect(engine.dispatched.map((each) => each.kernel)).toEqual([leanest.name]);
     renderer.dispose();
   });
 

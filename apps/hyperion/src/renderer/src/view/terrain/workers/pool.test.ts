@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { oceanMaskOf } from "../../ocean/oceanMask";
 import { keptBody } from "../../scenes/kept";
 import { bakeOf, ScriptedHeightWorker } from "../../../test/scriptedHeightWorker";
 import { SELECTION_RULE, sigmaSurveyOf } from "../levelBounds";
@@ -10,8 +11,11 @@ import type {
   BakedPatch,
   BakeSettings,
   ClassMapAnswer,
+  DecorationBodyAnswer,
   GroundReadoutQuery,
   HeightSourceSetting,
+  HeightWorkerRequest,
+  OceanMapAnswer,
   SurfaceGroundReadout,
   TerrainLayers,
 } from "./messages";
@@ -296,6 +300,59 @@ describe("the height-worker pool", () => {
       w.answerFields();
     }
     expect(pool.fieldResidentBytes).toBe(3 * 10);
+  });
+
+  it("reports each running worker's field copy and the largest WebAssembly memory it gave", () => {
+    const { pool, created } = poolOf(2);
+    pool.fieldInit(MOON, blockOf(100, 0));
+    expect(pool.workerMemory).toEqual([
+      { fieldBytes: 0, wasmBytes: 0 },
+      { fieldBytes: 0, wasmBytes: 0 },
+    ]);
+    workerAt(created, 0).answerFields();
+    pool.reprioritise([req(1, 9), req(2, 8)]);
+    const worker = workerAt(created, 1);
+    const [bake] = worker.pendingBakes;
+    if (bake === undefined) {
+      throw new Error("no bake was posted to the second worker");
+    }
+    // The memory only grows: the later, smaller figure lowers nothing.
+    worker.reply({
+      kind: "baked",
+      id: bake.id,
+      bake: bakeOf(bake.key, bake.generation),
+      wasmBytes: 3 * 65_536 * 32,
+    });
+    const [init] = worker.fieldMessages;
+    worker.reply({
+      kind: "field-held",
+      id: init?.id ?? -1,
+      body: MOON,
+      heldBytes: 100,
+      block: null,
+      wasmBytes: 2 * 65_536 * 32,
+    });
+    expect(pool.workerMemory).toEqual([
+      { fieldBytes: 100, wasmBytes: 0 },
+      { fieldBytes: 100, wasmBytes: 3 * 65_536 * 32 },
+    ]);
+  });
+
+  it("starts a replaced worker's memory afresh", () => {
+    const { pool, created } = poolOf(1);
+    pool.fieldInit(MOON, blockOf(100, 0));
+    const worker = workerAt(created, 0);
+    const [init] = worker.fieldMessages;
+    worker.reply({
+      kind: "field-held",
+      id: init?.id ?? -1,
+      body: MOON,
+      heldBytes: 100,
+      block: null,
+      wasmBytes: 65_536 * 32,
+    });
+    worker.fail();
+    expect(pool.workerMemory).toEqual([{ fieldBytes: 0, wasmBytes: 0 }]);
   });
 
   it("posts a bake after the field's blocks, so that the worker makes it with them", () => {
@@ -734,6 +791,132 @@ function answerClassMap(worker: ScriptedHeightWorker, map: ClassMapAnswer | null
   }
   worker.reply({ kind: "class-map", id: query.id, body: query.body, map });
 }
+
+/** An ocean map of no cell. */
+function emptyOcean(): OceanMapAnswer {
+  return {
+    level: 6,
+    seaLevelM: 0,
+    months: 1,
+    seasonEccentricity: 0,
+    cells: new Uint32Array(),
+    depthM: new Float32Array(),
+    levelM: new Float32Array(),
+    ice: new Uint8Array(),
+    winds: new Uint8Array(),
+    windSpeedsMps: new Float64Array(256),
+    complete: true,
+  };
+}
+
+describe("the height-worker pool's ocean maps (R11.T8.b)", () => {
+  it("asks the least loaded worker after the body's blocks, answers its map, and rejects a refusal", async () => {
+    const { pool, created } = poolOf(2);
+    pool.fieldInit(MOON, blockOf(4, 0));
+    pool.reprioritise([req(1, 9)]);
+    const asked = pool.oceanMap(MOON);
+    const second = workerAt(created, 1);
+    expect(second.received.map((m) => m.kind)).toEqual(["field-init", "ocean-map"]);
+    const query = second.pendingOceanMaps[0];
+    if (query === undefined) {
+      throw new Error("no ocean map is asked");
+    }
+    const map = emptyOcean();
+    const mask = oceanMaskOf(map);
+    second.reply({ kind: "ocean-map", id: query.id, body: MOON, sea: { map, mask } });
+    // The map with the mask its worker decided beside it, as they came (perf-long-tasks-5).
+    const replied = await asked;
+    expect(replied?.map).toBe(map);
+    expect(replied?.mask).toBe(mask);
+    const refused = pool.oceanMap(MOON);
+    const again = workerAt(created, 0).pendingOceanMaps[0] ?? second.pendingOceanMaps[0];
+    if (again === undefined) {
+      throw new Error("no ocean map is asked again");
+    }
+    const answering =
+      workerAt(created, 0).pendingOceanMaps.length > 0 ? workerAt(created, 0) : second;
+    answering.reply({ kind: "ocean-map-failed", id: again.id, body: MOON, message: "no" });
+    await expect(refused).rejects.toThrow(/ocean map of .* was refused: no/u);
+  });
+
+  it("answers null at once for a body whose field it does not keep, and asks a failed worker's replacement again", async () => {
+    const { pool, created } = poolOf(1);
+    await expect(pool.oceanMap(MOON)).resolves.toBeNull();
+    pool.fieldInit(MOON, blockOf(4, 0));
+    const asked = pool.oceanMap(MOON);
+    workerAt(created, 0).fail();
+    const replacement = workerAt(created, 1);
+    expect(replacement.received.map((m) => m.kind)).toEqual(["field-init", "ocean-map"]);
+    const query = replacement.pendingOceanMaps[0];
+    if (query === undefined) {
+      throw new Error("no ocean map is asked of the replacement");
+    }
+    replacement.reply({ kind: "ocean-map", id: query.id, body: MOON, sea: null });
+    await expect(asked).resolves.toBeNull();
+  });
+});
+
+/** The decoration-body queries `worker` was posted, oldest first. */
+function decorationQueries(
+  worker: ScriptedHeightWorker,
+): Extract<HeightWorkerRequest, { kind: "decoration-body" }>[] {
+  return worker.received.flatMap((m) => (m.kind === "decoration-body" ? [m] : []));
+}
+
+/** A decoration body's answer at four diameters. */
+function decorationAnswer(): DecorationBodyAnswer {
+  return {
+    cumulativePerKm2: Float64Array.of(18_000, 4_500, 1_125, 281.25),
+    windSpeedsMps: new Float64Array(256),
+  };
+}
+
+describe("the height-worker pool's decoration bodies (R11.T2.b)", () => {
+  it("asks the least loaded worker after the body's blocks at the diameters given, answers its densities, and rejects a refusal", async () => {
+    const { pool, created } = poolOf(2);
+    pool.fieldInit(MOON, blockOf(4, 0));
+    pool.reprioritise([req(1, 9)]);
+    const asked = pool.decorationBody(MOON, [1, 2, 4, 8]);
+    const second = workerAt(created, 1);
+    expect(second.received.map((m) => m.kind)).toEqual(["field-init", "decoration-body"]);
+    const [query] = decorationQueries(second);
+    if (query === undefined) {
+      throw new Error("no decoration body is asked");
+    }
+    expect(query.body).toBe(MOON);
+    expect([...query.diametersM]).toEqual([1, 2, 4, 8]);
+    const answer = decorationAnswer();
+    second.reply({ kind: "decoration-body", id: query.id, body: MOON, answer });
+    await expect(asked).resolves.toBe(answer);
+    const refused = pool.decorationBody(MOON, [0]);
+    const answering = [workerAt(created, 0), second].find((w) =>
+      decorationQueries(w).some((q) => q.id !== query.id),
+    );
+    const again = answering === undefined ? undefined : decorationQueries(answering).at(-1);
+    if (answering === undefined || again === undefined) {
+      throw new Error("no decoration body is asked again");
+    }
+    answering.reply({ kind: "decoration-body-failed", id: again.id, body: MOON, message: "no" });
+    await expect(refused).rejects.toThrow(/decoration body of .* was refused: no/u);
+  });
+
+  it("answers null at once for a body whose field it does not keep, and asks a failed worker's replacement again at the same diameters", async () => {
+    const { pool, created } = poolOf(1);
+    await expect(pool.decorationBody(MOON, [1])).resolves.toBeNull();
+    pool.fieldInit(MOON, blockOf(4, 0));
+    const asked = pool.decorationBody(MOON, [0.5, 3]);
+    workerAt(created, 0).fail();
+    const replacement = workerAt(created, 1);
+    expect(replacement.received.map((m) => m.kind)).toEqual(["field-init", "decoration-body"]);
+    const [query] = decorationQueries(replacement);
+    if (query === undefined) {
+      throw new Error("no decoration body is asked of the replacement");
+    }
+    expect([...query.diametersM]).toEqual([0.5, 3]);
+    replacement.reply({ kind: "decoration-body", id: query.id, body: MOON, answer: null });
+    await expect(asked).resolves.toBeNull();
+  });
+});
 
 describe("the height-worker pool's class maps (R10.T10.d)", () => {
   const SEED = "0123456789abcdef";

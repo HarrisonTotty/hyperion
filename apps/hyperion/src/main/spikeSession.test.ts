@@ -21,7 +21,7 @@ import {
   traceWindowFileName,
 } from "./spikeSession";
 import { sizesReportOf } from "./fixtures/sizesReport";
-import { smallReport } from "./fixtures/spikeReport";
+import { serialSeries, smallReport } from "./fixtures/spikeReport";
 import { callbackStartsOf, PROFILED, UNPROFILED, windowTrace } from "./fixtures/traces";
 import { LOST_DATA_REASON, type TraceSettings } from "./traceWindows";
 
@@ -278,6 +278,12 @@ const GEOMETRY_SETTINGS = {
   discCells: "packed",
   figureShading: "screen",
   terrainPlanetshine: "record",
+  decorationSets: "generated",
+  scatter: "drawn",
+  decoration: "on",
+  selectionScale: "presented",
+  classEdges: "shaped",
+  meshCasters: "cast",
 } as const;
 
 /** A smoke's report: 10 s of frames at 60 Hz from 1,000 ms, its trace in three windows. */
@@ -301,7 +307,13 @@ function smokeReport(): DescentSpikeReport {
       callbackStartsMs: callbackStartsOf(scriptStartMs, scriptTimesS),
       missingResolves: scriptTimesS.map(() => 0),
       inFlightResolves: scriptTimesS.map(() => 0),
-      passes: [{ label: "terrain", row: "terrain", gpuMs: scriptTimesS.map(() => 1) }],
+      passes: [
+        serialSeries(
+          "terrain",
+          "terrain",
+          scriptTimesS.map(() => 1),
+        ),
+      ],
     },
   };
 }

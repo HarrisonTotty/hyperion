@@ -141,7 +141,7 @@ fn bake_bits(bake: &TerrainBake) -> Vec<u64> {
     out.extend(p.origin.map(bits));
     out.push(bits(p.origin_height_m));
     out.extend(f32s(&p.heights));
-    out.extend(p.offsets.as_deref().map(f32s).unwrap_or_default());
+    out.extend(p.offsets.as_deref().map_or_default(f32s));
     out.extend(f32s(&p.normals));
     out.extend([p.height_range_m.0, p.height_range_m.1].map(|h| u64::from(bits_f32(h))));
     out.extend([bits(p.bounding_radius_m), bits(p.skirt_depth_m)]);
@@ -814,33 +814,46 @@ fn bake_a_draft_s_normals_between_the_vertices_are_the_mean_of_theirs() {
     }
 }
 
-/// A hook that records what it is handed.
+/// A hook's record of a call: the patch, R05's heights' bits, the level's own heights' bits
+/// (`None` at a vertex that took the reference surface), and the layers already in `out`.
+type HookCall = (PatchKey, Vec<u32>, Vec<Option<u64>>, usize);
+
+/// A hook that records what it is handed, and answers `complete`.
 struct Recording {
-    calls: RefCell<Vec<(PatchKey, Vec<u32>, usize)>>,
+    calls: RefCell<Vec<HookCall>>,
+    complete: bool,
+}
+
+impl Recording {
+    const fn new(complete: bool) -> Self {
+        Self {
+            calls: RefCell::new(Vec::new()),
+            complete,
+        }
+    }
 }
 
 impl BakeHook for Recording {
-    fn bake(&self, key: PatchKey, heights: &[f32], out: &mut Vec<ExtraLayer>) {
-        let heights = heights.iter().map(|&h| bits_f32(h)).collect();
-        self.calls.borrow_mut().push((key, heights, out.len()));
+    fn bake(&self, patch: &BakedHeights<'_>, out: &mut Vec<ExtraLayer>) -> bool {
+        let heights = patch.heights().iter().map(|&h| bits_f32(h)).collect();
+        let quads = u8::try_from(PATCH_QUADS).unwrap();
+        let own = (0..=quads)
+            .flat_map(|y| (0..=quads).map(move |x| (x, y)))
+            .map(|(x, y)| patch.own_sample(x, y).map(|s| bits(s.height_m)))
+            .collect();
+        self.calls
+            .borrow_mut()
+            .push((patch.key(), heights, own, out.len()));
+        self.complete
     }
 }
 
 #[test]
 fn bake_hands_each_hook_the_patch_and_its_heights_in_turn() {
-    let (w, _, surveyed) = straddling();
-    let coarse = world(w).header().level().get();
-    let key = patch_in(*surveyed.first().unwrap(), coarse + 2);
+    let (w, key, surveyed) = straddling();
     let view = client(w, &surveyed, |_| code(50.0));
     let synth = Synthesiser::new(&view, SEED);
-    let (first, second) = (
-        Recording {
-            calls: RefCell::new(Vec::new()),
-        },
-        Recording {
-            calls: RefCell::new(Vec::new()),
-        },
-    );
+    let (first, second) = (Recording::new(true), Recording::new(true));
     let bake = bake_terrain(
         &synth,
         &mut SynthCache::new(),
@@ -850,8 +863,25 @@ fn bake_hands_each_hook_the_patch_and_its_heights_in_turn() {
     )
     .unwrap();
     let heights: Vec<u32> = bake.patch().heights.iter().map(|&h| bits_f32(h)).collect();
+    // The level's own heights where the view made them: the synthesis's at each vertex, and
+    // none where a vertex took the reference surface.
+    let mut cache = SynthCache::new();
+    let quads = u8::try_from(PATCH_QUADS).unwrap();
+    let own: Vec<Option<u64>> = (0..=quads)
+        .flat_map(|y| (0..=quads).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            synth
+                .height_at(&mut cache, key.vertex_dir(x, y), band(key.level()))
+                .ok()
+                .map(|s| bits(s.height_m))
+        })
+        .collect();
+    assert!(own.iter().any(Option::is_some) && own.iter().any(Option::is_none));
     for hook in [&first, &second] {
-        assert_eq!(*hook.calls.borrow(), vec![(key, heights.clone(), 0)]);
+        assert_eq!(
+            *hook.calls.borrow(),
+            vec![(key, heights.clone(), own.clone(), 0)]
+        );
     }
     assert_eq!(bake.layers().extra(), []);
     assert!(
@@ -860,6 +890,22 @@ fn bake_hands_each_hook_the_patch_and_its_heights_in_turn() {
     );
     let without = bake_terrain(&synth, &mut SynthCache::new(), key, &MESH, &[]).unwrap();
     assert_eq!(bake_bits(&without), bake_bits(&bake));
+}
+
+/// A hook that answers its layer incomplete makes the bake not complete, and changes nothing
+/// else of it.
+#[test]
+fn bake_a_hooks_incomplete_layer_leaves_the_bake_incomplete() {
+    let (w, _, surveyed) = straddling();
+    let coarse = world(w).header().level().get();
+    let held = client(w, &surveyed, |_| code(50.0));
+    let synth = Synthesiser::new(&held, SEED);
+    let whole = patch_in(*surveyed.first().unwrap(), coarse + 2);
+    let complete = bake_terrain(&synth, &mut SynthCache::new(), whole, &MESH, &[]).unwrap();
+    let refusing = Recording::new(false);
+    let bake = bake_terrain(&synth, &mut SynthCache::new(), whole, &MESH, &[&refusing]).unwrap();
+    assert!(complete.layers().is_complete() && !bake.layers().is_complete());
+    assert_eq!(bake.patch(), complete.patch());
 }
 
 #[test]
@@ -1202,4 +1248,70 @@ fn bake_maturity_codes_round_trip_and_hold_their_ends() {
     for code in [0, 1, 128, 255, 32_768, u16::MAX] {
         assert_same_bits(decode_maturity(code, 0.0), 0.0);
     }
+}
+
+/// A patch of level L + `extra` over the edge between a sea's cell and its land's on the
+/// Earth-like world (lane fix-jagged-biome-edges), and the cells it reads.
+fn coast_patch(extra: u8) -> (PatchKey, BTreeSet<PatchKey>) {
+    let field = world(SyntheticWorld::EarthLike);
+    let level = field.header().level();
+    let (sea, land) = (0..level.cell_count())
+        .map(|n| crate::field::cell_at_index(level.get(), n).unwrap())
+        .find_map(|key| {
+            let land = key.edge_neighbour(crate::cube::Edge::ALL[0]);
+            (field.cell(key).unwrap().is_under_water()
+                && land.face() == key.face()
+                && !field.cell(land).unwrap().is_under_water())
+            .then_some((key, land))
+        })
+        .expect("the Earth-like world has a coast");
+    let a = sea.vertex_dir(32, 32);
+    let b = land.vertex_dir(32, 32);
+    let edge = unit_dir([0, 1, 2].map(|i| a[i] + b[i]));
+    let key = PatchKey::containing(level.get() + extra, edge).unwrap();
+    (key, cells_under(field, key))
+}
+
+#[test]
+fn bake_under_the_class_edges_warp_is_the_same_bytes_in_any_order_and_from_any_cache() {
+    // Lane fix-jagged-biome-edges: the site's, the ice cuts' and the warp's caches are keyed by
+    // the warped cell; a bake is the same bytes whichever patches one cache baked before it.
+    let keys: Vec<PatchKey> = [2, 3, 4].map(|extra| coast_patch(extra).0).into();
+    let cells: BTreeSet<PatchKey> = [2, 3, 4]
+        .into_iter()
+        .flat_map(|extra| coast_patch(extra).1)
+        .collect();
+    let view = client(SyntheticWorld::EarthLike, &cells, |_| code(20.0));
+    let synth = Synthesiser::new(&view, SEED);
+    let warm = RefCell::new(SynthCache::new());
+    assert_order_independent(&keys, |&k| {
+        bake_bits(&bake_terrain(&synth, &mut warm.borrow_mut(), k, &MESH, &[]).unwrap())
+    });
+    for &k in &keys {
+        let cold = bake_terrain(&synth, &mut SynthCache::new(), k, &MESH, &[]).unwrap();
+        let warmed = bake_terrain(&synth, &mut warm.borrow_mut(), k, &MESH, &[]).unwrap();
+        assert_eq!(bake_bits(&warmed), bake_bits(&cold), "{k:?}");
+    }
+}
+
+#[test]
+fn bake_under_the_class_edges_warp_reads_no_cell_past_a_partial_ice_survey_s_margin() {
+    // Lane fix-jagged-biome-edges: a surveyed vertex beside a partial-ice cell reads that cell's
+    // record but its own cell's ice grid, so a client's view of the survey and its margin bakes it.
+    let field = &crate::material::weights::tests::cold_trapped(0.2);
+    let level = field.header().level();
+    let partial = |k: PatchKey| field.cell(k).is_some_and(|c| (1..u8::MAX).contains(&c.ice));
+    let icy = crate::material::weights::tests::cold_trap_cells(field)
+        .into_iter()
+        .find(|&k| {
+            crate::cube::Edge::ALL
+                .iter()
+                .all(|&e| partial(k.edge_neighbour(e)))
+        })
+        .expect("the cold-trapped field has partial ice beside partial ice");
+    let key = patch_in(icy, level.get() + 2);
+    let view = client_of(field, &cells_under(field, key), |_| code(20.0));
+    let synth = Synthesiser::new(&view, SEED);
+    let baked = bake_terrain(&synth, &mut SynthCache::new(), key, &MESH, &[]);
+    assert!(baked.is_ok(), "{key:?}: {:?}", baked.err());
 }

@@ -4,10 +4,29 @@
  * @remarks
  * Every option can instead be set by an environment variable; one given on the command line wins.
  *
- * | Option      | Variable               | Default     |
- * | ----------- | ---------------------- | ----------- |
- * | `--address` | `HYPERION_SERVER_ADDR` | `127.0.0.1` |
- * | `--port`    | `HYPERION_SERVER_PORT` | `7878`      |
+ * | Option           | Variable                | Default                         |
+ * | ---------------- | ----------------------- | ------------------------------- |
+ * | `--address`      | `HYPERION_SERVER_ADDR`  | `127.0.0.1`                     |
+ * | `--port`         | `HYPERION_SERVER_PORT`  | `7878`                          |
+ * | `--perf-run`     | `HYPERION_PERF_RUN`     | none                            |
+ * | `--perf-out`     | `HYPERION_PERF_OUT`     | `target/perf-run/runs.v1.jsonl` |
+ * | `--perf-reps`    | `HYPERION_PERF_REPS`    | `5`                             |
+ * | `--perf-control` | `HYPERION_PERF_CONTROL` | off                             |
+ * | `--force`        | `HYPERION_PERF_FORCE`   | off                             |
+ *
+ * A switch's variable turns it on when set to any value, as commander reads a flag's variable.
+ *
+ * `--perf-run <SCENE>` runs one scene of `@hyperion/perf`'s catalogue (`PERF_SCENE_IDS`) in perf
+ * mode in place of the consoles (plan R12, R12.T4; Design notes 7, 13 and 14), at its `--setting`:
+ * the warm-up, then `--perf-reps` repetitions, each from the same state, and the run's record
+ * appended to `--perf-out` as one JSON line, which `just perf-record` adds to the store. A scene
+ * outside the catalogue is refused. Perf mode launches with R01's graphics switches and their
+ * timing toggle (`--hyperion-gpu-timing`), and adds no other switch; `--perf-control` is the
+ * scene's control run, launched without the toggle (Design note 4), and is refused beside
+ * `--hyperion-gpu-timing`. `--force` runs though a precondition fails (Design note 7), the record
+ * marked `forced` with its reasons. Each of the four is refused without `--perf-run`, and
+ * `--perf-run` beside `--descent-spike` or `--views-check`; the spike's own options are refused
+ * with it, as on the consoles.
  *
  * `--setting high|low` is the quality setting `VIEW` draws at (plan R07, T17; R05 Design note 26),
  * `high` unless given: the operator chooses it at launch, it holds for the run, and launching again
@@ -104,7 +123,9 @@
  * 2026-11-01) that profile draws the atmosphere's composite under the probe, its sky branch off, its
  * transmittance across from above off, that transmittance per pixel as the way back forms it, or
  * every drawn surface dimmed by the channels' mean as the grey way back does (plan R08, R08.T9.c),
- * for an A/B of the composite's cost; it is refused without `--timing`. With `--count-gpu-calls`
+ * or (perf-composite-close) `edge-off|limb-off|aerial-off|discs-off|scene-only`, with no drawn edge
+ * searched, no far-limb footprint, no aerial volume read, no source's disc, or nothing but the
+ * scene's light, for an A/B of the composite's cost; it is refused without `--timing`. With `--count-gpu-calls`
  * too (plan R14, the owner's Mac) that profile counts every WebGPU call each window makes, by kind
  * and by pass, and each render pass's attachments with the bytes their loads and stores move
  * (R14.T2.e), at a little of the main thread's time; it is refused without `--timing`.
@@ -120,6 +141,14 @@
  * departure|uniform` (fix-r08-decked-air-route: a drawn surface's forward lobes, and a decked air's
  * ground departing from the bake's), draw that profile's atmospheres with that lever over its
  * setting's, for the A/B of each lever on and off on one build; each is refused without `--timing`.
+ * `--floor-air low|middle|held-own|held-middle|held-low` (lane perf-air-mac) is how that profile's
+ * frame-rate floor steps its primary's air: straight to the low setting's sizes, the floor's own;
+ * to its middle step first, the lever; or held at high's own, the middle step's or low's sizes
+ * whatever its frames, a probe of the air's cost; it is refused without `--timing` too, and at
+ * the low setting, which has no floor, unless it names `low`.
+ * `--ocean refraction=on|off,whitecaps=on|off` (plan R11, R11.T8.c; the owner's Mac pair `ocean`)
+ * draws that profile's seas with the near sea's refraction and the whitecaps named, either or both,
+ * in place of the frame-rate floor's step and the setting's; it is refused without `--timing`.
  * With `--lit-probe transmittance-one|planetshine-centre|no-annuli|per-fragment` too (plan R08,
  * R08.T9.b's measurement) that profile makes the lit materials and kernels under the probe, every
  * source's transmittance through the air 1, a planetshine source's at its centre node alone, the
@@ -127,8 +156,12 @@
  * sources' table (its way back), for an A/B of the lit fragment's cost; or, the lit terrain's alone
  * (`terrain-unshaded|terrain-no-cascades|terrain-no-horizon|terrain-no-maturity`;
  * perf-bodies-near-ground), its fragment's light not formed, or no cascade, horizon-map or
- * maturity-node read; it is refused without
- * `--timing`.
+ * maturity-node read; or a ringed body's with no ring's shadow formed (`no-ring-shadow`; plan R11,
+ * R11.T9.a); it is refused without `--timing`. With `--instance-probe <COUNT>` too (plan R14,
+ * R14.T5.d; the owner's Mac pair `instances`) that profile draws COUNT test particles, 1 to
+ * 4,194,304, in VIEW's primary each frame, placed, culled and drawn through the instance path where
+ * the setting makes one (not on low), for an A/B of the instance path's cost; it is refused without
+ * `--timing` and at the low setting, which makes no instance pipeline.
  *
  * `--hyperion-gpu-timing`, R01's measurement switch, which lifts the timestamps' quantization on
  * every backend but safe mode's (read from Chromium's command line, `GPU_TIMING_SWITCH`), also has a
@@ -155,6 +188,7 @@
  * not the same thing.
  */
 
+import { isPerfSceneId, PERF_SCENE_IDS } from "@hyperion/perf";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import type {
@@ -165,6 +199,8 @@ import type {
   MarchProbeName,
   HandoverLookName,
   LitProbeName,
+  OceanLevers,
+  PerfLaunch,
   QualitySettingName,
   ServedWorldNames,
 } from "../preload/api";
@@ -180,10 +216,15 @@ import {
   type SpikeLaunch,
 } from "../preload/spikeLaunch";
 import {
+  COMPOSITE_PROBE_NAMES,
+  FLOOR_AIR_NAMES,
   LIT_PROBE_NAMES,
   MARCH_PROBE_NAMES,
+  MAX_INSTANCE_PROBE,
   MAX_RANDOMIZE_DRAWS,
   NAMED_HANDOVER_LOOK_NAMES,
+  oceanLeversText,
+  parseOceanLevers,
   type ViewsCheckLaunch,
 } from "../preload/viewsCheckLaunch";
 
@@ -191,6 +232,32 @@ import {
 export const ENV_SERVER_ADDR = "HYPERION_SERVER_ADDR";
 /** The variable giving the port of the server to link to, for `--port`. */
 export const ENV_SERVER_PORT = "HYPERION_SERVER_PORT";
+
+/** The variable naming the perf run's scene, for `--perf-run`. */
+export const ENV_PERF_RUN = "HYPERION_PERF_RUN";
+/** The variable naming the file the perf run's record is appended to, for `--perf-out`. */
+export const ENV_PERF_OUT = "HYPERION_PERF_OUT";
+/** The variable giving the perf run's repetitions, for `--perf-reps`. */
+export const ENV_PERF_REPS = "HYPERION_PERF_REPS";
+/** The variable that makes the perf run the scene's control run, for `--perf-control`. */
+export const ENV_PERF_CONTROL = "HYPERION_PERF_CONTROL";
+/** The variable that runs the perf run though a precondition fails, for `--force`. */
+export const ENV_PERF_FORCE = "HYPERION_PERF_FORCE";
+
+/** Every variable of perf mode, for a caller that must clear them (a test). */
+export const PERF_ENV = [
+  ENV_PERF_RUN,
+  ENV_PERF_OUT,
+  ENV_PERF_REPS,
+  ENV_PERF_CONTROL,
+  ENV_PERF_FORCE,
+] as const;
+
+/** A perf run's repetitions without `--perf-reps`: Design note 7's five. */
+export const DEFAULT_PERF_REPETITIONS = 5;
+
+/** The most repetitions `--perf-reps` takes: T8.d's ten, and room above it. */
+export const MAX_PERF_REPETITIONS = 50;
 
 /** The address linked to when `--address` is not given: a server on this machine. */
 export const DEFAULT_ADDRESS = "127.0.0.1";
@@ -217,6 +284,8 @@ export interface ClientArgs {
   readonly spike?: SpikeLaunch;
   /** The several-views check's options when `--views-check` is given, else `undefined`. */
   readonly viewsCheck?: ViewsCheckLaunch;
+  /** The perf run's options when `--perf-run` is given (plan R12, R12.T4.a), else `undefined`. */
+  readonly perf?: PerfLaunch;
   /**
    * The spike's or the check's geometry override (`--geometry`, plan R14, Design note 17), applied
    * over its setting's, when given, else `undefined`.
@@ -298,12 +367,47 @@ export function parseWorkers(value: string): number {
   return workers;
 }
 
+/** Reads a `--perf-run` value: a scene of `@hyperion/perf`'s `PERF_SCENE_IDS`. */
+export function parsePerfScene(value: string): string {
+  if (!isPerfSceneId(value)) {
+    throw new InvalidArgumentError(
+      `expected a scene of the catalogue: ${PERF_SCENE_IDS.join(", ")}`,
+    );
+  }
+  return value;
+}
+
+/** Reads a `--perf-reps` value: 1 to {@link MAX_PERF_REPETITIONS} repetitions. */
+export function parsePerfRepetitions(value: string): number {
+  const reps = /^\d{1,2}$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isInteger(reps) || reps < 1 || reps > MAX_PERF_REPETITIONS) {
+    throw new InvalidArgumentError(
+      `expected a repetition count from 1 to ${String(MAX_PERF_REPETITIONS)}`,
+    );
+  }
+  return reps;
+}
+
 /** Reads a `--randomize` count: the `RANDOMIZE` draws a planet viewer run captures, 1 to 32. */
 export function parseRandomize(value: string): number {
   const count = /^\d{1,2}$/.test(value) ? Number(value) : Number.NaN;
   if (!Number.isInteger(count) || count < 1 || count > MAX_RANDOMIZE_DRAWS) {
     throw new InvalidArgumentError(
       `expected a count of draws from 1 to ${String(MAX_RANDOMIZE_DRAWS)}`,
+    );
+  }
+  return count;
+}
+
+/**
+ * Reads an `--instance-probe` count: the test particles an inspection profile draws (plan R14,
+ * R14.T5.d), 1 to {@link MAX_INSTANCE_PROBE}.
+ */
+export function parseInstanceProbe(value: string): number {
+  const count = /^\d{1,7}$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCE_PROBE) {
+    throw new InvalidArgumentError(
+      `expected a count of test particles from 1 to ${String(MAX_INSTANCE_PROBE)}`,
     );
   }
   return count;
@@ -364,6 +468,33 @@ export function parseGeometry(value: string): string {
   } catch (error: unknown) {
     throw new InvalidArgumentError(error instanceof Error ? error.message : String(error));
   }
+}
+
+/**
+ * Reads an `--ocean` value, `refraction=on|off` and `whitecaps=on|off`, either or both (plan R11,
+ * R11.T8.c), in its canonical form.
+ *
+ * @throws InvalidArgumentError for a value `parseOceanLevers` refuses, with its reason.
+ */
+export function parseOcean(value: string): string {
+  const read = parseOceanLevers(value);
+  if (read.kind === "refused") {
+    throw new InvalidArgumentError(read.reason);
+  }
+  return oceanLeversText(read.levers);
+}
+
+/**
+ * The levers of an `--ocean` value {@link parseOcean} has taken already.
+ *
+ * @throws Error if it is refused now, a broken invariant: commander parsed it first.
+ */
+function oceanLeversOf(text: string): OceanLevers {
+  const read = parseOceanLevers(text);
+  if (read.kind === "refused") {
+    throw new Error(`--ocean ${text} was taken, yet is refused now: ${read.reason}`);
+  }
+  return read.levers;
 }
 
 /** Reads a directory argument: any non-empty path. */
@@ -545,8 +676,8 @@ export function buildCommand(version: string): Command {
     .addOption(
       new Option(
         "--composite-probe <PROBE>",
-        "the frame profile's composite probe (the owner's priority): its sky branch, or its transmittance from above, off, that per pixel, or its surfaces grey",
-      ).choices(["sky-off", "transmittance-off", "per-pixel", "surface-grey"]),
+        "the frame profile's composite probe (the owner's priority): its sky branch, or its transmittance from above, off, that per pixel, or its surfaces grey; or one term off: the edge's search, the far limb's footprint, the aerial volume, the discs, or all but the scene",
+      ).choices(COMPOSITE_PROBE_NAMES),
     )
     .addOption(
       new Option(
@@ -580,6 +711,36 @@ export function buildCommand(version: string): Command {
     )
     .addOption(
       new Option(
+        "--cloud-volume <STEP>",
+        "the frame profile's cloud volume's levers over the frame-rate floor's step (R11.T7.c): full, stepped or lowest",
+      ).choices(["full", "stepped", "lowest"]),
+    )
+    .addOption(
+      new Option(
+        "--floor-air <STEPS>",
+        "the frame profile's frame-rate floor's air (lane perf-air-mac): straight to low's sizes, to the middle step first, or held at high's own, the middle step's or low's sizes",
+      ).choices(FLOOR_AIR_NAMES),
+    )
+    .addOption(
+      new Option(
+        "--ocean <LEVERS>",
+        "the frame profile's sea over the frame-rate floor's step and its setting's (R11.T8.c): refraction=on|off,whitecaps=on|off",
+      ).argParser(parseOcean),
+    )
+    .addOption(
+      new Option(
+        "--cloud-volume-stepped <FORM>",
+        "the frame profile's cloud volume at the frame-rate floor's steps (perf-clouds-mac): their levers alone, or coarse, their march at a quarter of each side and the shadow map a band of rows a frame",
+      ).choices(["levers", "coarse"]),
+    )
+    .addOption(
+      new Option(
+        "--cloud-march-reach <REACH>",
+        "the frame profile's cloud volume's march into the deck (perf-clouds-mac): its whole stretch, or near, 40 km from its entry",
+      ).choices(["deck", "near"]),
+    )
+    .addOption(
+      new Option(
         "--decked-air-surface <GROUND>",
         "the frame profile's decked air's ground over its setting's (R08): departing from the bake's, or the bake's uniform ground",
       ).choices(["departure", "uniform"]),
@@ -593,8 +754,14 @@ export function buildCommand(version: string): Command {
     .addOption(
       new Option(
         "--lit-probe <PROBE>",
-        "the frame profile's lit-pass probe (R08.T9.b): every source's transmittance 1, planetshine at its centre node, no eclipse annuli, the sources' transmittance per fragment, or the lit terrain unshaded or without its cascades, horizon map or maturity nodes",
+        "the frame profile's lit-pass probe (R08.T9.b): every source's transmittance 1, planetshine at its centre node, no eclipse annuli, the sources' transmittance per fragment, or the lit terrain unshaded or without its cascades, horizon map or maturity nodes, or a ringed body without its ring's shadow (R11.T9.a)",
       ).choices(LIT_PROBE_NAMES),
+    )
+    .addOption(
+      new Option(
+        "--instance-probe <COUNT>",
+        "the frame profile's test particles (R14.T5.d): that many placed, culled and drawn in VIEW's primary each frame through the instance path",
+      ).argParser(parseInstanceProbe),
     )
     .addOption(new Option("--seed <U64>", "the spike's seed").argParser(parseSeed))
     .addOption(new Option("--smoke", "a short hidden spike or check run that exits with a status"))
@@ -672,6 +839,42 @@ export function buildCommand(version: string): Command {
         "--horizon <ON>",
         "bake the horizon map with a generated world's lit patches (default on)",
       ).choices(["on", "off"]),
+    )
+    .addOption(
+      new Option(
+        "--perf-run <SCENE>",
+        `run a scene of the perf catalogue (plan R12) in place of the consoles: ${PERF_SCENE_IDS.join(", ")}`,
+      )
+        .env(ENV_PERF_RUN)
+        .argParser(parsePerfScene),
+    )
+    .addOption(
+      new Option(
+        "--perf-out <PATH>",
+        "the file the perf run's record is appended to (default target/perf-run/runs.v1.jsonl)",
+      )
+        .env(ENV_PERF_OUT)
+        .argParser(parseFile),
+    )
+    .addOption(
+      new Option(
+        "--perf-reps <N>",
+        `the perf run's repetitions, 1 to ${String(MAX_PERF_REPETITIONS)} (default ${String(DEFAULT_PERF_REPETITIONS)})`,
+      )
+        .env(ENV_PERF_REPS)
+        .argParser(parsePerfRepetitions),
+    )
+    .addOption(
+      new Option(
+        "--perf-control",
+        "the perf run's control run, without the timing switch (timestamps stay quantized)",
+      ).env(ENV_PERF_CONTROL),
+    )
+    .addOption(
+      new Option(
+        "--force",
+        "run the perf run though a precondition fails, its record marked forced",
+      ).env(ENV_PERF_FORCE),
     )
     .exitOverride();
 }
@@ -772,6 +975,11 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
     ["marchSources", "--march-sources"],
     ["surfaceLobes", "--surface-lobes"],
     ["deckedAirSurface", "--decked-air-surface"],
+    ["cloudVolume", "--cloud-volume"],
+    ["floorAir", "--floor-air"],
+    ["ocean", "--ocean"],
+    ["cloudVolumeStepped", "--cloud-volume-stepped"],
+    ["cloudMarchReach", "--cloud-march-reach"],
   ] as const) {
     if (options[option] !== undefined && options["timing"] !== true) {
       command.error(`error: ${flag} is an option of --timing, which was not given`);
@@ -780,6 +988,26 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
   if (options["litProbe"] !== undefined && options["timing"] !== true) {
     command.error("error: --lit-probe is an option of --timing, which was not given");
   }
+  if (options["instanceProbe"] !== undefined && options["timing"] !== true) {
+    command.error("error: --instance-probe is an option of --timing, which was not given");
+  }
+  // The low setting makes no instance pipeline (R11 Design note 18): its run would draw none.
+  if (options["instanceProbe"] !== undefined && settingOf(options) === "low") {
+    command.error(
+      "error: --instance-probe draws on the high setting alone: the low setting makes no instance pipeline",
+    );
+  }
+  // The low setting has no frame-rate floor (`viewBudget.ts`' `aloneScaleBounds`): a held air
+  // there would be stated limited at its own sizes, or drawn above them (lane perf-air-mac).
+  if (
+    options["floorAir"] !== undefined &&
+    options["floorAir"] !== "low" &&
+    settingOf(options) === "low"
+  ) {
+    command.error(
+      "error: --floor-air steps or holds the high setting's air alone: the low setting has no frame-rate floor",
+    );
+  }
   if (options["look"] !== undefined && options["handover"] !== true) {
     command.error("error: --look is an option of --handover, which was not given");
   }
@@ -787,6 +1015,10 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
     command.error(
       "error: --look handover-halo centres a crater of TERRAIN TEST's moon, not a served world's",
     );
+  }
+  const perfRefusal = perfRefusalOf(options);
+  if (perfRefusal !== null) {
+    command.error(`error: ${perfRefusal}`);
   }
   if (options["viewsCheck"] === true) {
     // Throws a CommanderError, as the parser's own refusals do (`exitOverride`).
@@ -828,11 +1060,13 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
         : "--descent-spike, which was not";
       command.error(`error: --${kebab(stray)} is an option of ${owners} given`);
     }
+    const perf = perfLaunchOf(options);
     return {
       address,
       port,
       setting: settingOf(options),
       framePacing,
+      ...(perf === null ? {} : { perf }),
       ...(options["planetViewer"] === true ? { planetViewer: true } : {}),
     };
   }
@@ -876,6 +1110,48 @@ function geometryOf(
 function framePacingOf(options: Readonly<Record<string, unknown>>): FramePacingName {
   const pacing = options["framePacing"];
   return pacing === "rate" || pacing === "display" ? pacing : DEFAULT_FRAME_PACING;
+}
+
+/** Perf mode's options that `--perf-run` takes, by their commander attribute names. */
+const PERF_OPTIONS = ["perfOut", "perfReps", "perfControl", "force"] as const;
+
+/**
+ * Why perf mode's options cannot run together (plan R12, R12.T4.a), or `null` where they can: one
+ * of them without `--perf-run`; `--perf-run` beside the spike or the check; or `--perf-control`, the
+ * run without the timing switch, beside that switch.
+ */
+function perfRefusalOf(options: Readonly<Record<string, unknown>>): string | null {
+  if (options["perfRun"] === undefined) {
+    const stray = PERF_OPTIONS.find((name) => options[name] !== undefined);
+    return stray === undefined
+      ? null
+      : `--${kebab(stray)} is an option of --perf-run, which was not given`;
+  }
+  if (options["descentSpike"] === true || options["viewsCheck"] === true) {
+    return "--perf-run, --descent-spike and --views-check are separate runs; give one";
+  }
+  if (options["perfControl"] === true && options["hyperionGpuTiming"] === true) {
+    return `--perf-control is the run without --${GPU_TIMING_SWITCH}; give one`;
+  }
+  return null;
+}
+
+/** The perf run's options where `--perf-run` names a scene, else `null` (commander has parsed them). */
+function perfLaunchOf(options: Readonly<Record<string, unknown>>): PerfLaunch | null {
+  const scene = options["perfRun"];
+  if (typeof scene !== "string" || !isPerfSceneId(scene)) {
+    return null;
+  }
+  const out = options["perfOut"];
+  const repetitions = options["perfReps"];
+  return {
+    scene,
+    setting: settingOf(options),
+    out: typeof out === "string" ? out : null,
+    repetitions: typeof repetitions === "number" ? repetitions : DEFAULT_PERF_REPETITIONS,
+    control: options["perfControl"] === true,
+    force: options["force"] === true,
+  };
 }
 
 /** The `--setting` given, `high` without one (commander has checked its choices). */
@@ -1002,6 +1278,10 @@ function viewsCheckLaunchOf(options: Readonly<Record<string, unknown>>): ViewsCh
     ...marchProbeOf(options),
     ...atmosphereLeversOf(options),
     ...litProbeOf(options),
+    // Refused without `--timing` before this is reached; its parser has checked its count.
+    ...(typeof options["instanceProbe"] === "number"
+      ? { instanceProbe: options["instanceProbe"] }
+      : {}),
     // Refused without `--handover` before this is reached; commander holds it to the three names.
     ...lookOf(options),
     // Refused without `--planet-viewer` before this is reached; commander has checked its count.
@@ -1015,13 +1295,8 @@ function viewsCheckLaunchOf(options: Readonly<Record<string, unknown>>): ViewsCh
 function compositeProbeOf(
   options: Readonly<Record<string, unknown>>,
 ): { readonly compositeProbe: CompositeProbeName } | Record<string, never> {
-  const probe = options["compositeProbe"];
-  return probe === "sky-off" ||
-    probe === "transmittance-off" ||
-    probe === "per-pixel" ||
-    probe === "surface-grey"
-    ? { compositeProbe: probe }
-    : {};
+  const probe = COMPOSITE_PROBE_NAMES.find((each) => each === options["compositeProbe"]);
+  return probe === undefined ? {} : { compositeProbe: probe };
 }
 
 /** The march's probe `--march-probe` names where it is given, else nothing (plan R08, R08.T8.d). */
@@ -1033,9 +1308,11 @@ function marchProbeOf(
 }
 
 /**
- * The atmosphere's levers `--march-cover`, `--limb-rays`, `--march-sources`, `--surface-lobes` and
- * `--decked-air-surface` name where any is given, else nothing (plan R08, R08.T8.d, R08.T8.e's
- * table and fix-r08-decked-air-route); commander has checked their choices.
+ * The atmosphere's levers `--march-cover`, `--limb-rays`, `--march-sources`, `--surface-lobes`,
+ * `--decked-air-surface`, `--cloud-volume`, `--floor-air`, `--ocean`, `--cloud-volume-stepped` and
+ * `--cloud-march-reach` name where any is given, else nothing (plan R08, R08.T8.d, R08.T8.e's table
+ * and fix-r08-decked-air-route; plan R11, R11.T7.c and R11.T8.c; lanes perf-air-mac and
+ * perf-clouds-mac); commander has checked their choices, and `--ocean`'s parser its levers.
  */
 function atmosphereLeversOf(
   options: Readonly<Record<string, unknown>>,
@@ -1045,12 +1322,24 @@ function atmosphereLeversOf(
   const sources = options["marchSources"];
   const lobes = options["surfaceLobes"];
   const ground = options["deckedAirSurface"];
+  const volume = options["cloudVolume"];
+  const floorAir = FLOOR_AIR_NAMES.find((each) => each === options["floorAir"]);
+  const ocean = options["ocean"];
+  const stepped = options["cloudVolumeStepped"];
+  const reach = options["cloudMarchReach"];
   const levers: AtmosphereLeversOverride = {
     ...(cover === "area" || cover === "tiles" ? { marchCover: cover } : {}),
     ...(rays === "per-texel" || rays === "packed" ? { limbRays: rays } : {}),
     ...(sources === "table" || sources === "per-step" ? { marchSourceTransmittance: sources } : {}),
     ...(lobes === "transmitted" || lobes === "extinguished" ? { surfaceLobes: lobes } : {}),
     ...(ground === "departure" || ground === "uniform" ? { deckedAirSurface: ground } : {}),
+    ...(volume === "full" || volume === "stepped" || volume === "lowest"
+      ? { cloudVolume: volume }
+      : {}),
+    ...(floorAir === undefined ? {} : { floorAir }),
+    ...(typeof ocean === "string" ? oceanLeversOf(ocean) : {}),
+    ...(stepped === "levers" || stepped === "coarse" ? { cloudVolumeStepped: stepped } : {}),
+    ...(reach === "deck" || reach === "near" ? { cloudMarchReach: reach } : {}),
   };
   return Object.keys(levers).length === 0 ? {} : { atmosphereLevers: levers };
 }

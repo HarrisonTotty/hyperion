@@ -100,6 +100,7 @@ import {
   packClassLaws,
   packClassNodes,
   packTerrainLighting,
+  paletteEdgeKeys,
   paletteMeltSlots,
   TERRAIN_LIGHT_BUFFER_ROWS,
   type TerrainLighting,
@@ -115,6 +116,7 @@ import {
   type InstanceRecords,
   MAX_CONTACTS,
   patchTerms,
+  SLOT_PAD_OFFSET_BYTES,
   SLOT_RECORD_BYTES,
   WIRE_PHASE_RECORD_BYTES,
   type WirePhaseRecords,
@@ -146,11 +148,11 @@ export const INDIRECT_ARGS_BYTES = 20;
 /**
  * What each vertex of the lit material's mesh is ({@link litPatchMeshData}), carried in its
  * `position` attribute's z and, for the first vertex of each triangle, its draw's flat `kind`
- * (`terrainLit.wgsl`): a grid vertex; the foot of an edge's skirt, at min(h − skirt depth, 0)
- * above the datum, R05's skirt hung to the datum as well; the head of an edge's skirt, at
- * max(h, 0), which rises to the datum from ground below it; and the datum's foot of a fin along a
- * column (x constant) or a row (y constant) inside the patch, at the datum (R10.T10.c, Design
- * note 12).
+ * (`terrainLit.wgsl`): a grid vertex; the foot of an edge's skirt, at min(h − f, 0), f the skirt
+ * depth or 1 m where that is more (`skirtFoot.ts`), R05's skirt hung to the datum as well above
+ * the datum; the head of an edge's skirt, at max(h, 0), which rises to the datum from ground below
+ * it; and the datum's foot of a fin along a column (x constant) or a row (y constant) inside the
+ * patch, at the datum (R10.T10.c, Design note 12).
  */
 export const LIT_VERTEX_CODE = {
   grid: 0,
@@ -733,7 +735,7 @@ export function litInteriorMeshData(): {
  * The clusters of a terrain page of `shape` (plan R14, R14.T1.b; T1.g), a bucket's room an
  * instance.
  *
- * @throws Error for the mesh shape, which no terrain page holds.
+ * @throws Error for the mesh and particle shapes, which no terrain page holds.
  */
 function terrainClustersOf(shape: ClusterShape): number {
   let clusters: number;
@@ -752,6 +754,8 @@ function terrainClustersOf(shape: ClusterShape): number {
       break;
     case "mesh":
       throw new Error("a terrain page holds no mesh cluster");
+    case "particle":
+      throw new Error("a terrain page holds no particle");
   }
   return clusters;
 }
@@ -904,6 +908,12 @@ export interface SlotUpload {
    * absent, they stay unmeasured.
    */
   readonly clusterErrors?: Float16Array;
+  /**
+   * Its slot record's two pad words for R11's decoration (plan R11, R11.T2.b;
+   * `terrainDecoration.ts`' `decorationSlotWords`), written with the record in its staged scope;
+   * absent, 0, which a plain form never reads.
+   */
+  readonly padWords?: readonly [number, number];
 }
 
 /**
@@ -947,6 +957,12 @@ const UPLOADED: SlotUploadResult = { kind: "uploaded", opaqueBlocks: null };
 interface LitMade {
   /** The phase table, `rgba32float`, `tableRows` rows of `PHASE_TABLE_SAMPLES`. */
   table: TextureHandle;
+  /**
+   * The same rows in a storage buffer, `vec4f` each, row r's sample i at r × `PHASE_TABLE_SAMPLES`
+   * + i, for a decorated form at its texture budget (plan R11, R11.T2.b; `terrainDecoration.ts`'
+   * `PHASE_FACTOR_ROWS`); `null` on resources made without them.
+   */
+  rows: BufferHandle | null;
   tableRows: number;
   /** The rows' version the table holds. */
   tableVersion: number;
@@ -1101,6 +1117,7 @@ export class TerrainResources {
   readonly #rebuilt = new Set<(layout: TerrainLayout) => void>();
   readonly #offRestored: () => void;
   readonly #slotRecord = new ArrayBuffer(SLOT_RECORD_BYTES);
+  readonly #padWords = new Uint32Array(2);
   readonly #slotRecordBytes = new Uint8Array(this.#slotRecord);
   readonly #instanceCount = new Uint32Array(1);
   /** A resolve frame's contacts' count texel, as written (plan R14, R14.T2.d). */
@@ -1117,8 +1134,15 @@ export class TerrainResources {
   readonly #clustered: boolean;
   /** The figure as the cluster records' bounds read it, with no level table. */
   readonly #planet: PlanetGeometry;
+  /** Whether a lit layout keeps its phase table's rows in a storage buffer too (R11.T2.b). */
+  readonly #tableRows: boolean;
   /** One slot's cluster records, written whole at each upload. */
   readonly #clusterRecord = new ArrayBuffer(CLUSTER_RECORDS_SLOT_BYTES);
+  /**
+   * Whether a slot's laws carry its classes' edge keys (lane fix-jagged-biome-edges;
+   * `GeometrySettings.classEdges`), from the next slot written.
+   */
+  #classEdges = true;
 
   /**
    * @param clustered - Whether a lit or wireframe layout's slots hold the cluster path's records
@@ -1131,7 +1155,9 @@ export class TerrainResources {
     figure: SpheroidFigure,
     shading: TerrainShading = "spike",
     clustered = false,
+    tableRows = false,
   ) {
+    this.#tableRows = tableRows;
     this.#engine = engine;
     this.#terrain = terrain;
     this.#figure = figure;
@@ -1154,6 +1180,15 @@ export class TerrainResources {
         listener(this.#made.layout);
       }
     });
+  }
+
+  /**
+   * Keys the classes' edges of each slot written from now on, so that the lit terrain shapes them
+   * (`shaped`, as made, and `drawn`, which leaves the disc's `disc cells` pass alone unshaped), or
+   * keys none (`off`), the owner's Mac pair `biome-edges`.
+   */
+  setClassEdges(classEdges: "shaped" | "off" | "drawn"): void {
+    this.#classEdges = classEdges !== "off";
   }
 
   /** The layout on the current device. */
@@ -1530,6 +1565,40 @@ export class TerrainResources {
     return this.#made.lit?.table ?? null;
   }
 
+  /**
+   * A lit layout's phase table's rows in a storage buffer, which a decorated form at its texture
+   * budget reads in the table's place (plan R11, R11.T2.b), or `null`: on R05's spike shading, the
+   * wireframe's, and resources made without them.
+   */
+  get phaseTableRows(): BufferHandle | null {
+    return this.#made.lit?.rows ?? null;
+  }
+
+  /**
+   * Writes slot `slot`'s record's two pad words (`SlotRecord.pad`, words 26 and 27), which R11's
+   * decoration reads (plan R11, R11.T2.b; `terrainDecoration.ts`' `decorationSlotWords`), in a
+   * staged scope, as an upload writes the record, so that it lands after the record of any upload
+   * staged before it ({@link SlotUpload.padWords} writes them with the record).
+   *
+   * @throws RangeError for a slot outside the layout.
+   */
+  writeSlotPad(slot: number, words: readonly [number, number]): void {
+    const { slotCount } = this.#made.layout.slots;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= slotCount) {
+      throw new RangeError(`slot ${String(slot)} lies outside the layout's ${String(slotCount)}`);
+    }
+    this.#padWords[0] = words[0] >>> 0;
+    this.#padWords[1] = words[1] >>> 0;
+    const records = this.#made.slotRecords;
+    this.#engine.stagedWrites(TERRAIN_UPLOAD_LABEL, () => {
+      this.#engine.writeBuffer(
+        records,
+        slot * SLOT_RECORD_BYTES + SLOT_PAD_OFFSET_BYTES,
+        this.#padWords,
+      );
+    });
+  }
+
   /** The lit layout's phase rows, row 0 the body's uniform law. */
   get phaseRows(): TerrainPhaseRows {
     return this.#rows;
@@ -1676,6 +1745,11 @@ export class TerrainResources {
         patch.skirtDepthM,
         patch.clusterErrors ?? null,
       );
+      if (patch.padWords !== undefined) {
+        const pad = new Uint32Array(this.#slotRecord, SLOT_PAD_OFFSET_BYTES, 2);
+        pad[0] = patch.padWords[0] >>> 0;
+        pad[1] = patch.padWords[1] >>> 0;
+      }
       this.#engine.writeBuffer(
         this.#made.slotRecords,
         slot * SLOT_RECORD_BYTES,
@@ -1706,6 +1780,11 @@ export class TerrainResources {
             c / a,
             maturity !== undefined,
             paletteMeltSlots(layers.palette),
+            // A bake of no edge seed keys no slot, nor does the lever off: its edges are drawn as
+            // its weights leave them.
+            layers.edgeSeed === undefined || !this.#classEdges
+              ? []
+              : paletteEdgeKeys(layers.palette, layers.edgeSeed),
           ),
           CLASS_WEIGHTS_BYTES,
         );
@@ -1958,6 +2037,15 @@ export class TerrainResources {
             (): void => {
               this.#engine.releaseTexture(lit.table);
             },
+            ...(lit.rows === null
+              ? []
+              : [
+                  (): void => {
+                    if (lit.rows !== null) {
+                      this.#engine.releaseBuffer(lit.rows);
+                    }
+                  },
+                ]),
           ]),
       ...[...made.views.values()].map((buffers) => () => {
         this.#releaseView(buffers);
@@ -2101,16 +2189,26 @@ export class TerrainResources {
       // table held, never a released handle (the batch review's S3).
       const tableRows = Math.max(2 * lit.tableRows, laws.length);
       const table = this.#table(tableRows);
+      const buffer = lit.rows === null ? null : this.#tableBuffer(tableRows);
       this.#engine.releaseTexture(lit.table);
+      if (lit.rows !== null) {
+        this.#engine.releaseBuffer(lit.rows);
+      }
       lit.table = table;
+      lit.rows = buffer;
       lit.tableRows = tableRows;
     }
+    const packed = packPhaseFactorRows(laws);
     this.#engine.writeTexture(
       lit.table,
       { x: 0, y: 0 },
       { width: PHASE_TABLE_SAMPLES, height: laws.length },
-      packPhaseFactorRows(laws),
+      packed,
     );
+    if (lit.rows !== null) {
+      // The same texels, row by row, as a decorated form at its texture budget reads them.
+      this.#engine.writeBuffer(lit.rows, 0, packed);
+    }
     lit.tableVersion = rows.version;
   }
 
@@ -2126,10 +2224,25 @@ export class TerrainResources {
     });
   }
 
+  /** A phase table's rows of `rows` rows as a storage buffer (R11.T2.b). */
+  #tableBuffer(rows: number): BufferHandle {
+    return this.#engine.createBuffer({
+      name: "terrain phase table rows",
+      bytes: rows * PHASE_TABLE_SAMPLES * 16,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+      category: "other",
+    });
+  }
+
   /** A lit layout's phase table, holding the rows kept. */
   #makeLit(): LitMade {
     const tableRows = Math.max(LIT_TABLE_ROWS, this.#rows.laws.length);
-    const lit: LitMade = { table: this.#table(tableRows), tableRows, tableVersion: -1 };
+    const lit: LitMade = {
+      table: this.#table(tableRows),
+      rows: this.#tableRows ? this.#tableBuffer(tableRows) : null,
+      tableRows,
+      tableVersion: -1,
+    };
     this.#writeTable(lit);
     return lit;
   }

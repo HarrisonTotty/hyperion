@@ -82,41 +82,46 @@ fn the_galaxy_total_over_ten_seeds() {
 }
 
 /// The catalogue's expected high-mass hosts at Milky Way parameters, the same at every seed, pinned
-/// as measured: 3.03 of its 9,976 at generator version 30, on v30's refit of `binary_xrb` (landing
-/// round 4); 2.85 of its 9,976 at generator version 29, on the tables refitted on the
-/// generator's own pairs (P15.T10.b), whose sampler leaves most of the high-mass side to the young
-/// features' lists (the library's `the_class_holds_its_share_row_s_hosts_and_the_plan_s_totals`
-/// pins that share), against Fortin et al.'s 152 catalogued, a finding; 4.10 of 9,974 at 27 and
-/// 28, on the refit at 27, and the scratch table's share, 0.16, before it.
-const HIGH_MASS_HOSTS: f64 = 3.026_043_732_450_046_4;
+/// as measured: 1,200.78 of its 8,187 at generator version 36, as from 32, where P11.T8.b's fix put
+/// the side at its intrinsic 3,000 of the row's hosts (research-leans-51's ruling), some 0.6 of
+/// them in the young features' lists (P11.T8.f; the library's
+/// `the_class_holds_its_share_row_s_hosts_and_the_plan_s_totals`); 3.03 of its 9,976 at 30, on
+/// v30's refit of `binary_xrb` (landing round 4); 2.85 of its 9,976 at generator version 29, on the
+/// tables refitted on the generator's own pairs (P15.T10.b), whose sampler left most of the
+/// high-mass side to the young features' lists, against Fortin et al.'s 152 catalogued, a finding;
+/// 4.10 of 9,974 at 27 and 28, on the refit at 27, and the scratch table's share, 0.16, before it.
+const HIGH_MASS_HOSTS: f64 = 1_200.783_695_852_045;
 
 /// The family of the Milky Way seeds the totals are read over: this with k < 10 in its low bits.
 const MILKY_WAY_SEEDS: u64 = 0x0b17_08b0_0000_0100;
 
-/// The hosts the disc's scan finds, pinned as measured at generator version 30, on v30's refit of
-/// `binary_xrb` (landing round 4): 8,843, 3 of them high-mass, 0.886 of the 9,976 expected. At 29,
-/// on the tables refitted on the generator's own pairs (P15.T10.b): 8,620, 3 of them high-mass,
-/// 0.864 of the 9,976 expected, against 0.93–1.02 of them on the scratch table's rows: the slab leaves out some
-/// 14% of the hosts, a finding. At 27 and 28, on the refit at 27, 8,517, 3 of them high-mass,
-/// 0.854 of 9,974.
-const SCANNED_HOSTS: usize = 8_843;
+/// The hosts the disc's scan finds, pinned as measured at generator version 36: 7,364, 1,167 of
+/// them high-mass, 0.899 of the 8,187 expected, on the high-mass side from 32 (as
+/// [`HIGH_MASS_HOSTS`]). At 30, on v30's refit of `binary_xrb` (landing round 4): 8,843, 3 of them
+/// high-mass, 0.886 of the 9,976 expected. At 29, on the tables refitted on the generator's own
+/// pairs (P15.T10.b): 8,620, 3 of them high-mass, 0.864 of the 9,976 expected, against 0.93–1.02 of
+/// them on the scratch table's rows: the slab leaves out some 14% of the hosts, a finding. At 27
+/// and 28, on the refit at 27, 8,517, 3 of them high-mass, 0.854 of 9,974.
+const SCANNED_HOSTS: usize = 7_364;
 
 /// The kinds of the disc's scan's hosts, the low-mass side's then the high-mass side's, pinned as
-/// measured at 30, on v30's refit of `binary_xrb` (landing round 4): the scan holds fewer
+/// measured at 36: the scan holds fewer ultracompacts than the galaxy's mix gives the side (29
+/// against 76.5 expected, −5.5 σ), the rest within 2 σ, the high-mass side's 1,167 among them
+/// (from 32). At 30, on v30's refit of `binary_xrb` (landing round 4): the scan held fewer
 /// ultracompacts than the galaxy's mix gives the side (47 against 116.6 expected, −6.5 σ), the rest
 /// within 2 σ. At 29 it held fewer ultracompacts and more neutron-star transients (176 against
 /// 456.3 expected, −13.5 σ, and 6,971 against 6,757.9, +5.6 σ), the rest within 2 σ. At 27 and 28 220 and 6,874 (−15.0 σ and +7.1 σ); to 26, on the
 /// scratch table's rows, every kind within 5 σ.
 const SCANNED_KINDS: [(XrbHostKind, usize); 9] = [
-    (XrbHostKind::NeutronStarPersistent, 320),
-    (XrbHostKind::NeutronStarTransient, 7_251),
-    (XrbHostKind::BlackHolePersistent, 8),
-    (XrbHostKind::BlackHoleTransient, 1_211),
-    (XrbHostKind::Ultracompact, 47),
-    (XrbHostKind::Symbiotic, 3),
-    (XrbHostKind::BeX, 3),
-    (XrbHostKind::Supergiant, 0),
-    (XrbHostKind::BlackHoleHighMass, 0),
+    (XrbHostKind::NeutronStarPersistent, 213),
+    (XrbHostKind::NeutronStarTransient, 4_783),
+    (XrbHostKind::BlackHolePersistent, 5),
+    (XrbHostKind::BlackHoleTransient, 1_166),
+    (XrbHostKind::Ultracompact, 29),
+    (XrbHostKind::Symbiotic, 1),
+    (XrbHostKind::BeX, 1_150),
+    (XrbHostKind::Supergiant, 15),
+    (XrbHostKind::BlackHoleHighMass, 2),
 ];
 
 /// What both sides define of an X-ray binary, one value per mark.

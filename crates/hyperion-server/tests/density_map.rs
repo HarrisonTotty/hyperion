@@ -555,8 +555,13 @@ fn exp_ns_at(threads: NonZeroUsize) -> f64 {
 /// and is counted in.
 ///
 /// Two things are checked, because a wall-clock budget alone checks neither. That the bands run in
-/// parallel is read off the pool: each map's build must be seen running as many of its bands at
-/// once as the pool has workers, or as the map has bands if fewer, 32 face-on and 16 edge-on.
+/// parallel is read off the pool: each map's build must be seen running at least as many of its
+/// bands at once as the pool has workers, or as the map has bands if fewer, 32 face-on and 16
+/// edge-on, and at most the pool's workers. The first map's build also builds the galaxy, whose
+/// potential grid takes every worker (`full_galaxy_on`'s shares, one fewer than the workers, beside
+/// the galaxy's own job), so on a pool of more workers than the map has bands it is seen running
+/// more than its bands: 64 on a pod's 64 workers against the face-on map's 32 (P11.T15's slow
+/// re-run).
 /// Serial bands cost only two to five times the parallel build, which no budget wide enough for a
 /// loaded machine can tell apart. And the cost: the build must finish within
 /// [`BUILD_SLACK`] times its expected work, counted in calls of `math::exp` as timed at the pool's
@@ -614,9 +619,8 @@ async fn density_map_512_builds_within_budget() {
 
     for (view, most) in most_running {
         let bands = usize::from(MapResolution::Px512.height_px(view)).div_ceil(BAND_ROWS);
-        assert_eq!(
-            most,
-            workers.get().min(bands),
+        assert!(
+            (workers.get().min(bands)..=workers.get()).contains(&most),
             "the pool of {workers} workers ran at most {most} of the {view:?} map's {bands} bands \
              at once"
         );

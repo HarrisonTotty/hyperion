@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { norm, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import { type ProjectionCamera, projector, type Viewport } from "../camera/projection";
-import { IDENTITY_QUATERNION } from "../camera/quaternion";
-import { cosineWindows, sampleCurve } from "./curve";
+import { IDENTITY_QUATERNION, lookAlong } from "../camera/quaternion";
+import { fnv1a64 } from "../terrain/workers/f32Digest";
+import { cosineWindows, type CurveSpec, distanceSagWithin, sampleCurve } from "./curve";
 
 const VIEWPORT: Viewport = { widthPx: 1920, heightPx: 1080 };
 const CAMERA: ProjectionCamera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
@@ -137,5 +138,65 @@ describe("sampleCurve", () => {
     );
     // A circle 747 px in radius on screen takes about π √(r ÷ 2s) ≈ 120 chords at s = 0.25 px.
     expect(runs.flat().length).toBeGreaterThan(100);
+  });
+});
+
+describe("the sampler's bits (perf-long-tasks-5b)", () => {
+  it("samples every curve as it did when each sample was projected apart and no quarter point was kept", () => {
+    const cameras: ProjectionCamera[] = [
+      CAMERA,
+      { orientation: lookAlong(vec3(0.3, -0.2, -1), vec3(0, 1, 0)), fovXRad: Math.PI / 4 },
+      { orientation: lookAlong(vec3(-1, 0.4, 0.2), vec3(0, 0, 1)), fovXRad: 1.2 },
+    ];
+    const curves: CurveSpec[] = [];
+    // Circles about the line of sight, near and far, one through the near plane, one behind.
+    for (const [radiusM, distanceM] of [
+      [1, 5],
+      [1e3, 2e3],
+      [7e6, 1e7],
+      [50, 0.05],
+      [4e8, -2e8],
+      [3e5, 1e5],
+    ] as const) {
+      curves.push({
+        point: circleAhead(radiusM, distanceM),
+        windows: [[0, 2 * Math.PI]],
+        initialSpans: 12,
+      });
+    }
+    // Tilted circles about centres off the axis, through the camera's plane, with each sag rule.
+    for (let n = 0; n < 12; n += 1) {
+      const centre = vec3(400 * Math.sin(n), 250 * Math.cos(1.7 * n), -600 + 130 * n);
+      const radiusM = 90 + 70 * n;
+      const tilt = 0.35 * n;
+      curves.push({
+        point: (u) =>
+          vec3(
+            centre.x + radiusM * Math.cos(u),
+            centre.y + radiusM * Math.sin(u) * Math.cos(tilt),
+            centre.z + radiusM * Math.sin(u) * Math.sin(tilt),
+          ),
+        windows: n % 3 === 0 ? [[0, 2 * Math.PI]] : [[-1 + 0.1 * n, 2 + 0.2 * n]],
+        initialSpans: 6 + n,
+        depthSagWithin: n % 2 === 0 ? withinACentimetre : distanceSagWithin,
+      });
+    }
+    const words: number[] = [];
+    for (const camera of cameras) {
+      for (const spec of curves) {
+        for (const run of sampleCurve(spec, camera, VIEWPORT)) {
+          words.push(run.length);
+          for (const p of run) {
+            words.push(p.x, p.y, p.z);
+          }
+        }
+      }
+    }
+    const points = Float64Array.from(words);
+    // FNV-1a 64 of the runs' lengths and points' f64 bytes as the sampler made them at 9da876e7.
+    expect([points.length, fnv1a64(new Uint8Array(points.buffer)).toString(16)]).toEqual([
+      3898,
+      "e710a8be25660c9a",
+    ]);
   });
 });

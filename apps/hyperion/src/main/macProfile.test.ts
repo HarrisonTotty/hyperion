@@ -14,8 +14,10 @@ import {
   isCounted,
   type KeptRun,
   keptRunsIn,
+  leverNamed,
   leversOf,
   MAC_PROFILE_BODY_LEVERS,
+  MAC_PROFILE_DEFAULT_BODY,
   MAC_PROFILE_DEFAULTS,
   MAC_PROFILE_LEVERS,
   MAC_PROFILE_RUN_SCHEMA,
@@ -127,22 +129,113 @@ describe("the Mac batch's matrix", () => {
       "limb-rays-high-dpr1-a2",
       "limb-rays-high-dpr1-b2",
     ]);
-    // Four own runs, sixteen pairs at DPR 1 (the terrain's four probes among them) and the two
-    // shading pairs at 1 and 2, four runs each;
-    // then two counted settings and the occlusion's, figure-shading's and both shading pairs' two
-    // counted sides each.
-    expect(matrix).toHaveLength(4 + 16 * 4 + 2 * 2 * 4 + 2 + 4 * 2);
+    // Four own runs, 31 pairs at DPR 1 (the terrain's four probes, its selection scale, the
+    // classes' edges and their edges in the disc cells pass, the decoration sets' pair, R11.T6.a's
+    // scatter, R11.T2.b's decoration, the composite's five, R14.T5.d's instances and the floor's
+    // air's middle step and two probes among them) and the two shading pairs at 1 and 2, four runs
+    // each; then two counted settings and the occlusion's, the instances', figure-shading's and
+    // both shading pairs' two counted sides each.
+    expect(matrix).toHaveLength(4 + 31 * 4 + 2 * 2 * 4 + 2 + 5 * 2);
     expect(new Set(matrix.map((run) => run.id)).size).toBe(matrix.length);
   });
 
-  it("leaves the decked air's ground out of the defaults, whose body has no deck, and runs it when named (R08)", () => {
-    expect(MAC_PROFILE_BODY_LEVERS).toEqual(["decked-air-surface"]);
+  it("pairs the detail sets generated (A) against none (B) at DPR 1 (R11.T2.c)", () => {
+    expect(leverNamed("decoration-sets")).toMatchObject({
+      a: [],
+      b: ["--geometry", "decorationSets=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).toContain("decoration-sets");
+  });
+
+  it("pairs the rocks built and drawn (A) against no mesh page pool (B) at DPR 1, out of the defaults (R11.T4)", () => {
+    expect(leverNamed("rocks")).toMatchObject({
+      a: [],
+      b: ["--geometry", "pageBytes=0"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).not.toContain("rocks");
+    const named = macProfileMatrix({ ...MAC_PROFILE_DEFAULTS, levers: ["rocks"] });
+    expect(named.filter((run) => run.place.kind === "pair").map((run) => run.id)).toEqual([
+      "rocks-high-dpr1-a1",
+      "rocks-high-dpr1-b1",
+      "rocks-high-dpr1-a2",
+      "rocks-high-dpr1-b2",
+    ]);
+  });
+
+  it("pairs the rocks cast into the cascades (A) against none cast (B) at DPR 1, out of the defaults (plan R14, R14.T6.c)", () => {
+    expect(leverNamed("mesh-casters")).toMatchObject({
+      a: [],
+      b: ["--geometry", "meshCasters=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).not.toContain("mesh-casters");
+    const named = macProfileMatrix({ ...MAC_PROFILE_DEFAULTS, levers: ["mesh-casters"] });
+    expect(named.filter((run) => run.place.kind === "pair").map((run) => run.id)).toEqual([
+      "mesh-casters-high-dpr1-a1",
+      "mesh-casters-high-dpr1-b1",
+      "mesh-casters-high-dpr1-a2",
+      "mesh-casters-high-dpr1-b2",
+    ]);
+  });
+
+  it("pairs the sea's refraction and whitecaps on, high's (A), against off, the floor's step (B), at DPR 1 (R11.T8.c)", () => {
+    expect(leverNamed("ocean")).toMatchObject({
+      a: ["--ocean", "refraction=on,whitecaps=on"],
+      b: ["--ocean", "refraction=off,whitecaps=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    const wet = macProfileMatrix({ ...MAC_PROFILE_DEFAULTS, levers: ["ocean"], rounds: 1 });
+    expect(wet.filter((run) => run.place.kind === "pair").map((run) => run.id)).toEqual([
+      "ocean-high-dpr1-a1",
+      "ocean-high-dpr1-b1",
+    ]);
+  });
+
+  it("pairs the decoration drawn (A) against the plain forms (B) at DPR 1 (R11.T2.b)", () => {
+    expect(leverNamed("decoration")).toMatchObject({
+      a: [],
+      b: ["--geometry", "decoration=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).toContain("decoration");
+  });
+
+  it("pairs the decorative scatter drawn (A) against none (B) at DPR 1 (R11.T6.a)", () => {
+    expect(leverNamed("scatter")).toMatchObject({
+      a: [],
+      b: ["--geometry", "scatter=off"],
+      ratios: [1],
+      countSides: false,
+    });
+    expect(MAC_PROFILE_DEFAULTS.levers).toContain("scatter");
+  });
+
+  it("leaves the decked air's ground, the ring's shadow, the rocks, their casters, the cloud volume and the sea out of the defaults, whose body has no deck or ring, whose windows stand off its ground over land and whose low window alone draws the volume, and runs each when named (R08, R11.T9.a, R11.T4, R14.T6.c, R11.T7.c, R11.T8.c)", () => {
+    expect(MAC_PROFILE_BODY_LEVERS).toEqual([
+      "decked-air-surface",
+      "ring-shadow-on-body",
+      "rocks",
+      "mesh-casters",
+      "cloud-volume",
+      "cloud-volume-stepped",
+      "cloud-march-reach",
+      "ocean",
+    ]);
     expect(MAC_PROFILE_DEFAULTS.levers).toEqual(
-      MAC_PROFILE_LEVERS.map((lever) => lever.name).filter((name) => name !== "decked-air-surface"),
+      MAC_PROFILE_LEVERS.map((lever) => lever.name).filter(
+        (name) => !MAC_PROFILE_BODY_LEVERS.includes(name),
+      ),
     );
     expect(
       macProfileMatrix(MAC_PROFILE_DEFAULTS).some(
-        (run) => run.place.kind === "pair" && run.place.lever === "decked-air-surface",
+        (run) => run.place.kind === "pair" && MAC_PROFILE_BODY_LEVERS.includes(run.place.lever),
       ),
     ).toBe(false);
     expect([
@@ -163,6 +256,41 @@ describe("the Mac batch's matrix", () => {
       "decked-air-surface-high-dpr1-a2",
       "decked-air-surface-high-dpr1-b2",
     ]);
+    const ringed = macProfileMatrix({ ...MAC_PROFILE_DEFAULTS, levers: ["ring-shadow-on-body"] });
+    expect(
+      ringed.filter((run) => run.place.kind === "pair").map((run) => [run.id, run.args]),
+    ).toEqual([
+      ["ring-shadow-on-body-high-dpr1-a1", []],
+      ["ring-shadow-on-body-high-dpr1-b1", ["--lit-probe", "no-ring-shadow"]],
+      ["ring-shadow-on-body-high-dpr1-a2", []],
+      ["ring-shadow-on-body-high-dpr1-b2", ["--lit-probe", "no-ring-shadow"]],
+    ]);
+  });
+
+  it("inspects 41ffecb200000002.0400 unless --body names another", () => {
+    expect(MAC_PROFILE_DEFAULT_BODY).toBe("41ffecb200000002.0400");
+  });
+
+  it("names the body each body pair's batch runs on, as a pod's windows checked it, and none where no served body's windows draw the pair (mac-batch-prep)", () => {
+    expect(
+      Object.fromEntries(
+        MAC_PROFILE_BODY_LEVERS.map((name) => [name, leverNamed(name)?.body ?? null]),
+      ),
+    ).toEqual({
+      "decked-air-surface": null,
+      "ring-shadow-on-body": "41ffecb1ffc00013.0400",
+      rocks: null,
+      "mesh-casters": null,
+      "cloud-volume": MAC_PROFILE_DEFAULT_BODY,
+      "cloud-volume-stepped": MAC_PROFILE_DEFAULT_BODY,
+      "cloud-march-reach": MAC_PROFILE_DEFAULT_BODY,
+      ocean: "42002cae00000004.0300",
+    });
+    expect(
+      MAC_PROFILE_LEVERS.filter(
+        (lever) => lever.body !== undefined && !MAC_PROFILE_BODY_LEVERS.includes(lever.name),
+      ),
+    ).toEqual([]);
   });
 
   it("gives each run its ratio and its side's switches", () => {
@@ -173,7 +301,14 @@ describe("the Mac batch's matrix", () => {
     expect(args("low-dpr2")).toEqual(["--device-pixel-ratio", "2"]);
     expect(args("limb-rays-high-dpr1-a2")).toEqual([]);
     expect(args("limb-rays-high-dpr1-b2")).toEqual(["--limb-rays", "per-texel"]);
+    expect(args("composite-scene-only-high-dpr1-a1")).toEqual([]);
+    expect(args("composite-scene-only-high-dpr1-b1")).toEqual(["--composite-probe", "scene-only"]);
     expect(args("occlusion-high-dpr1-b1")).toEqual(["--geometry", "occlusion=hzb"]);
+    // The instance path's pair (R14.T5.d): its A side the 10⁶ test particles, its B the setting's.
+    expect([args("instances-high-dpr1-a1"), args("instances-high-dpr1-b2")]).toEqual([
+      ["--instance-probe", "1000000"],
+      [],
+    ]);
     expect(args("shading-high-dpr2-a1")).toEqual([
       "--device-pixel-ratio",
       "2",
@@ -242,7 +377,7 @@ describe("the Mac batch's matrix", () => {
   it("counts each setting's own way and each side of a pass-splitting pair last, at DPR 1, apart from the pairs (R14.T2.e)", () => {
     const matrix = macProfileMatrix(MAC_PROFILE_DEFAULTS);
     const counted = matrix.filter(isCounted);
-    expect(matrix.slice(-10)).toEqual(counted);
+    expect(matrix.slice(-12)).toEqual(counted);
     expect(counted.map((run) => [run.id, run.setting, run.ratio, run.args, run.place])).toEqual([
       ["counted-high-dpr1", "high", 1, ["--count-gpu-calls"], { kind: "counted" }],
       ["counted-low-dpr1", "low", 1, ["--count-gpu-calls"], { kind: "counted" }],
@@ -259,6 +394,20 @@ describe("the Mac batch's matrix", () => {
         1,
         ["--count-gpu-calls", "--geometry", "occlusion=hzb"],
         { kind: "counted side", lever: "occlusion", side: "b" },
+      ],
+      [
+        "counted-instances-high-dpr1-a",
+        "high",
+        1,
+        ["--count-gpu-calls", "--instance-probe", "1000000"],
+        { kind: "counted side", lever: "instances", side: "a" },
+      ],
+      [
+        "counted-instances-high-dpr1-b",
+        "high",
+        1,
+        ["--count-gpu-calls"],
+        { kind: "counted side", lever: "instances", side: "b" },
       ],
       [
         "counted-figure-shading-high-dpr1-a",
@@ -509,7 +658,7 @@ describe("a lever's pair", () => {
     });
     const text = lines.join("\n");
     expect(lines[0]).toBe("# The Mac batch: Apple M5, 16 GiB");
-    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 94 runs kept");
+    expect(text).toContain("Tree e9966e0, body 41ffecb200000002.0400; 5 of 156 runs kept");
     expect(text).toContain("| high-dpr1 | high | 1 | — | not kept |");
     // A run kept with its windows though its views check failed after them.
     expect(text).toContain(
@@ -530,6 +679,58 @@ describe("a lever's pair", () => {
     // A timing file before version 7 holds no reads.
     expect(text).toContain("| orbit | not recorded | not recorded |");
     expect(text).toContain("## The height-worker sweep\n\nNot written yet.");
+  });
+
+  it("lists a window's passes the dearest by their own time, each own median beside its span's where they differ (lane fix-mac-gpu-time)", () => {
+    // The composite's span holds the march encoded before it: 8.0 ms of span, 0.5 ms its own.
+    const orbit: ProfiledWindow = {
+      name: "orbit",
+      frame: { intervalMs: summary(16.7, 16.7), gpuMs: summary(17, 17) },
+      passes: [
+        { label: "atmosphere composite", medianMs: 8, ownMedianMs: 0.5, shareOfGpu: 0.5 / 17 },
+        { label: "atmosphere view", medianMs: 7.5, ownMedianMs: 7.5, shareOfGpu: 7.5 / 17 },
+        { label: "bodies", medianMs: 9, ownMedianMs: 9, shareOfGpu: 9 / 17 },
+      ],
+    };
+    const lines = macProfileSummaryLines({
+      machine: "Apple M5, 16 GiB",
+      tree: "e9966e0",
+      body: "41ffecb200000002.0400",
+      options: MAC_PROFILE_DEFAULTS,
+      kept: [keptAs(macProfileMatrix(MAC_PROFILE_DEFAULTS), "high-dpr1", [orbit])],
+      sweep: { table: null, runs: [], flown: true },
+    });
+    expect(lines.join("\n")).toContain(
+      "| bodies 9.0 (53%), atmosphere view 7.5 (44%), atmosphere composite 8.0, own 0.5 (3%) |",
+    );
+  });
+
+  it("names the air each window's march was drawn at and the primary's scale as it ended (lane perf-air-mac)", () => {
+    const window = (samples: number, marchScale: number, scales: ReadonlyArray<number>) => ({
+      ...windowOf("orbit", 1000 / 60, 24, { bodies: 7 }),
+      atmosphereReads: [],
+      scales,
+      marchCensus: { air: { samples, scale: marchScale } },
+    });
+    const text = macProfileSummaryLines({
+      machine: "Apple M5, 16 GiB",
+      tree: "e9966e0",
+      body: "41ffecb200000002.0400",
+      options: MAC_PROFILE_DEFAULTS,
+      kept: [
+        keptAs(matrix, "floor-air-middle-high-dpr1-a1", [window(16, 0.5, [1])]),
+        keptAs(matrix, "floor-air-middle-high-dpr1-b1", [window(36, 0.5, [0.9687])]),
+        keptAs(matrix, "floor-air-own-high-dpr1-b1", [window(36, 1, [0.8125])]),
+      ],
+      sweep: { table: null, runs: [], flown: true },
+    }).join("\n");
+    expect(
+      [
+        "—; low's air, scale 1.000 |",
+        "—; the middle step's air, scale 0.969 |",
+        "—; high's own air, scale 0.813 |",
+      ].map((cellText) => text.includes(cellText)),
+    ).toEqual([true, true, true]);
   });
 
   it("says the sweep was not run under --no-sweep, not that it is not written yet", () => {

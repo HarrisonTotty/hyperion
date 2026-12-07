@@ -5,6 +5,7 @@ import { HDR_COLOUR_FORMAT } from "../photometry/toneCurve";
 import { METER_CLASS } from "../post/meter";
 import { QUALITY_SETTINGS } from "../quality/qualitySetting";
 import { TERRAIN_PASS_LABEL, TERRAIN_SHADOW_PASS_LABEL } from "../terrain/gpu/material";
+import { CLOUD_LAYER_PASS } from "../clouds/cloudLayer";
 import { PHOTOREAL_PASS_LABELS, photorealisticPasses } from "./passes";
 import { sceneTargetSpec } from "./sceneTarget";
 import { aCameraScene } from "../../test/viewFixtures";
@@ -85,10 +86,28 @@ describe("photorealisticPasses", () => {
     },
   );
 
-  it("leaves the slots of plans not yet built empty, R06's sky built (R07.T8.a)", () => {
+  it("has every plan's slot built, R11's rings the last (R07.T8.a, R11.T9.c)", () => {
     const empty = photorealisticPasses("high").passes.filter((pass) => !pass.built);
-    expect(new Set(empty.map((pass) => pass.owner))).toEqual(new Set(["R11"]));
+    expect(empty.map((pass) => pass.owner)).toEqual([]);
   });
+
+  it.each(QUALITY_SETTINGS)(
+    "builds R11's ocean after the opaque passes and before the discs and the air, on %s (R11.T8.b)",
+    (setting) => {
+      const passes = photorealisticPasses(setting).passes;
+      const labels = passes.map((pass) => pass.label);
+      const at = labels.indexOf("ocean");
+      expect(passes[at]).toEqual({ label: "ocean", owner: "R11", built: true });
+      // The rings' particles close to (R11.T9.d) among the opaque passes before it.
+      expect(labels.slice(at - 2, at + 2)).toEqual([
+        "bodies late",
+        "ring particles",
+        "ocean",
+        "discs",
+      ]);
+      expect(at).toBeLessThan(labels.indexOf("atmosphere"));
+    },
+  );
 
   it.each(QUALITY_SETTINGS)(
     "builds R08's atmosphere after the discs and before R11's rings, with its passes' labels, on %s (R08.T10.b)",
@@ -108,6 +127,23 @@ describe("photorealisticPasses", () => {
         ],
       });
       expect(labels.slice(at - 1, at + 2)).toEqual(["discs", "atmosphere", "rings"]);
+    },
+  );
+
+  it.each(QUALITY_SETTINGS)(
+    "builds R11's clouds after the atmosphere, on %s (R11.T7.b)",
+    (setting) => {
+      const passes = photorealisticPasses(setting).passes;
+      const labels = passes.map((pass) => pass.label);
+      const at = labels.indexOf(CLOUD_LAYER_PASS);
+      expect(passes[at]).toEqual({
+        label: CLOUD_LAYER_PASS,
+        owner: "R11",
+        built: true,
+        labels: ["clouds map", "clouds shadow", "clouds volume", "clouds resolve", "clouds"],
+      });
+      expect(at).toBeGreaterThan(labels.indexOf("atmosphere"));
+      expect(at).toBeLessThan(labels.indexOf(PHOTOREAL_PASS_LABELS.histogram));
     },
   );
 });

@@ -35,6 +35,10 @@ import {
   surfaceLightingDrawTextures,
   type SurfaceLightingTables,
 } from "../view/atmosphere/surfaceLighting";
+import { SourceTableEngine } from "../view/atmosphere/sourceTableEngine";
+import { CLOUD_TEXTURES, type CloudBodyGpu } from "../view/clouds/cloudLayer";
+import { terrainLitCloudMaterialSpec } from "../view/terrain/cloudLight";
+import { smokeCloudBody } from "./clouds";
 import type { Quaternion } from "../view/camera/pose";
 import { viewRotation4 } from "../view/camera/projection";
 import { quaternionFromRows } from "../view/camera/quaternion";
@@ -153,7 +157,7 @@ const MORPH_M = [0, 120_000] as const;
 const MORPH_DONE_M = [0, 1] as const;
 
 /** Posts the fixture's field to a fresh height worker and bakes `wanted` over it. */
-async function bakeOverField(
+export async function bakeOverField(
   wanted: ReadonlyArray<PatchKey>,
   settings: BakeSettings,
   field: WorkerFixture,
@@ -203,6 +207,12 @@ async function bakeOverField(
           // No class map is asked here (R10.T10.d).
           case "class-map":
           case "class-map-failed":
+          // No ocean map is asked here (R11.T8.b).
+          case "ocean-map":
+          case "ocean-map-failed":
+          // No decoration body is asked here (R11.T2.b).
+          case "decoration-body":
+          case "decoration-body-failed":
           // No readout is asked here (R10.T12).
           case "ground-readout":
           case "ground-readout-failed":
@@ -268,6 +278,40 @@ interface LitFrames {
   readonly emission: LitFrame;
   /** The `Melt` slots' frame on a night side (R08.T18.a). */
   readonly melt: LitFrame;
+  /**
+   * The lit material's, its emissive form's and its cloudy form's frames drawn again by their
+   * airless twins, against their first draws as written (plan R07, perf-bodies-pass); where the
+   * frames were asked to.
+   */
+  readonly twins?: {
+    readonly lit: LitFrame;
+    readonly emissive: LitFrame;
+    readonly cloudy: LitFrame;
+  };
+}
+
+/**
+ * Whether `again`, drawn by `swaps` twins, is `first`'s every bit: `what`'s frame drawn by its
+ * airless twin against its draw as written.
+ */
+function twinFrameOf(
+  what: string,
+  first: Float32Array,
+  again: Float32Array,
+  swaps: number,
+): LitFrame {
+  const a = new Uint32Array(first.buffer, first.byteOffset, first.length);
+  const b = new Uint32Array(again.buffer, again.byteOffset, again.length);
+  let differing = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      differing += 1;
+    }
+  }
+  return {
+    pass: differing === 0 && swaps > 0 && a.length === b.length,
+    detail: `${what}: ${String(differing)} of ${String(a.length)} channels differ; ${String(swaps)} draws by a twin`,
+  };
 }
 
 /**
@@ -278,6 +322,7 @@ async function drawLit(
   engine: RenderEngine,
   setting: "high" | "low",
   field: WorkerFixture,
+  twins?: SourceTableEngine,
 ): Promise<LitFrames> {
   const settings = { ...TERRAIN_SETTINGS[setting], cacheBytes: CACHE_BYTES };
   const resources = new TerrainResources(engine, settings, MOON_LIKE, "lit");
@@ -286,7 +331,7 @@ async function drawLit(
   // (R10.T9.b).
   const shadow = createShadowPlaceholder(engine);
   try {
-    return await drawInto(engine, setting, field, resources, air, shadow);
+    return await drawInto(engine, setting, field, resources, air, shadow, twins);
   } finally {
     resources.dispose();
     engine.releaseTexture(air.body);
@@ -302,6 +347,7 @@ async function drawInto(
   resources: TerrainResources,
   air: SurfaceLightingTables,
   shadow: TextureHandle,
+  twins?: SourceTableEngine,
 ): Promise<LitFrames> {
   const settings = TERRAIN_SETTINGS[setting];
   const { layout } = resources;
@@ -476,6 +522,37 @@ async function drawInto(
   };
   try {
     const first = await renderInto(engine, target, draw);
+    // The first draw is the module's as written; once its airless twin is prepared, the twin's.
+    let litTwin: LitFrame | null = null;
+    let cloudyTwin: LitFrame | null = null;
+    if (twins !== undefined) {
+      await twins.twinsSettled();
+      const before = twins.swaps;
+      const again = await renderInto(engine, target, draw);
+      litTwin = twinFrameOf("the lit material", first, again, twins.swaps - before);
+      // Its cloudy form (plan R11, R11.T7.b), under a body's clouds, in the same light.
+      const clouds = smokeCloudBody(engine, `lit terrain ${setting} clouds`);
+      try {
+        const cloudy = await engine.createMaterialAsync(
+          terrainLitCloudMaterialSpec(layout.vertexPath),
+          ["rgba16float"],
+          [resources.mesh],
+        );
+        try {
+          const clouded = { ...draw, material: cloudy, clouds: clouds.gpu };
+          const written = await renderInto(engine, target, clouded);
+          await twins.twinsSettled();
+          const swaps = twins.swaps;
+          const byTwin = await renderInto(engine, target, clouded);
+          cloudyTwin = twinFrameOf("its cloudy form", written, byTwin, twins.swaps - swaps);
+        } finally {
+          // Its twin with it.
+          engine.releaseMaterial(cloudy);
+        }
+      } finally {
+        clouds.dispose();
+      }
+    }
     const blended = litFrameOf(layout.vertexPath, draw, first);
     // The morph's end's frames run in order, each read back before the next is written.
     writeBlock(MORPH_DONE_M, true);
@@ -504,6 +581,13 @@ async function drawInto(
       [resources.mesh],
     );
     const emitted = await renderInto(engine, target, { ...draw, material: emissive });
+    let emissiveTwin: LitFrame | null = null;
+    if (twins !== undefined) {
+      await twins.twinsSettled();
+      const before = twins.swaps;
+      const again = await renderInto(engine, target, { ...draw, material: emissive });
+      emissiveTwin = twinFrameOf("its emissive form", emitted, again, twins.swaps - before);
+    }
     const albedos = blockAlbedos(bakes, lighting.elsewhere.a);
     // The locked lava world's night side over the block: its ground at its 21 K night, its first
     // slot's `Melt` at the melt's least temperature.
@@ -533,6 +617,9 @@ async function drawInto(
         albedos,
         exposureScale: lighting.exposureScale,
       }),
+      ...(litTwin === null || emissiveTwin === null || cloudyTwin === null
+        ? {}
+        : { twins: { lit: litTwin, emissive: emissiveTwin, cloudy: cloudyTwin } }),
     };
   } finally {
     target.dispose();
@@ -708,6 +795,8 @@ interface LitDraw {
   /** 1 ÷ a, per metre. */
   readonly inverseRadius: number;
   readonly patches: number;
+  /** The body's clouds a cloudy form binds (plan R11, R11.T7.b); absent for every other form. */
+  readonly clouds?: CloudBodyGpu;
 }
 
 /** Renders `draw` into `target` and reads it back, four channels a texel. */
@@ -716,7 +805,8 @@ async function renderInto(
   target: RenderTarget,
   draw: LitDraw,
 ): Promise<Float32Array> {
-  const { resources, material, air, shadow, lit, storageBuffers, orientation, camera } = draw;
+  const { resources, material, air, shadow, lit, storageBuffers, orientation, camera, clouds } =
+    draw;
   const { layout } = resources;
   const atlas = normalsAtlasOf(layout);
   target.render({
@@ -745,8 +835,23 @@ async function renderInto(
           [SHADOW_CASCADES_TEXTURE]: shadow,
           // No disc normal map: read at no detail share below 1 (R10.T15.b.2).
           [DISC_NORMALS_TEXTURE]: resources.normals,
+          ...(clouds === undefined
+            ? {}
+            : {
+                [CLOUD_TEXTURES.coverage]: clouds.coverage,
+                [CLOUD_TEXTURES.noise]: clouds.noise,
+                // The volume's shadow map, here the one that holds nothing (R11.T7.c).
+                [CLOUD_TEXTURES.shadowMap]: clouds.shadowMap,
+              }),
         },
-        storageBuffers,
+        storageBuffers:
+          clouds === undefined
+            ? storageBuffers
+            : {
+                ...storageBuffers,
+                [CLOUD_TEXTURES.layer]: clouds.layer,
+                [CLOUD_TEXTURES.shadowRows]: clouds.shadowRows,
+              },
         indirect: { buffer: resources.indirect, offsetBytes: 0 },
       },
     ],
@@ -882,5 +987,227 @@ export async function checkLitTerrain(engine: RenderEngine, checks: Checks): Pro
       melt.pass,
       melt.detail,
     );
+  }
+}
+
+/**
+ * Plan R07's airless twins on the lit terrain (perf-bodies-pass; `SourceTableEngine`): the field's
+ * block drawn through the page's engine by the lit material, by its cloudy form under a body's
+ * clouds (plan R11, R11.T7.b) and by its emissive form, each first as written and again by its
+ * airless twin once that is prepared, at both settings' vertex paths; every bit the same, and the
+ * twins taken.
+ */
+export async function checkLitTerrainAirlessTwins(
+  engine: RenderEngine,
+  checks: Checks,
+): Promise<void> {
+  const name = "plan R07: the lit terrain drawn by its airless twins draws its modules' bytes";
+  if (!(engine instanceof SourceTableEngine)) {
+    checks.check(name, false, "the page's engine is not a SourceTableEngine");
+    return;
+  }
+  const field = moonLikeFixture("first");
+  for (const setting of ["high", "low"] as const) {
+    // The frames run in order: each bakes, draws and reads back before the next allocates.
+    // oxlint-disable-next-line no-await-in-loop
+    const { twins } = await drawLit(engine, setting, field, engine);
+    checks.check(
+      `${name} (${setting})`,
+      twins !== undefined && twins.lit.pass && twins.cloudy.pass && twins.emissive.pass,
+      twins === undefined
+        ? "no twin's frame"
+        : `${twins.lit.detail}; ${twins.cloudy.detail}; ${twins.emissive.detail}`,
+    );
+  }
+}
+
+/**
+ * A camera over the field's block (fix-black-edges-reverse): `heightM` above the centre patch's
+ * origin along its datum normal, looking `depressionDeg` below the horizon towards the block's
+ * north, and moved `backM` back along its look, so that a sequence of them backs away from the
+ * ground as the free camera's reverse does.
+ */
+export interface BlockView {
+  readonly heightM: number;
+  readonly depressionDeg: number;
+  readonly backM: number;
+}
+
+/** What {@link drawLitBlockViews} gives: each view's frame, four channels a texel, and its size. */
+export interface BlockFrames {
+  readonly frames: ReadonlyArray<Float32Array>;
+  readonly size: { readonly widthPx: number; readonly heightPx: number };
+}
+
+/**
+ * The field's block drawn by the lit material at `setting`'s path from each of `views` in turn,
+ * under one Sun-like star at the centre's zenith and nothing else, read back after each
+ * (fix-black-edges-reverse), into a target `scale` times {@link FRAME} on each side; what it made
+ * is released whether or not a step throws.
+ *
+ * @remarks
+ * With the star at the centre's zenith, within about 2° of every texel's across the block, every
+ * texel is lit (no normal of a radial height field, nor a blend of them, faces away from the zenith,
+ * and no horizon of the block's relief rises within 2° of it), so a texel drawn as terrain at no
+ * light at all is the shading's own black, not a shadow's.
+ */
+export async function drawLitBlockViews(
+  engine: RenderEngine,
+  setting: "high" | "low",
+  field: WorkerFixture,
+  views: ReadonlyArray<BlockView>,
+  scale: number,
+): Promise<BlockFrames> {
+  const settings = { ...TERRAIN_SETTINGS[setting], cacheBytes: CACHE_BYTES };
+  const resources = new TerrainResources(engine, settings, MOON_LIKE, "lit");
+  const air = createAirlessTables(engine, "lit terrain views smoke: no air");
+  const shadow = createShadowPlaceholder(engine);
+  const size = { widthPx: FRAME.widthPx * scale, heightPx: FRAME.heightPx * scale };
+  const target = engine.createRenderTarget({
+    name: `lit terrain views ${setting}`,
+    size,
+    format: "rgba16float",
+    mips: 1,
+    depth: true,
+    category: "render-targets",
+  });
+  let material: MaterialHandle | null = null;
+  try {
+    const { layout } = resources;
+    const children = keys();
+    const parents = parentsOf(children);
+    const baked = await bakeOverField(
+      [...children, ...parents],
+      {
+        vertexPath: layout.vertexPath,
+        normals: TERRAIN_SETTINGS[setting].normals,
+        source: { kind: "body", body: field.body, detailSeed: field.seed, weights: "baked" },
+      },
+      field,
+    );
+    baked.forEach((bake, slot) => {
+      const result = resources.upload({ slot, ...bake });
+      if (result.kind !== "uploaded") {
+        throw new Error(`slot ${String(slot)} refused: ${result.reason}`);
+      }
+    });
+    const bakes = baked.slice(0, children.length);
+    const centre = bakes[0];
+    if (centre === undefined) {
+      throw new Error("no centre patch was baked");
+    }
+    const nu = patchTerms(centre.key, MOON_LIKE, centre.originHeightM).nu0;
+    const reference = Math.abs(nu.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+    const east = unit(cross(reference, nu));
+    const north = cross(nu, east);
+    const a = MOON_LIKE.equatorialRadiusM;
+    resources.setLighting({
+      lights: [
+        {
+          // The Sun-like star of the block's other frames (its distance, radius and illuminance),
+          // overhead.
+          direction: nu,
+          distance: 1.495978707e11 / a,
+          radius: 6.957e8 / a,
+          illuminance: [1.3e5, 1.25e5, 1.2e5],
+          annuli: [annulusEdges(0.6, 0.2, 2), annulusEdges(0.6, 0.2, 2), annulusEdges(0.6, 0.2, 2)],
+        },
+      ],
+      occluders: [],
+      secondaries: [],
+      elsewhere: withTemplateCurve({
+        a: [0.11, 0.11, 0.11],
+        lommelSeeligerShare: 1,
+        template: "moon",
+        phaseExponent: [1, 1, 1],
+      }),
+      exposureScale: 1e-4,
+    });
+    const lit = resources.lit;
+    const classLayers = resources.field("class-layers");
+    const horizonMap = resources.field("horizon-map");
+    const surveyMask = resources.field("survey-mask");
+    if (lit === null || classLayers === null || horizonMap === null || surveyMask === null) {
+      throw new Error("the lit layout has no lit resources");
+    }
+    const storageBuffers: Record<string, BufferHandle> = {
+      slots: resources.slotRecords,
+      instances: resources.instances,
+      contacts: resources.contacts,
+      classLayers,
+      terrainLights: lit.lights,
+      horizonMap,
+      surveyMask,
+    };
+    for (const name of ["heights", "offsets"] as const) {
+      const buffer = resources.field(name);
+      if (buffer !== null) {
+        storageBuffers[name] = buffer;
+      }
+    }
+    material = await engine.createMaterialAsync(
+      terrainLitMaterialSpec(layout.vertexPath),
+      ["rgba16float"],
+      [resources.mesh],
+    );
+    const instances = new InstanceRecords(layout.slots.slotCount);
+    const frames: Float32Array[] = [];
+    for (const view of views) {
+      const d = (view.depressionDeg * Math.PI) / 180;
+      const forward = along(north, Math.cos(d), nu, -Math.sin(d));
+      const upUnit = along(north, Math.sin(d), nu, Math.cos(d));
+      const right = cross(forward, upUnit);
+      const camera = along(along(centre.originM, 1, nu, view.heightM), 1, forward, -view.backM);
+      instances.clear();
+      bakes.forEach((bake, slot) => {
+        const parent = parentKey(bake.key);
+        const index = parents.findIndex((p) => p.i === parent?.i && p.j === parent.j);
+        if (index < 0) {
+          throw new Error(`no parent of slot ${String(slot)} was baked`);
+        }
+        instances.push(
+          slot,
+          {
+            x: bake.originM.x - camera.x,
+            y: bake.originM.y - camera.y,
+            z: bake.originM.z - camera.z,
+          },
+          MORPH_M[0],
+          MORPH_M[1],
+          children.length + index,
+          parentQuadrant(bake.key),
+        );
+      });
+      resources.writeFrame(instances, new ContactRecords());
+      const orientation = quaternionFromRows([
+        { x: right.x, y: upUnit.x, z: -forward.x },
+        { x: right.y, y: upUnit.y, z: -forward.y },
+        { x: right.z, y: upUnit.z, z: -forward.z },
+      ]);
+      // The views run in order, each read back before the next writes its instances.
+      // oxlint-disable-next-line no-await-in-loop
+      const texels = await renderInto(engine, target, {
+        resources,
+        material,
+        air,
+        shadow,
+        lit,
+        storageBuffers,
+        orientation,
+        camera,
+        inverseRadius: 1 / a,
+        patches: bakes.length,
+      });
+      frames.push(texels);
+    }
+    return { frames, size };
+  } finally {
+    if (material !== null) {
+      engine.releaseMaterial(material);
+    }
+    target.dispose();
+    resources.dispose();
+    engine.releaseTexture(air.body);
+    engine.releaseTexture(shadow);
   }
 }

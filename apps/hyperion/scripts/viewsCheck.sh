@@ -14,14 +14,17 @@
 #                  | --atmosphere
 #                  | --planet-viewer
 #                  | --inspection --universe <ID> --body <ID>
-#                    [--timing [--composite-probe sky-off|transmittance-off|per-pixel|surface-grey]
+#                    [--timing [--composite-probe sky-off|transmittance-off|per-pixel|surface-grey
+#                                                |edge-off|limb-off|aerial-off|discs-off|scene-only]
 #                              [--count-gpu-calls]
 #                              [--march-probe centre|depth-zero|one-source|no-lobes]
 #                              [--march-cover area|tiles] [--limb-rays per-texel|packed]
 #                              [--march-sources table|per-step]
+#                              [--floor-air low|middle|held-own|held-middle|held-low]
 #                              [--lit-probe transmittance-one|planetshine-centre|no-annuli|per-fragment
 #                                           |terrain-unshaded|terrain-no-cascades|terrain-no-horizon
-#                                           |terrain-no-maturity]]]
+#                                           |terrain-no-maturity|no-ring-shadow]
+#                              [--instance-probe <COUNT>]]]
 #
 # --setting is VIEW's quality setting and the window's size: high 1920 x 1080, low 1280 x 720.
 # --geometry, passed to the client, draws VIEW's terrain with those fields of its geometry over the
@@ -148,7 +151,10 @@
 # 2026-11-01) draws that profile's atmosphere composite with its sky branch off (sky-off), with its
 # transmittance across from above off (transmittance-off), with that transmittance per pixel as
 # the setting's way back forms it (per-pixel), or with every drawn surface dimmed by the channels'
-# mean as the grey way back does (surface-grey; plan R08, R08.T9.c), the A/B of the composite's
+# mean as the grey way back does (surface-grey; plan R08, R08.T9.c), or with one of the terms it
+# forms a pixel off (perf-composite-close): no drawn edge searched (edge-off), no far-limb footprint
+# from above the top (limb-off), no aerial volume read (aerial-off), no source's disc (discs-off), or
+# nothing but the scene's light, the pass's floor (scene-only), the A/B of the composite's
 # cost; its files end -composite-<probe>, and their pictures are not a player's. --count-gpu-calls
 # (plan R14, the owner's Mac) has that profile count every WebGPU call each window makes, by kind
 # (draws, dispatches, setPipeline, setBindGroup, writeBuffer and its bytes, bind groups and views
@@ -165,6 +171,12 @@
 # table|per-step (R08.T8.e's table), draw that profile's atmospheres with that lever over its
 # setting's, the A/B of each lever on and off on one build; its files end -cover-<cover>,
 # -limb-<rays> and -sources-<way>.
+# --floor-air low|middle|held-own|held-middle|held-low (lane perf-air-mac) is how that profile's
+# frame-rate floor steps the primary's air: straight to the low setting's sizes (low, the floor's
+# own), to its middle step first, high's counts with the march at half resolution (middle, the
+# lever), or held at high's own, the middle step's or low's sizes whatever its frames, its scale
+# still the floor's (the held- probes, of the air's cost); its files end -floor-air-<steps>. Each
+# window's census names the air its march was drawn at.
 # --lit-probe (plan R08, R08.T9.b's measurement) makes that profile's lit materials and kernels
 # with every source's transmittance through the air 1 (transmittance-one), with a planetshine
 # source's at its disc's centre node alone (planetshine-centre), with the eclipse term's annuli
@@ -172,8 +184,14 @@
 # sources' table, the lever's way back (per-fragment), the A/B of the lit fragment's cost; or, the
 # lit terrain's material alone (perf-bodies-near-ground), with its fragment's light not formed
 # (terrain-unshaded), or with no cascade (terrain-no-cascades), horizon-map (terrain-no-horizon) or
-# maturity-node (terrain-no-maturity) read; its files end -lit-<probe>, and every picture but
-# per-fragment's is not a player's.
+# maturity-node (terrain-no-maturity) read; or, a ringed body's disc and figure alone (plan R11,
+# R11.T9.a), with no ring's shadow formed (no-ring-shadow); its files end -lit-<probe>, and every
+# picture but per-fragment's is not a player's.
+# --instance-probe <COUNT> (plan R14, R14.T5.d; the Mac pair instances) draws COUNT test particles,
+# 1 to 4194304, in VIEW's primary each frame, placed on the GPU in its view, culled by the instance
+# cull and drawn by bucket, in a pass of their own before the discs ("instance probe"), where the
+# setting makes an instance pipeline: the client refuses it at the low setting, which makes none, so
+# give --setting high; its files end -instances-<count>, and its pictures are not a player's.
 #
 # --device-pixel-ratio <N> draws a hidden run's page at a device-pixel ratio of N, 1 to 3, as a HiDPI
 # display does (the owner's Retina report, 2026-11-01): its offscreen window N times the setting's

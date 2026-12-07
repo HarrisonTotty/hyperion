@@ -3058,7 +3058,11 @@ acid become rows of T52.c's condensation loop, and T24.d's composition is T52.d'
     - _Accept:_ `cargo test -p hyperion-sim planetary::derive`.
     - _Built_ 2026-11-01, held at 26, but the envelope's own albedo and the refits; the envelope's
       own albedo, the cold giants' clouds, the ice giants' methane layer and the cold envelopes'
-      κ₁ built 2026-11-01, held at 27: Risks, "Deviations in P14.T24.h.b, as built".
+      κ₁ built 2026-11-01, held at 27: Risks, "Deviations in P14.T24.h.b, as built". The column
+      read whole built 2026-11-10, held at 32: Risks, "the envelope's column read whole". The warm
+      envelopes' haze split built 2026-11-13, held at 32: Risks, "the warm envelopes' haze split".
+      The bright haze's second mode and per-band floor built 2026-11-13, held at 32: Risks, "the
+      bright haze's second mode".
 - **P14.T24.i An unlit body's mean surface temperature** (23 → 24, before the serve gate; lane
   `p14-gate-24`, with P14.T56.f, one gate; behind a hold at 24 with a tripwire;
   decision-bump-plan-after-22, "Version-24 lanes after 23", V3.3, 2026-10-22).
@@ -8845,6 +8849,14 @@ Each is labelled "not yet modelled" where a console could show it:
   Scaillet 2014 and Ortenzi et al. 2020, from memory); it replaces T24.f's insolation rule for the
   carbon carrier with ΔIW's outgassing speciation, keeping Titan's methane and the Solar System's
   carriers (science-p14-t24f §5);
+  - _Split_ in three (lean, 2026-11-25): a, the heavy-secondary equilibrium; b, the vent's gas by
+    ΔIW; c, the carriers on the snapshot path, held. _Built_ b, 2026-11-25, with no hold: Risks,
+    "P14.T55.a.b's vent gas, as built". _Built_ c, 2026-11-25, held at 36: Risks, "P14.T55.a.c's
+    carriers, as built".
+  - **P14.T55.a.a The heavy-secondary equilibrium** (split off with b, the vent's redox, and c,
+    the carriers, held; lean, 2026-11-25): `chem::secondary`, Woitke's types A–C on one bracketed
+    root in the oxygen potential, with the hydrogen's inner root (Risks). _Built_ 2026-11-25, read
+    by nothing: Risks, "Deviations in P14.T55.a.a, as built".
 - **P14.T55.b** silicate-vapour atmospheres (`silicate_vapour`; Schaefer and Fegley 2009; Ito et
   al. 2015; Kite et al. 2016; Zilinskas et al. 2022).
   - It fills `BodySurfaceDto.silicate_vapour` (P14.T35.f): `null` on a surface with no melt, a
@@ -8860,12 +8872,18 @@ Each is labelled "not yet modelled" where a console could show it:
   - Whether such a body survives its system's age is this subtask's question too: Perez-Becker
     and Chiang 2013 find rocky bodies under 0.1 M⊕ above 2,000 K gone in under 10 Gyr
     (decision-triton-and-e101 §2.4);
+  - _Built_ 2026-11-19, held at 35 (`SILICATE_VAPOUR_VERSION`): Risks, "P14.T55.b's silicate
+    vapour and active lava, as built".
 - **P14.T55.c** exospheres, recorded, not drawn;
 - **P14.T55.d** carbon-rich surfaces and refractory carbon from the soot line (Bond, O'Brien and
   Lauretta 2010; Bergin et al. 2023);
 - **P14.T55.e** seasonal volatile transport and frost by month, with Triton's and Pluto's methane,
   which lies over methane-rich terrain a few kelvin warmer than their N₂ ice, ten to eighty times
   a humidity rule's (science-p14-t24f §1, finding 4);
+  - **P14.T55.e.a The methane alone** (split off; lean, 2026-11-19): a tenuous air's methane
+    saturated over terrain warmer than its nitrogen ice; seasons and frost by month stay T55.e's.
+    _Built_ 2026-11-19, held at 35 (`TENUOUS_AIR_VERSION`, with P14.T55.n): Risks, "Deviations in
+    P14.T55.e.a, as built".
 - **P14.T55.f** clathrate reservoirs and their outgassing;
 - **P14.T55.g** isotopes, D/H first;
 - **P14.T55.h** three-dimensional day–night chemistry and nightside clouds;
@@ -8926,6 +8944,8 @@ Each is labelled "not yet modelled" where a console could show it:
   modelled (absent), labelled `AEROSOLS AND ABSORBERS: NOT YET MODELLED`. Recorded with it,
   P14.T55.e's figure: the model's Pluto holds 3 × 10⁻⁷ Pa of CH₄ (x 2 × 10⁻⁷, on the minor branch
   at its 32.5 K mean) against a measured x of 0.006–0.0084, so no haze could form even by T24.c.
+  _Built_ 2026-11-19, held at 35 (`TENUOUS_AIR_VERSION`, with P14.T55.e.a): Risks, "Deviations in
+  P14.T55.n, as built".
 
 #### P14.T56 Moons and their parents (decision-p14-moons, 2026-10-10)
 
@@ -12996,7 +13016,9 @@ ResolveBodyError>` in `planetary/system.rs`: `position_at`'s position bit for bi
 
   Recorded limitations, each with its task:
   - the heavy-secondary equilibrium and redox-set outgassing wait for T55.a, so a reduced warm
-    world has no CH₄–H₂ air and Woitke's types are not reached;
+    world has no CH₄–H₂ air and Woitke's types are not reached; from 36 (P14.T55.a.c) they are
+    classified, not reached: the published air is the vent's quenched gas; the low-temperature
+    equilibrium is a reference (research-leans-58 ruling 1);
   - the H₂ below `THIN_ENVELOPE_FRACTION` is dropped until T53.a;
   - a runaway world loses all its water until T53.b;
   - Pluto and Triton are `Airless`, and keep none of their N₂, CH₄ or CO, until T53.c: T13.b's
@@ -34486,3 +34508,315 @@ ACTIVE HOST · HOST LEAVING MAIN SEQUENCE · EXTRAPOLATED ZONE · FROZEN SURFACE
   `ATMOSPHERE` lead row's, beside `GAS ENVELOPE` (`envelopeLabel`), not the `SURFACE` state's,
   which keeps `SUPERCRITICAL H2O` alone; the guide's `ATMOSPHERE` and `GAS ENVELOPE` rows now name
   it, with `CH4`, `O2` and `UNLISTED MATERIAL` as examples.
+- **P14.T24.h.b's follow-up, the envelope's column read whole (lane `fix-dark-sub-neptune`,
+  2026-11-10).** Held at 32 (`envelope_bond::ENVELOPE_COLUMN_VERSION`;
+  `EnvelopeColumnRules::{Clipped, Whole}`, `with_envelope_column`, a line in `HeldRules` and in the
+  new planetary `testing::with_every_32_hold`); nothing moves at 31.
+  - _Changed:_ the closed form's column starts at its highest mode's top above 1 Pa (Gao's soot,
+    at 0.1 Pa, was unread), and every layer takes the δ-PIFM; `layer_two_stream` takes the rules
+    first. `gas_envelope_bond` is `gas_envelope_light`, which also gives the column's B, V, R bins
+    as `Atmosphere::band_albedo` from 32 (`column::snapshot_light`).
+  - _New items:_ `envelope_bond::{ParticleTable, table_for, narrow}`: a gamma soot mode of v_eff
+    0.05 reads `narrow.rs` (`reduce_narrow.py`, eight radii a decade), not the σ_g 2 table.
+  - _Photometry:_ from 32 a provisional gas envelope (`T_eq` above 150 K) takes `p_c` = `a_c` ÷
+    `q_c` from its column; one at or below keeps its row (ruling 9).
+  - _Leans (2026-11-10):_ soot stays the haze, so the drawn air does not move; every gas envelope's
+    own albedo does (the giants +0.004 to +0.016, `GIANTS_32`, within their gates), and with it its
+    `T_eq` and satellites. The narrow table is soot's alone; the fitted cold-giant hazes keep the
+    wide one.
+  - _Sources (recalled; WebFetch refused in the pod):_ Gao et al. 2020's grid is of hot giants,
+    `T_eq` 700 K up; Kempton et al. 2023's GJ 1214b (A_B 0.51 ± 0.06) lies at `T_eq` ≈ 595 K,
+    below the soot's taper; Morley et al. 2015 make soot the dark end-member and tholin the bright.
+  - _At the bump:_ the giants' 31 pins take `GIANTS_32`, `HOT_JUPITER_32` and `COLOURS_32`;
+    `the_solar_system_draws_itself_in_its_surfaces_colours` finds the giants' colours; the slow
+    `under_every_32_hold_the_envelope_column_moves_only_gas_envelopes_and_their_satellites` and its
+    nextest override go with the hold.
+  - _Accept:_ `cargo test -p hyperion-sim --lib --` with the filters `planetary::derive`,
+    `planetary::viewer::envelope_census` and `planetary::testing::held`.
+- **P14.T24.h.b's follow-up, the warm envelopes' haze split by temperature (lane
+  `fix-dark-sub-neptune-2`, 2026-11-13; research-leans-50's rulings).** Under the same hold
+  (`ENVELOPE_COLUMN_VERSION` 32); nothing moves at 31.
+  - _New items:_ `photochem::bright_haze` with its particles and cool edge (400–550 K);
+    `envelope_atmosphere::haze_shares`; `tables::warm_haze` (fit task `warm_haze`);
+    `photometry::{BrightShare, BRIGHT_HAZE_PHASE_INTEGRAL}`; `photometry::warm_haze`, the fit's
+    GJ 1214 b fixture (doc-hidden); tholin in `narrow.rs` (`phase_integral.py` beside it).
+  - _Changed contracts:_ `EnvelopeAtmosphereInputs` and `EnvelopeOf` take
+    `zero_albedo_temperature` (by hand: the given `T_eq`); `Atmosphere` and `PhotometryInputs` carry
+    `bright_share`; the closed form takes its rules explicitly (`ClosedReading`, `_under`).
+  - _Rule:_ from 32 the soot's taper reads `T₀`; the bright haze takes (1 − s) × its cool edge of
+    the fitted τ(550), on the soot's layer, wherever `soot()` gives a column, giants included.
+  - _Lean (2026-11-13):_ the bright haze's τ(550) is the table's times its share, whatever the
+    methane column, which only gates it through `soot()`.
+  - _Lean (2026-11-13):_ a provisional envelope's q blends the template's with
+    `BRIGHT_HAZE_PHASE_INTEGRAL` by the bright haze's share of the hazes' τω; not each column's own.
+  - _Deviation:_ `warm_haze` is emitted `--since 31`, the emitter's ceiling, not 32.
+  - _Changed (tests):_ `DARK_SUB_NEPTUNE_TWIN` re-measured under the split.
+  - _At the bump:_ restamp `warm_haze` at 32; fold `haze_shares`' `Clipped` arm, `ClosedReading`'s
+    rules and the `_under` functions; the haze census and its nextest override go with the hold.
+  - _Accept:_ `cargo test -p hyperion-sim --lib --` with the filters `planetary::derive`,
+    `planetary::chem::photochem`, `planetary::hooks::envelope_atmosphere`,
+    `planetary::viewer::envelope_census` and `planetary::testing::held`;
+    `cargo test -p hyperion-fit warm_haze`; `just fit-check`; the slow haze census by name.
+- **P14.T24.h.b's follow-up, the bright haze's second mode and a per-band floor (lane
+  `fix-dark-sub-neptune-3`, 2026-11-13; research-leans-52's ruling).** Under the same hold
+  (`ENVELOPE_COLUMN_VERSION` 32); nothing moves at 31.
+  - _New items:_ `photochem`'s `coagulated_haze`, `COAGULATED_HAZE_PARTICLES`,
+    `COAGULATED_HAZE_BASE` and `BRIGHT_HAZE_OPTICAL_DEPTH`; `HazeRule::Coagulated`;
+    `envelope_bond::ColumnFloor`.
+  - _Changed contracts:_ `tables::warm_haze` holds `COAGULATED_HAZE_OPTICAL_DEPTH` (fit revision 1),
+    which `WarmFixture::light` and `ClosedReading::coagulated_haze_optical_depth` take;
+    `assemble_under` takes `(rules, floor)`; the closed form's hazes carry their `HazeRule`.
+  - _Rule:_ the slab keeps τ(550) 10 × (1 − s); the coagulated mode, 0.5 µm tholin from the slab's
+    base to 1,000 Pa, takes the fitted 44.32 × (1 − s); `bright_share` counts the slab alone.
+  - _Lean (2026-11-13), landed as ruled:_ the per-band floor only in a column holding the bright
+    haze (`ColumnFloor::of`), so the giants, `GIANTS_32` and `COLOURS_32` stay bit for bit.
+  - _Lean (2026-11-13):_ the coagulated mode's size and depth, GJ 1214 b's budget, serve every warm
+    envelope.
+  - _Deviation:_ `warm_haze` emitted `--since 31` (the emitter's ceiling), not 32.
+  - _Changed (tests):_ the owner's draw meets the client's full-pass march within a third of a stop
+    (`DARK_SUB_NEPTUNE_MARCH`); its disc table, re-measured, is pinned as it stands, B and V 0.67
+    and 0.39 stops under the photometry (`TWIN_EXCESS_AS_IT_STANDS`; lean, 2026-11-13).
+  - _At the bump:_ fold `ColumnFloor::of`'s `Clipped` arm with the rest; restamp `warm_haze` at 32.
+  - _Accept:_ part 2's, with both slow censuses by name:
+    `under_every_32_hold_the_envelope_column_moves_only_gas_envelopes_and_their_satellites` and
+    `under_every_32_hold_the_warm_sub_neptunes_take_their_hazes_by_temperature`.
+- **P14.T24.h.b's column folded at 32 (train 32):** the hold and its `_under` twins gone; mover
+  census deleted; haze census renamed `the_warm_sub_neptunes_take_their_hazes_by_temperature`. Lean
+  as recorded: the disc twin pinned as it stands (+0.67 stops in B) while a client lane fixes it.
+- **P14.T24.h.b's disc twin re-pinned at 33 (train 33, 2026-11-18):** on R08's disc table under a
+  thin opaque slab (`thick/discBake.ts`'s halved view steps), `DARK_SUB_NEPTUNE_TWIN` is 0.0409,
+  0.0512 and 0.0555 (B, V, R), the draw's p +0.03, +0.01 and −0.13 stops over it, so
+  `TWIN_EXCESS_AS_IT_STANDS` goes and each band is held within a third of a stop of the table, as
+  of the march. `DARK_SUB_NEPTUNE_MARCH` re-measured unchanged.
+- **Deviations in P14.T55.e.a, as built (2026-11-19).** Held at 35 with P14.T55.n:
+  `chem::tenuous::{TENUOUS_AIR_VERSION, TenuousAirRules, with_tenuous_air}`, its line in
+  `testing::held`, tripwire `the_tenuous_air_is_held_only_until_the_35_bump`; 33 bit for bit.
+  - _Split (lean, 2026-11-19):_ T55.e.a is the methane alone; T55.e keeps seasons and frost by month.
+  - _New items:_ `chem::tenuous::{METHANE_TERRAIN_WARMING_K, methane_terrain_temperature}` (6.5 K,
+    Pluto's measured excess on the registry's curves); `ColumnInventory::with_terrain_temperature`
+    and `ColumnInventory::with_held_ice`.
+  - _Rule:_ where its ice holds nitrogen, the methane is saturated over terrain 6.5 K warmer than
+    that ice; every ice-held gas (N₂, Ar) is held as a dominant one is (d = 1, as P14.T53.h's cap),
+    since judged on its share at the mean the nitrogen was pulled off its ice under the methane.
+  - _Lean (2026-11-19):_ the methane solid's extent is read at its minor branch's vapour
+    (`Partitioned::cover_pressure`); read at the terrain's, Pluto's frost covered its whole surface
+    (Bond 0.84 → 0.93) and its air collapsed to `Airless`.
+  - _Beyond the methane:_ the d = 1 rule moves every ice-held N₂ and Ar, a tenuous record's
+    pressure by at most ×1.06 over the census's sets, an airless body's unlisted residue under the
+    floor by up to ×1,719.
+  - _At the bump:_ delete the `Held` arm; `HeldIce::on` keeps only the published branch.
+- **Deviations in P14.T55.n, as built (2026-11-19).** Behind P14.T55.e.a's hold at 35 (one hold for
+  both); 33 bit for bit.
+  - _New items:_ `hooks::aerosols::tenuous_haze_optical_depth`, with `PLUTO_HAZE_OPTICAL_DEPTH`,
+    `PLUTO_HAZE_DISTANCE_AU`, `PLUTO_HAZE_SURFACE_PRESSURE`, `PLUTO_SURFACE_GRAVITY`,
+    `PLUTO_SURFACE_METHANE`, `METHANE_LYMAN_ALPHA_CROSS_SECTION_M2`,
+    `TENUOUS_HAZE_RESIDENCE_EXPONENT`, `TENUOUS_HAZE_MONOMER_RADIUS` and `TENUOUS_HAZE_MONOMERS`.
+  - _Changed contracts:_ `AerosolInputs` gains `stellar_flux`, the conditions' own; `holds_air`
+    returns `HeldAir`; `record_aerosols`' `Tenuous` arm sends the inventory under the published
+    rules; the wire's two docs (`SurfaceStateDto::Tenuous`, `BodySurfaceDto.aerosols`) say absent
+    from 24 to 34, with no `PROTOCOL_VERSION` change.
+  - _Rule:_ τ(550) = 0.013 (F ÷ `F_P`)(A(N) ÷ A(`N_P`))((p ÷ g²) ÷ Pluto's)^0.388, A the Lyman α
+    share of the methane column; the bolometric light stands in for the far ultraviolet, as
+    `methane_outcome` takes it.
+  - _Lean (2026-11-19):_ the residence's exponent is fitted so that the law gives Titan's 8.1, a
+    second anchor for the column's slope.
+  - _Lean (2026-11-19):_ such an air takes no deck, dust or absorber, and its bulk condensable is
+    labelled `NotFormed::BulkGas`. Its haze is tholin aggregates of 1,000 monomers of 10 nm, well
+    mixed to 10⁻⁴ of its ground.
+  - _Lean (2026-11-19), open:_ the snapshot path's haze for a tenuous air stays P14.T24.h.b's
+    (`pass_haze`, about 10⁻⁴ at Pluto from 35, against the record's 10⁻²); whether the area mix
+    reads this law is for the bump.
+  - _At the bump:_ delete the `Held` arms of `holds_air` and `record_aerosols` and
+    `under_the_held_rules_pluto_s_haze_is_not_modelled`; restate
+    `a_tenuous_air_takes_no_rule_of_the_inventory`.
+  - _Tests renamed:_ `under_every_24_hold_pluto_s_haze_is_not_modelled_at_24` is
+    `under_the_held_rules_pluto_s_haze_is_not_modelled` and
+    `under_the_35_hold_pluto_s_haze_is_its_measured_one`; the census
+    `under_every_35_hold_the_tenuous_airs_are_stated` (by name) holds τ(550) ≤ 0.1.
+- **P14.T55.b's silicate vapour and active lava, as built (lane `p14-t55b-silicate-vapour`,
+  2026-11-19).** Held at 35 (`chem::silicate_vapour::SILICATE_VAPOUR_VERSION`;
+  `SilicateVapourRules::{Held, Modelled}`, `with_silicate_vapour`, also under the sim's `testing`
+  feature for the server's tests; a line in `HeldRules`; the union `testing::with_every_35_hold`).
+  Nothing moves at 33 or 34; `golden_diff.py`: extended only (`planetary/silicate_vapour`).
+  - _New items:_ in `chem::silicate_vapour`, `SilicateVapour`, `SilicateVapourInputs`,
+    `MeltComposition`, `VapourEscape`, `DeriveSilicateVapourError`,
+    `ATOMIC_CRITICAL_JEANS_PARAMETER`, `DIATOMIC_CRITICAL_JEANS_PARAMETER` and
+    `bse_log10_pressure_bar`; `record::Surface::silicate_vapour`; in `hooks::crust`, `ActiveLava`,
+    `VOLCANIC_POWER_SHARE`, `ULTRAMAFIC_ERUPTION_TEMPERATURE`, `BASALTIC_ERUPTION_TEMPERATURE`,
+    `CrustLithology::eruption_temperature` and `CrustComposition`'s `starlit_melt_fraction` and
+    `active_lava`; `SurfaceConditions::peak_temperature` and `LiquidColumns::melt_oxides` (crate);
+    `VapourEscapeDto`; the client's `SilicateVapour`, `VapourEscape`, `vapourEscapeLabel` and
+    `Shown`'s `beside`.
+  - _Changed contracts:_ `SilicateVapourDto` has its members (`melt_temperature_k`,
+    `vapour_pressure_pa`, `species`, `mean_molar_mass_g_per_mol`, `jeans_parameter`, `escape`), first
+    sent at 35, `PROTOCOL_VERSION` 3 kept. `CrustCompositionInputs` takes `heat_flow`, refused not
+    finite or negative (`CrustInput::HeatFlow`, `DeriveCrustError::HeatFlowNegative`). From 35 the
+    melt area is f = `f_s` + (1 − `f_s`) `f_a`, `f_a` = 0.54 F ÷ (σ `T_e`⁴) on a tidally volcanic lid
+    of a silicate melt.
+  - _Rule:_ the vapour at the melt's warmest (a starlit melt's `peak_temperature`, a volcanic lid's
+    `T_e` where hotter); its total Fegley and Schaefer's BSE Eq. 13 plus SF09's class offset; its
+    species the BSE's; outflow below λ 2.1, or 2.4 where molecules lead it (Volkov et al. 2011).
+  - _Leans (2026-11-19):_ every class's species are the BSE's; the class by the lid's melt oxides
+    (`SiO₂` ≥ 60 wt% continental, alkalis ≥ 1.0 wt% oceanic), a magma ocean's the BSE's; Eq. 13 read
+    below its fitted 2,000 K; Io's 54% and ε = 1 for every volcanic lid; the eruption temperatures.
+  - _First send:_ every surface holding melt sends a value, which T43.e's consoles read as not none,
+    and older ones ignore (decision-backlog-2 §2.3). The readout reads
+    `SILICATE VAPOUR 1.28 Pa · AT 1684 K` and `VAPOUR ESCAPE OUTFLOW`, an empty volatile air beside
+    a value `NONE`; its species, μ and λ are not read. The view drops its note for a value and draws none of it (the brief).
+  - _Deviation:_ Io's active lava is 3.5 × 10⁻⁶ at 2.5 W m⁻² by the formula, under item 10's 2 ×
+    10⁻⁵ to 2 × 10⁻⁴, which is 56 TW over σT⁴ at 600–1,070 K, cooling crust below the solidus.
+  - _Survival:_ P14.T55.b.a's evaporation answers the entry's last bullet, from 28.
+  - _Left out:_ fractional vaporisation, so `ca_al_residue` stays unreached; an alkali-poor melt's
+    lower pressure (SF09's Moon).
+  - _For the sign-off_ (the UX review's drafts; the guide not edited): `SILICATE VAPOUR`'s value
+    reading, `VAPOUR ESCAPE` with `BOUND` and `OUTFLOW`, `AT` after `SILICATE VAPOUR`, and
+    `SURFACE PRESSURE` and `MOLE FRACTION` reading `NONE` beside a value (to confirm against
+    decision-backlog-2 §2.4's "unless the member is `null`").
+  - _At the bump:_ what `the_silicate_vapour_is_held_only_until_the_35_bump` lists.
+  - _Accept:_ `cargo test -p hyperion-sim --lib --` with `planetary::chem::silicate_vapour`,
+    `planetary::hooks::crust`, `planetary::system::silicate_vapour_tests` and
+    `planetary::testing::held`; `cargo test -p hyperion-server --lib vapour`; the slow
+    `composition_census_under_every_35_hold_holds_a_finite_vapour_over_every_melt_and_none_elsewhere`.
+- **Deviations in P14.T53.b part 1 (b)'s follow-up, the deck base, as built (lane
+  `fix-thin-air-venus-deck`, 2026-11-19).** Held at 35 (`derive::atmosphere::deck_base`,
+  `DeckBaseRules`, `with_deck_base`, a `HeldRules` line, `testing::with_every_35_hold`).
+  - _Rule:_ `solved_without_the_deck` also takes a decked runaway whose first solve's p_s is below
+    `DECK_BASE_PRESSURE` or whose air is `deck_base::reducing`; the deckless solve is arm (b)'s.
+  - _Lean (2026-11-19):_ the base is VIRA's 1.375 bar at 48 km, not the brief's 1 bar (the lower
+    cloud's top); the constant lives in `deck_base`, not `hooks::sulphur`.
+  - _Lean (2026-11-19):_ "reducing" is P14.T51.j's `hooks::modifiers::oxidising` negated (now
+    `pub(crate)`), one definition for the model.
+  - _Not modelled:_ the movers deckless at or above 430 K hold a partial deck (P14.T53.e); a
+    reducing air's sulphur (H₂S, S₈) takes the once-through SO₂ case.
+  - _Left undone, for 35:_ `SurfaceStateDto`'s runaway doc (then `just gen-protocol`) and the
+    guide's state meaning (through the UX sign-off); this lane stayed off the client.
+  - _At the bump:_ delete `DeckBaseRules::Held`, its switch, its `HeldRules` line and the tripwire.
+  - _Accept:_ `cargo test -p hyperion-sim --lib` over `planetary::derive` and
+    `planetary::system::deck_base_tests`; the slow census by name,
+    `composition_census_under_every_35_hold_keeps_venus_s_deck_only_in_an_oxidised_air_at_its_base`.
+- **The 35 holds' union (lane `land-pod-35-holds`, 2026-11-20).** `testing::with_every_35_hold`
+  sets all three 35 holds (tenuous air, silicate vapour, deck base). The vapour's record test and
+  the deck census now compare against every other 35 hold with their own held, not the version's:
+  the tenuous air's hold moves some 17,000 airless residues of its own. The tenuous census's
+  published arm runs under the union. At the bump, those held halves read the version's rules.
+- **P14.T55.a.b's vent gas, as built (lane `p14-t55ab-vent-redox`, 2026-11-25).**
+  `planetary::chem::outgassing`, which nothing calls until P14.T55.a.c, so it has no hold, and the
+  new golden `planetary/outgassing` is extended only.
+  - _Provides:_ `VentGas::speciate`, of `VentInputs` (ΔIW, temperature, pressure) and
+    `VentElements`, gives the shares of H₂, H₂O, CH₄, N₂, O₂, CO₂, CO, SO₂ and H₂S (`fraction`),
+    the four ratios and `budget()` (`VentBudget::oxygen_against_carriers_mol`). It also gives
+    `log10_carbon_monoxide_formation_constant` and `carbon_monoxide_at_graphite` for c's graphite
+    cap (research-leans-58).
+  - _Also provides:_ `VentElements::of_exchangeable` and `vent_temperature`.
+  - _Lean (2026-11-25):_ the vent's temperature is its lid's eruption temperature. Ice, `graphite`
+    and `feldspathic` lids, which are not lavas, take the basaltic 1,473.15 K
+    (`DEFAULT_VENT_TEMPERATURE`).
+  - _Lean (2026-11-25):_ the pressure is the caller's, the surface pressure (Tian and Heng 2024),
+    but an ice shell's vent sits on its seafloor. Its gas crossing the ocean is not modelled
+    (for c).
+  - _Lean (2026-11-25):_ N₂ is inert. NH₃ is not modelled, at 0.2–0.6 of N₂ at 1,000–1,200 K,
+    IW−4 and 100 bar.
+  - _Not modelled:_ S₂, which has no registry row, so a reduced gas's sulphur is H₂S. Also not
+    modelled is the degassing gas's drift to FMQ−2 ± 0.5 (Gaillard and Scaillet 2014).
+  - _Deviation:_ CO carries over 95% of the carbon from IW−2, not from IW itself. Guimond et al.
+    2021's "almost all … CO" adds the melt's carbonate solubility. At IW−0.01 CO₂ is 25% of the
+    carbon.
+  - _For c:_ Mars's table mantle (IW+0.015) vents CO-led, with CO₂/CO 0.34 at 1,473.15 K and
+    1 bar. The shares apply to what the vent outgasses, not to the whole water inventory.
+    `OxygenFugacity` refuses a vent whose f(O₂) reaches its pressure.
+  - _Recorded for later:_ `sulphur_dioxide_to_hydrogen_sulphide` is the deck base's input for a
+    reducing air's sulphur.
+  - _Accept:_ `cargo test -p hyperion-sim --lib planetary::chem::outgassing`.
+- **Deviations in P14.T55.a.a, as built (lane `p14-t55aa-secondary-equilibrium`, 2026-11-25).** A
+  pure module, read by nothing, so no hold; 33 bit for bit; `golden_diff.py`: extended only
+  (`planetary/secondary_equilibrium`).
+  - _Split (lean, 2026-11-25):_ P14.T55.a is a, the equilibrium; b, the vent's redox
+    (`chem::outgassing`); c, the carriers on the snapshot path, held at 36. By research-leans-58 c
+    publishes the vent's quenched gas; a names the census's Woitke type and is the hot branch's
+    solver above the quench.
+  - _New items:_ in `chem::secondary`, `solve`, `AirElements` (`woitke_type`,
+    `low_temperature_limit`), `BuildAirElementsError`, `WoitkeType`, `SecondaryEquilibrium`,
+    `SolveSecondaryError`, `SPECIES`, `FLOOR`, `CEILING` and the roots' constants.
+  - _Deviation:_ the hydrogen's balance is an inner bracketed root (in ψ, the logit of H₂ and H₂O's
+    share of the pressure), not a quadratic in p(H₂): with λ unknown, CH₄ and NH₃ couple it.
+    The outer root is in ω, the logit of p(O₂) ÷ P; C closes linearly, N with the total pressure as
+    a quadratic.
+  - _Roots:_ Newton's steps on the exact slope inside the signs' bracket, bisecting where a step
+    would leave it, from the low-temperature limit's potentials; at most 80 evaluations each, and a
+    stop after a step of at most 10⁻⁹, not a fixed count. A miss over 10⁻¹³ is refused
+    (`NotConverged`); none in the tests' domain is.
+  - _Range:_ 300 K (graphite's record; held below) to 2,000 K (research-leans-58), refused above
+    (`AboveRange`). At 2,000 K OH, not carried, holds up to 19% of a hydrogen-poor air's hydrogen
+    (0.74% at 1,500 K). A budget with C ≥ H ÷ 4 + O has no gas solution (`CarbonBeyondGas`).
+  - _Tests:_ the low-temperature limit's 1% holds at 300 K but for type A's N₂ variant's NH₃ (3.6%
+    under at 1 bar, held to 5%) and H₂ (0.4% of the gas, held under 1%): the Haber equilibrium.
+    Woitke et al.'s boundaries and CO's onset near 600 K are recalled (the pod's web refused the
+    paper); the onset is checked on the registry's own records.
+  - _Cost:_ 2.7 µs a solve (pod, 16 vCPU, release, one thread); no table (lean, research-leans-58:
+    nothing calls it per body at 36).
+- **P14.T55.a.c's carriers, as built (lane `p14-t55ac-carriers`, 2026-11-25).** Held at 36
+  (`OUTGASSING_SPECIATION_VERSION`, `OutgassingRules::{Held, Speciated}`, `with_outgassing_speciation`,
+  its `HeldRules` line, `testing::with_every_36_hold`, apart from 35's); 33 bit for bit, no golden moved.
+  - _New items:_ `derive::atmosphere::VentConditions` (`basaltic`), `AtmosphereInputs::vent`;
+    crate-private `derive::atmosphere::vented` (`VentRoute`, `Outgassed`, `outgassed`, `carbon_view`)
+    and `Atmosphere::vent`, the route each air took, for the census and P14.T55.d's crust graphite.
+  - _Ruled (research-leans-58):_ 1, the vent's quenched gas, T24.f's methane arm first, the water
+    staying water, the shift's H₂ to Hunten's diffusion limit; 2, the shift where the air holds water,
+    debiting it, a dry air's CO on the CO₂ stand-in; 3, the vent's CH₄ in CO₂'s τ term mole for mole;
+    4, no CO row, hot airs on T24.f's carriers; 5, graphite's cap at K_f(CO) f(O₂)^½.
+  - _Deviation:_ `derive/mod.rs` builds ΔIW and a vent temperature only. The vent's pressure is the
+    air's own, solved inside the atmosphere with the cap: its kept N₂, Ar and carbon at the division's
+    least airborne share, times the shoreline's (Earth 0.77 bar).
+  - _Lean (2026-11-25):_ every vent is basaltic (1,473.15 K): a lid's eruption temperature is its
+    pass's output; `vent_elements` reads the drawn carriers, as `of_exchangeable` would.
+  - _Lean (2026-11-25; ruled, research-leans-60, E):_ the cap reads the airborne carbon's CO weight
+    (the division's share), so a temperate thermostat's thin air reaches no cap. _Lean (2026-11-25):_
+    ice bulks keep T24.f's carriers (a seafloor vent).
+  - _Lean (2026-11-25; ruled, research-leans-60, C):_ "hot" is the division's state or the class (a
+    hothouse re-solve), not P14.T53.e's carried state, which made 2-cycles; the census lists the
+    vented airs published hot.
+  - _Lean (2026-11-25; ruled, research-leans-60, D):_ the vent's CH₄ is the vent's supply, outside
+    `methane_outcome`; its hydrogen is two H₂O; the thermostat stores it with the CO₂. The water
+    debit reaches the surface's water (the shift's part read on the airborne carbon by ruling A).
+  - _Accept:_ `cargo test -p hyperion-sim --lib` over `planetary::derive::atmosphere` and
+    `planetary::chem::outgassing`; the slow census by name,
+    `composition_census_under_every_36_hold_speciates_every_secondary_air`.
+- **P14.T55.a.c's shift on the airborne carbon (lane `fix-p14-t55ac-shift`, 2026-11-25).** Under
+  the same hold at 36; 33 bit for bit, no golden moved.
+  - _Ruled (research-leans-60, A):_ the shift's CO is the vent's CO times the division's least
+    airborne share, as the pressure and the cap read it; the stored carbon's CO is carbonate drawn as
+    CO₂, with no debit. Share 1 is unchanged, and a dried air there keeps its class.
+  - _New fields:_ `Outgassed::{airborne_share, water, stored_monoxide}`; `vented::carbon_view` is
+    re-exported to the crate's tests.
+  - _Ruled (research-leans-60, B):_ no new burial rule; the census asserts the bounds (no hot flip;
+    a thermostat-held air keeps its state, is not dried and pays at most share × CO + 2 CH₄; CO₂
+    under its saturation and the carbon under its kept column weight).
+  - _Lean (2026-11-25):_ bound 1 is asserted on the CO₂ (within 1.01 of the twin's). By
+    `carbon_view` 52 thermostat-held airs exceed it on their vent's CH₄ alone, beside a CO₂ the
+    partition or escape holds far below the thermostat's: the census lists them as findings.
+  - _For the CO follow-up (ruled, research-leans-60):_ a frozen thermostat air's airborne CO above
+    the route's share stays unshifted on the stand-in, a lower bound (the table's Mars among them,
+    its route share 6 × 10⁻⁶); the follow-up reads the solve's share there, and takes T_q at the
+    air's own p_s by ZM14's eq. 14.
+  - _Deviation:_ the debit checks are relative to the kept water (the debit is a difference of
+    water masses); the young super-Earth's H₂ test moved beyond the maximum greenhouse (share 1).
+- **The three 35 holds folded (train 35).** `TENUOUS_AIR_VERSION`, `SILICATE_VAPOUR_VERSION`,
+  `DECK_BASE_VERSION`, their rules, switches, `HeldRules` lines, `with_every_35_hold` and tripwires
+  deleted; the 35 tests drop their `under_every_35_hold_`/`under_the_35_hold_` prefixes.
+  - _Rider (main's lean, taken):_ a `Tenuous` air's snapshot haze is P14.T55.n's law
+    (`surface_mix::tenuous_pass_haze`): 0.0099 at a Pluto, against 1.1 × 10⁻⁴ before.
+- **The 36 hold folded (train 36).** `OUTGASSING_SPECIATION_VERSION`, `OutgassingRules`,
+  `with_outgassing_speciation`, `vented::speciated`, its `HeldRules` line, `with_every_36_hold`,
+  the tripwire and the cost probe deleted; the census is
+  `composition_census_speciates_every_secondary_air`.
+  - _Lean (2026-11-26):_ a hand-built test's held twin is `unvented`, the same inputs with ΔIW not a
+    number: a vent refused at once, P14.T24.f's carriers to the bit. The census's twin bounds went.
+  - _At 35 under the hold (their last run):_ 100,695 bodies, 4,128 vented, 3,985 moved, none astray;
+    55,764 methane-arm bodies to the bit; none published hot; 2,840 thermostat-held, none moved or
+    dried; 826 above CO₂'s saturation, each twin too; Earth 0 K. Bound 1 failed at #5161 alone (CO₂
+    1.0349 times its twin's, against 1.01).
+  - _Deviation:_ ruling C is asserted as no vented air published hot; bound 2 as at most those 826.
+  - _Lean (2026-11-27):_ the shift's H₂ escape is read at no colder than the cosmic background, so
+    a starless body keeps none (its 0.14 bar of H₂ over 7 K, 10⁴ times H₂'s sublimation pressure).
+  - _Deviation:_ R09's spin-up extrapolation test is pinned at 0.21 K, its vented reference Earth
+    0.2064 K from the marched run, against decision-r09-t13i's 0.2 K (twice the stop).

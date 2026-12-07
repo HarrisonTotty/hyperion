@@ -16,6 +16,7 @@ import type {
   ResourceAbundancesDto,
   ResponseFor,
   SectionDto,
+  SilicateVapourDto,
   SubsurfaceOceanDto,
   SurfaceCondensateDto,
   SurfaceModifiersDto,
@@ -36,6 +37,7 @@ import {
   earthUnderASupercriticalEnvelope,
   earthWithHooks,
   FIXTURE_EARTH,
+  E101_VAPOUR,
   FIXTURE_RING_NORMAL,
   FIXTURE_SYSTEM,
   hotJupiterDetail,
@@ -57,6 +59,8 @@ import {
   bodyDetailSeed,
   bodyRecordOrbit,
   bodyRecordSeasons,
+  bodyRecordSpinRate,
+  bodyRecordSurfaceGravity,
   EARTH_MASS_KG,
   toBodiesRequest,
   toBodyDetail,
@@ -739,6 +743,41 @@ describe("toBodyDetail", () => {
     ]).toEqual([null, null]);
   });
 
+  it("reads a record's bulk surface gravity, and none where the section is not ok (R11.T8.b)", () => {
+    const { record } = earthDetail();
+    const { bulk } = record;
+    if (bulk.state !== "ok") {
+      throw new Error("the fixture's Earth has a bulk section");
+    }
+    expect([
+      bodyRecordSurfaceGravity(record),
+      bodyRecordSurfaceGravity({ bulk: { state: "not_modelled" } }),
+      bodyRecordSurfaceGravity({
+        bulk: { state: "ok", value: { ...bulk.value, surface_gravity_m_s2: 0 } },
+      }),
+    ]).toEqual([bulk.value.surface_gravity_m_s2, null, null]);
+    expect(bodyRecordSurfaceGravity(record)).toBeGreaterThan(9);
+  });
+
+  it("reads a record's spin rate at a time alone, null without a usable rotation (plan R11, R11.T4.d)", () => {
+    const { record, time } = earthDetail();
+    const { rotation } = record;
+    if (rotation?.state !== "ok") {
+      throw new Error("the fixture's Earth has a rotation");
+    }
+    expect([
+      bodyRecordSpinRate({ rotation: { state: "not_modelled" } }, time),
+      // An older server's record, with no rotation section.
+      bodyRecordSpinRate({}, time),
+      bodyRecordSpinRate(
+        { rotation: { state: "ok", value: { ...rotation.value, pole: [0, 0, 0] } } },
+        time,
+      ),
+    ]).toEqual([null, null, null]);
+    // A sidereal day's 7.292 × 10⁻⁵ rad/s.
+    expect(bodyRecordSpinRate(record, time)).toBeCloseTo(7.292e-5, 8);
+  });
+
   it("takes a moon's seasons from its planet, and every other body's from its own orbit", () => {
     const { record } = earthDetail();
     const planet = `${FIXTURE_SYSTEM}.0100`;
@@ -1172,17 +1211,47 @@ describe("the surface section and the gas envelope (P14.T35.e)", () => {
     );
   });
 
-  it("reads a newer server's silicate vapour as a value, never as a fault", () => {
-    const result = earthWithSurface({
-      ...earthSurface(),
-      // @ts-expect-error -- SilicateVapourDto has no members until P14.T55.b, and a newer server's value must still read.
-      silicate_vapour: { vapour_pressure_pa: 10 },
-    });
+  it("reads a melt's silicate vapour by its members (P14.T55.b)", () => {
+    const result = earthWithSurface({ ...earthSurface(), silicate_vapour: E101_VAPOUR });
 
-    expect(result.kind).toBe("ok");
     expect(okSection(recordOf(result).surface).silicateVapour).toEqual({
       kind: "value",
-      value: { vapour_pressure_pa: 10 },
+      value: {
+        meltTemperatureK: 1684.4,
+        vapourPressurePa: 1.28,
+        species: [
+          { species: "Na", moleFraction: 0.79 },
+          { species: "O2", moleFraction: 0.21 },
+        ],
+        meanMolarMassGPerMol: 24.9,
+        jeansParameter: 0.18,
+        escape: "outflow",
+      },
+    });
+  });
+
+  it.each<readonly [string, SilicateVapourDto, string]>([
+    ["no pressure", { ...E101_VAPOUR, vapour_pressure_pa: 0 }, "silicate vapour unusable"],
+    [
+      "a temperature not a number",
+      { ...E101_VAPOUR, melt_temperature_k: Number.NaN },
+      "silicate vapour unusable",
+    ],
+    [
+      "a negative Jeans parameter",
+      { ...E101_VAPOUR, jeans_parameter: -1 },
+      "silicate vapour unusable",
+    ],
+    ["no species", { ...E101_VAPOUR, species: [] }, "silicate vapour unusable"],
+    [
+      "species summing to a half",
+      { ...E101_VAPOUR, species: [{ species: "Na", mole_fraction: 0.5 }] },
+      "silicate vapour species unusable",
+    ],
+  ])("refuses a silicate vapour with %s", (_, vapour, fault) => {
+    expect(earthWithSurface({ ...earthSurface(), silicate_vapour: vapour })).toEqual({
+      kind: "fault",
+      fault,
     });
   });
 

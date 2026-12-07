@@ -37,7 +37,7 @@ import {
 } from "../../bodies/discSurface";
 import { parseTerrainGolden } from "../../scenes/terrainGolden";
 import { CLASS_MAP_LEVEL, classMapLawsOf, classMapTexelsOf } from "../classMap";
-import { fieldCellAt } from "../coverage";
+import { fieldCellAt, fieldCellIndex } from "../coverage";
 import { faceUvToXyz, stToUv } from "../cube";
 import { MATURITY_NODES } from "../maturityNodes";
 import type { Face, PatchKey } from "../patchKey";
@@ -67,6 +67,7 @@ import {
   type FieldBlockAnswer,
   type HeightSourceSetting,
   type HeightWorkerRequest,
+  OCEAN_MAP_WIND_BYTES,
   PALETTE_NONE,
   PHOTOMETRY_STRIDE,
   type SigmaSurveySetting,
@@ -917,6 +918,232 @@ describe("the height worker's fields on the real module", () => {
     }
   });
 
+  it("gives each bake's palette its rocks' abundance at the patch's centre, as the module answers it alone (R11.T6.a)", () => {
+    const fields = heldFields();
+    const { direct, args } = directFields();
+    const empty: number[] = [];
+    const named: number[] = [];
+    let palettes = 0;
+    /** A palette that names a slot whose k is above 0. */
+    let rockyPalette: Uint8Array | undefined;
+    for (const record of recordsOf("patch")) {
+      const [, name, face, level, i, j, path, normals, weights] = record.head;
+      const key = { face: faceOf(face), level: Number(level), i: Number(i), j: Number(j) };
+      const settings: BakeSettings = {
+        vertexPath: lookup(VERTEX_PATHS, path),
+        normals: lookup(NORMALS, normals),
+        source: {
+          kind: "body",
+          body: FIXTURE.body,
+          detailSeed: FIXTURE.seed,
+          weights: lookup(WEIGHTS, weights),
+        },
+      };
+      const { reply, transfer } = answerRequest(
+        module,
+        { kind: "bake", id: 3, key, generation: 5, settings },
+        fields,
+      );
+      if (reply.kind !== "baked" || reply.bake.layers === null) {
+        throw new Error(`${String(name)} was not baked: ${JSON.stringify(reply)}`);
+      }
+      const { palette, rockAbundances } = reply.bake.layers;
+      if (rockAbundances === undefined) {
+        throw new Error(`${String(name)} was baked with no rock abundances`);
+      }
+      expect(transfer).toContain(rockAbundances.buffer);
+      expect(rockAbundances).toEqual(
+        direct.rockAbundances(...args, palette, key.face, key.level, key.i, key.j),
+      );
+      palettes += 1;
+      for (let k = 0; k < 8; k += 1) {
+        const k8 = rockAbundances[k] ?? Number.NaN;
+        if (palette[2 * k] === PALETTE_NONE || palette[2 * k + 1] === PALETTE_NONE) {
+          empty.push(k8);
+        } else {
+          named.push(k8);
+          rockyPalette ??= k8 > 0 ? palette : undefined;
+        }
+      }
+    }
+    expect(empty.filter((k) => k !== 0)).toEqual([]);
+    expect(named.filter((k) => !(k >= 0 && k <= Math.fround(0.4)))).toEqual([]);
+    expect(palettes).toBeGreaterThan(0);
+    // The Moon-like ground bears rocks: some named slot's k is above 0.
+    expect(named.some((k) => k > 0)).toBe(true);
+    expect(rockyPalette).toBeDefined();
+    // The field's cell at the middle of a face the survey never reached, its coarse cell not held,
+    // answers 0 for its named slots rather than a refusal.
+    const unsurveyed = { face: 4, level: 6, i: 32, j: 32 } as const;
+    const surveyed = new Set(
+      FIXTURE.changes.flatMap((runs) =>
+        runs.flatMap((run) => {
+          if (run === "-") {
+            return [];
+          }
+          const [first = 0, past = 0] = run.split("-").map(Number);
+          return Array.from({ length: past - first }, (_, k) => first + k);
+        }),
+      ),
+    );
+    expect(surveyed.size).toBeGreaterThan(0);
+    expect(surveyed.has((unsurveyed.face * 64 + unsurveyed.j) * 64 + unsurveyed.i)).toBe(false);
+    expect(
+      direct.rockAbundances(
+        ...args,
+        rockyPalette ?? new Uint8Array(16),
+        unsurveyed.face,
+        unsurveyed.level,
+        unsurveyed.i,
+        unsurveyed.j,
+      ),
+    ).toEqual(new Float32Array(8));
+    direct.free();
+  });
+
+  it("gives each bake the winds of the field's cell at its patch's centre, the ocean map's there, as the module answers them alone (R11.T2.b)", () => {
+    const fields = heldFields();
+    const { direct, args } = directFields();
+    const ocean = direct.oceanMap(...args);
+    if (ocean === undefined) {
+      direct.free();
+      throw new Error("the module answered no ocean map of a field it holds");
+    }
+    const fieldLevel = ocean.level;
+    const oceanCells = [...ocean.cells()];
+    const oceanWinds = ocean.winds();
+    ocean.free();
+    /** Each bake's winds as posted and as the module answers them alone, and its cell's map's. */
+    const baked: Array<{
+      readonly name: string;
+      readonly posted: ReadonlyArray<number> | null;
+      readonly transferred: boolean;
+      readonly alone: ReadonlyArray<number> | null;
+      readonly mapped: ReadonlyArray<number> | null;
+    }> = [];
+    for (const record of recordsOf("patch")) {
+      const [, name, face, level, i, j, path, normals, weights] = record.head;
+      const key = { face: faceOf(face), level: Number(level), i: Number(i), j: Number(j) };
+      const settings: BakeSettings = {
+        vertexPath: lookup(VERTEX_PATHS, path),
+        normals: lookup(NORMALS, normals),
+        source: {
+          kind: "body",
+          body: FIXTURE.body,
+          detailSeed: FIXTURE.seed,
+          weights: lookup(WEIGHTS, weights),
+        },
+      };
+      const { reply, transfer } = answerRequest(
+        module,
+        { kind: "bake", id: 3, key, generation: 5, settings },
+        fields,
+      );
+      if (reply.kind !== "baked" || reply.bake.layers === null) {
+        throw new Error(`${String(name)} was not baked: ${JSON.stringify(reply)}`);
+      }
+      const { winds } = reply.bake.layers;
+      const alone = direct.patchWinds(...args, key.face, key.level, key.i, key.j);
+      // The ocean map's winds of the field's cell holding the patch, whose centre it holds too,
+      // where the patch is no wider than a cell and the cell surveyed.
+      const shift = 2 ** (key.level - fieldLevel);
+      const at =
+        key.level >= fieldLevel
+          ? oceanCells.indexOf(
+              fieldCellIndex({
+                face: key.face,
+                level: fieldLevel,
+                i: Math.floor(key.i / shift),
+                j: Math.floor(key.j / shift),
+              }),
+            )
+          : -1;
+      baked.push({
+        name: String(name),
+        posted: winds === undefined ? null : [...winds],
+        transferred: winds === undefined || transfer.includes(winds.buffer),
+        alone: alone === undefined ? null : [...alone],
+        mapped:
+          at < 0
+            ? null
+            : Array.from(
+                oceanWinds.subarray(OCEAN_MAP_WIND_BYTES * at, OCEAN_MAP_WIND_BYTES * (at + 1)),
+              ),
+      });
+    }
+    // A bake posts the module's own answer, 24 bytes, or none where it answers none: a patch beyond
+    // the survey, its centre's cell not held, as the fixture's `beyond` is.
+    expect(baked.map(({ posted }) => posted ?? [])).toEqual(baked.map(({ alone }) => alone));
+    expect(baked.filter(({ posted }) => posted !== null && posted.length !== 24)).toEqual([]);
+    expect(baked.filter(({ transferred }) => !transferred)).toEqual([]);
+    expect(baked.filter(({ posted }) => posted === null).length).toBeGreaterThan(0);
+    // Each is the ocean map's winds of its cell.
+    const onTheMap = baked.filter(({ mapped }) => mapped !== null);
+    expect(onTheMap.length).toBeGreaterThan(0);
+    expect(onTheMap.map(({ posted }) => posted)).toEqual(onTheMap.map(({ mapped }) => mapped));
+    // The field's cell at the middle of a face the survey never reached holds no climate record:
+    // no winds, rather than a refusal.
+    expect(direct.patchWinds(...args, 4, 6, 32, 32)).toEqual(new Uint8Array());
+    // None of a body not held, and the key checked as a bake's is.
+    const [system, bodyIndex] = args;
+    expect(direct.patchWinds(system, bodyIndex ^ 1, 1, 9, 0, 0)).toBeUndefined();
+    expect(() => direct.patchWinds(...args, 1, 9, 600, 0)).toThrow(/outside level 9/u);
+    direct.free();
+  });
+
+  it("answers the body's crater densities at each diameter asked, falling with diameter, with the module's speed table (R11.T2.b)", () => {
+    const fields = heldFields();
+    const diametersM = Float64Array.of(0.25, 1, 4, 16);
+    const { reply, transfer } = answerRequest(
+      module,
+      { kind: "decoration-body", id: 7, body: FIXTURE.body, diametersM },
+      fields,
+    );
+    if (reply.kind !== "decoration-body" || reply.answer === null) {
+      throw new Error(`no decoration body: ${JSON.stringify(reply)}`);
+    }
+    const { cumulativePerKm2, windSpeedsMps } = reply.answer;
+    expect(transfer).toEqual([cumulativePerKm2.buffer, windSpeedsMps.buffer]);
+    expect(cumulativePerKm2).toHaveLength(diametersM.length);
+    expect([...cumulativePerKm2].filter((n) => !(n > 0 && Number.isFinite(n)))).toEqual([]);
+    const falls = [...cumulativePerKm2].slice(1).every((n, k) => n < (cumulativePerKm2[k] ?? 0));
+    expect(falls).toBe(true);
+    const { direct, args } = directFields();
+    expect(direct.craterDensities(...args, diametersM)).toEqual(cumulativePerKm2);
+    // The speed table is the ocean map's: code 0 calm, every later code faster.
+    const ocean = direct.oceanMap(...args);
+    expect(windSpeedsMps).toEqual(ocean?.windSpeedsMps());
+    ocean?.free();
+    expect(windSpeedsMps).toHaveLength(256);
+    expect(windSpeedsMps[0]).toBe(0);
+    expect([...windSpeedsMps].slice(1).every((v, c) => v > (windSpeedsMps[c] ?? 0))).toBe(true);
+    // None of a body not held; a diameter that is not finite and positive refused whether or not
+    // a field is held, and through the worker as a failure.
+    const [system, bodyIndex] = args;
+    expect(direct.craterDensities(system, bodyIndex ^ 1, diametersM)).toBeUndefined();
+    const refusal = /a crater diameter must be finite and positive, got 0 m/u;
+    expect(() => direct.craterDensities(...args, Float64Array.of(1, 0))).toThrow(refusal);
+    expect(() => direct.craterDensities(system, bodyIndex ^ 1, Float64Array.of(0))).toThrow(
+      refusal,
+    );
+    expect(() => direct.craterDensities(...args, Float64Array.of(Number.NaN))).toThrow(
+      /finite and positive, got NaN m/u,
+    );
+    expect(
+      answerRequest(
+        module,
+        { kind: "decoration-body", id: 8, body: FIXTURE.body, diametersM: Float64Array.of(0) },
+        fields,
+      ).reply,
+    ).toEqual({
+      kind: "decoration-body-failed",
+      id: 8,
+      body: FIXTURE.body,
+      message: "a crater diameter must be finite and positive, got 0 m",
+    });
+    direct.free();
+  });
+
   it("answers the fixture's class map, a texel for each surveyed cell, packed with none elsewhere (R10.T10.d)", () => {
     const fields = heldFields();
     const { reply, transfer } = answerRequest(
@@ -1485,6 +1712,25 @@ describe("the height worker's fields on the real module", () => {
     expect(() => direct.photometry(id, bodyIndex, slot(200, 0))).toThrow(/class code 200/u);
     expect(() => direct.photometry(id, bodyIndex, slot(1, 20))).toThrow(/no palette holds/u);
     expect(() => direct.photometry(id, bodyIndex, slot(1, 14))).toThrow(/past a palette/u);
+    // Each slot's rock abundance at a patch's centre (R11.T6.a): 0 for an empty slot, the key and
+    // the palette checked as the photometry's is, `undefined` for a body not held.
+    expect(direct.rockAbundances(id, bodyIndex, empty, 1, 9, 0, 0)).toEqual(new Float32Array(8));
+    expect(direct.rockAbundances(id, bodyIndex ^ 1, empty, 1, 9, 0, 0)).toBeUndefined();
+    expect(() => direct.rockAbundances(id, bodyIndex, new Uint8Array(15), 1, 9, 0, 0)).toThrow(
+      /palette of 15 bytes/u,
+    );
+    expect(() => direct.rockAbundances(id, bodyIndex, slot(200, 0), 1, 9, 0, 0)).toThrow(
+      /class code 200/u,
+    );
+    expect(() => direct.rockAbundances(id, bodyIndex, empty, 1, 9, 600, 0)).toThrow(
+      /outside level 9/u,
+    );
+    expect(() => direct.rockAbundances(id, bodyIndex, slot(1, 20), 1, 9, 0, 0)).toThrow(
+      /no palette holds/u,
+    );
+    expect(() => direct.rockAbundances(id, bodyIndex, slot(1, 14), 1, 9, 0, 0)).toThrow(
+      /past a palette/u,
+    );
     direct.free();
   });
 

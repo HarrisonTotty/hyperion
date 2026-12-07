@@ -1,7 +1,15 @@
 import type { DiscSecondary } from "../bodies/discShading";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { countingRenderEngine, type CountingRenderEngine } from "../../test/countingRenderEngine";
+import {
+  countingRenderEngine,
+  type CountingRenderEngine,
+  type RecordedWrite,
+} from "../../test/countingRenderEngine";
+import { viewId } from "../camera/state";
+import { SCATTER_PATCH_BYTES } from "../surface/scatter/pebblePlace";
+import type { ScatterBox } from "../surface/scatter/scatterCull";
+import { ScatterKernelSet } from "../surface/scatter/scatterKernels";
 import { bindingStages } from "../../test/wgslStages";
 import { materialBindings, storageBuffersPerStage } from "../engine/webgpu/materials";
 import { goldenLevelTable, WGS84_FIGURE } from "../../test/terrainFixtures";
@@ -28,9 +36,12 @@ import { vertexDir } from "./cube";
 import { finestPatchSizeM } from "./grounded";
 import {
   INSTANCE_RECORD_BYTES,
+  INSTANCE_SLOT_WORD,
   MIX_STEPS,
   mixStep,
   NO_PARENT_SLOT,
+  SLOT_PAD_OFFSET_BYTES,
+  SLOT_RECORD_BYTES,
   subPatchOf,
 } from "./gpu/uniforms";
 import { FADE_STEPS, fadeByte, fadedMorph } from "./coarseFineHolds";
@@ -49,7 +60,7 @@ import {
   patchKeyString,
 } from "./patchKey";
 import { MORPH_IN_MS, MORPH_MAX_MS, MORPH_MS_PER_PX } from "./timeMorph";
-import { planetGeometry, surfacePoint } from "./planet";
+import { bandLimitM, planetGeometry, surfacePoint } from "./planet";
 import {
   type PatchRequest,
   screenSpaceErrorPx,
@@ -76,6 +87,8 @@ import {
   terrainLitMaterialSpec,
 } from "./terrainMaterial";
 import { microtasks } from "../../test/opticsFakes";
+import { CLOUD_TEXTURES, type CloudBodyGpu } from "../clouds/cloudLayer";
+import { terrainLitCloudMaterialSpec } from "./cloudLight";
 import { lavaWorldSurface } from "../../test/thermalSurfaces";
 import { surfaceTemperatureFieldOf } from "../atmosphere/thermal";
 import {
@@ -92,9 +105,25 @@ import {
   TerrainPass,
   type TerrainPool,
   type TerrainView,
+  type TerrainViewFrame,
+  type TerrainViewFrameInput,
   terrainShadingOf,
 } from "./terrainPass";
 import { distanceToBoxFromM } from "./viewGeometry";
+import {
+  type DetailBody,
+  DetailKernelSet,
+  type DetailKernelSource,
+} from "../surface/decoration/detailTextureBake";
+import { decorationLevel, decorationSeed } from "../surface/decoration/decorationLattice";
+import {
+  type DecorationConditions,
+  DECORATION_TEXTURE,
+  materialIndexOfWords,
+  NO_DECORATION_MATERIAL,
+  PHASE_FACTOR_ROWS,
+  rippleOfWords,
+} from "../surface/decoration/terrainDecoration";
 import {
   type BakedPatch,
   type BakeSettings,
@@ -284,6 +313,10 @@ async function passOn(
       | "source"
       | "lookaheadClockMs"
       | "budgetHoldMargin"
+      | "detailSets"
+      | "scatterDensity"
+      | "scatter"
+      | "geometry"
     >
   > = {},
 ): Promise<{ pass: TerrainPass; pool: () => FakePool; engine: CountingRenderEngine }> {
@@ -319,6 +352,16 @@ async function passOn(
   };
 }
 
+/** The scatter's kernels `engine` was asked to compile (plan R11, R11.T6.a). */
+function scatterKernels(engine: CountingRenderEngine): string[] {
+  return engine.kernelPairs.map((k) => k.name).filter((name) => name.startsWith("scatter"));
+}
+
+/** The scatter's materials `engine` was asked to compile (plan R11, R11.T6.a). */
+function scatterMaterials(engine: CountingRenderEngine): string[] {
+  return engine.compiles.map((c) => c.name).filter((name) => name.startsWith("scatter"));
+}
+
 /** The slots of the instance records last written into `buffer`, the edge patches' by default. */
 function writtenSlots(engine: CountingRenderEngine, buffer = "terrain instances"): number[] {
   const write = engine.writes.findLast((w) => w.buffer === buffer);
@@ -333,6 +376,51 @@ function writtenSlots(engine: CountingRenderEngine, buffer = "terrain instances"
 afterEach(() => {
   performance.clearMeasures(SELECT_MEASURE);
 });
+
+/** A body's clouds on `engine`: its rows, its coverage texture, the noise tile and a shadow map. */
+function cloudsOn(engine: CountingRenderEngine): CloudBodyGpu {
+  return {
+    layer: engine.createBuffer({
+      name: "a body's cloud rows",
+      bytes: 544,
+      usage: 0,
+      category: "clouds",
+    }),
+    coverage: engine.createTexture({
+      name: "a body's cloud coverage",
+      size: { width: 256, height: 128 },
+      dimension: "2d",
+      format: "rgba16float",
+      mips: 1,
+      usage: 0,
+      category: "clouds",
+    }),
+    noise: engine.createTexture({
+      name: "the cloud noise",
+      size: { width: 64, height: 64, depthOrArrayLayers: 64 },
+      dimension: "3d",
+      format: "r8unorm",
+      mips: 1,
+      usage: 0,
+      category: "clouds",
+    }),
+    shadowMap: engine.createTexture({
+      name: "the cloud shadow map",
+      size: { width: 1, height: 1 },
+      dimension: "2d",
+      format: "rgba16float",
+      mips: 1,
+      usage: 0,
+      category: "clouds",
+    }),
+    shadowRows: engine.createBuffer({
+      name: "the cloud shadow rows",
+      bytes: 144,
+      usage: 0,
+      category: "clouds",
+    }),
+  };
+}
 
 describe("the terrain pass", () => {
   it("submits one instanced draw whose instances are the drawn patches' slots", async () => {
@@ -1581,6 +1669,375 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
     expect(lit.pass.layout.slots).toEqual(terrainSlotLayout(TERRAIN_SETTINGS.high, "lit"));
   });
 
+  it("hands its body's detail sets the materials each landed bake names, a layer a step once their kernels are compiled (R11.T2.c)", async () => {
+    let set: DetailKernelSet | null = null;
+    const kernels: DetailKernelSource = {
+      get kernels() {
+        return set?.kernels ?? null;
+      },
+    };
+    const body: DetailBody = {
+      seed: 1,
+      radiusM: PLANET.figure.equatorialRadiusM,
+      level: 3,
+      startLevel: 3,
+      surfacePressurePa: 0,
+      surfaceAgeGyr: 4,
+      maturity: null,
+      feoByEntry: [],
+      surfaceGravityMps2: null,
+    };
+    const { pass, pool, engine } = await passOn("low", {
+      source: BODY,
+      detailSets: { kernels, body },
+    });
+    pool().layers = edgeLayers();
+    pool().deliver(pass, { face: 2, level: 3, i: 1, j: 1 });
+    pool().deliver(pass, { face: 2, level: 3, i: 1, j: 2 });
+    // One material, its slot's class 1 and entry 0, whichever patch names it.
+    expect(pass.detailSets?.waiting).toBe(1);
+    expect(pass.stepDetailSets()).toBe(false);
+    set = DetailKernelSet.forSetting(SETTINGS.high, engine);
+    expect(await set?.ready).toBe(true);
+    let decorationBytes = 0;
+    engine.onAllocation((event) => {
+      if (event.kind !== "uploaded" && event.category === "decoration") {
+        decorationBytes += event.kind === "created" ? event.bytes : -event.bytes;
+      }
+    });
+    expect([pass.stepDetailSets(), pass.stepDetailSets()]).toEqual([true, false]);
+    expect(pass.detailSets?.layerOf(1, 0)?.layer).toBe(0);
+    expect(decorationBytes).toBe(pass.detailSets?.memoryBytes);
+    // Freed with the body's pass.
+    pass.dispose();
+    expect(decorationBytes).toBe(0);
+    expect(pass.detailSets).toBeNull();
+    set?.dispose();
+  });
+
+  /** A pass of `BODY` given detail sets of compiled kernels, its bakes naming one material. */
+  async function passWithSets(): Promise<{
+    readonly pass: TerrainPass;
+    readonly engine: CountingRenderEngine;
+    readonly set: DetailKernelSet;
+  }> {
+    const engine = await countingRenderEngine();
+    const set = DetailKernelSet.forSetting(SETTINGS.high, engine);
+    if (set === null || !(await set.ready)) {
+      throw new Error("no detail kernels");
+    }
+    const body: DetailBody = {
+      seed: 1,
+      radiusM: PLANET.figure.equatorialRadiusM,
+      level: 3,
+      startLevel: 3,
+      surfacePressurePa: 0,
+      surfaceAgeGyr: 4,
+      maturity: null,
+      feoByEntry: [],
+      surfaceGravityMps2: null,
+    };
+    // The pass's own engine: the kernels' handles are the set's, of another fake engine.
+    const made = await passOn("low", { source: BODY, detailSets: { kernels: set, body } });
+    made.pool().layers = edgeLayers();
+    made.pool().deliver(made.pass, { face: 2, level: 3, i: 1, j: 1 });
+    return { pass: made.pass, engine: made.engine, set };
+  }
+
+  it("makes its decorative scatter on the high setting's lit pass alone, none on low, at a density of 0 or with the geometry's scatter off (R11.T6.a–b)", async () => {
+    // The session's handles, of an engine of their own: the pass compiles none (R10.T14.d).
+    const setEngine = await countingRenderEngine();
+    const scatter = new ScatterKernelSet(setEngine, "baked-offsets");
+    expect(await scatter.ready).toBe(true);
+    const high = await passOn("high", { source: BODY, scatter });
+    expect(high.pass.scatter).not.toBeNull();
+    expect(high.pass.scatter?.ready).toBe(true);
+    expect(scatterKernels(high.engine)).toEqual([]);
+    expect(scatterMaterials(high.engine)).toEqual([]);
+    // The Mac pair's B side lets it go, and its A side makes it again.
+    const first = high.pass.scatter;
+    high.pass.setGeometry({ ...high.pass.geometry, scatter: "off" });
+    expect(high.pass.scatter).toBeNull();
+    high.pass.setGeometry({ ...high.pass.geometry, scatter: "drawn" });
+    expect(high.pass.scatter).not.toBeNull();
+    expect(high.pass.scatter).not.toBe(first);
+    high.pass.dispose();
+    expect(high.pass.scatter).toBeNull();
+    for (const made of [
+      await passOn("low", { source: BODY, scatter }),
+      await passOn("high", { source: BODY, scatter, scatterDensity: 0 }),
+      await passOn("high", {
+        source: BODY,
+        scatter,
+        geometry: { ...SETTINGS.high.geometry, scatter: "off" },
+      }),
+      // Without the session's handles, and with R05's spike shading, the test planet's.
+      await passOn("high", { source: BODY }),
+      await passOn("high", { scatter }),
+    ]) {
+      expect(made.pass.scatter).toBeNull();
+      expect(scatterKernels(made.engine)).toEqual([]);
+      expect(scatterMaterials(made.engine)).toEqual([]);
+      made.pass.dispose();
+    }
+    scatter.dispose();
+    // The low setting's session makes no set at all.
+    expect(
+      ScatterKernelSet.forSetting(
+        SETTINGS.low,
+        SETTINGS.low.geometry,
+        "face-differences",
+        setEngine,
+      ),
+    ).toBeNull();
+  });
+
+  /**
+   * A high lit pass of {@link BODY} whose bakes bear pebbles at `abundances`, given a compiled
+   * scatter set on its own engine, and a view 1.5 m over the fake pool's bake origin looking down,
+   * its patches streamed until a frame draws them (or 200 steps a second apart, so that each
+   * refine's time morph has run).
+   */
+  async function scatteringPass(abundances: Float32Array): Promise<{
+    readonly pass: TerrainPass;
+    readonly engine: CountingRenderEngine;
+    readonly scatter: ScatterKernelSet;
+    readonly frameOf: (
+      extra?: Partial<TerrainViewFrameInput>,
+      bodies?: ReadonlyArray<ScatterBox>,
+    ) => TerrainViewFrame;
+  }> {
+    const engine = await countingRenderEngine({
+      maxStorageBufferBindingSize: MAX_REQUESTED_BUFFER_BYTES,
+      maxBufferSize: MAX_REQUESTED_BUFFER_BYTES,
+    });
+    const scatter = new ScatterKernelSet(engine, "baked-offsets");
+    expect(await scatter.ready).toBe(true);
+    const pools: FakePool[] = [];
+    const pass = new TerrainPass({
+      engine,
+      setting: "high",
+      planet: PLANET,
+      source: BODY,
+      createPool: (bake) => {
+        const pool = new FakePool(bake);
+        pools.push(pool);
+        return pool;
+      },
+      scatter,
+    });
+    await pass.ready();
+    expect(pass.layout.vertexPath).toBe("baked-offsets");
+    const view: TerrainView = {
+      rotation: IDENTITY_ROTATION,
+      cameraM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + 1.5 },
+      orientation: lookAlong({ x: 0.2, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }),
+      fovXRad: Math.PI / 3,
+      viewport: { widthPx: 640, heightPx: 360 },
+    };
+    const id = viewId("scatter view");
+    let nowMs = 0;
+    const frameOf = (
+      extra: Partial<TerrainViewFrameInput> = {},
+      bodies: ReadonlyArray<ScatterBox> = [],
+    ): TerrainViewFrame => {
+      nowMs += 1_000;
+      pass.step({
+        views: [{ id, view, tauPx: 1, weight: 1 }],
+        grounded: [],
+        scatterBodies: bodies,
+      });
+      return pass.drawFor(id, { ...inputAt(view, nowMs), lighting: LIGHTING, ...extra });
+    };
+    for (let n = 0; n < 200; n += 1) {
+      const pool = pools.at(-1);
+      if (pool === undefined) {
+        throw new Error("no pool was made");
+      }
+      pool.layers = { ...bodyLayers(), rockAbundances: abundances };
+      if (frameOf().decorated) {
+        break;
+      }
+      // Each step asks for the next levels, which the fake pool bakes at once.
+      pool.bakeDemand(pass);
+    }
+    return { pass, engine, scatter, frameOf };
+  }
+
+  it("scatters over its finest patches whose bakes bear pebbles, culled by the bodies at the ground, and states its decoration (R11.T6.a)", async () => {
+    const { pass, engine, scatter, frameOf } = await scatteringPass(
+      Float32Array.of(0.2, 0, 0, 0, 0, 0, 0, 0),
+    );
+    // A box at the camera's foot, body-fixed, as the session passes it.
+    const box: ScatterBox = {
+      centreM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + 0.5 },
+      axes: [
+        { x: 1, y: 0, z: 0 },
+        { x: 0, y: 1, z: 0 },
+        { x: 0, y: 0, z: 1 },
+      ],
+      halfExtentsM: [1, 1, 0.5],
+    };
+    const before = engine.dispatched.length;
+    const frame = frameOf({}, [box]);
+    expect(frame.decorated).toBe(true);
+    const dispatched = engine.dispatched.slice(before);
+    expect(dispatched.map((d) => d.pass).filter((p) => p?.startsWith("scatter") === true)).toEqual([
+      "scatter",
+      "scatter cull",
+    ]);
+    // Drawn last, by the pebbles' material.
+    expect(frame.draws.at(-1)?.material).toBe(scatter.kernels?.material);
+    // The box in the passes' frame, less the camera, and one body packed.
+    const place = dispatched.find((d) => d.pass === "scatter");
+    const bodies = place?.bindings.uniforms["bodies"];
+    expect(Array.from(bodies?.subarray(0, 3) ?? [])).toEqual([0, 0, -1]);
+    expect(
+      new Uint32Array(place?.bindings.uniforms["params"]?.buffer ?? new ArrayBuffer(80))[19],
+    ).toBe(1);
+    // Shed while the view's frame-rate floor has stepped it down.
+    const shedFrom = engine.dispatched.length;
+    const shed = frameOf({ decoration: false });
+    expect(shed.decorated).toBe(false);
+    expect(
+      engine.dispatched.slice(shedFrom).some((d) => d.pass?.startsWith("scatter") === true),
+    ).toBe(false);
+    // Made again on the restored device.
+    const first = pass.scatter;
+    engine.loseDevice();
+    engine.restore();
+    expect(pass.scatter).not.toBeNull();
+    expect(pass.scatter).not.toBe(first);
+    pass.dispose();
+    scatter.dispose();
+  });
+
+  it("carries each bake's slots' rock abundances in its scatter's patch records, after their sixteen words of terms (R11.T6.a)", async () => {
+    const abundances = Float32Array.of(0.2, 0, 0.05, 0, 0, 0, 0.3, 0);
+    const { pass, engine, scatter, frameOf } = await scatteringPass(abundances);
+    const before = engine.writes.length;
+    expect(frameOf().decorated).toBe(true);
+    const written = engine.writes.slice(before).find((w) => w.buffer.endsWith("pebble patches"));
+    const records = new Float32Array(written?.data.slice().buffer ?? new ArrayBuffer(0));
+    const words = SCATTER_PATCH_BYTES / 4;
+    const count = records.length / words;
+    expect(count).toBeGreaterThan(0);
+    for (let n = 0; n < count; n += 1) {
+      expect(Array.from(records.subarray(n * words + 16, (n + 1) * words))).toEqual(
+        Array.from(abundances),
+      );
+    }
+    pass.dispose();
+    scatter.dispose();
+  });
+
+  it("gives its scatter's patch records their instances' class sets, the classes' edges' weight among them (R11.T6.a; fix-jagged-biome-edges)", async () => {
+    const { pass, engine, scatter, frameOf } = await scatteringPass(
+      Float32Array.of(0.2, 0, 0, 0, 0, 0, 0, 0),
+    );
+    const before = engine.writes.length;
+    expect(frameOf({ edgeWeight: 0.5 }).decorated).toBe(true);
+    const writes = engine.writes.slice(before);
+    const records = new Uint32Array(
+      writes.findLast((w) => w.buffer.endsWith("pebble patches"))?.data.slice().buffer ??
+        new ArrayBuffer(0),
+    );
+    // The view's instance records, its interior patches' and its edge patches'.
+    const instances = writes
+      .filter((w) => w.buffer.endsWith("instances (scatter view)"))
+      .map((w) => new Uint32Array(w.data.slice().buffer));
+    const per = SCATTER_PATCH_BYTES / 4;
+    const perInstance = INSTANCE_RECORD_BYTES / 4;
+    const count = records.length / per;
+    expect(count).toBeGreaterThan(0);
+    for (let n = 0; n < count; n += 1) {
+      const slot = records[n * per + 3];
+      const instance = instances
+        .flatMap((u) =>
+          Array.from({ length: u.length / perInstance }, (_, k) =>
+            u.subarray(k * perInstance, (k + 1) * perInstance),
+          ),
+        )
+        .find((u) => u[INSTANCE_SLOT_WORD] === slot);
+      // The scatter record's class sets, words 12 to 15, are the instance's, words 16 to 19.
+      expect(Array.from(records.subarray(n * per + 12, n * per + 16))).toEqual(
+        Array.from(instance?.subarray(16, 20) ?? []),
+      );
+      expect((records[n * per + 15] ?? 0) >>> 16).toBe(Math.round(0.5 * 0xffff));
+    }
+    pass.dispose();
+    scatter.dispose();
+  });
+
+  it("scatters over no patch whose bake bears no pebbles, and states no decoration (R11.T6.a)", async () => {
+    const { pass, engine, scatter, frameOf } = await scatteringPass(new Float32Array(8));
+    const before = engine.dispatched.length;
+    expect(frameOf().decorated).toBe(false);
+    expect(
+      engine.dispatched.slice(before).some((d) => d.pass?.startsWith("scatter") === true),
+    ).toBe(false);
+    pass.dispose();
+    scatter.dispose();
+  });
+
+  it("holds its scatter's density at the setting's, or at the one it is given (R11.T6.b)", async () => {
+    const scatter = new ScatterKernelSet(await countingRenderEngine(), "baked-offsets");
+    const full = await passOn("high", { source: BODY, scatter });
+    const half = await passOn("high", { source: BODY, scatter, scatterDensity: 0.5 });
+    expect(full.pass.scatter?.density).toBe(SETTINGS.high.scatterDensity);
+    expect(half.pass.scatter?.density).toBe(0.5);
+    expect(half.pass.scatter?.path.capacity).toBe((full.pass.scatter?.path.capacity ?? 0) / 2);
+    full.pass.dispose();
+    half.pass.dispose();
+    scatter.dispose();
+  });
+
+  it("generates none of its detail sets under the geometry's decorationSets off, the Mac pair's B side (R11.T2.c)", async () => {
+    const { pass, set } = await passWithSets();
+    pass.setGeometry({ ...pass.geometry, decorationSets: "off" });
+    expect([pass.stepDetailSets(), pass.detailSets?.waiting]).toEqual([false, 1]);
+    pass.setGeometry({ ...pass.geometry, decorationSets: "generated" });
+    expect([pass.stepDetailSets(), pass.detailSets?.waiting]).toEqual([true, 0]);
+    pass.dispose();
+    set.dispose();
+  });
+
+  it("makes its detail sets again after a device loss, the lost ones dropped (R11.T2.c)", async () => {
+    const { pass, engine, set } = await passWithSets();
+    const before = pass.detailSets;
+    expect(pass.stepDetailSets()).toBe(true);
+    engine.loseDevice();
+    engine.restore();
+    expect(pass.detailSets).not.toBe(before);
+    expect([pass.detailSets?.waiting, pass.detailSets?.texture ?? null]).toEqual([0, null]);
+    pass.dispose();
+    set.dispose();
+  });
+
+  it("generates no detail sets on a pass not given them, nor on the wireframe's (R11.T2.c)", async () => {
+    const plain = await passOn("high", { source: BODY });
+    expect(plain.pass.detailSets).toBeNull();
+    expect(plain.pass.stepDetailSets()).toBe(false);
+    const wire = await passOn("high", {
+      source: { ...BODY, weights: "skipped", normals: "skipped" },
+      detailSets: {
+        kernels: { kernels: null },
+        body: {
+          seed: 1,
+          radiusM: 1,
+          level: 3,
+          startLevel: 3,
+          surfacePressurePa: 0,
+          surfaceAgeGyr: 4,
+          maturity: null,
+          feoByEntry: [],
+          surfaceGravityMps2: null,
+        },
+      },
+    });
+    expect(wire.pass.detailSets).toBeNull();
+  });
+
   it("binds the disc's normal map its lighting gives, for the fade near the hand-over, and the draw anew when it changes (R10.T15.b.2)", async () => {
     const { pass, pool } = await passOn("low", { source: BODY });
     pool().layers = edgeLayers();
@@ -1687,6 +2144,34 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
       packed(lighting),
       packed({ ...lighting, secondaries: lighting.secondaries.slice(0, 1) }),
     ]);
+  });
+
+  it("keys no class of a bake's slots where the geometry turns the classes' edges off, as a bake of no edge seed (fix-jagged-biome-edges)", async () => {
+    /** The class laws a lit pass on low writes for `layers`, under `classEdges`. */
+    const lawsOf = async (
+      layers: TerrainLayers,
+      classEdges: "shaped" | "off",
+    ): Promise<Uint8Array | undefined> => {
+      const { pass, pool, engine } = await passOn("low", { source: BODY });
+      pass.setGeometry({ ...SETTINGS.low.geometry, classEdges });
+      pool().layers = layers;
+      const view = northPole(2_000_000);
+      pass.frame({ ...inputAt(view), lighting: LIGHTING });
+      pool().bakeDemand(pass);
+      pass.frame({ ...inputAt(view), lighting: LIGHTING });
+      return engine.writes.findLast(
+        (w) => w.buffer === "terrain class-layers" && w.bytes === CLASS_LAWS_BYTES,
+      )?.data;
+    };
+    const seeded = { ...edgeLayers(), edgeSeed: 0x5eed };
+    const [shaped, off, unseeded] = [
+      await lawsOf(seeded, "shaped"),
+      await lawsOf(seeded, "off"),
+      await lawsOf(edgeLayers(), "shaped"),
+    ];
+    // A seeded bake keys its slots' classes, which the lever off leaves unkeyed.
+    expect(shaped).not.toEqual(unseeded);
+    expect(off).toEqual(unseeded);
   });
 
   it("draws nothing lit until a frame gives its lights, and binds the frame's atmosphere where given", async () => {
@@ -1841,6 +2326,60 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
     );
   });
 
+  it("draws a body under clouds by the plain form until its cloudy form is made, then by that, its clouds bound (R11.T7.b)", async () => {
+    const { pass, engine, view } = await bakedLitPass();
+    const clouds = cloudsOn(engine);
+    const lighting: TerrainFrameLighting = { ...LIGHTING, clouds };
+    const plain = pass.frame({ ...inputAt(view), lighting });
+    await microtasks();
+    const cloudy = pass.frame({ ...inputAt(view), lighting });
+    const path = pass.layout.vertexPath;
+    expect([plain, cloudy].map((frame) => frame.draws.at(-1)?.material.name)).toEqual([
+      stillMaterialSpec(terrainLitMaterialSpec(path)).name,
+      stillMaterialSpec(terrainLitCloudMaterialSpec(path)).name,
+    ]);
+    const draw = cloudy.draws.at(-1);
+    expect([
+      draw?.storageBuffers?.[CLOUD_TEXTURES.layer],
+      draw?.textures[CLOUD_TEXTURES.coverage],
+      draw?.textures[CLOUD_TEXTURES.noise],
+    ]).toEqual([clouds.layer, clouds.coverage, clouds.noise]);
+    // A frame without them goes back to the plain form.
+    const after = pass.frame({ ...inputAt(view), lighting: LIGHTING });
+    expect(after.draws.at(-1)?.material.name).toBe(
+      stillMaterialSpec(terrainLitMaterialSpec(path)).name,
+    );
+  });
+
+  it("draws an emitting body under clouds by its emissive form, which takes no clouds (R11.T7.b)", async () => {
+    const { pass, engine, view } = await bakedLitPass();
+    const lighting: TerrainFrameLighting = { ...EMITTING, clouds: cloudsOn(engine) };
+    pass.frame({ ...inputAt(view), lighting });
+    await microtasks();
+    const frame = pass.frame({ ...inputAt(view), lighting });
+    expect(frame.draws.at(-1)?.material.name).toBe(
+      stillMaterialSpec(terrainLitEmissiveMaterialSpec(pass.layout.vertexPath)).name,
+    );
+    expect(engine.compiles.some((made) => made.name.endsWith("-clouds"))).toBe(false);
+  });
+
+  it("reports a cloudy form the device refuses, and draws on by the plain form (R11.T7.b)", async () => {
+    const { pass, engine, view } = await bakedLitPass();
+    const reported = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    engine.failMaterials((name) => name.endsWith("-clouds"));
+    const lighting: TerrainFrameLighting = { ...LIGHTING, clouds: cloudsOn(engine) };
+    pass.frame({ ...inputAt(view), lighting });
+    await microtasks();
+    const frame = pass.frame({ ...inputAt(view), lighting });
+    expect(frame.draws.at(-1)?.material.name).toBe(
+      stillMaterialSpec(terrainLitMaterialSpec(pass.layout.vertexPath)).name,
+    );
+    expect(reported).toHaveBeenCalledWith(
+      "the terrain's lit-clouds form failed: its ground is drawn without its clouds' light",
+      expect.any(Error),
+    );
+  });
+
   it("binds the larger phase table once the slots' laws outgrow it", async () => {
     const { pass, pool } = await passOn("low", { source: BODY });
     pool().layers = edgeLayers();
@@ -1943,7 +2482,205 @@ describe("the lit terrain of a body (R10.T10.b)", () => {
     const frame = pass.frame({ ...inputAt(view), lighting: LIGHTING });
     expect(frame.drawSet.count).toBe(0);
   });
+
+  /** A year of twelve months under air, of which the ripples are made (R11.T2.b). */
+  const AIRY: DecorationConditions = {
+    surfacePressurePa: 600,
+    months: 12,
+    seasonEccentricity: 0.09,
+  };
+
+  /** Twelve months of a wind towards the east at speed code 40, in the ocean map's codes. */
+  const EASTERLY = Uint8Array.from({ length: 24 }, (_, k) => (k % 2 === 0 ? 64 : 40));
+
+  /**
+   * A high lit pass of {@link BODY} compiling its own decorated forms under `conditions` (R11.T2.b),
+   * its bakes Sand on its first slot and carrying {@link EASTERLY}, and a view `heightM` over the
+   * fake pool's bake origin looking down, streamed until a frame draws (200 steps a second apart).
+   */
+  async function decoratingPass(
+    heightM: number,
+    conditions: DecorationConditions = AIRY,
+  ): Promise<{
+    readonly pass: TerrainPass;
+    readonly engine: CountingRenderEngine;
+    readonly frameOf: (extra?: Partial<TerrainViewFrameInput>) => TerrainViewFrame;
+  }> {
+    const engine = await countingRenderEngine({
+      maxStorageBufferBindingSize: MAX_REQUESTED_BUFFER_BYTES,
+      maxBufferSize: MAX_REQUESTED_BUFFER_BYTES,
+    });
+    const pools: FakePool[] = [];
+    const pass = new TerrainPass({
+      engine,
+      setting: "high",
+      planet: PLANET,
+      source: BODY,
+      createPool: (bake) => {
+        const pool = new FakePool(bake);
+        pools.push(pool);
+        return pool;
+      },
+      decoration: conditions,
+    });
+    await pass.ready();
+    const view: TerrainView = {
+      rotation: IDENTITY_ROTATION,
+      cameraM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + heightM },
+      orientation: lookAlong({ x: 0.2, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }),
+      fovXRad: Math.PI / 3,
+      viewport: { widthPx: 640, heightPx: 360 },
+    };
+    const id = viewId("decoration view");
+    let nowMs = 0;
+    const frameOf = (extra: Partial<TerrainViewFrameInput> = {}): TerrainViewFrame => {
+      nowMs += 1_000;
+      pass.step({ views: [{ id, view, tauPx: 1, weight: 1 }], grounded: [] });
+      return pass.drawFor(id, { ...inputAt(view, nowMs), lighting: LIGHTING, ...extra });
+    };
+    const layers = bodyLayers();
+    // Sand on the first slot, its ripples drawn where the wind blows.
+    layers.palette.set([3, 0]);
+    // Streamed to the finest patches about the camera, off the face's centre, where east has a
+    // direction for the ripples.
+    for (let n = 0; n < 200; n += 1) {
+      const pool = pools.at(-1);
+      if (pool === undefined) {
+        throw new Error("no pool was made");
+      }
+      pool.layers = { ...layers, winds: EASTERLY };
+      const frame = frameOf();
+      const baked = pool.bakeDemand(pass);
+      if (frame.draws.length > 0 && pass.refining === 0 && baked === 0) {
+        break;
+      }
+    }
+    return { pass, engine, frameOf };
+  }
+
+  it("draws its ground by its decorated forms and states its decoration within its reach; with the floor's step, none (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(1.5);
+    expect(pass.decoration).not.toBeNull();
+    const frame = frameOf();
+    const lit = frame.draws
+      .map((draw) => draw.material.name)
+      .filter((n) => n.startsWith("terrain-lit"));
+    expect(lit.length).toBeGreaterThan(0);
+    expect(lit.every((name) => name.includes("-decorated"))).toBe(true);
+    expect(frame.decorated).toBe(true);
+    // The body's row: its seed's halves, its level, the frame's leave.
+    const body = frame.draws.find((d) => d.material.name.includes("-decorated"))?.uniforms[
+      "decorationBody"
+    ];
+    const seed = decorationSeed(BODY.detailSeed);
+    expect(Array.from(body ?? [])).toEqual([
+      seed & 0xffff,
+      seed >>> 16,
+      decorationLevel(PLANET.figure.equatorialRadiusM, bandLimitM()),
+      1,
+    ]);
+    const shed = frameOf({ decoration: false });
+    expect(shed.decorated).toBe(false);
+    expect(Array.from(shed.draws[0]?.uniforms["decorationBody"] ?? []).at(3)).toBe(0);
+    pass.dispose();
+  });
+
+  it("states no decoration past its reach, its forms drawing the plain module's texels there (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(50_000);
+    const frame = frameOf();
+    expect(frame.draws.length).toBeGreaterThan(0);
+    expect(frame.decorated).toBe(false);
+    pass.dispose();
+  });
+
+  it("binds the body's detail sets, the normals atlas in their place before them, and the phase table's rows (R11.T2.b)", async () => {
+    const { pass, frameOf } = await decoratingPass(1.5);
+    const draw = frameOf().draws.find((d) => d.material.name.includes("-decorated"));
+    expect(draw?.textures[DECORATION_TEXTURE]?.name).toBe(draw?.textures["normals"]?.name);
+    expect(draw?.storageBuffers?.[PHASE_FACTOR_ROWS]?.name).toBe("terrain phase table rows");
+    pass.dispose();
+  });
+
+  it("writes each bake's materials and its ripples into its slot record's pad words, and none without decoration (R11.T2.b)", async () => {
+    const { pass, engine } = await decoratingPass(1.5);
+    const written = padWords(engine.writes);
+    expect(written.size).toBeGreaterThan(0);
+    for (const words of written.values()) {
+      // Slot 0's Sand (code 3, entry 0) and slot 1's code 2, both in the table; the rest none.
+      expect(materialIndexOfWords(words, 0)).toBe(0);
+      expect(materialIndexOfWords(words, 1)).toBe(NO_DECORATION_MATERIAL);
+      expect([2, 3, 4, 5, 6, 7].map((k) => materialIndexOfWords(words, k))).toEqual(
+        Array(6).fill(NO_DECORATION_MATERIAL),
+      );
+    }
+    // No season set yet: no ripples. Set, the easterly's are written where they change.
+    expect([...written.values()].every((words) => rippleOfWords(words) === null)).toBe(true);
+    pass.setDecorationBody({
+      scarShares: [0, 0, 0, 0],
+      windSpeedsMps: Float64Array.from({ length: 256 }, (_, k) => k / 8),
+    });
+    pass.setDecorationSeason(0);
+    const before = engine.writes.length;
+    pass.drawFor(viewId("decoration view"), {
+      ...inputAt({
+        rotation: IDENTITY_ROTATION,
+        cameraM: { x: 1_000, y: 2_000, z: PLANET.figure.polarRadiusM + 1.5 },
+        orientation: lookAlong({ x: 0.2, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }),
+        fovXRad: Math.PI / 3,
+        viewport: { widthPx: 640, heightPx: 360 },
+      }),
+      lighting: LIGHTING,
+    });
+    const rippled = padWords(engine.writes.slice(before));
+    expect(rippled.size).toBeGreaterThan(0);
+    expect([...rippled.values()].every((words) => rippleOfWords(words) !== null)).toBe(true);
+    pass.dispose();
+    const plain = await passOn("high", { source: BODY });
+    expect(plain.pass.decoration).toBeNull();
+    expect([...padWords(plain.engine.writes).values()].flat().every((w) => w === 0)).toBe(true);
+    plain.pass.dispose();
+  });
+
+  it("draws no ripple on an airless body (R11.T2.b)", async () => {
+    const { pass, engine } = await decoratingPass(1.5, { ...AIRY, surfacePressurePa: 0 });
+    pass.setDecorationBody({
+      scarShares: [0, 0, 0, 0],
+      windSpeedsMps: Float64Array.from({ length: 256 }, (_, k) => k / 8),
+    });
+    pass.setDecorationSeason(0);
+    expect(
+      [...padWords(engine.writes).values()].every((words) => rippleOfWords(words) === null),
+    ).toBe(true);
+    pass.dispose();
+  });
 });
+
+/**
+ * The slot records' pad words among `writes` (R11.T2.b), by slot, the last written: a whole record's
+ * at an upload's, or the two words alone where the ripples move.
+ */
+function padWords(writes: ReadonlyArray<RecordedWrite>): Map<number, readonly [number, number]> {
+  const words = new Map<number, readonly [number, number]>();
+  for (const write of writes) {
+    if (!write.buffer.endsWith("slot records")) {
+      continue;
+    }
+    const data = new Uint32Array(write.data.slice().buffer);
+    const padAt = SLOT_PAD_OFFSET_BYTES / 4;
+    if (write.bytes === SLOT_RECORD_BYTES && write.offsetBytes % SLOT_RECORD_BYTES === 0) {
+      words.set(write.offsetBytes / SLOT_RECORD_BYTES, [data[padAt] ?? 0, data[padAt + 1] ?? 0]);
+    } else if (
+      write.bytes === 8 &&
+      (write.offsetBytes - SLOT_PAD_OFFSET_BYTES) % SLOT_RECORD_BYTES === 0
+    ) {
+      words.set((write.offsetBytes - SLOT_PAD_OFFSET_BYTES) / SLOT_RECORD_BYTES, [
+        data[0] ?? 0,
+        data[1] ?? 0,
+      ]);
+    }
+  }
+  return words;
+}
 
 /** Each of a frame's draws' mesh, material, instance buffer and indirect buffer, by name. */
 function named(frame: TerrainFrame): string[][] {

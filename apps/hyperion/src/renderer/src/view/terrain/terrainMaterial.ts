@@ -88,6 +88,7 @@ import type { TerrainVertexPath } from "../quality/qualitySetting";
 import frameWgsl from "../shaders/frame.wgsl?raw";
 import litBodyWgsl from "../shaders/litBody.wgsl?raw";
 import maturityNodesWgsl from "../shaders/maturityNodes.wgsl?raw";
+import classEdgeWgsl from "../shaders/classEdge.wgsl?raw";
 import { PATH_SOURCES, TERRAIN_BINDINGS, terrainVertexStorage } from "./gpu/material";
 import {
   MATURITY_NODES,
@@ -109,6 +110,7 @@ import terrainLitShadeWgsl from "./shaders/terrainLitShade.wgsl?raw";
 import terrainPatchWgsl from "./shaders/terrainPatch.wgsl?raw";
 import terrainClusterWgsl from "./shaders/terrainCluster.wgsl?raw";
 import { type ResolveMaterial, VISIBILITY_IDS_TEXTURE } from "../clusters/resolve";
+import resolveBarycentricsWgsl from "../clusters/resolveBarycentrics.wgsl?raw";
 import resolveTerrainWgsl from "../clusters/resolveTerrain.wgsl?raw";
 import { VISIBLE_FIRST_UNIFORM } from "../clusters/visibility";
 import terrainClusterIdWgsl from "./shaders/terrainClusterId.wgsl?raw";
@@ -119,7 +121,17 @@ import terrainShadowWgsl from "./shaders/terrainShadow.wgsl?raw";
 import terrainStridesWgsl from "./shaders/terrainStrides.wgsl?raw";
 import terrainSurveyWgsl from "./shaders/terrainSurvey.wgsl?raw";
 import { CLASS_NODES_BYTES, PATCH_VERTICES_PER_SIDE } from "./slotLayout";
-import { PHOTOMETRY_STRIDE, type TerrainMaturity } from "./workers/messages";
+import { PALETTE_NONE, PHOTOMETRY_STRIDE, type TerrainMaturity } from "./workers/messages";
+import {
+  classPurity,
+  type EdgeSite,
+  edgeFootprintRad,
+  edgeKey,
+  edgeLatticeRad,
+  edgeShapedShares,
+} from "../bodies/classEdge";
+import { faceUvToXyz, stToUv } from "./cube";
+import type { Face } from "./patchKey";
 
 /** A palette's slots: `hyperion_surface`'s `MAX_CLASSES`. */
 export const TERRAIN_CLASSES = 8;
@@ -158,6 +170,28 @@ export const TERRAIN_LIT_BINDINGS = {
    * `terrainLitShade.wgsl`'s `disc_normals`).
    */
   discNormals: 24,
+  /**
+   * The cloudy forms' clouds (plan R11, R11.T7.b; `cloudLight.ts`): the body's cloud rows, its
+   * coverage texture, the noise tile and their sampler, read by the fragment stage alone.
+   */
+  cloudLayer: 25,
+  cloudCoverage: 26,
+  cloudNoise: 27,
+  cloudSampler: 28,
+  /**
+   * The cloud volume's shadow map and its rows (plan R11, R11.T7.c; `cloudShadowMap.ts`), which the
+   * cloudy forms read through `cloudGround.wgsl`, the layer's tap where it holds nothing.
+   */
+  cloudShadowMap: 29,
+  cloudShadowRows: 30,
+  /**
+   * The decorated forms' (plan R11, R11.T2.b; `surface/decoration/terrainDecoration.ts`): the
+   * body's detail sets, their sampler, and the phase table's rows in a storage buffer where a form
+   * is at its texture budget.
+   */
+  decorationSets: 31,
+  decorationSampler: 32,
+  phaseFactorRows: 33,
 } as const;
 
 /**
@@ -203,8 +237,9 @@ const DISPLAY_NAMES: Readonly<Record<TerrainVertexPath, string>> = {
  * horizon map's lookup (`shadows/horizon.wgsl`, R10.T8.b), the survey's placement and discard
  * (`terrainSurvey.wgsl`, which the wireframe's terrain shares, R10.T11), the stride morph
  * (`terrainStrides.wgsl`, plan R14, R14.T3.c; each material's own source declares whether it takes
- * it), the maturity nodes' formula (`shaders/maturityNodes.wgsl`, R10.T1.c) and `terrainLit.wgsl`,
- * its vertices and shading.
+ * it), the maturity nodes' formula (`shaders/maturityNodes.wgsl`, R10.T1.c), the classes' edges
+ * (`shaders/classEdge.wgsl`, lane fix-jagged-biome-edges) and `terrainLit.wgsl`, its vertices and
+ * shading.
  */
 const LIT_TERRAIN_SOURCE =
   frameWgsl +
@@ -216,6 +251,7 @@ const LIT_TERRAIN_SOURCE =
   terrainSurveyWgsl +
   terrainStridesWgsl +
   maturityNodesWgsl +
+  classEdgeWgsl +
   terrainLitWgsl;
 
 /**
@@ -954,6 +990,21 @@ function rewritten(
 /** The lit fragment stage's head, which the resolve calls as `lit_fragment` over a face's edges. */
 const LIT_FRAGMENT_HEAD = "@fragment\nfn fragmentMain(in : LitVertexOut) -> @location(0) vec4f {";
 
+/**
+ * A lit terrain source with its vertex and fragment stages made functions, `lit_vertex` and
+ * `lit_fragment_main`, for a consumer of its shading that brings stages of its own (plan R11,
+ * T4.b: the authoritative rocks, `surface/scatter/rockMaterial.ts`), every function of the
+ * shading kept to the byte.
+ *
+ * @throws Error unless each stage's head occurs exactly once in `source`.
+ */
+export function withLitStagesAsFunctions(source: string): string {
+  return rewritten("a lit library", source, [
+    [LIT_VERTEX_HEAD, LIT_VERTEX_FUNCTION, 1],
+    [LIT_FRAGMENT_HEAD, "fn lit_fragment_main(in : LitVertexOut) -> vec4f {", 1],
+  ]);
+}
+
 /** The resolve's console names, a vertex path's and its emissive form's (plan R14, R14.T2.d). */
 const RESOLVE_DISPLAY_NAMES: Readonly<Record<TerrainVertexPath, string>> = {
   "baked-offsets": "RESOLVE OFFSETS",
@@ -1002,10 +1053,14 @@ export function terrainResolveMaterialSpec(
     ],
     [
       LIT_FRAGMENT_HEAD,
-      "fn lit_fragment(in : LitVertexOut, face_dx : vec3f, face_dy : vec3f) -> vec4f {",
+      "fn lit_fragment(\n  in : LitVertexOut,\n  face_dx : vec3f,\n  face_dy : vec3f,\n  face_uv : vec2f,\n  face_st : vec2f,\n) -> vec4f {",
       1,
     ],
     ["dpdxFine(in.fromCameraBf), dpdyFine(in.fromCameraBf)", "face_dx, face_dy", 1],
+    // The patch's place and cell coordinates across the triangle, whose ratio is the varyings'
+    // rates' (lane fix-jagged-biome-edges), in place of derivatives the resolve's loop may not take.
+    ["fwidth(in.patchUv)", "face_uv", 1],
+    ["fwidth(in.horizonSt)", "face_st", 1],
     [
       "@group(2) @binding(8) var<storage, read> terrain_lights : array<vec4f>;",
       "// The lights are the resolve frame's rows (`resolveTerrain.wgsl`).",
@@ -1020,7 +1075,7 @@ export function terrainResolveMaterialSpec(
     ["contacts.count", "resolve_contact_count()", 2],
     ["contacts.items[i]", "resolve_contact(i)", 2],
   ]);
-  const source = `${withClusterLibrary(shaded)}\n${resolveTerrainWgsl}`;
+  const source = `${withClusterLibrary(shaded)}\n${resolveBarycentricsWgsl}\n${resolveTerrainWgsl}`;
   const fragment = ["fragment"] as const;
   const b = TERRAIN_LIT_BINDINGS;
   return {
@@ -1415,6 +1470,12 @@ export class TerrainPhaseRows {
  */
 export const MELT_CLASS_CODE = 6;
 
+/**
+ * The `Seabed` form's class code (`hyperion-surface`'s `MaterialClass::Seabed`, `material/class.rs`),
+ * the ground beneath a sea, whose albedo plan R11's ocean takes as its bed's (R11.T8.b).
+ */
+export const SEABED_CLASS_CODE = 12;
+
 /** `vec4f` rows of one slot's class laws in `class_layers`: two per palette slot. */
 export const CLASS_LAW_ROWS = 2 * TERRAIN_CLASSES;
 
@@ -1436,13 +1497,16 @@ export function figureScaledA(photometry: ClassPhotometry, polarOverEquatorial: 
  * which adds any it lacks, then whether the slot is drawn from its maturity nodes (R10.T1.c): 1 for
  * a slot with a law where `drawnFromNodes`, else 0, so that a patch without a maturity layer packs
  * what it packed before, bit for bit; then 1 where the slot's form is `Melt` (`meltSlots`, R08.T18.a),
- * which the plain material never reads and its emissive form does, else 0.
+ * which the plain material never reads and its emissive form does, else 0; then its edge key (lane
+ * fix-jagged-biome-edges; `edgeKeys`, {@link paletteEdgeKeys}), 0 for none.
  *
  * @param polarOverEquatorial - The body's c ÷ a, 1 for a sphere.
  * @param drawnFromNodes - Whether the patch carries a maturity layer (`TerrainLayers.maturity`),
  *   whose nodes ({@link packClassNodes}) its named slots are then drawn from.
  * @param meltSlots - Which of the palette's slots are of the `Melt` form ({@link paletteMeltSlots});
  *   none where absent.
+ * @param edgeKeys - Each slot's edge key ({@link paletteEdgeKeys}); none where absent, the edges
+ *   then drawn as the bilinear weights leave them.
  */
 export function packClassLaws(
   photometry: Float32Array,
@@ -1450,6 +1514,7 @@ export function packClassLaws(
   polarOverEquatorial: number,
   drawnFromNodes = false,
   meltSlots: ReadonlyArray<boolean> = [],
+  edgeKeys: ReadonlyArray<number> = [],
 ): Float32Array {
   const out = new Float32Array(CLASS_LAW_ROWS * 4);
   for (let k = 0; k < TERRAIN_CLASSES; k += 1) {
@@ -1466,8 +1531,24 @@ export function packClassLaws(
     if (meltSlots[k] === true) {
       out[8 * k + 6] = 1;
     }
+    out[8 * k + 7] = edgeKeys[k] ?? 0;
   }
   return out;
+}
+
+/**
+ * Each of a patch's palette slots' edge key (lane fix-jagged-biome-edges; `bodies/classEdge.ts`'
+ * `edgeKey`) on a world of edge seed `edgeSeed`: its form's class code and its entry, as R07's
+ * class map keys its classes (`classMap.ts`' `classMapEdgeKeysOf`), so that the disc and the terrain
+ * shape one class's edges alike; 0 for an empty slot. A slot of no law gets none in
+ * {@link packClassLaws}.
+ */
+export function paletteEdgeKeys(palette: Uint8Array, edgeSeed: number): ReadonlyArray<number> {
+  return Array.from({ length: TERRAIN_CLASSES }, (_, k) => {
+    const form = palette[2 * k] ?? PALETTE_NONE;
+    const entry = palette[2 * k + 1] ?? PALETTE_NONE;
+    return form === PALETTE_NONE && entry === PALETTE_NONE ? 0 : edgeKey(edgeSeed, form, entry);
+  });
 }
 
 /**
@@ -1833,6 +1914,103 @@ export function terrainShares(
   }
   shares[0] = total >= 1 ? 0 : 1 - total;
   return shares;
+}
+
+/**
+ * A texel's laws' shares at fractions (`fx`, `fy`) of its quad with their classes' edges shaped, as
+ * `terrainLit.wgsl`'s `terrain_shares` and `edge_shape_terrain` give them (lane
+ * fix-jagged-biome-edges): the quad's four vertices' weights `vertices` (in the order 00, 10, 01,
+ * 11, eight a vertex over the palette's slots, 0 to 1) interpolated bilinearly into
+ * {@link terrainShares}' shares, then sharpened by the slots' `keys` (`paletteEdgeKeys`, 0 for none)
+ * under the gate of the vertices' purities of their eight weights, as R07's disc shapes its
+ * classes' (`classEdge.ts`' `edgeShapedShares`).
+ *
+ * @param site - Where and how finely: the texel's body-fixed unit direction, a pixel's footprint
+ *   and the patch's quad there on the unit sphere, rad.
+ */
+export function terrainEdgeShapedShares(
+  vertices: ReadonlyArray<ReadonlyArray<number>>,
+  fx: number,
+  fy: number,
+  named: ReadonlyArray<boolean>,
+  keys: ReadonlyArray<number>,
+  site: Pick<EdgeSite, "direction" | "footprintRad" | "latticeRad" | "weight">,
+): number[] {
+  const b = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+  const weights = Array.from({ length: TERRAIN_CLASSES }, (_, k) =>
+    vertices.reduce((sum, v, c) => sum + (b[c] ?? 0) * (v[k] ?? 0), 0),
+  );
+  // Each vertex's purity of its eight weights, as a law vector with law 0 first.
+  let purity = 0;
+  let purityNorm = 0;
+  vertices.forEach((v, c) => {
+    if (v.some((w) => w > 0)) {
+      purity += (b[c] ?? 0) * classPurity([0, ...v]);
+      purityNorm += b[c] ?? 0;
+    }
+  });
+  const shares = terrainShares(weights, named);
+  if (!(purityNorm > 0)) {
+    return shares;
+  }
+  return edgeShapedShares(shares, keys, {
+    ...site,
+    meanPurity: purity / purityNorm,
+    mixPurity: classPurity([0, ...weights]),
+  });
+}
+
+/**
+ * A lit texel's patch's quad in cell coordinates, as `terrainLitShade.wgsl`'s fragment takes it
+ * from its cell coordinates' rate `stRate` and its place's rate `placeRate` across the pixel
+ * (`fwidth`, each the larger component; lane fix-jagged-biome-edges): the patch's side, their
+ * ratio rounded to its power of 2, over its 64 quads; 0 where the place does not move.
+ */
+export function terrainQuadSt(stRate: number, placeRate: number): number {
+  const ratio = placeRate > 0 ? stRate / placeRate : 0;
+  return ratio > 0 ? 2 ** Math.round(Math.log2(ratio)) / 64 : 0;
+}
+
+/** Where a lit texel is, as `terrainLit.wgsl`'s `class_sets` reads it for its classes' edges. */
+export interface TerrainEdgeTexel {
+  /** Its face and cell coordinates there (`horizonFace`, `horizonSt`). */
+  readonly face: Face;
+  readonly st: readonly [number, number];
+  /** The camera to it, body-fixed, m (`fromCameraBf`). */
+  readonly fromCameraM: readonly [number, number, number];
+  /** The datum's normal there, body-fixed, unit (`datumNormal`). */
+  readonly datumNormal: readonly [number, number, number];
+  /** The body's equatorial radius, m (1 ÷ `draw.cameraBodyFixedM.w`). */
+  readonly radiusM: number;
+  /** A pixel's angle, rad (`edgePixelRad`). */
+  readonly pixelRad: number;
+  /** Its patch's quad in cell coordinates ({@link terrainQuadSt}). */
+  readonly quadSt: number;
+}
+
+/**
+ * A class set's {@link EdgeSite} at a lit texel, as `class_sets` takes it (lane
+ * fix-jagged-biome-edges): the texel's cube-sphere direction from its cell coordinates, a pixel's
+ * footprint from its distance in radii and the datum's μ ({@link edgeFootprintRad}, the disc's
+ * own), and the lattice of the set's patch `levelsUp` levels above the texel's own, 0 its own and
+ * 1 its parent; d levels up is its ancestor of the field's cells' level, L − 6, whose quad is the
+ * disc's refined cell, which `class_sets` never shapes but which the twin test holds to the disc's.
+ */
+export function terrainEdgeSite(
+  texel: TerrainEdgeTexel,
+  levelsUp: number,
+): Pick<EdgeSite, "direction" | "footprintRad" | "latticeRad"> {
+  const [x, y, z] = faceUvToXyz(texel.face, stToUv(texel.st[0]), stToUv(texel.st[1]));
+  const length = Math.hypot(x, y, z);
+  const [cx, cy, cz] = texel.fromCameraM;
+  const distanceM = Math.hypot(cx, cy, cz);
+  const [nx, ny, nz] = texel.datumNormal;
+  const mu = -(nx * cx + ny * cy + nz * cz) / (Math.hypot(nx, ny, nz) * distanceM);
+  return {
+    direction: [x / length, y / length, z / length],
+    footprintRad: edgeFootprintRad(distanceM / texel.radiusM, texel.pixelRad, mu),
+    latticeRad: edgeLatticeRad(texel.quadSt * 2 ** levelsUp),
+  };
 }
 
 /** One of a texel's laws as the twin reads it: its A and its own row's table. */

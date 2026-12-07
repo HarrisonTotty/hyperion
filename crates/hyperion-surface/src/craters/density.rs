@@ -549,9 +549,11 @@ fn cutoff_km(p: &CraterParams) -> Option<f64> {
 }
 
 /// Whether a diameter of `m` metres is one the density can take: finite, and positive in km too,
-/// so that its logarithm in km is finite.
+/// so that its logarithm in km is finite; [`cumulative_density`] panics on any other, and a caller
+/// that takes a diameter from outside the crate checks it here first (the worker's
+/// `crater_densities`, plan R11, R11.T2.b).
 #[must_use]
-fn diameter_in_range(m: f64) -> bool {
+pub(crate) fn diameter_in_range(m: f64) -> bool {
     m.is_finite() && m / 1e3 > 0.0
 }
 

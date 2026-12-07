@@ -37,7 +37,12 @@ import {
   spritesAtScale,
 } from "../../view/photoreal/internalScale";
 import { overlayDrawsAt, overlaySubmission } from "../../view/photoreal/overlay";
-import { PhotorealRenderer, type PhotorealStatus } from "../../view/photoreal/renderer";
+import {
+  type DrawnPhotorealFrame,
+  PhotorealRenderer,
+  type PhotorealStatus,
+} from "../../view/photoreal/renderer";
+import { renderedTauScale } from "../../view/budget/selectionScale";
 import type { ViewBudget } from "../../view/budget/viewBudget";
 import type { Histogram } from "../../view/post/histogram";
 import type { HistogramMeter } from "../../view/post/meter";
@@ -49,14 +54,15 @@ import {
 } from "../../view/quality/qualitySetting";
 import { sceneOrigins, type ViewScene, type ViewStar } from "../../view/scene/model";
 import { BandLayer } from "../../view/sky/band";
-import type { BakedCube } from "../../view/sky/bake";
-import { skyCubeCacheOf } from "../../view/sky/cache";
+import { type BakedCube, warmTexelSolidAngles } from "../../view/sky/bake";
+import { type CubeState, skyCubeCacheOf } from "../../view/sky/cache";
 import { cameraFromObserverM } from "../../view/sky/camera";
 import { SkyCubeLayer } from "../../view/sky/cubeLayer";
 import { HostDiscLayer } from "../../view/sky/disc";
 import { skySpriteStars } from "../../view/sky/sprites";
 import type { TerrainAnnunciation } from "../../view/terrain/annunciation";
 import type { ClassMapSource } from "../../view/terrain/classMap";
+import type { OceanSource } from "../../view/ocean/oceanBody";
 import { TerrainFailureGuard } from "../../view/terrain/failureGuard";
 import {
   LiveFrameTerrain,
@@ -79,14 +85,14 @@ import {
   viewStrokesAt,
 } from "../../view/wireframe/drawList";
 import { NO_WIREFRAME_TERRAIN, WireframeRenderer } from "../../view/wireframe/submit";
-import { photorealFrame } from "./photorealFrame";
+import { type PhotorealInputs, photorealFrame } from "./photorealFrame";
 import {
   atmosphereFrameOf,
   cameraObservers,
   cloudFreeGrounds,
   type ViewAtmosphereInput,
 } from "./viewAtmosphere";
-import { bakeInputOf, type DrawnSky } from "./useViewSky";
+import { type DrawnSky, skyBakeSource } from "./useViewSky";
 import { runPose, sceneStarsStandIn, type ViewRun } from "./viewRun";
 
 /** What one frame of a view draws from. */
@@ -142,6 +148,12 @@ export interface ViewFrameInputs {
    */
   readonly atmosphereSetting?: QualitySetting | undefined;
   /**
+   * Whether its photorealistic frame's air is drawn at its frame-rate floor's middle step's sizes
+   * in place of {@link atmosphereSetting}'s (`BudgetedScale.airStep`; lane perf-air-mac); `false`
+   * where absent.
+   */
+  readonly atmosphereMiddle?: boolean | undefined;
+  /**
    * A frame profile's atmosphere levers over its setting's (plan R08, R08.T8.d), which its
    * photorealistic frame's atmospheres draw with; the setting's where absent.
    */
@@ -152,10 +164,22 @@ export interface ViewFrameInputs {
    */
   readonly floorLowest?: boolean | undefined;
   /**
+   * Whether its frame-rate floor has stepped it down (`BudgetedScale.airStepped`), which sheds the
+   * ring's shadow on its planet (plan R11, R11.T9.a); `false` where absent.
+   */
+  readonly floorStepped?: boolean | undefined;
+  /**
    * Its budget's internal scale, a photorealistic frame's (`ViewBudget.renderScale`), of the render
    * resolution (`renderViewport`).
    */
   readonly renderScale: number;
+  /**
+   * The internal scale its lit terrain counts a rendered pixel at where its geometry's
+   * `selectionScale` is `rendered` (perf-terrain-selection-scale): its frame-rate floor's or
+   * controller's scale snapped up to the floor's steps and held (`BudgetedScale.selectionScale`);
+   * {@link ViewFrameInputs.renderScale} where absent.
+   */
+  readonly selectionScale?: number | undefined;
   /** The styles it may draw: the adapter's, and for the primary the budget's permission too. */
   readonly availability: StyleAvailability;
   /**
@@ -176,6 +200,11 @@ export interface ViewFrameInputs {
    * engine: the terrain session's (R10.T16.a), every view's alike; absent, every disc is uniform.
    */
   readonly classMaps?: ClassMapSource | undefined;
+  /**
+   * The seas its photorealistic frames draw (plan R11, R11.T8.b): the terrain session's, every
+   * view's alike; absent, no sea is drawn.
+   */
+  readonly oceans?: OceanSource | undefined;
   /**
    * Its lit bodies' reliefs, by which a body hands over to terrain (plan R10, R10.T10.e): the
    * terrain session's (R10.T16.a), every view's alike; absent, none hands over.
@@ -332,12 +361,14 @@ export function terrainReportOf(
     return null;
   }
   const presentedPx = presentedViewport(size);
+  const selectionPx = selectionViewport(presentedPx, size.devicePixelRatio);
   return {
     scene: run.scene,
     pose: runPose(run),
     fovXRad: (run.camera.fovDeg * Math.PI) / 180,
     presentedPx,
-    selectionPx: selectionViewport(presentedPx, size.devicePixelRatio),
+    selectionPx,
+    ...litTauScaleOf(inputs, presentedPx, selectionPx),
     style: inputs.style,
     drawnStyle,
     setting: inputs.setting,
@@ -345,6 +376,29 @@ export function terrainReportOf(
     regimes,
     regimesFromM,
   };
+}
+
+/**
+ * A view's report's lit τ scale (`TerrainViewReport.litTauScale`; perf-terrain-selection-scale):
+ * where its geometry's `selectionScale` is `rendered`, `renderedTauScale` of its selection size
+ * over its render resolution (`renderViewport` at its setting's rows) at its held selection scale
+ * ({@link ViewFrameInputs.selectionScale}, else its `renderScale`); nothing at `presented`, so that
+ * its lit passes select at its CSS px as before, bit for bit.
+ */
+function litTauScaleOf(
+  inputs: ViewFrameInputs,
+  presentedPx: ViewSize,
+  selectionPx: ViewSize,
+): { readonly litTauScale?: number } {
+  const geometry = inputs.geometry ?? SETTINGS[inputs.setting].geometry;
+  if (geometry.selectionScale !== "rendered") {
+    return {};
+  }
+  const rendered = internalViewport(
+    renderViewport(presentedPx, SETTINGS[inputs.setting].terrain.renderHeightPx),
+    inputs.selectionScale ?? inputs.renderScale,
+  );
+  return { litTauScale: renderedTauScale(selectionPx, rendered) };
 }
 
 /**
@@ -405,6 +459,14 @@ export class ViewFrameDrawer {
   #bandFor: DrawnSky | null = null;
   /** A sky whose bake failed is not baked again until another sky or a restore. */
   #failedFor: DrawnSky | null = null;
+  /**
+   * The sky the view's frames draw (lane perf-long-tasks-3): the frame's own once its cube is
+   * baked, and until then the one they drew before, with the cube it holds, or none; `null` before
+   * the first and after a restore.
+   */
+  #shown: DrawnSky | null = null;
+  /** The sky whose cube is being baked for the view, which a newer one waits on; `null` with none. */
+  #baking: DrawnSky | null = null;
   #frameFailed = false;
   /**
    * The guards of the survey edges (S5) and of the wireframe's terrain (R10.T11), R10.T16.e's: a
@@ -434,6 +496,8 @@ export class ViewFrameDrawer {
    * before its first, and once a frame is drawn with no line of sight.
    */
   #lineOfSightYielded = false;
+  /** Its last frame where that was photorealistic, presented or held back (plan R11, R11.T10.b). */
+  #lastPhotoreal: DrawnPhotorealFrame | null = null;
   #sized: ViewSize | null = null;
   readonly #unsubscribe: () => void;
 
@@ -470,6 +534,9 @@ export class ViewFrameDrawer {
       this.#bandFor = null;
       this.#failedFor = null;
       this.#frameFailed = false;
+      // The cubes died with the device: the sky and its stars arrive together again once baked.
+      this.#shown = null;
+      this.#baking = null;
     });
   }
 
@@ -510,6 +577,15 @@ export class ViewFrameDrawer {
     this.#photoreal.dropHistograms();
   }
 
+  /**
+   * Its last frame drawn, with its plan, where that was photorealistic, presented or held back; `null`
+   * before one and after a frame in the wireframe: what a still freezes at its request (plan R11,
+   * R11.T10.b; `PhotorealStills`).
+   */
+  get lastPhotoreal(): DrawnPhotorealFrame | null {
+    return this.#lastPhotoreal;
+  }
+
   /** Draws one frame, or nothing (`null`) while the stage is not laid out. */
   draw(inputs: ViewFrameInputs): ViewFrameDrawn | null {
     const { run, size, tokens } = inputs;
@@ -540,7 +616,13 @@ export class ViewFrameDrawer {
     // Offline (no server) the interim field is empty, and a kept scene's own stars, as
     // `ATMOSPHERE TEST` carries (plan R08, R08.T10.b), stand in for the field where no sky is drawn
     // either; R06's star layer is the server's. Every other kept scene has none.
-    const sceneStars = sceneStarsStandIn(run.scene.stars, inputs.stars, inputs.sky !== null);
+    // The sky drawn, with its cube: the frame's once its cube is baked, until then the one drawn
+    // before (lane perf-long-tasks-3).
+    const { sky, cube } = this.#skyFor(inputs.sky, inputs.setting);
+    // The frame's lights are the arrived sky's hosts, whatever stars it draws (lane
+    // perf-long-tasks-3): the label block states them.
+    const lightingSky = inputs.sky;
+    const sceneStars = sceneStarsStandIn(run.scene.stars, inputs.stars, sky !== null);
     // The style this frame is foreseen to draw in, the one its list is built for: a frame that
     // falls back to the wireframe within its draw keeps that style's survey edges and inside datum.
     const style = frameStyleOf(inputs, this.#photoreal.status);
@@ -558,7 +640,7 @@ export class ViewFrameDrawer {
         remPx: size.remPx * ratio,
         // The guide's CSS-pixel widths at the display's ratio, never under 2 device pixels.
         ...viewStrokesAt(ratio),
-        skyStars: inputs.sky === null ? null : skySprites(inputs.sky, camera.pose, run.scene),
+        skyStars: sky === null ? null : skySprites(sky, camera.pose, run.scene),
         // The surveys' edges, in both styles (R10.T16.c), in the style the frame draws.
         surveyEdges:
           inputs.terrain === undefined
@@ -596,7 +678,6 @@ export class ViewFrameDrawer {
               cloudFreeGrounds(inputs.classMaps),
             ),
           );
-    const cube = this.#cubeFor(inputs.sky, inputs.setting);
     const exposed = exposureScale(ev100);
     let drawn = false;
     let terrain: TerrainAnnunciation | null = null;
@@ -604,6 +685,7 @@ export class ViewFrameDrawer {
     if (triesPhotoreal) {
       const photoreal = this.#drawPhotoreal(
         inputs,
+        { drawn: sky, lighting: lightingSky },
         tokens,
         { presentedPx: viewport, selectionPx: selection },
         camera,
@@ -614,6 +696,8 @@ export class ViewFrameDrawer {
       drawn = photoreal.drawn;
       terrain = photoreal.terrain;
       decoration = photoreal.decorated;
+    } else {
+      this.#lastPhotoreal = null;
     }
     let contourIntervalM: number | null = null;
     if (drawn) {
@@ -704,6 +788,7 @@ export class ViewFrameDrawer {
 
   #drawPhotoreal(
     inputs: ViewFrameInputs,
+    skies: { readonly drawn: DrawnSky | null; readonly lighting: DrawnSky | null },
     tokens: ColourTokens,
     sizes: { readonly presentedPx: ViewSize; readonly selectionPx: ViewSize },
     camera: { readonly pose: CameraPose; readonly fovXRad: number },
@@ -715,7 +800,8 @@ export class ViewFrameDrawer {
     readonly terrain: TerrainAnnunciation | null;
     readonly decorated: boolean;
   } {
-    const { sky, run } = inputs;
+    const { run } = inputs;
+    const sky = skies.drawn;
     const grid = inputs.grid ?? true;
     const { presentedPx: viewport, selectionPx } = sizes;
     const airView = inputs.atmosphere?.view;
@@ -737,6 +823,7 @@ export class ViewFrameDrawer {
             exposureScale: exposed,
             occluderSlopePx: list.occluderSlopePx,
             nowMs: inputs.terrain.nowMs,
+            floorStepped: inputs.floorStepped,
           });
     try {
       if (sky !== null && sky !== this.#bandFor) {
@@ -751,68 +838,100 @@ export class ViewFrameDrawer {
         renderViewport(viewport, SETTINGS[inputs.setting].terrain.renderHeightPx),
         inputs.renderScale,
       );
-      const plan = this.#photoreal.render(
-        this.#view,
-        photorealFrame({
-          run,
-          pose: camera.pose,
-          viewport: internal,
-          // The hand-over's pixel, which the internal scale must not move (R10.T10.g), at the
-          // selection's CSS px.
-          presentedPx: viewport,
-          selectionPx,
-          setting: inputs.setting,
-          geometry: inputs.geometry,
-          atmosphereSetting: inputs.atmosphereSetting,
-          atmosphereLevers: inputs.atmosphereLevers,
-          floorLowest: inputs.floorLowest,
-          exposureScale: exposed,
-          white: inputs.white,
-          list: { ...list, sprites: spritesAtScale(list.sprites, viewport, internal) },
-          sky,
-          hostDiscs: inputs.hostDiscs,
-          band: sky === null ? null : this.#band,
-          discs: this.#discs,
-          cube: cube === null ? null : this.#cubes.draw(cube, "hdr", exposed),
-          previousRegimes: this.#regimes,
-          previousTabled: this.#tabled,
-          previousHandedOver: this.#handedOver,
-          meter: inputs.meter,
-          present: inputs.present,
-          classMaps: inputs.classMaps,
-          reliefs: inputs.reliefs,
-          terrain,
-          // The marks cased over the tone-mapped image at the canvas's resolution (R07.T16.a), the
-          // craft on their silhouettes (R07.T16.e), and each handed-over body's datum giving way
-          // over its surveyed ground, built once the renderer has the plan (R10.T16.f); at GRID OFF
-          // the stand-ins and survey edges alone, and no pass where there are none (the owner's
-          // request, 2026-11-05).
-          overlay: overlayDrawsAt(list, grid)
-            ? (surveyed, hiders) =>
-                overlaySubmission(
-                  this.#wireframe,
-                  list,
-                  tokens,
-                  camera,
-                  viewport,
-                  surveyed,
-                  grid,
-                  hiders,
-                )
-            : null,
-          atmospheres: inputs.atmosphere?.tablesOf,
-          // Each body's ground drawn emitting where its record's field is above the cut (R08.T18.a).
-          groundFields: inputs.atmosphere?.groundFieldOf,
-          // A disc beneath a gas envelope's air on that air's ground, not its 1-bar figure (R08.T16.a.2).
-          discGrounds: inputs.atmosphere?.discGroundOf,
-          // A body's air that throws as it is drawn is the cache's to hold failed (R08.T10.b;
-          // decision-r08-t10b-leans §2).
-          atmosphereFailed: reportAirFailure,
-        }),
-      );
+      const frameInputs: PhotorealInputs = {
+        run,
+        pose: camera.pose,
+        viewport: internal,
+        // The hand-over's pixel, which the internal scale must not move (R10.T10.g), at the
+        // selection's CSS px.
+        presentedPx: viewport,
+        selectionPx,
+        setting: inputs.setting,
+        geometry: inputs.geometry,
+        atmosphereSetting: inputs.atmosphereSetting,
+        atmosphereMiddle: inputs.atmosphereMiddle,
+        atmosphereLevers: inputs.atmosphereLevers,
+        floorLowest: inputs.floorLowest,
+        floorStepped: inputs.floorStepped,
+        exposureScale: exposed,
+        white: inputs.white,
+        list: { ...list, sprites: spritesAtScale(list.sprites, viewport, internal) },
+        sky: skies.lighting,
+        hostDiscs: inputs.hostDiscs,
+        band: sky === null ? null : this.#band,
+        discs: this.#discs,
+        cube: cube === null ? null : this.#cubes.draw(cube, "hdr", exposed),
+        previousRegimes: this.#regimes,
+        previousTabled: this.#tabled,
+        previousHandedOver: this.#handedOver,
+        meter: inputs.meter,
+        present: inputs.present,
+        classMaps: inputs.classMaps,
+        oceans: inputs.oceans,
+        reliefs: inputs.reliefs,
+        terrain,
+        // The marks cased over the tone-mapped image at the canvas's resolution (R07.T16.a), the
+        // craft on their silhouettes (R07.T16.e), and each handed-over body's datum giving way
+        // over its surveyed ground, built once the renderer has the plan (R10.T16.f); at GRID OFF
+        // the stand-ins and survey edges alone, and no pass where there are none (the owner's
+        // request, 2026-11-05).
+        overlay: overlayDrawsAt(list, grid)
+          ? (surveyed, hiders, ringsDrawn) =>
+              // No pass at all where every batch `GRID OFF` keeps is a ring the image drew.
+              overlayDrawsAt(list, grid, ringsDrawn)
+                ? overlaySubmission(
+                    this.#wireframe,
+                    list,
+                    tokens,
+                    camera,
+                    viewport,
+                    surveyed,
+                    grid,
+                    hiders,
+                    ringsDrawn,
+                  )
+                : null
+          : null,
+        atmospheres: inputs.atmosphere?.tablesOf,
+        // Each body's clouds over its air, from its record (plan R11, R11.T7.b).
+        clouds: inputs.atmosphere?.cloudsOf,
+        // Each body's ground drawn emitting where its record's field is above the cut (R08.T18.a).
+        groundFields: inputs.atmosphere?.groundFieldOf,
+        // A disc beneath a gas envelope's air on that air's ground, not its 1-bar figure (R08.T16.a.2).
+        discGrounds: inputs.atmosphere?.discGroundOf,
+        // A body's air that throws as it is drawn is the cache's to hold failed (R08.T10.b;
+        // decision-r08-t10b-leans §2).
+        atmosphereFailed: reportAirFailure,
+      };
+      const frame = photorealFrame(frameInputs);
+      const plan = this.#photoreal.render(this.#view, frame);
       if (plan === null) {
+        this.#lastPhotoreal = null;
         return { drawn: false, terrain: null, decorated: false };
       }
+      this.#lastPhotoreal = {
+        frame,
+        plan,
+        occluderSlopePx: list.occluderSlopePx,
+        // A still's frame (plan R11, R11.T10.e): the same inputs at its size and setting, its sprites
+        // carried to its viewport, with no symbology or meter, presented; its air at its setting's
+        // sizes, no frame-rate floor stepping a still down.
+        remake: ({ viewport: still, setting, terrain: stillTerrain }) =>
+          photorealFrame({
+            ...frameInputs,
+            viewport: still,
+            setting,
+            atmosphereSetting: undefined,
+            atmosphereMiddle: undefined,
+            floorLowest: undefined,
+            floorStepped: undefined,
+            list: { ...list, sprites: spritesAtScale(list.sprites, viewport, still) },
+            terrain: stillTerrain,
+            overlay: null,
+            meter: null,
+            present: true,
+          }),
+      };
       this.#regimes = plan.regimes;
       const origins = sceneOrigins(run.scene);
       const fromCamera = new Map<BodyIdHex, Vec3>();
@@ -841,6 +960,7 @@ export class ViewFrameDrawer {
         console.error(`the photorealistic frame of ${this.#name} could not be drawn:`, error);
         this.#frameFailed = true;
       }
+      this.#lastPhotoreal = null;
       return { drawn: false, terrain: null, decorated: false };
     }
   }
@@ -873,27 +993,89 @@ export class ViewFrameDrawer {
     );
   }
 
-  #cubeFor(sky: DrawnSky | null, setting: QualitySetting): BakedCube | null {
+  /**
+   * The sky a frame draws and its cube (lane perf-long-tasks-3): the frame's sky where its cube is
+   * held, or baked, or has none; while its cube is baked, in the tasks after the frame
+   * (`SkyCubeCache.want`), the sky drawn before with the cube the view holds, or none before the
+   * first, so that a sky's sprites, band and cube arrive together, a bake later. A sky that
+   * arrives while another's bake runs waits for that bake to end and be drawn, so that a stream of
+   * replies quicker than a bake is drawn reply by reply, never held back to its last.
+   */
+  #skyFor(
+    sky: DrawnSky | null,
+    setting: QualitySetting,
+  ): { readonly sky: DrawnSky | null; readonly cube: BakedCube | null } {
     const cache = skyCubeCacheOf(this.#engine);
+    if (this.#engine.capabilities.float32Blendable) {
+      // The GPU bake's solid angles formed on a worker while the first sky is awaited, rather
+      // than in its first bake (perf-long-tasks-2); a no-op once formed.
+      warmTexelSolidAngles(skyFaceSizePx(setting, true));
+    }
     if (sky === null || sky === this.#failedFor) {
       cache.release(this.#name);
-      return null;
+      this.#baking = null;
+      this.#shown = sky;
+      return { sky, cube: null };
     }
-    try {
-      return cache.acquire(this.#name, {
-        stars: sky.model.stars,
-        baked: sky.selection.baked,
-        // Read at the bake: a restore may have brought a device without float32-blendable.
-        bakeInput: () =>
-          bakeInputOf(sky, skyFaceSizePx(setting, this.#engine.capabilities.float32Blendable)),
-      });
-    } catch (error: unknown) {
+    const earlier = this.#baking;
+    if (
+      earlier !== null &&
+      earlier !== sky &&
+      earlier !== this.#failedFor &&
+      !cache.serves(this.#name, { stars: sky.model.stars, baked: sky.selection.baked })
+    ) {
+      // The earlier sky's bake first: drawn once it ends, then this sky's begun. A sky a cube
+      // serves already (the one drawn, after a zoom and back) is drawn at once, and the earlier
+      // bake let go.
+      if (this.#want(cache, earlier, setting) === "baking") {
+        return this.#held(cache);
+      }
+    }
+    if (this.#want(cache, sky, setting) === "baking") {
+      this.#baking = sky;
+      return this.#held(cache);
+    }
+    // Baked, or failed and released: the view holds the sky's cube, or none.
+    return { sky, cube: cache.held(this.#name) };
+  }
+
+  /**
+   * Asks the cache for a sky's cube: the sky is then the one drawn where it is baked, or where its
+   * bake failed (said once, and the sky drawn with no cube, as before a cube is baked).
+   */
+  #want(
+    cache: ReturnType<typeof skyCubeCacheOf>,
+    sky: DrawnSky,
+    setting: QualitySetting,
+  ): CubeState["kind"] {
+    const state = cache.want(this.#name, {
+      stars: sky.model.stars,
+      baked: sky.selection.baked,
+      // Read at the bake: a restore may have brought a device without float32-blendable.
+      bakeSource: () =>
+        skyBakeSource(sky, skyFaceSizePx(setting, this.#engine.capabilities.float32Blendable)),
+    });
+    if (state.kind === "baking") {
+      return state.kind;
+    }
+    if (state.kind === "failed") {
       // A bake that fails (a lost device) leaves the sprites; tried again on another sky.
-      console.error("the sky's cube could not be baked:", error);
+      console.error("the sky's cube could not be baked:", state.error);
       this.#failedFor = sky;
       cache.release(this.#name);
-      return null;
     }
+    this.#baking = null;
+    this.#shown = sky;
+    return state.kind;
+  }
+
+  /** The sky drawn while a cube is baked: the one drawn before, with the cube the view holds. */
+  #held(cache: ReturnType<typeof skyCubeCacheOf>): {
+    readonly sky: DrawnSky | null;
+    readonly cube: BakedCube | null;
+  } {
+    const shown = this.#shown;
+    return { sky: shown, cube: shown === null ? null : cache.held(this.#name) };
   }
 
   /**

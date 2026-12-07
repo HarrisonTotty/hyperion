@@ -95,6 +95,7 @@ import { CLUSTER_SHAPE_CODE } from "../clusters/record";
 import {
   cullHorizonOf,
   type CameraCullPass,
+  type CascadeCullPass,
   type CullParams,
   type CullPass,
   CULL_PARAMS_BYTES,
@@ -178,6 +179,7 @@ import {
 } from "./cache";
 import { CoarseFineHolds, TransitionFades } from "./coarseFineHolds";
 import { frustumOf, horizonCone, inFrustum } from "./cull";
+import { type StillTile, tileFrustum } from "../stills/stillPlan";
 import { vertexSpacing } from "./cube";
 import { drawsCells, pixelAngleRad } from "./handover";
 import { TERRAIN_SHADOW_PASS_LABEL, terrainMaterialSpec } from "./gpu/material";
@@ -217,11 +219,18 @@ import {
   clusterSubPatchOf,
   subPatchOf,
   WirePhaseRecords,
+  withEdgeWeight,
 } from "./gpu/uniforms";
 import { MAX_LEVEL, type PatchKey, parentKey, patchKeyString } from "./patchKey";
 import { type StrideEdgePatch, StrideEdges } from "./strideEdges";
 import { StrideHoldFades } from "./strideHoldFades";
-import { lowestHeightM, type PlanetGeometry, planetGeometry, surfacePoint } from "./planet";
+import {
+  bandLimitM,
+  lowestHeightM,
+  type PlanetGeometry,
+  planetGeometry,
+  surfacePoint,
+} from "./planet";
 import { type MorphSpans, TimeMorph } from "./timeMorph";
 import {
   finestPatchSizeM,
@@ -260,6 +269,37 @@ import {
 import { joinDemand } from "./priority";
 import { RESELECT_MOVE_FRACTION, selectionTolerancePx } from "./selectionTolerance";
 import { PATCH_VERTICES_PER_SIDE, TERRAIN_SHADING_TRAITS, type TerrainShading } from "./slotLayout";
+import { ResidentRocks, type ResidentRocksView } from "../surface/scatter/residentRocks";
+import type { RockPageBuilder } from "../clusters/meshPageProducer";
+import {
+  ROCK_CASCADE_PASS,
+  ROCK_CLUSTER_MESH,
+  type RockCullInput,
+  type RockFrameCounts,
+  type RockIdsInput,
+  type RockPack,
+  RockView,
+  type RockVisibility,
+} from "../surface/scatter/rockDraw";
+import {
+  packRockBedrock,
+  rockBedrockUniformArrays,
+  type RockBedrockUniformArrays,
+  rockCasterMaterialSpec,
+  rockIdMaterialSpec,
+  rockLitMaterialSpec,
+  rockResolveMaterialSpec,
+  rockWireMaterialSpec,
+} from "../surface/scatter/rockMaterial";
+import { RockMeshes, type RockPoolRegion } from "../surface/scatter/rockMeshes";
+import {
+  couldTouch,
+  type RockDrawnPatch,
+  ROCK_DETAIL_PX,
+  rocksLimitDetail,
+  rocksToDraw,
+} from "../surface/scatter/rockSelection";
+import { wireframeToleranceRad } from "../wireframe/meshOccluders";
 import { ResidentHeights, type ResidentHeightsView } from "./residentHeights";
 import { DrawnGround, type DrawnGroundView } from "./drawnGround";
 import {
@@ -282,6 +322,7 @@ import {
   fitCascades,
 } from "./shadows/cascades";
 import { CascadeReuse, TerrainShadows } from "./shadows/terrainShadows";
+import { CLOUD_TEXTURES, type CloudBodyGpu } from "../clouds/cloudLayer";
 import {
   DISC_NORMALS_TEXTURE,
   RESOLVE_FRAME_TEXTURE,
@@ -298,6 +339,30 @@ import type {
 import { draftVertexBits, mergeRefinedNormals } from "./workers/draftNormals";
 import type { RefinedDraft, RefineRequest } from "./workers/pool";
 import { needsRebake, type RebakeLayers } from "./workers/rebake";
+import { DetailSetBake, type DetailSetSource } from "../surface/decoration/detailTextureBake";
+import {
+  decorationLevelOrNull,
+  decorationPxPerRad,
+  decorationSeed,
+} from "../surface/decoration/decorationLattice";
+import {
+  type DecorationBodyInputs,
+  type DecorationConditions,
+  DECORATION_TEXTURE,
+  decorationUniformArrays,
+  type DecorationUniformArrays,
+  PHASE_FACTOR_ROWS,
+  TerrainDecoration,
+} from "../surface/decoration/terrainDecoration";
+import {
+  PEBBLE_FADE_PX,
+  PEBBLE_LARGEST_DIAMETER_M,
+  pebbleLatticeLevels,
+} from "../surface/scatter/pebbleLaw";
+import type { ScatterPatchReach, ScatterPatchRecord } from "../surface/scatter/pebblePlace";
+import type { ScatterBox } from "../surface/scatter/scatterCull";
+import type { ScatterKernelSource } from "../surface/scatter/scatterKernels";
+import { ScatterPass, scatterDrawn } from "../surface/scatter/scatterPass";
 
 export { DEFAULT_TERRAIN_VIEW } from "./gpu/resources";
 
@@ -424,6 +489,12 @@ export interface TerrainWireFrameInput {
 export interface TerrainFrameLighting extends TerrainLighting {
   /** The body's tables (`surfaceLightingTablesOf`); absent for a body without an atmosphere. */
   readonly atmosphere?: SurfaceLightingTables;
+  /**
+   * The body's clouds this frame (plan R11, R11.T7.b; `CloudLayers.frame`), whose light on the
+   * ground the lit forms' cloudy forms take (`cloudLight.ts`), given where the setting's
+   * `cloudShadows` is on; absent, the plain forms draw it, writing neither of R11's hooks.
+   */
+  readonly clouds?: CloudBodyGpu;
 }
 
 /**
@@ -491,6 +562,13 @@ export interface TerrainFrameInput {
    * factor. Absent, neither: every texel shaded as before, bit for bit.
    */
   readonly classSets?: { readonly cellFade: number; readonly morph: boolean };
+  /**
+   * The weight, 0 to 1, of a lit pass's own and parent class sets' shaped edges (lane
+   * fix-jagged-biome-edges, part 2; `handover.ts`' `terrainEdgeWeight` of the view's range ratio),
+   * written into each record (`InstanceRecords.setEdgeWeight`) whether or not it takes class sets;
+   * absent, 0, held out, as where the session knows no range.
+   */
+  readonly edgeWeight?: number;
   /** Grounded and descending bodies, body-fixed (Design note 9). */
   readonly grounded: ReadonlyArray<GroundContact>;
   /** The unit direction towards the sun, body-fixed. */
@@ -518,6 +596,12 @@ export interface TerrainFrameInput {
    * setting alone; absent, it does not, and the body has the horizon map alone.
    */
   readonly takesCascades?: boolean;
+  /**
+   * Whether the frame may draw decoration (plan R11's `decorationAllowed`): `false` while its
+   * view's frame-rate floor has stepped it down, which sheds the decorative scatter first; absent,
+   * it may. A lit pass whose setting draws no scatter draws none whatever it says.
+   */
+  readonly decoration?: boolean;
   /** A monotonic time for the annunciation's debounce, milliseconds. */
   readonly nowMs: number;
   /**
@@ -527,6 +611,13 @@ export interface TerrainFrameInput {
    * cluster its camera's tests keep. Read where `GeometrySettings.occlusion` is `hzb`.
    */
   readonly occlusion?: FrameOcclusion;
+  /**
+   * The tile of a still this frame draws (plan R11, R11.T10.e.2; `stills/stillPlan.ts`), its rect
+   * on the still opened by `marginPx`: its lit pass on the cluster path culls by the tile's frustum
+   * (`tileFrustum`) in place of its camera's, so that each tile draws its own clusters, its
+   * {@link TerrainFrameInput.view} the whole still's. Absent, the camera's whole frustum.
+   */
+  readonly tile?: { readonly tile: StillTile; readonly marginPx: number };
 }
 
 /** One view-frame's shadow cascades (plan R10, R10.T9.b), as {@link TerrainPass.drawFor} drew them. */
@@ -556,6 +647,14 @@ export interface TerrainCascadeFrame {
    * frame holds or reuses, which draws none.
    */
   readonly litMeshCasters: readonly [number, number, number, number];
+  /**
+   * Each cascade's rock instances cast this frame, nearest first (plan R14, R14.T6.c): the resident
+   * pages of the drawn finest patches' rock meshes that enter its caster pass, whose clusters and
+   * triangles drawn are the rocks' counters' ({@link TerrainPass.rockClusterStats}). 0 for a cascade
+   * the frame holds or reuses, and where no rock casts (`GeometrySettings.meshCasters` off, the
+   * way back, the low setting).
+   */
+  readonly rockCasters: readonly [number, number, number, number];
   /** Whether the interior patches cast through the cluster path this frame (R14.T1.b). */
   readonly clustered: boolean;
   /**
@@ -611,6 +710,9 @@ export interface TerrainDrawnPatches {
 /** No patches drawn. */
 const NO_PATCHES: TerrainDrawnPatches = { interior: 0, edge: 0, fins: 0, edgeStandIns: 0 };
 
+/** An instance's class sets where it takes none: no ancestor, no place, no fade, no flags. */
+const NO_CELLS: readonly [number, number, number, number] = [NO_PARENT_SLOT, 0, 0, 0];
+
 /**
  * The error unit an edge patch's record takes on the cluster path (plan R14, R14.T1.g), m: past any
  * cascade's texel, so that its clusters cast at stride 1, as its lit mesh does.
@@ -636,9 +738,10 @@ export interface TerrainGeometryCounts {
    */
   readonly litClusterTriangles: number | null;
   /**
-   * Each cascade's caster triangles, nearest first: the lit mesh's casters' 10,752 each and the
-   * cluster path's counted triangles, from the last sample to have come back; `null` where the
-   * frame drew no cascades, or cast through the cluster path with no sample back yet.
+   * Each cascade's caster triangles, nearest first: the lit mesh's casters' 10,752 each, the
+   * cluster path's counted triangles and the rocks' (plan R14, R14.T6.c), from the last samples to
+   * have come back; `null` where the frame drew no cascades, or cast through the cluster path or
+   * cast rocks with no sample back yet.
    */
   readonly casterTriangles: readonly [number, number, number, number] | null;
   /**
@@ -663,9 +766,14 @@ export interface TerrainPassView {
   readonly tauPx: number;
   /**
    * Its streaming weight (R05 Design note 24): `PRIMARY_VIEW_WEIGHT` or `SECONDARY_VIEW_WEIGHT`,
-   * from its budget's `streamPriority`.
+   * from its budget's `streamPriority`; `BULK_VIEW_WEIGHT` for a still's own terrain view.
    */
   readonly weight: number;
+  /**
+   * Whether it streams at bulk priority (plan R11, R11.T10.e; `ViewSelectionInput.bulk`): a still's
+   * own terrain view, whose demand comes after every other view's. Absent, `false`.
+   */
+  readonly bulk?: boolean;
 }
 
 /** A view as a step takes it: a {@link TerrainPassView}, or the spike's default view. */
@@ -677,6 +785,18 @@ export interface TerrainStepInput {
   readonly views: ReadonlyArray<TerrainPassView>;
   /** Grounded and descending bodies, body-fixed (Design note 9). */
   readonly grounded: ReadonlyArray<GroundContact>;
+  /**
+   * The bodies whose bounding boxes come within 0.2 m of the ground, body-fixed, against which the
+   * decorative scatter is culled (plan R11, R11.T6.a; Design note 7; `scatterCull.ts`'
+   * `nearGround`); absent, none.
+   */
+  readonly scatterBodies?: ReadonlyArray<ScatterBox>;
+  /**
+   * The horizon the rocks' sweep covers, s (plan R11, R11.T4.d; `session.ts`' `SceneSweep`): R05's
+   * `FORCED_REGION_RESIDENCY_S` where its cap does not bind, less where it does; `null` or absent
+   * where no body is swept.
+   */
+  readonly sweepHorizonS?: number | null;
 }
 
 /** One step's outcome, which every view's draw of the frame reads. */
@@ -750,9 +870,26 @@ export interface TerrainViewFrame {
   readonly visibility: TerrainVisibility | null;
   /**
    * Whether its draws carry decoration (plan R11, R11.T1; Design note 2), for the view's
-   * `DECORATION ON`: what was drawn, not what the setting allows; none is drawn yet.
+   * `DECORATION ON`: what was drawn, not what the setting allows: the decorative scatter's pebbles
+   * where it placed them over a patch whose palette bears any (R11.T6.a).
    */
   readonly decorated: boolean;
+  /**
+   * Its authoritative rocks (plan R11, R11.T4.b): the finest patches, instances, rocks and
+   * triangles its rock draws took, appended to {@link TerrainViewFrame.draws} (or, by the
+   * visibility buffer, to its forward draws), and the rocks' sweep's horizon; absent where it drew
+   * none.
+   */
+  readonly rocks?: TerrainRockCounts;
+}
+
+/** A view-frame's rocks as {@link TerrainViewFrame.rocks} reports them. */
+export interface TerrainRockCounts extends RockFrameCounts {
+  /**
+   * The horizon the rocks' sweep covered at the last step, s (plan R11, R11.T4.d;
+   * {@link TerrainStepInput.sweepHorizonS}), `null` where no body was swept.
+   */
+  readonly sweepHorizonS: number | null;
 }
 
 /**
@@ -795,6 +932,12 @@ export interface TerrainVisibility {
    * body (`clusters/visibility.ts`' `visibleConsumerRanges`).
    */
   readonly entries: number;
+  /**
+   * The body's rocks by the visibility buffer (plan R14, R14.T5.e): their ID raster and resolve,
+   * their range numbered from 0 as the terrain's is, which its frame places just after the
+   * terrain's; absent where they draw forward or none is drawn.
+   */
+  readonly meshes?: RockVisibility;
 }
 
 /** The survey a pass's selection reads, with a count of its changes (R10.T16.b). */
@@ -905,7 +1048,116 @@ export interface TerrainPassOptions {
    * Design note 16).
    */
   readonly clusterCullKernel?: KernelPair;
+  /**
+   * What the body's generated detail sets are made from (plan R11, R11.T2.c; Design note 21): the
+   * session's kernels and the body's conditions, on a lit pass whose setting draws decoration.
+   * Absent, the pass generates none; the other shadings take none.
+   */
+  readonly detailSets?: DetailSetSource;
+  /**
+   * The body's conditions R11's decoration reads on a lit pass (plan R11, R11.T2.b): its surface
+   * pressure and its year, by which its patches' ripples are made. Where the session's materials
+   * draw decoration ({@link TerrainMaterialSource.decorated}) the pass decorates its ground, these
+   * or, absent, an airless year of one month, with no ripples; where it compiles its own, given
+   * these it compiles and draws the decorated forms, and absent the plain ones.
+   */
+  readonly decoration?: DecorationConditions;
+  /**
+   * The decorative scatter's density on a lit pass (plan R11, R11.T6.a; `R11Ladder.scatterDensity`),
+   * [0, 1]; absent, its setting's (`SETTINGS[setting].scatterDensity`). At 0, and wherever the
+   * setting draws no decoration, the pass makes no scatter, no kernel and no material of it.
+   */
+  readonly scatterDensity?: number;
+  /**
+   * The decorative scatter's compiled handles (plan R11, R11.T6.a): the session's
+   * `ScatterKernelSet`, made only where its setting draws scatter, on a lit pass of a body. Absent,
+   * the pass makes no scatter; it compiles none of its own (R10.T14.d's rule).
+   */
+  readonly scatter?: ScatterKernelSource;
+  /**
+   * Where the pass's finest patches' authoritative rocks are built (plan R11, R11.T4.b; plan R14,
+   * R14.T5.c): the procedural builder, in its worker or on this thread. Absent, the pass draws no
+   * rock; with it, a lit or wireframe pass on the cluster path with a page pool draws them.
+   */
+  readonly rocks?: RockSource;
 }
+
+/** What a terrain pass builds its rocks with ({@link TerrainPassOptions.rocks}). */
+export interface RockSource {
+  /** Makes the builder, once a device: the rocks' worker's (`createWorkerRockPageBuilder`). */
+  readonly createBuilder: () => RockPageBuilder;
+}
+
+/**
+ * A device's rocks (plan R11, R11.T4.b): their meshes in their pool, the template mesh their
+ * buckets draw, their material for the pass's shading and the plain cluster cull's kernel, each
+ * `null` until made.
+ */
+interface DeviceRocks {
+  readonly meshes: RockMeshes;
+  readonly mesh: MeshHandle;
+  material: MaterialHandle | null;
+  kernel: ComputeHandle | null;
+  /** The rocks' draw base made of each lit or wireframe cluster base, the same while it is. */
+  readonly bases: WeakMap<BucketDrawBase, BucketDrawBase>;
+  /**
+   * The visibility buffer's forms (plan R14, R14.T5.e), its ID raster's and its resolve's, asked at
+   * the first frame by IDs that draws rocks; `null` until made, and for good where refused.
+   */
+  ids: { readonly raster: MaterialHandle; readonly resolve: MaterialHandle } | null;
+  idsAsked: boolean;
+  /** The rocks' draws by IDs made of each lit cluster base and resolve frame, the same while they are. */
+  readonly idInputs: WeakMap<
+    BucketDrawBase,
+    { readonly frame: TextureHandle; readonly input: RockIdsInput }
+  >;
+  /**
+   * Their casters' material into the shadow cascades (plan R14, R14.T6.c), made where the pass is
+   * lit and draws cascades; `null` until made, and for good where refused or not made.
+   */
+  caster: MaterialHandle | null;
+  /** The casters' draw base made of each view's caster uniforms, the same while they are. */
+  readonly casterBases: WeakMap<object, BucketDrawBase>;
+  /**
+   * The rocks' table of their ground's `Bedrock` sets where their lit forms are the high forms (plan
+   * R11, R11.T4.b; `rockMaterial.ts`' `packRockBedrock`), packed each frame; else `null`.
+   */
+  readonly bedrock: RockBedrockUniformArrays | null;
+}
+
+/**
+ * A view-frame's rocks before their cull (plan R14, R14.T6.c): the device's rocks, whether the low
+ * setting limits the frame's detail for rocks it leaves out, and, where the frame draws any, the
+ * patches drawn and what their cull takes but the cascades; and whether the frame's caster passes
+ * have culled them already, with the cascades they render ({@link TerrainPass}'s `#drawCasters`),
+ * so that the camera's draws take that cull's buckets.
+ */
+interface RockPlan {
+  readonly rocks: DeviceRocks;
+  readonly limited: boolean;
+  readonly draw: {
+    readonly patches: ReadonlyArray<RockDrawnPatch>;
+    readonly cameraBodyFixedM: Vec3;
+    /** The frame's classes' edges' weight, which the rocks' fragments take (plan R11, R11.T4.b). */
+    readonly edgeWeight: number;
+    readonly cull: Omit<RockCullInput, "cascades">;
+  } | null;
+  culled: boolean;
+}
+
+/**
+ * A view-frame's rocks: their draws, forward or by the visibility buffer, whether they limit its
+ * detail, and their counts.
+ */
+interface RockFrame {
+  readonly draws: ReadonlyArray<DrawItem>;
+  readonly byIds: RockVisibility | null;
+  readonly limited: boolean;
+  readonly counts: RockFrameCounts | null;
+}
+
+/** No rock drawn. */
+const NO_ROCKS: RockFrame = { draws: [], byIds: null, limited: false, counts: null };
 
 /**
  * A listener of a pass's selections and residency beside its options' (plan R10, R10.T14.c): the
@@ -962,6 +1214,18 @@ interface Resident {
   readonly opaqueBlocks: TerrainOpaqueBlocks | null;
   /** Its bake's sizes, which the time morph's spans read (R10.T16.i). */
   readonly sizes: BakeSizes;
+  /**
+   * The largest rock abundance k of its bake's palette slots (`TerrainLayers.rockAbundances`; plan
+   * R11, R11.T6.a), 0 where none bears pebbles: only a patch above 0 is scattered over, and the
+   * scatter's budget bounds its pebbles by it (`expectedPebblesBound`).
+   */
+  readonly largestRockAbundance: number;
+  /**
+   * Each of its bake's palette slots' rock abundance k (`TerrainLayers.rockAbundances`; plan R11,
+   * R11.T6.a), none where its bake has none: the scatter's patch record carries them to its laws
+   * (`ScatterPatchRecord.abundances`).
+   */
+  readonly rockAbundances: ArrayLike<number>;
   /**
    * Its bake's clusters' measured errors (`BakedPatch.clusterErrors`, plan R14, R14.T3.b), which its
    * strides' shared bands take (T3.c), and their largest e₂, e₄ and e₈, m, which an edge beside a
@@ -1082,6 +1346,13 @@ interface HeldGraticule {
 interface Gate {
   readonly keys: Set<string>;
   readonly settled: () => void;
+}
+
+/** The rocks' could-touch region as the pass holds it for a step: its contacts and cache. */
+interface HeldRockRegion {
+  readonly grounded: ReadonlyArray<GroundContact>;
+  readonly cache: PatchCache;
+  readonly region: RockPoolRegion;
 }
 
 /** The state made per device: resources, cache and pool. */
@@ -1209,6 +1480,19 @@ interface Device {
   emissiveResolveMaterial: MaterialHandle | null;
   emissiveVisibilityAsked: boolean;
   /**
+   * The cloudy forms of the lit material, its interior patches' form and both on the cluster path
+   * (plan R11, R11.T7.b; `cloudLight.ts`), asked at the first frame whose lighting carries clouds
+   * (`cloudyAsked`); each `null` before and where it cannot be made. A frame draws by them once the
+   * lit material's is made, as by the emissive forms.
+   */
+  readonly cloudy: {
+    edge: MaterialHandle | null;
+    interior: MaterialHandle | null;
+    cluster: MaterialHandle | null;
+    fin: MaterialHandle | null;
+  };
+  cloudyAsked: boolean;
+  /**
    * The still forms of its materials (plan R10, R10.T16.i; `stillMaterialSpec`), by the material:
    * a frame none of whose instances mixes its heights draws each draw's still form where it is made.
    */
@@ -1237,6 +1521,15 @@ interface Device {
   readonly givenUp: Set<string>;
   /** Each resident patch's place for the wireframe's graticule, by key string (R10.T11). */
   readonly graticules: Map<string, HeldGraticule>;
+  /**
+   * Its rocks (plan R11, R11.T4.b), made at the first frame that draws them; `null` before, and
+   * where the pass draws none ({@link TerrainPassOptions.rocks}).
+   */
+  rocks: DeviceRocks | null;
+  /** Each view's rock draw on this device, by view. */
+  readonly rockViews: Map<TerrainViewId, RockView>;
+  /** Each view's rocks' counters on this device while measured (plan R14, R14.T6.c), by view. */
+  readonly rockStats: Map<TerrainViewId, ClusterStats>;
 }
 
 /** One view's own frame state: its records, bands, uniforms, draw and debounce. */
@@ -1287,7 +1580,8 @@ interface ViewState {
     readonly bodyRotation: Float32Array;
     readonly cameraBodyFixedM: Float32Array;
     readonly atlas: Float32Array;
-  } & Readonly<Record<keyof CascadeUniforms, Float32Array>>;
+  } & Readonly<Record<keyof CascadeUniforms, Float32Array>> &
+    DecorationUniformArrays;
   /**
    * The casters' `Draw` (`terrainShadow.wgsl`, R10.T9.b): the lit `Draw`'s own three fields, the
    * same arrays, so that a caster places its vertices as the lit draw does.
@@ -1311,6 +1605,12 @@ interface ViewState {
    */
   readonly farHolds: FarCascadeHolds;
   farPlan: FarCascadePlan | null;
+  /**
+   * The other casters as its last plan of the far cascades took them (plan R14, R14.T6.c): their
+   * registry's version, 1 where every provider gives a revision and 0 where one does not, and each
+   * provider's revision; `null` before a plan.
+   */
+  otherCasters: ReadonlyArray<number> | null;
   /** Its cascades' caster inputs as each was last rendered (plan R14, R14.T6.a). */
   readonly casterInputs: CascadeReuse;
   /** The draw set's index of each of this frame's instance records, in their order (R10.T9.b). */
@@ -1391,6 +1691,13 @@ interface ViewState {
    * `HandoverFade.discNormals`).
    */
   drawnDiscNormals: TextureHandle | null;
+  /** The clouds the lit draw binds (plan R11, R11.T7.b), or `null` for none. */
+  drawnClouds: CloudBodyGpu | null;
+  /**
+   * The detail sets the lit draw binds (plan R11, R11.T2.b), or the normals atlas in their place,
+   * and the phase table's rows; `null` where its forms draw no decoration.
+   */
+  drawnDecoration: DecorationBinding | null;
   /** The wireframe's `Draw` (`terrainWire.wgsl`), rewritten in place each frame (R10.T11). */
   readonly wireUniforms: {
     readonly bodyRotation: Float32Array;
@@ -1583,7 +1890,27 @@ interface LatePass {
 const OVERLAY_CULL_MARGIN_RAD = 0.01;
 
 /** A frame's caster passes and their counts, as {@link TerrainPass}'s `#drawCasters` drew them. */
-type CasterFrame = Pick<TerrainCascadeFrame, "passes" | "litMeshCasters" | "clustered" | "reused">;
+type CasterFrame = Pick<
+  TerrainCascadeFrame,
+  "passes" | "litMeshCasters" | "rockCasters" | "clustered" | "reused"
+>;
+
+/**
+ * A frame's rocks as its caster passes cast them (plan R14, R14.T6.c; {@link TerrainPass}'s
+ * `#drawCasters`): the plan they were laid out from, the view's rock draw, the instances as laid
+ * out and how many enter each cascade, their cull's camera passes, their caster's draw base and
+ * template mesh, and the rocks' revision.
+ */
+interface RockCast {
+  readonly plan: RockPlan;
+  readonly view: RockView;
+  readonly pack: RockPack;
+  readonly into: readonly [number, number, number, number];
+  readonly cull: Omit<RockCullInput, "cascades">;
+  readonly base: BucketDrawBase;
+  readonly mesh: MeshHandle;
+  readonly revision: number;
+}
 
 /** An instance record's 32-bit words. */
 const INSTANCE_WORDS = INSTANCE_RECORD_BYTES / 4;
@@ -1643,6 +1970,72 @@ export function appendCasterRecord(
   }
 }
 
+/** What the rocks' caster inputs read of a frame's {@link RockCast}. */
+export type RockCastInputs = Pick<RockCast, "pack" | "into" | "revision">;
+
+/**
+ * Appends the rocks' caster inputs every cascade shares to `reuse` (plan R14, R14.T6.c): none
+ * cast, or the rocks' revision, which rises wherever the pool's pages or records change, and their
+ * instances as laid out, each about the camera with its pool slot, page and terrain slot.
+ */
+export function appendRockInputs(reuse: CascadeReuse, cast: RockCastInputs | null): void {
+  if (cast === null) {
+    reuse.word(0);
+    return;
+  }
+  reuse.word(1);
+  reuse.f64(cast.revision);
+  reuse.word(cast.pack.count);
+  reuse.words(new Uint32Array(cast.pack.instances));
+}
+
+/** Appends the rock instances that enter cascade `index` to `reuse`, each by its index, and their count. */
+export function appendRockCascade(
+  reuse: CascadeReuse,
+  cast: RockCastInputs | null,
+  index: CascadeIndex,
+): void {
+  if (cast === null) {
+    reuse.word(0);
+    return;
+  }
+  const bit = 1 << (ROCK_CASCADE_PASS + index);
+  const { inputs, count } = cast.pack;
+  for (let n = 0; n < count; n += 1) {
+    if (((inputs[2 * n] ?? 0) & bit) !== 0) {
+      reuse.word(n);
+    }
+  }
+  reuse.word(cast.into[index]);
+}
+
+/**
+ * `set`'s four cascades as the cull's passes in the non-rotating axes the instances' origins are in
+ * (plan R14, R14.T1.b): its light basis turned by the body's rotation `rows`, R v = (r₀·v, r₁·v,
+ * r₂·v), the receivers' cull taking `viewAxis` there (`receivers.ts`' `cascadeCullPasses`).
+ */
+function cascadePassesTurned(
+  set: CascadeSet,
+  rows: readonly [Vec3, Vec3, Vec3],
+  viewAxis: Vec3,
+  strideCap: Stride,
+  depthCull: boolean,
+): readonly [CascadeCullPass, CascadeCullPass, CascadeCullPass, CascadeCullPass] {
+  const [r0, r1, r2] = rows;
+  const turn = (v: Vec3): Vec3 => ({
+    x: r0.x * v.x + r0.y * v.y + r0.z * v.z,
+    y: r1.x * v.x + r1.y * v.y + r1.z * v.z,
+    z: r2.x * v.x + r2.y * v.y + r2.z * v.z,
+  });
+  return cascadeCullPasses(
+    set,
+    [turn(set.basis.x), turn(set.basis.y), turn(set.basis.z)],
+    viewAxis,
+    strideCap,
+    depthCull,
+  );
+}
+
 /** No cascade reused (plan R14, R14.T6.a). */
 const NONE_REUSED: readonly [boolean, boolean, boolean, boolean] = [false, false, false, false];
 
@@ -1650,6 +2043,7 @@ const NONE_REUSED: readonly [boolean, boolean, boolean, boolean] = [false, false
 const NO_CASTERS: CasterFrame = {
   passes: NO_PASSES,
   litMeshCasters: [0, 0, 0, 0],
+  rockCasters: [0, 0, 0, 0],
   clustered: false,
   reused: NONE_REUSED,
 };
@@ -2093,6 +2487,34 @@ export class TerrainPass {
   #measuring = false;
   /** The cluster cull's kernel ({@link TerrainPassOptions.clusterCullKernel}). */
   readonly #cullKernel: KernelPair;
+  /** What the body's detail sets are made from ({@link TerrainPassOptions.detailSets}), or `null`. */
+  readonly #detailSource: DetailSetSource | null;
+  /** The body's detail sets on the current device (plan R11, R11.T2.c), or `null` for none. */
+  #detailSets: DetailSetBake | null = null;
+  /** The decorative scatter's density ({@link TerrainPassOptions.scatterDensity}). */
+  readonly #scatterDensity: number;
+  /** The decorative scatter's handles ({@link TerrainPassOptions.scatter}), or `null`. */
+  readonly #scatterSource: ScatterKernelSource | null;
+  /** The body's decorative scatter on the current device (plan R11, R11.T6.a), or `null` for none. */
+  #scatter: ScatterPass | null = null;
+  /** The bodies the last step's scatter is culled against, body-fixed ({@link TerrainStepInput}). */
+  #scatterBodies: ReadonlyArray<ScatterBox> = [];
+  /** The last step's rocks' sweep horizon ({@link TerrainStepInput.sweepHorizonS}). */
+  #sweepHorizonS: number | null = null;
+  /** A view-frame's patches the scatter takes, gathered by `#write`, and their nearest distances. */
+  readonly #scatterPatches: ScatterPatchRecord[] = [];
+  readonly #scatterReach: ScatterPatchReach[] = [];
+  /** Whether the view-frame `#write` last wrote drew the scatter over a patch. */
+  #scattered = false;
+  /**
+   * Whether its lit forms draw R11's decoration (plan R11, R11.T2.b): the session's materials',
+   * or, compiling its own, whether it was given {@link TerrainPassOptions.decoration}.
+   */
+  readonly #decorates: boolean;
+  /** The body's decoration (plan R11, R11.T2.b) where its lit forms draw it, or `null`. */
+  readonly #decoration: TerrainDecoration | null;
+  /** Whether the view-frame `#write` last wrote drew a patch within the decoration's reach. */
+  #decoratedNear = false;
   /** Whether it is the occlusion's variant, which binds the pyramid and the visibility (R14.T3.d). */
   readonly #cullOccludes: boolean;
   /** Why the cluster path was refused on the current device, `null` while it stands. */
@@ -2111,6 +2533,12 @@ export class TerrainPass {
   readonly #margins = new Map<TerrainViewId, HeldFrustumMargin>();
   /** What the render thread keeps of the resident bakes' heights (R10.T16.c), on the current device. */
   readonly #heights = new ResidentHeights();
+  readonly #rocks = new ResidentRocks();
+  readonly #rockSource: RockSource | null;
+  /** The last step's grounded and descending bodies, whose region's rocks are drawn whole. */
+  #grounded: ReadonlyArray<GroundContact> = [];
+  /** The rocks' could-touch region of {@link TerrainPass.#grounded} on a device's cache, made once a step. */
+  #rockRegionOf: HeldRockRegion | null = null;
   /** The planet as selection reads it: its figure and the field's level table, which grows. */
   #planet: PlanetGeometry;
   #rangesVersion = 0;
@@ -2178,6 +2606,14 @@ export class TerrainPass {
       options.clusterCullKernel ??
       (this.#shading === "lit" ? CLUSTER_CULL_OCCLUSION_KERNEL : CLUSTER_CULL_KERNEL);
     this.#cullOccludes = this.#cullKernel === CLUSTER_CULL_OCCLUSION_KERNEL;
+    this.#detailSource = this.#shading === "lit" ? (options.detailSets ?? null) : null;
+    this.#decorates =
+      this.#shading === "lit" && (this.#materials?.decorated ?? options.decoration !== undefined);
+    this.#decoration = this.#decorates ? this.#makeDecoration(options.decoration) : null;
+    this.#rockSource =
+      this.#shading === "lit" || this.#shading === "wire" ? (options.rocks ?? null) : null;
+    this.#scatterDensity = options.scatterDensity ?? SETTINGS[options.setting].scatterDensity;
+    this.#scatterSource = options.scatter ?? null;
     if (this.#shading === "lit") {
       this.#ownShadows = options.shadows === undefined;
       this.#shadows =
@@ -2198,9 +2634,126 @@ export class TerrainPass {
         this.#shadows?.dispose();
       }
     }
+    this.#detailSets = this.#makeDetailSets();
+    this.#scatter = this.#makeScatter();
     this.#offRestored = this.#device.resources.onRebuilt(() => {
       this.#rebuild();
     });
+  }
+
+  /**
+   * The body's decorative scatter (plan R11, R11.T6.a) on the current device: on a lit pass of a
+   * body given the session's handles, whose setting draws scatter at a density above 0 and whose
+   * geometry does not turn it off (`scatterDrawn`); `null` elsewhere, when no buffer of it is made.
+   */
+  #makeScatter(): ScatterPass | null {
+    const ladder = SETTINGS[this.#setting];
+    const source = this.#scatterSource;
+    if (
+      source === null ||
+      this.#shading !== "lit" ||
+      this.#source.kind !== "body" ||
+      !scatterDrawn(
+        { decoration: ladder.decoration, scatterDensity: this.#scatterDensity },
+        this.#geometry,
+      )
+    ) {
+      return null;
+    }
+    return new ScatterPass(
+      this.#engine,
+      `terrain ${this.#source.body}`,
+      source,
+      this.#scatterDensity,
+    );
+  }
+
+  /** The body's decorative scatter (plan R11, R11.T6.a), or `null` where the pass makes none. */
+  get scatter(): ScatterPass | null {
+    return this.#scatter;
+  }
+
+  /** A bake of the body's detail sets from {@link TerrainPassOptions.detailSets}, or `null`. */
+  #makeDetailSets(): DetailSetBake | null {
+    const source = this.#detailSource;
+    if (source === null || this.#source.kind !== "body") {
+      return null;
+    }
+    return new DetailSetBake(this.#engine, source.kernels, source.body, this.#source.body);
+  }
+
+  /**
+   * The body's decoration (plan R11, R11.T2.b) on a lit pass of a body whose forms draw it, at its
+   * `decorationLevel` of the band limit; `null` for a source that is not a body, or a body whose
+   * lattice would pass its last level, whose decorated forms then draw nothing of it.
+   */
+  #makeDecoration(conditions: DecorationConditions | undefined): TerrainDecoration | null {
+    if (this.#source.kind !== "body") {
+      return null;
+    }
+    const radiusM = this.#planet.figure.equatorialRadiusM;
+    const level = decorationLevelOrNull(radiusM, bandLimitM());
+    if (level === null) {
+      return null;
+    }
+    return new TerrainDecoration(
+      decorationSeed(this.#source.detailSeed),
+      level,
+      radiusM,
+      conditions ?? { surfacePressurePa: 0, months: 1, seasonEccentricity: 0 },
+    );
+  }
+
+  /** The body's decoration (plan R11, R11.T2.b), or `null` where its lit forms draw none. */
+  get decoration(): TerrainDecoration | null {
+    return this.#decoration;
+  }
+
+  /**
+   * Takes the workers' answer of the body for its decoration (plan R11, R11.T2.b): its scar shares
+   * and the winds' speeds, from which its ripples are drawn; nothing where it draws none.
+   */
+  setDecorationBody(inputs: DecorationBodyInputs): void {
+    this.#decoration?.setBody(inputs);
+  }
+
+  /**
+   * Sets the scene's season for the decoration's ripples (plan R11, R11.T2.b): the body's seasonal
+   * orbit's mean anomaly, rad, at the scene's time; nothing where it draws none.
+   */
+  setDecorationSeason(meanAnomalyRad: number): void {
+    this.#decoration?.setSeason(meanAnomalyRad);
+  }
+
+  /**
+   * The body's generated detail sets (plan R11, R11.T2.c), which its lit draw samples once a
+   * material's layer is made (R11.T2.b); `null` where the pass generates none.
+   */
+  get detailSets(): DetailSetBake | null {
+    return this.#detailSets;
+  }
+
+  /**
+   * Generates the next layer of the body's detail sets that waits, where one does: the terrain
+   * session calls it once a frame for one body at most (`DETAIL_LAYERS_PER_FRAME`), and not
+   * while its view's frame-rate floor has stepped it down. None under the geometry's
+   * `decorationSets` `off`, the Mac pair's B side.
+   *
+   * @returns Whether a layer was generated.
+   */
+  stepDetailSets(): boolean {
+    if (this.#disposed || this.#faulted || this.#geometry.decorationSets === "off") {
+      return false;
+    }
+    try {
+      return this.#detailSets?.step() ?? false;
+    } catch (error: unknown) {
+      // A layer asked during a loss: the restore's rebuild makes the sets again.
+      if (error instanceof EngineUnavailable) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -2218,7 +2771,14 @@ export class TerrainPass {
    * ways and holds them byte for byte, and a run measures both on one build.
    */
   setGeometry(geometry: GeometrySettings): void {
+    const scattered = geometry.scatter !== this.#geometry.scatter;
     this.#geometry = geometry;
+    this.#device.resources.setClassEdges(geometry.classEdges);
+    if (scattered && !this.#disposed) {
+      // The Mac pair's B side, `scatter` `off`, lets the scatter go; its A side makes it again.
+      this.#scatter?.dispose();
+      this.#scatter = this.#makeScatter();
+    }
     // A change of the settings is a cut of the far cascades' holds (plan R14, R14.T6.b).
     for (const state of this.#views.values()) {
       state.farHolds.cut();
@@ -2254,6 +2814,16 @@ export class TerrainPass {
   }
 
   /**
+   * View `id`'s rocks' counters (plan R14, R14.T6.c): each pass of the rocks' cull's clusters and
+   * triangles drawn, from the last sample to have come back (`rockDraw.ts`' `ROCK_PASS_NAMES`'
+   * order: the camera's two passes, then each cascade the rocks cast into, nearest first, up to
+   * the farthest); `null` before any, and while {@link TerrainPass.measureClusters} is off.
+   */
+  rockClusterStats(id: TerrainViewId): ReadonlyArray<ClusterPassStats> | null {
+    return this.#measuring ? (this.#device.rockStats.get(id)?.latest() ?? null) : null;
+  }
+
+  /**
    * View `id`'s triangles at its last draw (plan R14, R14.T1.b; {@link TerrainGeometryCounts}), its
    * cluster path's from its counters ({@link TerrainPass.clusterStats}); `null` for a view the
    * pass holds no state of.
@@ -2269,10 +2839,20 @@ export class TerrainPass {
       : PATCH_INDICES;
     const cast = state.lastCasters;
     const stats = this.clusterStats(id);
+    // The rocks' casters among them, from their own counters (plan R14, R14.T6.c).
+    const rocksCast = cast !== null && cast.rockCasters.some((n) => n > 0);
+    const rockStats = rocksCast ? this.rockClusterStats(id) : null;
     let casterTriangles: TerrainGeometryCounts["casterTriangles"] = null;
-    if (cast !== null && (!cast.clustered || stats !== null)) {
+    if (
+      cast !== null &&
+      (!cast.clustered || stats !== null) &&
+      (!rocksCast || rockStats !== null)
+    ) {
       const [a, b, c, d] = cast.litMeshCasters.map(
-        (n, k) => (n * LIT_PATCH_INDICES) / 3 + (cast.clustered ? (stats?.[k]?.triangles ?? 0) : 0),
+        (n, k) =>
+          (n * LIT_PATCH_INDICES) / 3 +
+          (cast.clustered ? (stats?.[k]?.triangles ?? 0) : 0) +
+          (rockStats?.[ROCK_CASCADE_PASS + k]?.triangles ?? 0),
       );
       casterTriangles = [a ?? 0, b ?? 0, c ?? 0, d ?? 0];
     }
@@ -2457,6 +3037,14 @@ export class TerrainPass {
   }
 
   /**
+   * The resident finest bakes' rocks (plan R11, T4.a; `surface/scatter/residentRocks.ts`): held
+   * with each bake, on the current device, forgotten as it leaves the cache and at a restore.
+   */
+  get rocks(): ResidentRocksView {
+    return this.#rocks;
+  }
+
+  /**
    * The ground view `id` drew at its last frame (plan R10, R10.T16.c after R10.T16.i), its heights
    * as the shader mixed them, or `null` before its first.
    */
@@ -2543,6 +3131,7 @@ export class TerrainPass {
       | "lit-cluster"
       | "lit-emissive-cluster"
       | FinKind
+      | CloudyKind
       | "wire-cluster"
       | "id-cluster"
       | "id-cluster-primitive"
@@ -2565,7 +3154,13 @@ export class TerrainPass {
     } else {
       // The device's capabilities at each making: a caster made again after a restore onto
       // another adapter takes that adapter's `depth-clip-control` (decision-r10-t9b-design D1).
-      const { spec, targets } = terrainMaterialOf(kind, path, this.#engine.capabilities, still);
+      const { spec, targets } = terrainMaterialOf(
+        kind,
+        path,
+        this.#engine.capabilities,
+        still,
+        this.#decorates,
+      );
       made = this.#engine.createMaterialAsync(spec, targets, [device.resources.mesh]);
     }
     return still
@@ -2988,6 +3583,35 @@ export class TerrainPass {
     }
   }
 
+  /**
+   * Compiles, or takes, `device`'s cloudy forms (plan R11, R11.T7.b; `cloudLight.ts`), once a
+   * device; never rejects. One that cannot be made is reported, and its frames draw by the plain
+   * form it stands for, the lit material's for all four until that one is made.
+   */
+  async #readyCloudy(device: Device, path: TerrainLayout["vertexPath"]): Promise<void> {
+    const made = await Promise.allSettled(
+      CLOUDY_FORMS.map(async (form) => this.#materialOf(CLOUDY_KINDS[form], device, path)),
+    );
+    for (const [index, outcome] of made.entries()) {
+      const form = CLOUDY_FORMS[index];
+      if (form === undefined) {
+        continue;
+      }
+      if (outcome.status === "fulfilled") {
+        if (device === this.#device && !this.#disposed && device.cloudy[form] === null) {
+          device.cloudy[form] = outcome.value;
+        } else {
+          this.#releaseOwn(outcome.value);
+        }
+      } else if (!this.#superseded(device) && !(outcome.reason instanceof EngineUnavailable)) {
+        console.error(
+          `the terrain's ${CLOUDY_KINDS[form]} form failed: its ground is drawn without its clouds' light`,
+          outcome.reason,
+        );
+      }
+    }
+  }
+
   /** Whether `device`'s materials are wanted no more: a restore replaced it, or the pass went. */
   #superseded(device: Device): boolean {
     return device !== this.#device || this.#disposed;
@@ -3073,6 +3697,8 @@ export class TerrainPass {
    * @throws RangeError for more than {@link MAX_SELECTION_VIEWS} views.
    */
   step(input: TerrainStepInput): TerrainStep {
+    this.#scatterBodies = input.scatterBodies ?? [];
+    this.#sweepHorizonS = input.sweepHorizonS ?? null;
     return this.#step(input.views, input);
   }
 
@@ -3091,6 +3717,7 @@ export class TerrainPass {
       return this.#faultedStep();
     }
     this.#leaveViews(stepViews);
+    this.#grounded = input.grounded;
     const device = this.#device;
     if (!this.#faulted && device.pool.unavailable === true) {
       this.#fault(TERRAIN_NOT_AVAILABLE);
@@ -3202,6 +3829,10 @@ export class TerrainPass {
     const missing = (drawSet.missingViews & mask) !== 0;
     const standingIn = (drawSet.standingInViews & mask) !== 0;
     const set = this.#cascadesFor(state, input);
+    // The rocks laid out before the casters, which cull them with the cascades they render.
+    const rockPlan = this.#rockPlan(input, mask);
+    this.#scattered = false;
+    this.#decoratedNear = false;
     const {
       draws,
       patches,
@@ -3214,8 +3845,19 @@ export class TerrainPass {
       opaqueDraws,
       lit,
       still,
-    } = this.#writeOrNone(state, mask, selected.nearContacts, input, set);
+    } = this.#writeOrNone(state, mask, selected.nearContacts, input, set, rockPlan);
     this.#lastStill = still;
+    const rocks = this.#rockFrame(state, rockPlan, visibility !== null);
+    const drawn =
+      rocks.draws.length === 0 || visibility !== null ? draws : [...draws, ...rocks.draws];
+    // By IDs, the rocks' own raster and resolve in a range after the terrain's (plan R14, R14.T5.e),
+    // or forward over the resolve until their forms are made.
+    let byIds = visibility;
+    if (visibility !== null && rocks.byIds !== null) {
+      byIds = { ...visibility, meshes: rocks.byIds };
+    } else if (visibility !== null && rocks.draws.length > 0) {
+      byIds = { ...visibility, forward: [...visibility.forward, ...rocks.draws] };
+    }
     const conditions: TerrainConditions = {
       streaming: missing || standingIn,
       // A view of weight w is limited where its τ′ is above τ (decision-r10-t16-contracts §3); the
@@ -3227,7 +3869,9 @@ export class TerrainPass {
         (this.#overCounting() && this.#overCount(state) > 0) ||
         (this.#setting === "low" &&
           TERRAIN_SHADING_TRAITS[this.#shading].coarserOnLow &&
-          count > 0),
+          count > 0) ||
+        // A finest patch in view whose rocks the low setting leaves out (plan R11, R11.T4.b).
+        rocks.limited,
     };
     const annunciation = state.debounce.update(conditions, input.nowMs);
     if (cast.passes.length === 0 && !cast.reused.includes(true)) {
@@ -3240,7 +3884,7 @@ export class TerrainPass {
     state.lastOverlayPass = overlayPass;
     state.lastLit = lit;
     return {
-      draws,
+      draws: drawn,
       opaqueDraws,
       patches,
       conditions,
@@ -3253,9 +3897,349 @@ export class TerrainPass {
         !missing && !refused && (draws.length > 0 || count === 0) && !this.#seesCodeZeroOpen(mask),
       cascades: set === null ? null : { set, received: state.farPlan?.received ?? set, ...cast },
       overlayDepth,
-      visibility,
-      decorated: false,
+      visibility: byIds,
+      // What was drawn: the pebbles, or the decorated forms over a patch within their reach
+      // (R11.T2.b; a lean, 2026-11-26: the lattice is decoration, a set drawn or not).
+      decorated: this.#drewDecoration(),
+      ...(rocks.counts === null
+        ? {}
+        : { rocks: { ...rocks.counts, sweepHorizonS: this.#sweepHorizonS } }),
     };
+  }
+
+  /**
+   * A view's authoritative rocks this frame before their cull, of view bit `mask` (plan R11,
+   * R11.T4.b; plan R14, R14.T5.c and T6.c): the rock meshes of the finest patches its draw set draws
+   * whole, each by its rule (`rockSelection.ts`'s `rockRule`, the region what the last step's
+   * grounded and descending bodies could touch, `couldTouch`), and what their cull takes: the
+   * camera's frustum and the body's horizon at the setting's mesh tolerance, a region's at 0; and
+   * whether the low setting limits its detail for rocks it leaves out. `null` where the pass takes
+   * no rocks or the cluster path or its pool is off; no patches where none is drawn or the rocks'
+   * material or kernel is not made.
+   */
+  #rockPlan(input: TerrainViewFrameInput, mask: number): RockPlan | null {
+    const device = this.#device;
+    const geometry = this.#geometry;
+    const source = this.#rockSource;
+    const drawSet = this.#selected?.drawSet;
+    if (
+      source === null ||
+      drawSet === undefined ||
+      !geometry.clusterPath ||
+      geometry.pageBytes <= 0
+    ) {
+      return null;
+    }
+    const rocks = (device.rocks ??= this.#makeRocks(device, source));
+    // What the last step's bodies could touch, each footprint widened by the rocks' reach, whose
+    // patches the rocks' pool holds first.
+    const pooled = this.#rockRegion();
+    rocks.meshes.sync(this.#rocks, pooled);
+    const region = pooled.discs;
+    const { view } = input;
+    const cameraBodyFixedM = rotateToBodyFixed(view.rotation, view.cameraM);
+    const { patches, inView, regionRefused } = rocksToDraw(
+      drawSet,
+      mask,
+      this.#planet.finestLevel,
+      rocks.meshes,
+      region,
+      this.#setting,
+    );
+    const pxPerRad = view.viewport.widthPx / (2 * Math.tan(view.fovXRad / 2));
+    // On the low setting, where a rock left out would subtend a pixel; on either, where the pool
+    // refused a region patch's mesh, whose rocks the body could touch.
+    const limited =
+      regionRefused ||
+      rocksLimitDetail(inView, region, this.#setting, cameraBodyFixedM, pxPerRad, ROCK_DETAIL_PX);
+    const { kernel } = rocks;
+    if (patches.length === 0 || rocks.material === null || kernel === null) {
+      return { rocks, limited, draw: null, culled: false };
+    }
+    const cull = this.#litCullPass(input, false, 0);
+    return {
+      rocks,
+      limited,
+      draw: {
+        patches,
+        cameraBodyFixedM,
+        edgeWeight: this.#shading === "lit" ? Math.min(Math.max(input.edgeWeight ?? 0, 0), 1) : 0,
+        cull: {
+          meshes: rocks.meshes,
+          rotationRows: view.rotation.rows,
+          planes: cull.planes,
+          horizon: cull.horizon,
+          toleranceRad: wireframeToleranceRad(
+            geometry.meshTolerancePx.camera,
+            view.fovXRad,
+            view.viewport,
+          ),
+          viewAxis: viewAxisOf(view.orientation),
+          kernel,
+        },
+      },
+      culled: false,
+    };
+  }
+
+  /**
+   * The rocks' could-touch region (plan R11, R11.T4.b; Design note 7): the last step's grounded and
+   * descending bodies' contacts, each widened by the rocks' reach (`couldTouch`), and each resident
+   * patch's bounding sphere from the patch cache, as the draw's rule reads them; the same object
+   * through a step on one device.
+   */
+  #rockRegion(): RockPoolRegion {
+    const { cache } = this.#device;
+    const held = this.#rockRegionOf;
+    if (held?.grounded === this.#grounded && held.cache === cache) {
+      return held.region;
+    }
+    const region: RockPoolRegion = {
+      discs: this.#grounded.map((contact) =>
+        couldTouch({ groundPointM: contact.positionM, radiusM: contact.radiusM }),
+      ),
+      sphereOf: (keyString) => {
+        const patch = cache.get(keyString);
+        return patch === undefined
+          ? undefined
+          : { centreM: patch.originM, radiusM: patch.boundingRadiusM };
+      },
+    };
+    this.#rockRegionOf = { grounded: this.#grounded, cache, region };
+    return region;
+  }
+
+  /** View `state`'s rock draw on the device, made at its first need. */
+  #rockViewOf(state: ViewState): RockView {
+    const device = this.#device;
+    let rockView = device.rockViews.get(state.id);
+    if (rockView === undefined) {
+      rockView = new RockView(this.#engine, `terrain ${String(state.id)}`);
+      device.rockViews.set(state.id, rockView);
+    }
+    return rockView;
+  }
+
+  /**
+   * View `state`'s authoritative rocks this frame, as `plan` lays them out (plan R11, R11.T4.b;
+   * plan R14, R14.T5.c and T6.c): culled, where the frame's caster passes did not cull them with
+   * their cascades, and drawn by the view's lit or wireframe cluster base with the rocks' material;
+   * none where the plan draws none or the frame has no cluster base. Where the frame's terrain
+   * draws by the visibility buffer (`byIds`), by their own ID raster and resolve once their forms
+   * are made (plan R14, R14.T5.e), forward until then. With the measurement switch on, the cull's
+   * counts are sampled ({@link TerrainPass.rockClusterStats}).
+   */
+  #rockFrame(state: ViewState, plan: RockPlan | null, byIds: boolean): RockFrame {
+    if (plan === null) {
+      return NO_ROCKS;
+    }
+    const { rocks, limited, draw } = plan;
+    const base = state.clusters?.litBase ?? null;
+    const material = rocks.material;
+    if (draw === null || base === null || material === null) {
+      return { draws: NO_DRAWS, byIds: null, limited, counts: null };
+    }
+    const device = this.#device;
+    let rockBase = rocks.bases.get(base);
+    if (rockBase?.material !== material) {
+      rockBase =
+        rocks.bedrock === null
+          ? { ...base, material }
+          : { ...base, material, uniforms: { ...base.uniforms, ...rocks.bedrock } };
+      rocks.bases.set(base, rockBase);
+    }
+    if (rocks.bedrock !== null) {
+      const sets = this.#detailSets;
+      packRockBedrock(rocks.bedrock, this.#decoration?.materials.keys ?? [], (classCode, entry) =>
+        sets === null ? null : sets.layerOf(classCode, entry),
+      );
+    }
+    const ids = byIds ? this.#rockIdsInput(device, rocks, state, rockBase) : null;
+    const rockView = this.#rockViewOf(state);
+    if (!plan.culled) {
+      const pack = rockView.pack({
+        patches: draw.patches,
+        meshes: rocks.meshes,
+        cameraBodyFixedM: draw.cameraBodyFixedM,
+        rotationRows: draw.cull.rotationRows,
+        edgeWeight: draw.edgeWeight,
+      });
+      if (pack !== null) {
+        rockView.cull(pack, draw.cull);
+      }
+    }
+    const draws = rockView.draws({ mesh: rocks.mesh, base: rockBase, ids });
+    if (this.#measuring && rockView.passes > 0) {
+      let stats = device.rockStats.get(state.id);
+      if (stats === undefined) {
+        // Under the terrain's counters' prefix, whose budget row it takes (`PASS_ROW_PREFIXES`).
+        stats = new ClusterStats(this.#engine, `terrain clusters (${state.id}) rocks`);
+        device.rockStats.set(state.id, stats);
+      }
+      rockView.sample(stats);
+    }
+    return { draws: draws.forward, byIds: draws.byIds, limited, counts: rockView.counts };
+  }
+
+  /**
+   * The rocks' draws by the visibility buffer over the lit cluster base `base` (plan R14,
+   * R14.T5.e), the same object while the base and the view's resolve frame are; `null` until the
+   * forms are made, which the first call asks for.
+   */
+  #rockIdsInput(
+    device: Device,
+    rocks: DeviceRocks,
+    state: ViewState,
+    base: BucketDrawBase,
+  ): RockIdsInput | null {
+    if (!rocks.idsAsked) {
+      rocks.idsAsked = true;
+      // Its specs are composed inside, and one that cannot be composed rejects.
+      void this.#readyRockIds(device, rocks).catch((error: unknown) => {
+        console.error("the terrain's rocks by the visibility buffer could not be made", error);
+      });
+    }
+    const forms = rocks.ids;
+    const screen = device.resources.screenMesh;
+    const frame = device.resources.resolveFrame(state.id);
+    if (forms === null || screen === null || frame === null) {
+      return null;
+    }
+    const held = rocks.idInputs.get(base);
+    if (held?.frame === frame) {
+      return held.input;
+    }
+    const input: RockIdsInput = {
+      idBase: { ...base, material: forms.raster },
+      resolve: {
+        ...base,
+        mesh: screen,
+        material: forms.resolve,
+        textures: { ...base.textures, [RESOLVE_FRAME_TEXTURE]: frame },
+      },
+      subpixelBits: this.#engine.capabilities.subpixelBits,
+    };
+    rocks.idInputs.set(base, { frame, input });
+    return input;
+  }
+
+  /**
+   * Compiles the rocks' ID raster into `r32uint` and their resolve into the scene target (plan
+   * R14, R14.T5.e). A form the device refuses is reported, and the rocks draw forward over the
+   * terrain's resolve; it rejects only where a spec cannot be composed (a bug).
+   */
+  async #readyRockIds(device: Device, rocks: DeviceRocks): Promise<void> {
+    const screen = device.resources.screenMesh;
+    const meshes = screen === null ? [rocks.mesh] : [rocks.mesh, screen];
+    const [raster, resolve] = await Promise.allSettled([
+      this.#engine.createMaterialAsync(rockIdMaterialSpec(), ["r32uint"], [rocks.mesh]),
+      this.#engine.createMaterialAsync(
+        rockResolveMaterialSpec(rocks.bedrock !== null),
+        ["rgba16float"],
+        meshes,
+      ),
+    ]);
+    const current = device === this.#device && !this.#disposed && device.rocks === rocks;
+    if (current && raster.status === "fulfilled" && resolve.status === "fulfilled") {
+      rocks.ids = { raster: raster.value, resolve: resolve.value };
+      return;
+    }
+    for (const outcome of [raster, resolve]) {
+      if (outcome.status === "fulfilled") {
+        this.#releaseOwn(outcome.value);
+      } else if (!this.#superseded(device) && !(outcome.reason instanceof EngineUnavailable)) {
+        console.error(
+          "the terrain's rocks by the visibility buffer could not be made: they draw forward",
+          outcome.reason,
+        );
+      }
+    }
+  }
+
+  /** `device`'s rocks, their material and kernel asked for (see {@link DeviceRocks}). */
+  #makeRocks(device: Device, source: RockSource): DeviceRocks {
+    const rocks: DeviceRocks = {
+      meshes: new RockMeshes(this.#engine, source.createBuilder(), this.#geometry.pageBytes),
+      mesh: this.#engine.createMesh(ROCK_CLUSTER_MESH.mesh),
+      material: null,
+      kernel: null,
+      bases: new WeakMap(),
+      ids: null,
+      idsAsked: false,
+      idInputs: new WeakMap(),
+      caster: null,
+      casterBases: new WeakMap(),
+      // The high forms where the pass's lit forms draw decoration (R11 Design note 21).
+      bedrock: this.#shading === "lit" && this.#decorates ? rockBedrockUniformArrays() : null,
+    };
+    // Its specs are composed inside, and one that cannot be composed rejects.
+    void this.#readyRocks(device, rocks).catch((error: unknown) => {
+      console.error("the terrain's rocks could not be made: none is drawn", error);
+    });
+    return rocks;
+  }
+
+  /**
+   * Compiles `rocks`' material, the lit pass's into the scene target or the wireframe's into the
+   * canvas, and the plain cluster cull's kernel; and where the pass is lit and draws cascades, the
+   * rocks' caster into their `depth-only` layers (plan R14, R14.T6.c). One the device refuses is
+   * reported, and no rock is drawn, or, the caster refused, none cast; it rejects only where a
+   * spec cannot be composed (a bug).
+   */
+  async #readyRocks(device: Device, rocks: DeviceRocks): Promise<void> {
+    const lit = this.#shading === "lit";
+    const casts = lit && this.#shadows?.cascades === true;
+    const [material, kernel, caster] = await Promise.allSettled([
+      this.#engine.createMaterialAsync(
+        lit ? rockLitMaterialSpec(rocks.bedrock !== null) : rockWireMaterialSpec(),
+        [lit ? "rgba16float" : "canvas"],
+        [rocks.mesh],
+      ),
+      this.#engine.createComputeAsync(CLUSTER_CULL_KERNEL),
+      casts
+        ? this.#engine.createMaterialAsync(
+            rockCasterMaterialSpec(this.#engine.capabilities.depthClipControl),
+            ["depth-only"],
+            [rocks.mesh],
+          )
+        : Promise.resolve(null),
+    ]);
+    const current = device === this.#device && !this.#disposed && device.rocks === rocks;
+    if (caster.status === "fulfilled" && caster.value !== null) {
+      if (current) {
+        rocks.caster = caster.value;
+      } else {
+        this.#releaseOwn(caster.value);
+      }
+    }
+    if (material.status === "fulfilled") {
+      if (current) {
+        rocks.material = material.value;
+      } else {
+        this.#releaseOwn(material.value);
+      }
+    }
+    if (kernel.status === "fulfilled") {
+      if (current) {
+        rocks.kernel = kernel.value;
+      } else {
+        this.#engine.releaseCompute(kernel.value);
+      }
+    }
+    for (const outcome of [material, kernel, caster]) {
+      if (
+        outcome.status === "rejected" &&
+        !this.#superseded(device) &&
+        !(outcome.reason instanceof EngineUnavailable)
+      ) {
+        console.error(
+          outcome === caster
+            ? "the terrain's rocks' casters could not be made: none casts"
+            : "the terrain's rocks could not be made: none is drawn",
+          outcome.reason,
+        );
+      }
+    }
   }
 
   /**
@@ -3348,15 +4332,93 @@ export class TerrainPass {
     ];
     const shadows = this.#shadows;
     const owner = state.farHolds;
+    // The other casters may be held where each gives a revision (plan R14, R14.T6.c); a provider
+    // added or removed, or a revision changed, cuts the holds, which would keep their old casts.
+    const revisions = shadows.casters.revisions();
+    const others = [shadows.casters.version, revisions === null ? 0 : 1, ...(revisions ?? [])];
+    const before = state.otherCasters;
+    if (
+      before !== null &&
+      (others.length !== before.length || others.some((value, n) => value !== before[n]))
+    ) {
+      owner.cut();
+    }
+    state.otherCasters = others;
     state.farPlan = owner.plan({
       input: fit,
       set,
       sunAngularRadiusRad: rhoRad,
       depthCull: geometry.casterDepthCull,
-      holdable: shadows.casters.size === 0,
+      holdable: revisions !== null,
       kept: (index) => shadows.holds(owner, index),
     });
     return set;
+  }
+
+  /**
+   * Whether view `id`'s frustum has streamed to the level its pixels warrant at the last step (plan
+   * R11, R11.T10.e; Design note 17's streaming wait): no fault, the view taken by that step, nothing
+   * it sees missing or stood in for by a coarser patch (its `TERRAIN: STREAMING` held off), every
+   * block's rebakes landed ({@link TerrainPass.settled}), no drafted bake's refinement still asked
+   * ({@link TerrainPass.refining}) and its morph bands at their τ′ ({@link TerrainPass.bandsAtTarget}).
+   * A view whose patch budget binds may stand streamed at a coarser τ′, which its `DETAIL LIMITED`
+   * says.
+   */
+  streamedFor(id: TerrainViewId): boolean {
+    const selected = this.#selected;
+    if (this.#faulted || this.#disposed || selected === null || !this.#views.has(id)) {
+      return false;
+    }
+    const bit = selected.views.findIndex((view) => view.id === id);
+    if (bit < 0) {
+      return false;
+    }
+    const mask = 1 << bit;
+    const { drawSet } = selected;
+    return (
+      (drawSet.missingViews & mask) === 0 &&
+      (drawSet.standingInViews & mask) === 0 &&
+      this.settled &&
+      this.refining === 0 &&
+      this.bandsAtTarget(id) &&
+      this.#rocksBuiltFor(drawSet, mask)
+    );
+  }
+
+  /**
+   * Whether no rock mesh of a finest patch that view bit `mask` sees whole is still being built
+   * (plan R11, R11.T4.b): each held, refused or failed, so that a still's samples, which wait for
+   * {@link TerrainPass.streamedFor}, draw the same rocks (plan R11, R11.T10.e, its terrain frozen
+   * at the request). It brings the meshes to the resident layers first, as a frame does; it holds
+   * where the pass draws no rocks, and fails where a layer in view has rocks but no frame has made
+   * the device's rocks yet.
+   */
+  #rocksBuiltFor(drawSet: DrawSet, mask: number): boolean {
+    const geometry = this.#geometry;
+    if (this.#rockSource === null || !geometry.clusterPath || geometry.pageBytes <= 0) {
+      return true;
+    }
+    const meshes = this.#device.rocks?.meshes ?? null;
+    meshes?.sync(this.#rocks, this.#rockRegion());
+    for (let n = 0; n < drawSet.count; n += 1) {
+      const drawn = drawSet.patches[n];
+      if (
+        drawn === undefined ||
+        ((drawSet.views[n] ?? 0) & mask) === 0 ||
+        drawn.patch.key.level !== this.#planet.finestLevel ||
+        drawn.within !== null
+      ) {
+        continue;
+      }
+      const resident = this.#rocks.get(drawn.keyString);
+      if (resident === undefined || resident.layer.count === 0) {
+        continue;
+      }
+      if (meshes === null || meshes.isBuilding(drawn.keyString)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -3484,6 +4546,10 @@ export class TerrainPass {
    * and with it its morph bands (the batch review's C9).
    */
   #forgetView(id: TerrainViewId): void {
+    this.#device.rockViews.get(id)?.dispose();
+    this.#device.rockViews.delete(id);
+    this.#device.rockStats.get(id)?.dispose();
+    this.#device.rockStats.delete(id);
     this.#stepped.delete(id);
     this.#nearestGround.delete(id);
     this.#margins.delete(id);
@@ -3524,6 +4590,11 @@ export class TerrainPass {
       this.#nearestGround.clear();
       this.#margins.clear();
       this.#heights.clear();
+      this.#rocks.clear();
+      this.#detailSets?.dispose();
+      this.#detailSets = null;
+      this.#scatter?.dispose();
+      this.#scatter = null;
       try {
         device.resources.dispose();
       } finally {
@@ -3607,6 +4678,13 @@ export class TerrainPass {
     }
     device.resolveMaterial = null;
     device.emissiveResolveMaterial = null;
+    for (const form of CLOUDY_FORMS) {
+      const held = device.cloudy[form];
+      if (held !== null) {
+        this.#releaseOwn(held);
+        device.cloudy[form] = null;
+      }
+    }
     for (const kind of FIN_KINDS) {
       const held = finMaterialOf(device, kind);
       if (held !== null) {
@@ -3616,6 +4694,33 @@ export class TerrainPass {
     }
     if (device.airless !== null) {
       this.#engine.releaseTexture(device.airless.body);
+    }
+    for (const view of device.rockViews.values()) {
+      view.dispose();
+    }
+    device.rockViews.clear();
+    for (const stats of device.rockStats.values()) {
+      stats.dispose();
+    }
+    device.rockStats.clear();
+    const rocks = device.rocks;
+    if (rocks !== null) {
+      rocks.meshes.dispose();
+      this.#engine.releaseMesh(rocks.mesh);
+      if (rocks.material !== null) {
+        this.#releaseOwn(rocks.material);
+      }
+      if (rocks.caster !== null) {
+        this.#releaseOwn(rocks.caster);
+      }
+      if (rocks.kernel !== null) {
+        this.#engine.releaseCompute(rocks.kernel);
+      }
+      if (rocks.ids !== null) {
+        this.#releaseOwn(rocks.ids.raster);
+        this.#releaseOwn(rocks.ids.resolve);
+      }
+      device.rocks = null;
     }
   }
 
@@ -3630,7 +4735,10 @@ export class TerrainPass {
         // A lit pass's interior patches cast and give the overlay its depth on the cluster path, and
         // the wireframe's draw on it (plan R14, R14.T4.c).
         this.#shading === "lit" || this.#shading === "wire",
+        // The phase table's rows in a buffer too, which its decorated cloudy forms read (R11.T2.b).
+        this.#decorates,
       );
+    made.setClassEdges(this.#geometry.classEdges);
     const { layout } = made;
     const cache = new PatchCache(layout.slots);
     const pool = this.#createPool({
@@ -3690,6 +4798,8 @@ export class TerrainPass {
       resolveMaterial: null,
       emissiveResolveMaterial: null,
       emissiveVisibilityAsked: false,
+      cloudy: { edge: null, interior: null, cluster: null, fin: null },
+      cloudyAsked: false,
       stills: new Map(),
       stillDraws: new WeakMap(),
       clusterShadowMaterial: null,
@@ -3702,6 +4812,9 @@ export class TerrainPass {
       asked: new Map(),
       givenUp: new Set(),
       graticules: new Map(),
+      rocks: null,
+      rockViews: new Map(),
+      rockStats: new Map(),
     };
     return device;
   }
@@ -3718,7 +4831,17 @@ export class TerrainPass {
     // The lost device's handles went with it: `ResilientEngine` drops their release.
     this.#releaseDevice(old);
     this.#heights.clear();
+    this.#rocks.clear();
+    // The lost device's sets went with it; the patches that land again name their materials again.
+    this.#detailSets?.dispose();
+    this.#detailSets = this.#makeDetailSets();
+    // Its slots are written anew as their bakes land again (R11.T2.b).
+    this.#decoration?.forgetAll();
+    // The lost device's scatter went with it too; the new device's is made after it.
+    this.#scatter?.dispose();
+    this.#scatter = null;
     this.#device = this.#makeDevice(old.resources);
+    this.#scatter = this.#makeScatter();
     // The new device's cluster path is made again, and refused again only if its compiler says so.
     this.#clusterRefusal = null;
     // Each view's records sized to the new layout's slots, its debounce kept; its cascades'
@@ -3798,9 +4921,25 @@ export class TerrainPass {
       device.morph.rebake(keyString, retired, changeM);
       this.#releaseRetired(device);
     }
+    // Its materials' indices and its ripples in its record's pad words, written with it (R11.T2.b).
+    const decoration = this.#decoration;
+    const padWords =
+      decoration === null || bake.layers === null
+        ? undefined
+        : decoration.slotWords(
+            stored.slot,
+            bake.key,
+            bake.layers.palette,
+            bake.layers.photometry,
+            bake.layers.winds,
+          );
     let upload: ReturnType<TerrainResources["upload"]>;
     try {
-      upload = device.resources.upload({ slot: stored.slot, ...bake });
+      upload = device.resources.upload({
+        slot: stored.slot,
+        ...bake,
+        ...(padWords === undefined ? {} : { padWords }),
+      });
     } catch (error: unknown) {
       if (!(error instanceof EngineUnavailable)) {
         throw error;
@@ -3810,6 +4949,7 @@ export class TerrainPass {
       upload = { kind: "refused", reason: "slot-outside-layout" };
     }
     if (upload.kind !== "uploaded") {
+      this.#decoration?.forget(stored.slot);
       device.cache.remove(keyString);
       this.#forget(device, keyString);
       return;
@@ -3817,7 +4957,12 @@ export class TerrainPass {
     device.slotVersions[stored.slot] = ((device.slotVersions[stored.slot] ?? 0) + 1) >>> 0;
     // A rebake replaces its old bake in its slot (`PatchCache.insert` of a resident key).
     this.#heights.take(bake);
+    this.#rocks.take(keyString, bake);
     const layers = bake.layers;
+    if (layers !== null) {
+      // The materials its layers name wait for their detail sets (plan R11, R11.T2.c).
+      this.#detailSets?.note(layers, bake.key.level);
+    }
     device.givenUp.delete(keyString);
     device.residents.set(keyString, {
       layers:
@@ -3841,6 +4986,8 @@ export class TerrainPass {
       interior: isInteriorBake(layers),
       opaqueBlocks: upload.opaqueBlocks,
       sizes,
+      largestRockAbundance: Math.max(0, ...(layers?.rockAbundances ?? [])),
+      rockAbundances: layers?.rockAbundances ?? [],
       strideErrors:
         bake.clusterErrors === undefined
           ? null
@@ -3948,6 +5095,7 @@ export class TerrainPass {
     device.givenUp.delete(keyString);
     device.graticules.delete(keyString);
     this.#heights.forget(keyString);
+    this.#rocks.forget(keyString);
     // A rebake fading from the older bake ends with its patch: a bake of the key stored again takes
     // no stale older slot.
     device.morph.forget(keyString);
@@ -4036,11 +5184,19 @@ export class TerrainPass {
         sunRadiance: new Float32Array(4),
         atlas,
       },
-      litUniforms: { bodyRotation, cameraBodyFixedM, atlas, ...cascadeUniforms() },
+      litUniforms: {
+        bodyRotation,
+        cameraBodyFixedM,
+        atlas,
+        ...cascadeUniforms(),
+        // The decorated forms' row and table (R11.T2.b), zeros where none is drawn.
+        ...decorationUniformArrays(),
+      },
       casterUniforms: { bodyRotation, cameraBodyFixedM, atlas },
       centres: null,
       farHolds: new FarCascadeHolds(),
       farPlan: null,
+      otherCasters: null,
       casterInputs: new CascadeReuse(),
       drawn: [],
       lastPatches: NO_PATCHES,
@@ -4065,6 +5221,8 @@ export class TerrainPass {
       casters: null,
       drawnShadow: null,
       drawnDiscNormals: null,
+      drawnClouds: null,
+      drawnDecoration: null,
       wireUniforms: {
         bodyRotation,
         atlas: new Float32Array(4),
@@ -4111,6 +5269,7 @@ export class TerrainPass {
       fovXRad: view.view.fovXRad,
       viewport: view.view.viewport,
       weight: view.weight,
+      ...(view.bulk === true ? { bulk: true } : {}),
       tauPx: selectionTolerancePx(view.tauPx),
     };
   }
@@ -4252,6 +5411,7 @@ export class TerrainPass {
           fovXRad,
           viewport,
           weight,
+          bulk,
           tauPx,
           frustumMarginRad: margin,
         }): ViewSelectionInput => ({
@@ -4259,6 +5419,7 @@ export class TerrainPass {
           fovXRad,
           viewport,
           weight,
+          ...(bulk === true ? { bulk } : {}),
           tauPx,
           ...(margin === undefined ? {} : { frustumMarginRad: margin }),
         }),
@@ -4586,6 +5747,8 @@ export class TerrainPass {
   #releaseRetired(device: Device): void {
     for (const slot of device.morph.takeReleased()) {
       device.cache.releaseRetired(slot);
+      // Its decoration's words are not written again (R11.T2.b).
+      this.#decoration?.forget(slot);
     }
   }
 
@@ -4600,6 +5763,7 @@ export class TerrainPass {
     contacts: ReadonlyArray<GroundContact>,
     input: TerrainViewFrameInput,
     cascades: CascadeSet | null,
+    rocks: RockPlan | null,
   ): {
     readonly draws: ReadonlyArray<DrawItem>;
     readonly patches: TerrainDrawnPatches;
@@ -4615,7 +5779,7 @@ export class TerrainPass {
   } {
     try {
       return {
-        ...this.#write(this.#device, state, mask, contacts, input, cascades),
+        ...this.#write(this.#device, state, mask, contacts, input, cascades, rocks),
         refused: false,
       };
     } catch (error: unknown) {
@@ -4641,7 +5805,8 @@ export class TerrainPass {
   /**
    * Writes view `state`'s records, the drawn patches in `mask`, relative to its camera, and returns
    * its draws, with how many patches it draws; and, where its lit draw receives `cascades`
-   * (R10.T9.b), draws their caster passes, which it returns.
+   * (R10.T9.b), draws their caster passes, which it returns, the rocks of `rocks` among their
+   * casters (plan R14, R14.T6.c).
    *
    * @remarks
    * On a lit pass whose interior form is made for the frame's lighting, the interior patches'
@@ -4683,6 +5848,7 @@ export class TerrainPass {
     contacts: ReadonlyArray<GroundContact>,
     input: TerrainViewFrameInput,
     cascades: CascadeSet | null,
+    rocks: RockPlan | null,
   ): {
     readonly draws: ReadonlyArray<DrawItem>;
     readonly patches: TerrainDrawnPatches;
@@ -4737,7 +5903,24 @@ export class TerrainPass {
     const subGridStrides = strides && this.#geometry.standInStrides !== "off";
     // The class sets a lit pass's patches take (lane fix-coast-class-map), none on another shading.
     const classSets = lit ? input.classSets : undefined;
+    const edgeWeight = lit ? Math.min(Math.max(input.edgeWeight ?? 0, 0), 1) : 0;
     const patchM = finestPatchSizeM(this.#planet);
+    const finestLevel = this.#planet.finestLevel;
+    // The decorative scatter's reach (plan R11, R11.T6.a): where its largest pebble spans more than
+    // its fade's footprint, on a lit pass that scatters and a frame that may draw decoration; 0
+    // for none.
+    this.#scatterPatches.length = 0;
+    this.#scatterReach.length = 0;
+    const scatterReachM =
+      lit && this.#scatter?.ready === true && input.decoration !== false
+        ? (PEBBLE_LARGEST_DIAMETER_M * decorationPxPerRad(input.view)) / PEBBLE_FADE_PX
+        : 0;
+    // The decoration's reach (plan R11, R11.T2.b): where its lattice's coarsest octave spans more
+    // than a pixel, on a lit pass whose forms draw it and a frame that may; 0 for none.
+    const decorationReachM =
+      lit && this.#decoration !== null && input.decoration !== false
+        ? this.#decoration.reachM(decorationPxPerRad(input.view))
+        : 0;
     if (strides && drawSet !== undefined) {
       this.#sharedStridesOf(device, state, input, drawSet, mask, holds);
     }
@@ -4900,6 +6083,7 @@ export class TerrainPass {
             edgeFades === 0 &&
             cornerFades === 0,
         );
+        let cells: readonly [number, number, number, number] = NO_CELLS;
         if (classSets !== undefined) {
           // The ancestor of the field's cells' level: the patch itself at that level, none coarser.
           const cellsLevel = this.#surveyedFloorLevel;
@@ -4908,12 +6092,68 @@ export class TerrainPass {
             cellsLevel > 0 && levels >= 0 && levels <= MAX_CELL_ANCESTOR_LEVELS
               ? device.cache.residentOver(patch.key, cellsLevel)
               : undefined;
-          target.setCells(
-            ancestor?.slot ?? NO_PARENT_SLOT,
-            ancestor === undefined ? 0 : cellAncestorPlace(levels, patch.key.i, patch.key.j),
-            Math.min(Math.max(classSets.cellFade, 0), 1),
-            classSets.morph ? CLASS_MORPH : 0,
+          const ancestorSlot = ancestor?.slot ?? NO_PARENT_SLOT;
+          const place =
+            ancestor === undefined ? 0 : cellAncestorPlace(levels, patch.key.i, patch.key.j);
+          const fade = Math.min(Math.max(classSets.cellFade, 0), 1);
+          const flags = classSets.morph ? CLASS_MORPH : 0;
+          target.setCells(ancestorSlot, place, fade, flags);
+          cells = [ancestorSlot, place, f32Bits(fade), flags];
+        }
+        if (decorationReachM > 0 && !this.#decoratedNear) {
+          const near =
+            Math.hypot(
+              r0.x * o.x + r0.y * o.y + r0.z * o.z - cameraM.x,
+              r1.x * o.x + r1.y * o.y + r1.z * o.z - cameraM.y,
+              r2.x * o.x + r2.y * o.y + r2.z * o.z - cameraM.z,
+            ) - patch.boundingRadiusM;
+          this.#decoratedNear = near < decorationReachM;
+        }
+        if (
+          scatterReachM > 0 &&
+          within === null &&
+          !drawn.standIn &&
+          level + 2 >= finestLevel &&
+          resident !== undefined &&
+          resident.largestRockAbundance > 0
+        ) {
+          // A whole patch of the finest levels near enough to show a pebble (plan R11, R11.T6.a).
+          const originM = {
+            x: r0.x * o.x + r0.y * o.y + r0.z * o.z - cameraM.x,
+            y: r1.x * o.x + r1.y * o.y + r1.z * o.z - cameraM.y,
+            z: r2.x * o.x + r2.y * o.y + r2.z * o.z - cameraM.z,
+          };
+          const nearestM = Math.max(
+            Math.hypot(originM.x, originM.y, originM.z) - patch.boundingRadiusM,
+            0,
           );
+          if (nearestM < scatterReachM) {
+            this.#scatterPatches.push({
+              originM,
+              slot: patch.slot,
+              morphStartM: morph[2 * level] ?? 0,
+              morphEndM: morph[2 * level + 1] ?? 0,
+              parentSlot,
+              parentQuadrant: parentQuadrant(patch.key),
+              key: patch.key,
+              // With the classes' edges' weight `setEdgeWeight` gives the instance below, so that
+              // a pebble's ground is shaded as the terrain's (lane fix-jagged-biome-edges).
+              cells:
+                edgeWeight > 0
+                  ? [cells[0], cells[1], cells[2], withEdgeWeight(cells[3], edgeWeight)]
+                  : cells,
+              abundances: resident.rockAbundances,
+            });
+            this.#scatterReach.push({
+              nearestM,
+              // A bound above its ground's area: its bounding sphere's disc.
+              areaM2: Math.PI * patch.boundingRadiusM ** 2,
+              abundance: resident.largestRockAbundance,
+            });
+          }
+        }
+        if (edgeWeight > 0) {
+          target.setEdgeWeight(edgeWeight);
         }
         (inner ? state.interiorDrawn : drawnIndices).push(n);
         const phasesOf = inner ? interiorPhases : phases;
@@ -5028,6 +6268,9 @@ export class TerrainPass {
             ...edge,
           ]
         : draws;
+    // The decorative scatter's pebbles over the lit draw's bindings (plan R11, R11.T6.a), placed and
+    // culled now and drawn after every draw of the terrain's that never discards.
+    const pebbles = lit && draws.length > 0 ? this.#scatterDraws(device, state, input) : NO_DRAWS;
     // The draws that never discard lead (plan R14, R14.T2.e): the lit pass's opaque buckets on the
     // cluster path, else the interior patches' draw.
     const opaqueDraws =
@@ -5036,7 +6279,7 @@ export class TerrainPass {
         : draws.filter((draw) => draw.mesh === resources.interiorMesh).length;
     const cast =
       draws.length > 0 && live !== null
-        ? this.#drawCasters(device, state, input, live, clusters)
+        ? this.#drawCasters(device, state, input, live, clusters, rocks)
         : NO_CASTERS;
     // Without casters the overlay's and the lit pass's passes are culled alone (the low setting's,
     // and w = 0's).
@@ -5075,6 +6318,7 @@ export class TerrainPass {
                     finLitBase,
                   )),
               ...edge,
+              ...pebbles,
             ],
             entries: clusters.buckets.passes * clusters.buckets.passEntries,
           }
@@ -5135,7 +6379,7 @@ export class TerrainPass {
     state.lateStill = !mixes && device.stills.size > 0;
     if (!state.lateStill) {
       return {
-        draws: drawn,
+        draws: pebbles.length === 0 ? drawn : [...drawn, ...pebbles],
         patches,
         count,
         cast,
@@ -5155,7 +6399,7 @@ export class TerrainPass {
       passes.push({ ...pass, draws: pass.draws.map(still) });
     }
     return {
-      draws: drawn.map(still),
+      draws: [...drawn, ...pebbles].map(still),
       patches,
       count,
       cast: cast === NO_CASTERS ? cast : { ...cast, passes },
@@ -5335,6 +6579,16 @@ export class TerrainPass {
         },
       );
     }
+    // The cloudy forms at the first frame whose lighting carries clouds (plan R11, R11.T7.b); a body
+    // above the thermal cut draws its emission without them, and a frame by the visibility buffer,
+    // whose resolve takes none, draws none, so that no seam parts its patches.
+    const clouds = input.lighting?.clouds !== undefined && !emission && !byIds;
+    if (clouds && !device.cloudyAsked) {
+      device.cloudyAsked = true;
+      void this.#readyCloudy(device, device.resources.layout.vertexPath).catch((error: unknown) => {
+        console.error("the terrain's cloudy forms could not be taken:", error);
+      });
+    }
     if (emission && !device.emissiveAsked) {
       device.emissiveAsked = true;
       const path = device.resources.layout.vertexPath;
@@ -5350,6 +6604,9 @@ export class TerrainPass {
       void this.#readyFin(device, "lit-emissive-fin", path).catch((error: unknown) => {
         console.error("the terrain's emissive fin form could not be taken:", error);
       });
+    }
+    if (clouds && device.cloudy.edge !== null) {
+      return { ...device.cloudy, resolve: device.resolveMaterial };
     }
     return emission && device.emissiveMaterial !== null
       ? {
@@ -5478,6 +6735,26 @@ export class TerrainPass {
     // The disc's normal map of a fade under way (R10.T15.b.2), or the normals atlas, a 2D array of
     // the same kind, unread at a share of 1, in its place.
     const discNormals = lighting?.fade?.discNormals ?? resources.normals;
+    // The body's clouds, bound where the frame gives them (plan R11, R11.T7.b), which the cloudy
+    // forms read and the plain ones leave unread.
+    const clouds = lighting?.clouds ?? null;
+    // The decoration's sets, or the normals atlas, a 2D array of floats, unread before a layer is
+    // drawn; its row and table packed for the view; and its slots' words where their ripples moved
+    // (plan R11, R11.T2.b).
+    const decoration = this.#decorates ? this.#decorationBinding(device) : null;
+    const decorating = this.#decoration;
+    if (decorating !== null) {
+      decorating.refresh((slot, words) => {
+        resources.writeSlotPad(slot, words);
+      });
+      const sets = this.#detailSets;
+      decorating.pack(
+        state.litUniforms,
+        decorationPxPerRad(input.view),
+        input.decoration !== false,
+        (classCode, entry) => sets?.layerOf(classCode, entry) ?? null,
+      );
+    }
     if (
       state.draw === null ||
       state.drawDevice !== device ||
@@ -5485,6 +6762,8 @@ export class TerrainPass {
       state.drawnAtmosphere !== atmosphere ||
       state.drawnShadow !== shadow ||
       state.drawnDiscNormals !== discNormals ||
+      !sameClouds(state.drawnClouds, clouds) ||
+      !sameDecoration(state.drawnDecoration, decoration) ||
       state.draw.material !== material
     ) {
       state.draw = this.#drawItem(device, state, material, {
@@ -5492,18 +6771,108 @@ export class TerrainPass {
         atmosphere,
         shadow,
         discNormals,
+        clouds,
+        decoration,
       });
       state.drawDevice = device;
       state.drawnTable = table;
       state.drawnAtmosphere = atmosphere;
       state.drawnShadow = shadow;
       state.drawnDiscNormals = discNormals;
+      state.drawnClouds = clouds;
+      state.drawnDecoration = decoration;
     }
     const draw = state.draw;
     const interior = state.interior.count > 0 ? this.#interiorDrawOf(device, state, forms) : null;
     const draws =
       interior === null ? [draw] : state.instances.count > 0 ? [interior, draw] : [interior];
     return { draws, live };
+  }
+
+  /**
+   * View `state`'s decorative scatter this frame (plan R11, R11.T6.a; `ScatterPass.frame`): the
+   * patches `#write` gathered, nearest first, placed and culled over the lit draw's bindings, the
+   * body's craft near the ground in the passes' frame culling them, and their draws; none without
+   * a scatter, a lit draw or a patch near enough. Notes whether it drew (`#scattered`).
+   */
+  #scatterDraws(
+    device: Device,
+    state: ViewState,
+    input: TerrainViewFrameInput,
+  ): ReadonlyArray<DrawItem> {
+    const scatter = this.#scatter;
+    const lit = state.draw;
+    const { resources } = device;
+    const vertices = resources.field(
+      resources.layout.vertexPath === "baked-offsets" ? "offsets" : "heights",
+    );
+    const classLayers = resources.field("class-layers");
+    if (
+      scatter === null ||
+      lit === null ||
+      // The session's handles are of its lit layout's path, which a pass's own resolves alike.
+      this.#scatterSource?.kernels?.path !== resources.layout.vertexPath ||
+      vertices === null ||
+      classLayers === null ||
+      this.#scatterPatches.length === 0 ||
+      this.#source.kind !== "body"
+    ) {
+      return NO_DRAWS;
+    }
+    const { view } = input;
+    const { cameraM } = view;
+    const rows = view.rotation.rows;
+    const order = this.#scatterReach
+      .map((reach, n) => ({ reach, n }))
+      .toSorted((a, b) => a.reach.nearestM - b.reach.nearestM);
+    const patches = order.flatMap(({ n }) => this.#scatterPatches[n] ?? []);
+    const [r0, r1, r2] = rows;
+    const toPasses = (v: Vec3): Vec3 => ({
+      x: r0.x * v.x + r0.y * v.y + r0.z * v.z,
+      y: r1.x * v.x + r1.y * v.y + r1.z * v.z,
+      z: r2.x * v.x + r2.y * v.y + r2.z * v.z,
+    });
+    const bodies = this.#scatterBodies
+      .map((box): ScatterBox => {
+        const c = toPasses(box.centreM);
+        return {
+          centreM: { x: c.x - cameraM.x, y: c.y - cameraM.y, z: c.z - cameraM.z },
+          axes: [toPasses(box.axes[0]), toPasses(box.axes[1]), toPasses(box.axes[2])],
+          halfExtentsM: box.halfExtentsM,
+        };
+      })
+      .toSorted((a, b) => norm(a.centreM) - norm(b.centreM));
+    const pxPerRad = decorationPxPerRad(view);
+    const frustum = frustumOf(
+      { orientation: view.orientation, fovXRad: view.fovXRad, viewport: view.viewport },
+      OVERLAY_CULL_MARGIN_RAD,
+    );
+    const { occluderRadiusM } = horizonCone(
+      this.#planet,
+      rotateToBodyFixed(view.rotation, cameraM),
+    );
+    const frame = scatter.frame({
+      patches,
+      reach: order.map(({ reach }) => reach),
+      levels: pebbleLatticeLevels(this.#planet.finestLevel, finestPatchSizeM(this.#planet)),
+      rotationRows: [rows[0], rows[1], rows[2]],
+      pxPerRad,
+      seed: decorationSeed(this.#source.detailSeed),
+      bodies,
+      cull: {
+        kind: "camera",
+        planes: frustum.planes,
+        horizon: cullHorizonOf(cameraM, occluderRadiusM),
+        order: "appended",
+        toleranceRad: this.#terrain.tauPx / pxPerRad,
+        strideCap: 1,
+      },
+      viewAxis: viewAxisOf(view.orientation),
+      ground: { vertices, slots: resources.slotRecords, classLayers },
+      base: lit,
+    });
+    this.#scattered = frame.entries > 0;
+    return frame.draws;
   }
 
   /**
@@ -5581,6 +6950,15 @@ export class TerrainPass {
    * layer's owner, and the plan is committed. So does a cascade the view reuses (R14.T6.a;
    * {@link CascadeReuse}): every input of its casters as at its last render of the layer, which it
    * rendered last, on the cluster path.
+   *
+   * The view's authoritative rocks (plan R14, R14.T6.c; `rocks`, where `meshCasters` casts them and
+   * the frame draws them) cast after the terrain in each pass. Each drawn patch's instances enter
+   * the cascades its caster sphere is admitted to as a terrain patch is, by `castsInto` and, with
+   * `casterDepthCull`, by its receivers; the rocks' one cull ({@link RockView.cull}) then tests each
+   * of their clusters against each cascade it renders, as the terrain's, and draws a rock where it
+   * is wider than the cascade's texel. Their instances as laid out, the cascades each enters and
+   * the rocks' revision ({@link RockMeshes.revision}) are among each cascade's caster inputs, so
+   * that a cascade they cast into is reused and held as one of terrain alone is.
    */
   #drawCasters(
     device: Device,
@@ -5588,6 +6966,7 @@ export class TerrainPass {
     input: TerrainViewFrameInput,
     set: CascadeSet,
     clusters: ClusterPath | null,
+    rocks: RockPlan | null,
   ): CasterFrame {
     const shadows = this.#shadows;
     const target = shadows?.target ?? null;
@@ -5668,6 +7047,17 @@ export class TerrainPass {
       casters.device = device;
       casters.material = material;
     }
+    // The rocks laid out with the cascades each may cast into (plan R14, R14.T6.c).
+    const rockCast = this.#rockCasting(
+      state,
+      set,
+      clusters,
+      rocks,
+      camera,
+      viewAxis,
+      receivers,
+      rendered,
+    );
     // A cascade whose casters' inputs are all as at the view's last render of its layer, which it
     // rendered last, keeps its layer (plan R14, R14.T6.a); on the cluster path, as every R14 lever.
     const revisions = shadows.casters.revisions();
@@ -5676,6 +7066,7 @@ export class TerrainPass {
     if (this.#geometry.clusterPath) {
       reuse.start();
       this.#appendSharedInputs(reuse, state, input, set, camera, viewAxis, revisions);
+      appendRockInputs(reuse, rockCast);
       const shared = reuse.shared();
       for (const index of CASCADES) {
         if (!rendered[index]) {
@@ -5684,6 +7075,7 @@ export class TerrainPass {
         reuse.start();
         reuse.word(shared);
         this.#appendCascadeCasters(reuse, device, state, index, clustered ? clusters : null);
+        appendRockCascade(reuse, rockCast, index);
         if (revisions !== null && shadows.holds(state.farHolds, index) && reuse.unchanged(index)) {
           reused[index] = true;
         } else {
@@ -5711,6 +7103,20 @@ export class TerrainPass {
     if (clusters !== null && (clustered || clusters.overlay || clusters.litBase !== null)) {
       this.#cullClusters(device, state, clusters, input, clustered ? set : null, due);
     }
+    // The rocks culled for the camera and into each cascade they cast into that the frame renders.
+    if (rockCast !== null) {
+      const cascadePasses = cascadePassesTurned(
+        set,
+        input.view.rotation.rows,
+        rockCast.cull.viewAxis,
+        1,
+        this.#geometry.casterDepthCull,
+      ).map((pass, index) =>
+        due[index] === true && (rockCast.into[index] ?? 0) > 0 ? pass : null,
+      );
+      rockCast.view.cull(rockCast.pack, { ...rockCast.cull, cascades: cascadePasses });
+      rockCast.plan.culled = true;
+    }
     const items = casters.items;
     const casterBase = clustered ? clusters.casterBase : null;
     const passes = CASCADES.filter((index) => due[index]).map((index): DepthLayerPass => {
@@ -5731,12 +7137,14 @@ export class TerrainPass {
           ),
         );
       }
+      const rockDraws =
+        rockCast === null ? [] : rockCast.view.casterDraws(index, rockCast.mesh, rockCast.base);
       return {
         label: TERRAIN_SHADOW_PASS_LABEL,
         layer: index,
         viewRotation: cascade.viewRotation,
         projection: cascade.projection,
-        draws: [...terrain, ...others],
+        draws: [...terrain, ...rockDraws, ...others],
       };
     });
     shadows.renderCasters(state.farHolds, state.id, passes);
@@ -5744,7 +7152,101 @@ export class TerrainPass {
       state.farHolds.commit(plan);
     }
     const drawn = (index: CascadeIndex): number => (due[index] ? casters.records[index].count : 0);
-    return { passes, litMeshCasters: [drawn(0), drawn(1), drawn(2), drawn(3)], clustered, reused };
+    const rocksIn = (index: CascadeIndex): number =>
+      due[index] && rockCast !== null ? rockCast.into[index] : 0;
+    return {
+      passes,
+      litMeshCasters: [drawn(0), drawn(1), drawn(2), drawn(3)],
+      rockCasters: [rocksIn(0), rocksIn(1), rocksIn(2), rocksIn(3)],
+      clustered,
+      reused,
+    };
+  }
+
+  /**
+   * The rocks view `state` casts into `set` this frame (plan R14, R14.T6.c; `rocks`): each patch's
+   * instances laid out with the cascades of those `rendered` its caster sphere is admitted to, as a
+   * terrain patch's sphere is ({@link castsInto}, and T1.c's `receiversRefuse` where `receivers` is
+   * given), in the body-fixed frame about `camera`; with their caster's draw base, of the view's
+   * caster uniforms. `null` where `meshCasters` is off, the plan draws none, the frame draws no
+   * cluster base (when no rock is drawn either), the rocks' caster is not made, or no instance is
+   * laid out.
+   */
+  #rockCasting(
+    state: ViewState,
+    set: CascadeSet,
+    clusters: ClusterPath | null,
+    rocks: RockPlan | null,
+    camera: Vec3,
+    viewAxis: Vec3,
+    receivers: ReadonlyArray<CascadeCullPass> | null,
+    rendered: ReadonlyArray<boolean>,
+  ): RockCast | null {
+    const draw = rocks?.draw ?? null;
+    const caster = rocks?.rocks.caster ?? null;
+    if (
+      rocks === null ||
+      draw === null ||
+      caster === null ||
+      this.#geometry.meshCasters !== "cast" ||
+      (clusters?.litBase ?? null) === null
+    ) {
+      return null;
+    }
+    const patches = draw.patches.map((patch) => {
+      const { centreM, radiusM } = patch.casterSphere;
+      const fromCamera = sub(centreM, camera);
+      let cascades = 0;
+      for (const index of CASCADES) {
+        const culled = receivers?.[index] ?? null;
+        if (
+          rendered[index] === true &&
+          castsInto(set, index, fromCamera, radiusM) &&
+          (culled === null || !receiversRefuse(culled, viewAxis, fromCamera, radiusM))
+        ) {
+          cascades |= 1 << index;
+        }
+      }
+      return { ...patch, cascades };
+    });
+    const view = this.#rockViewOf(state);
+    const pack = view.pack({
+      patches,
+      meshes: rocks.rocks.meshes,
+      cameraBodyFixedM: draw.cameraBodyFixedM,
+      rotationRows: draw.cull.rotationRows,
+      edgeWeight: draw.edgeWeight,
+    });
+    if (pack === null) {
+      return null;
+    }
+    const into: [number, number, number, number] = [0, 0, 0, 0];
+    for (let n = 0; n < pack.count; n += 1) {
+      const passes = pack.inputs[2 * n] ?? 0;
+      for (const index of CASCADES) {
+        into[index] += (passes >>> (ROCK_CASCADE_PASS + index)) & 1;
+      }
+    }
+    let base = rocks.rocks.casterBases.get(state.casterUniforms);
+    if (base?.material !== caster) {
+      base = {
+        material: caster,
+        offsetFromCameraM: ZERO_OFFSET,
+        uniforms: state.casterUniforms,
+        textures: {},
+      };
+      rocks.rocks.casterBases.set(state.casterUniforms, base);
+    }
+    return {
+      plan: rocks,
+      view,
+      pack,
+      into,
+      cull: draw.cull,
+      base,
+      mesh: rocks.rocks.mesh,
+      revision: rocks.rocks.meshes.revision,
+    };
   }
 
   /**
@@ -5799,6 +7301,7 @@ export class TerrainPass {
     reuse.word(geometry.hullClusters ? 1 : 0);
     reuse.word(geometry.wireClusters ? 1 : 0);
     reuse.word(geometry.finClusters ? 1 : 0);
+    reuse.word(geometry.meshCasters === "cast" ? 1 : 0);
     reuse.f64(geometry.pageBytes);
     reuse.f64(geometry.meshTolerancePx.camera);
     reuse.f64(geometry.meshTolerancePx.wireframeOccluder);
@@ -6182,9 +7685,11 @@ export class TerrainPass {
       });
       if (measured !== null && errors !== null) {
         const most = largest.get(level) ?? [0, 0, 0];
-        errors.largestM.forEach((e, l) => {
-          most[l] = Math.max(most[l] ?? 0, e);
-        });
+        // Each of e₂, e₄ and e₈ in turn, with no closure made a patch (lane perf-long-tasks-5b).
+        const largestM = errors.largestM;
+        for (let l = 0; l < largestM.length; l += 1) {
+          most[l] = Math.max(most[l] ?? 0, largestM[l] ?? 0);
+        }
         largest.set(level, most);
       }
     }
@@ -6305,21 +7810,15 @@ export class TerrainPass {
     const engine = this.#engine;
     const count = state.interior.count;
     const [r0, r1, r2] = input.view.rotation.rows;
-    // Body-fixed into the non-rotating axes the instance origins are in: R v = (r₀·v, r₁·v, r₂·v).
-    const turn = (v: Vec3): Vec3 => ({
-      x: r0.x * v.x + r0.y * v.y + r0.z * v.z,
-      y: r1.x * v.x + r1.y * v.y + r1.z * v.z,
-      z: r2.x * v.x + r2.y * v.y + r2.z * v.z,
-    });
     const viewAxis = viewAxisOf(input.view.orientation);
     const { casterStrideCap, casterDepthCull } = this.#geometry;
     // A far cascade the frame holds (plan R14, R14.T6.b), or one it reuses (R14.T6.a), takes none.
     const cascades: ReadonlyArray<CullPass | null> =
       set === null
         ? [null, null, null, null]
-        : cascadeCullPasses(
+        : cascadePassesTurned(
             set,
-            [turn(set.basis.x), turn(set.basis.y), turn(set.basis.z)],
+            input.view.rotation.rows,
             viewAxis,
             casterStrideCap,
             casterDepthCull,
@@ -6683,11 +8182,17 @@ export class TerrainPass {
     strides: boolean,
     overToleranceRad: number,
   ): CameraCullPass {
-    const { view } = input;
-    const frustum = frustumOf(
-      { orientation: view.orientation, fovXRad: view.fovXRad, viewport: view.viewport },
-      OVERLAY_CULL_MARGIN_RAD,
-    );
+    const { view, tile } = input;
+    const camera = {
+      orientation: view.orientation,
+      fovXRad: view.fovXRad,
+      viewport: view.viewport,
+    };
+    // A still's tile culls by its own rect on the still (R11.T10.e.2), the view the whole still's.
+    const frustum =
+      tile === undefined
+        ? frustumOf(camera, OVERLAY_CULL_MARGIN_RAD)
+        : tileFrustum(camera, tile.tile, tile.marginPx);
     const { occluderRadiusM } = horizonCone(
       this.#planet,
       rotateToBodyFixed(view.rotation, view.cameraM),
@@ -6869,6 +8374,26 @@ export class TerrainPass {
   }
 
   /**
+   * Whether the view-frame `#write` last wrote drew decoration: the pebbles, or the decorated forms
+   * over a patch within their reach (plan R11, R11.T2.b).
+   */
+  #drewDecoration(): boolean {
+    return this.#scattered || this.#decoratedNear;
+  }
+
+  /**
+   * What `device`'s lit draws bind of R11's decoration (R11.T2.b): the body's detail sets once
+   * made, the normals atlas before, and the phase table's rows.
+   */
+  #decorationBinding(device: Device): DecorationBinding {
+    const { resources } = device;
+    return {
+      sets: this.#detailSets?.texture ?? resources.normals,
+      tableRows: resources.phaseTableRows,
+    };
+  }
+
+  /**
    * View `state`'s draw of `device`'s resources with `material`, its uniforms the view's arrays and
    * its frame buffers the view's own; a lit terrain's binds its class weights, laws, the view's
    * lights, the `phase` table and atmosphere tables too.
@@ -6884,6 +8409,10 @@ export class TerrainPass {
       readonly shadow: TextureHandle;
       /** The disc's normal map, or a texture in its place (R10.T15.b.2). */
       readonly discNormals: TextureHandle;
+      /** The body's clouds (plan R11, R11.T7.b), or `null` for none. */
+      readonly clouds: CloudBodyGpu | null;
+      /** The decoration's sets and rows (plan R11, R11.T2.b), or `null` where none is drawn. */
+      readonly decoration: DecorationBinding | null;
     } | null = null,
   ): DrawItem {
     const { resources } = device;
@@ -6937,6 +8466,14 @@ export class TerrainPass {
     storageBuffers["terrainLights"] = buffers.lights;
     storageBuffers["horizonMap"] = horizonMap;
     storageBuffers["surveyMask"] = surveyMask;
+    const { clouds, decoration } = phase;
+    if (clouds !== null) {
+      storageBuffers[CLOUD_TEXTURES.layer] = clouds.layer;
+      storageBuffers[CLOUD_TEXTURES.shadowRows] = clouds.shadowRows;
+    }
+    if (decoration?.tableRows !== null && decoration?.tableRows !== undefined) {
+      storageBuffers[PHASE_FACTOR_ROWS] = decoration.tableRows;
+    }
     return {
       mesh: resources.mesh,
       material,
@@ -6948,11 +8485,63 @@ export class TerrainPass {
         ...surfaceLightingDrawTextures(phase.atmosphere),
         [SHADOW_CASCADES_TEXTURE]: phase.shadow,
         [DISC_NORMALS_TEXTURE]: phase.discNormals,
+        ...(clouds === null
+          ? {}
+          : {
+              [CLOUD_TEXTURES.coverage]: clouds.coverage,
+              [CLOUD_TEXTURES.noise]: clouds.noise,
+              [CLOUD_TEXTURES.shadowMap]: clouds.shadowMap,
+            }),
+        ...(decoration === null ? {} : { [DECORATION_TEXTURE]: decoration.sets }),
       },
       storageBuffers,
       indirect: { buffer: buffers.indirect, offsetBytes: 0 },
     };
   }
+}
+
+/** The cloudy forms a device holds (plan R11, R11.T7.b), by the lit form each stands for. */
+type CloudyForm = "edge" | "interior" | "cluster" | "fin";
+
+/** Every cloudy form, for a device's release. */
+const CLOUDY_FORMS: ReadonlyArray<CloudyForm> = ["edge", "interior", "cluster", "fin"];
+
+/** The session's material kind of each cloudy form (`materialSet.ts`). */
+const CLOUDY_KINDS = {
+  edge: "lit-clouds",
+  interior: "lit-interior-clouds",
+  cluster: "lit-cluster-clouds",
+  fin: "lit-fin-clouds",
+} as const satisfies Readonly<Record<CloudyForm, TerrainMaterialKind>>;
+
+/** The session's material kinds of the cloudy forms. */
+type CloudyKind = (typeof CLOUDY_KINDS)[CloudyForm];
+
+/** Whether two frames' clouds bind the same buffer and textures. */
+function sameClouds(a: CloudBodyGpu | null, b: CloudBodyGpu | null): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.layer === b.layer &&
+      a.coverage === b.coverage &&
+      a.noise === b.noise &&
+      a.shadowMap === b.shadowMap &&
+      a.shadowRows === b.shadowRows)
+  );
+}
+
+/** What a lit draw binds of R11's decoration (R11.T2.b). */
+interface DecorationBinding {
+  /** The body's detail sets, or the normals atlas, a 2D array of floats, before the first layer. */
+  readonly sets: TextureHandle;
+  /** The phase table's rows in a storage buffer, or `null` where the resources keep none. */
+  readonly tableRows: BufferHandle | null;
+}
+
+/** Whether two frames' decoration binds the same texture and buffer. */
+function sameDecoration(a: DecorationBinding | null, b: DecorationBinding | null): boolean {
+  return a === b || (a !== null && b !== null && a.sets === b.sets && a.tableRows === b.tableRows);
 }
 
 /** The edge patches' fin forms (plan R14, R14.T1.g), as the session's material kinds name them. */

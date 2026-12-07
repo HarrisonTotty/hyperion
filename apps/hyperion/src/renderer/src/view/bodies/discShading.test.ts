@@ -22,8 +22,16 @@ import { PLANETSHINE_SOURCES_HIGH, planetshineIrradiance } from "../lighting/pla
 import { JUPITER_EQUATORIAL_RADIUS_M } from "../../test/giantFixtures";
 import type { Rgb } from "../photometry/toneCurve";
 import { AU_M } from "../scenes/kept";
+import discEmissionWgsl from "../atmosphere/shaders/discEmission.wgsl?raw";
 import bodyDiscWgsl from "../shaders/bodyDisc.wgsl?raw";
 import maturityNodesWgsl from "../shaders/maturityNodes.wgsl?raw";
+import {
+  MAX_RING_SHADOW_BANDS,
+  packRingShadowRows,
+  RING_SHADOW_ROWS,
+  type RingShadowRecord,
+} from "../rings/ringShadows";
+import ringShadowWgsl from "../rings/shaders/ringShadow.wgsl?raw";
 import { faceUvToXyz, stToUv } from "../terrain/cube";
 import {
   MATURITY_CODE_MAX,
@@ -43,7 +51,9 @@ import {
   type DiscSamples,
   discSamples,
   FINE_DISC_PX,
+  FIRST_EDGE_KEY_ROW,
   FIRST_NODE_ROW,
+  FIRST_RING_SHADOW_ROW,
   type OrientedClassMap,
   packDiscRecords,
   pointSampleDisc,
@@ -574,6 +584,55 @@ function slopeAt(
   return mapped(constantNormalMap(5, normal, q, 0.3), law, elsewhere);
 }
 
+/** A record's ring rows as `packDiscRecords` writes them (R11.T9.a). */
+function ringRowsOf(record: DiscRecord): number[] {
+  return [
+    ...packDiscRecords([record]).subarray(
+      FIRST_RING_SHADOW_ROW * 4,
+      (FIRST_RING_SHADOW_ROW + RING_SHADOW_ROWS) * 4,
+    ),
+  ];
+}
+
+describe("a ringed body's disc under its ring's shadow (R11.T9.a)", () => {
+  /** A ring in the body's equatorial plane z = 0, from 1.2 to 2.3 radii, τ 0.8. */
+  const RING: RingShadowRecord = {
+    normal: vec3(0, 0, 1),
+    innerOverA: 1.2,
+    bands: [{ outerOverA: 2.3, tau: 0.8 }],
+  };
+  /** A star above the ring plane, its μ₀ against the plane's normal 1 ÷ √5. */
+  const TOWARDS = normalise(vec3(1, 0, 0.5));
+
+  it("packs the record's ring in its ring rows, and none for a body that casts none", () => {
+    const open = litBy(TOWARDS);
+    expect(ringRowsOf({ ...open, ring: RING })).toEqual([...packRingShadowRows(RING)]);
+    expect(ringRowsOf(open)).toEqual(Array.from({ length: RING_SHADOW_ROWS * 4 }, () => 0));
+  });
+
+  it("dims a point whose star shines through the ring by exp(−τ ÷ μ₀), its sky light with it, and leaves one the ring does not shade", () => {
+    const open = litBy(TOWARDS);
+    const ringed: DiscRecord = { ...open, ring: RING };
+    // South of the plane, 20° down: its ray to the star crosses the plane at 1.62 radii.
+    const south = vec3(Math.cos(20 * RAD), 0, -Math.sin(20 * RAD));
+    // North of it, on the star's side: its ray never crosses the plane.
+    const north = vec3(Math.cos(20 * RAD), 0, Math.sin(20 * RAD));
+    // The star 10⁶ radii off ({@link litBy}): its direction from the point, parallax and all.
+    const towardsFrom = (q: Vec3): Vec3 => normalise(sub(scale(TOWARDS, 1e6), q));
+    for (const [q, expected] of [
+      [south, Math.exp(-0.8 / towardsFrom(south).z)],
+      [north, 1],
+    ] as const) {
+      const lit = shadeDiscPoint(open, CAMERA, q, scale(q, -1), AIR).radiance;
+      const shaded = shadeDiscPoint(ringed, CAMERA, q, scale(q, -1), AIR).radiance;
+      for (const c of [0, 1, 2] as const) {
+        expect(lit[c]).toBeGreaterThan(0);
+        expect(shaded[c] / lit[c]).toBeCloseTo(expected, 12);
+      }
+    }
+  });
+});
+
 /** {@link litBy}'s sphere under `surface`, lit by one point-like star towards `towards`. */
 function recordOver(
   towards: Vec3,
@@ -833,12 +892,26 @@ function matured(
 describe("a disc under its class map's maturity (R10.T1.c)", () => {
   const NODES = oneClassNodes([0.3, 0.25, 0.2]);
 
-  it("carries as many rows as the shader, its node rows from the shader's first", () => {
+  it("carries as many rows as the shader, its node rows and ring rows from the shader's first", () => {
     expect([
       wgslConstant(bodyDiscWgsl, "DISC_ROWS"),
       wgslConstant(bodyDiscWgsl, "FIRST_NODE_ROW"),
-    ]).toEqual([DISC_ROWS, FIRST_NODE_ROW]);
-    expect(DISC_ROWS).toBe(FIRST_NODE_ROW + MAX_DISC_CLASSES * MATURITY_NODES);
+      wgslConstant(bodyDiscWgsl, "FIRST_RING_SHADOW_ROW"),
+      wgslConstant(ringShadowWgsl, "RING_SHADOW_ROWS"),
+      wgslConstant(ringShadowWgsl, "RING_SHADOW_MAX_BANDS"),
+      wgslConstant(bodyDiscWgsl, "FIRST_EDGE_KEY_ROW"),
+    ]).toEqual([
+      DISC_ROWS,
+      FIRST_NODE_ROW,
+      FIRST_RING_SHADOW_ROW,
+      RING_SHADOW_ROWS,
+      MAX_RING_SHADOW_BANDS,
+      FIRST_EDGE_KEY_ROW,
+    ]);
+    expect(FIRST_RING_SHADOW_ROW).toBe(FIRST_NODE_ROW + MAX_DISC_CLASSES * MATURITY_NODES);
+    // The edge keys' rows past the ring's (lane fix-jagged-biome-edges), four keys a row.
+    expect(FIRST_EDGE_KEY_ROW).toBe(FIRST_RING_SHADOW_ROW + RING_SHADOW_ROWS);
+    expect(DISC_ROWS).toBe(FIRST_EDGE_KEY_ROW + MAX_DISC_CLASSES / 4);
     // K from the nodes' library, which the shader composes and does not restate.
     expect(wgslConstant(maturityNodesWgsl, "MATURITY_NODES")).toBe(MATURITY_NODES);
     expect(bodyDiscWgsl).not.toMatch(/const MATURITY_NODES/u);
@@ -857,10 +930,10 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
     const surface = wgslFunction(bodyDiscWgsl, "surface_at");
     expect(surface).toContain("map_layout.groups = (count + 3u) / 4u;");
     expect(surface).toContain(
-      "add_term(&sums, one, b, map_layout, stored, at.face + 6u * map_layout.groups);",
+      "add_term(&sums, stored, at.face, 6u, total, b, map_layout, at.face + 6u * map_layout.groups);",
     );
     expect(surface).toContain(
-      "add_term(&sums, one, b, map_layout, stored, own.layer + map_layout.groups);",
+      "add_term(&sums, stored, own.layer, 1u, total, b, map_layout, own.layer + map_layout.groups);",
     );
     expect([
       wgslConstant(bodyDiscWgsl, "UNORM8_MAX"),
@@ -882,11 +955,13 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
     const body = wgslFunction(bodyDiscWgsl, "surface_at");
     expect(body).toContain("map_layout.maturity = body.maturity;");
     expect(wgslFunction(bodyDiscWgsl, "add_term")).toContain(
-      "if (map_layout.maturity) { (*sums).b[(*sums).terms] = b; (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer)); }",
+      "if (!UNMATURED_FORM && map_layout.maturity) { (*sums).b[(*sums).terms] = b; (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer)); }",
     );
     expect(body).toContain("maturity_mix(lo, hi, segment.fraction)");
     expect(bodyDiscWgsl).not.toMatch(/fn maturity_segment|fn maturity_mix|pow\(/u);
-    expect(wgslFunction(bodyDiscWgsl, "body_of")).toContain("body.maturity = y_row.w > 0.5;");
+    expect(wgslFunction(bodyDiscWgsl, "body_of")).toContain(
+      "body.maturity = !UNMATURED_FORM && y_row.w > 0.5;",
+    );
   });
 
   it("skips a class of no share before it reads a node, and renormalises its albedo as the shares", () => {
@@ -926,16 +1001,26 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
   });
 
   it("shades each law by its albedo at the point, in the reflectance and the sky's mean A", () => {
-    expect(wgslFunction(bodyDiscWgsl, "surface_reflectance")).toContain(
-      "reflectance = reflectance + share * surface.albedo[m] * row.rgb * disc_term;",
+    // The point's A under the record's maturity, the law's own without it (perf-bodies-pass-2), and
+    // in a form with the maturity compiled out (perf-bodies-pass-3).
+    const albedo = "if (!UNMATURED_FORM && surface.matured) { albedo = surface.albedo[m]; }";
+    const pointed = "if (!UNMATURED_FORM && (*surface).matured) { albedo = (*surface).albedo[m]; }";
+    const reflectance = wgslFunction(bodyDiscWgsl, "surface_reflectance");
+    expect(reflectance).toContain(`var albedo = law.a; ${pointed}`);
+    expect(reflectance).toContain(
+      "reflectance = reflectance + share * albedo * row.rgb * disc_term;",
     );
-    expect(wgslFunction(bodyDiscWgsl, "surface_reflectance")).not.toContain("law.a");
     const shade = wgslFunction(bodyDiscWgsl, "shade");
-    expect(shade).toContain("mean_a = mean_a + surface.shares[m] * surface.albedo[m];");
-    expect(shade.match(/surface_reflectance\(surface, laws,/gu)).toHaveLength(2);
-    // Each law's own A where nothing else is drawn.
+    expect(shade).toContain(`var albedo = surface_law(m).a; ${albedo}`);
+    expect(shade).toContain("mean_a = mean_a + surface.shares[m] * albedo;");
+    expect(shade.match(/surface_reflectance\(&surface, /gu)).toHaveLength(2);
+    const emission = wgslFunction(discEmissionWgsl, "disc_emission");
+    expect(emission).toContain(`var albedo = surface_law(m).a; ${pointed}`);
+    expect(emission.match(/share \* albedo;/gu)).toHaveLength(2);
+    // Each law's own A filled in only under the record's maturity, where the nodes may replace it.
     expect(wgslFunction(bodyDiscWgsl, "surface_at")).toContain(
-      "for (var m = 0u; m <= count; m = m + 1u) { out.albedo[m] = surface_law(m).a; }",
+      "out.matured = body.maturity; if (!UNMATURED_FORM && body.maturity) { " +
+        "for (var m = 0u; m <= count; m = m + 1u) { out.albedo[m] = surface_law(m).a; } }",
     );
   });
 
@@ -1035,5 +1120,74 @@ describe("a disc under its class map's maturity (R10.T1.c)", () => {
     expect(near.length).toBeGreaterThan(0);
     expect(Math.min(...near.map(brightening))).toBeGreaterThan(2.4);
     expect(Math.max(...far.map((p) => Math.abs(brightening(p) - 1)))).toBeLessThan(1e-12);
+  });
+});
+
+// --- The classes' edges (lane fix-jagged-biome-edges) -------------------------------------------
+
+/** A two-class map of four texels a face split along i = 2, its classes keyed by `keys`. */
+function halves(keys: ReadonlyArray<number> | undefined): OrientedClassMap {
+  const surface = classMapSurface(
+    UNREAD_TEXTURES,
+    "halves",
+    packClassMap(4, 2, ({ i }) => (i < 2 ? [1, 0] : [0, 1])),
+    [REGOLITH, LAMBERT],
+    OWN,
+  );
+  return {
+    ...surface,
+    rotation: IDENTITY_ROTATION,
+    ...(keys === undefined ? {} : { edgeKeys: keys }),
+  };
+}
+
+describe("a disc's classes' edges (lane fix-jagged-biome-edges)", () => {
+  it("packs each class's edge key in its channel of the key rows", () => {
+    const packed = packDiscRecords([
+      { ...recordAt(240, 60, SPHERE), surface: halves([0x51f00d, 7]), tableRows: [0, 1, 2] },
+    ]);
+    expect([
+      packed[FIRST_EDGE_KEY_ROW * 4],
+      packed[FIRST_EDGE_KEY_ROW * 4 + 1],
+      packed[FIRST_EDGE_KEY_ROW * 4 + 2],
+    ]).toEqual([0x51f00d, 7, 0]);
+  });
+
+  it("packs no key for a map that carries none", () => {
+    const packed = packDiscRecords([
+      { ...recordAt(240, 60, SPHERE), surface: halves(undefined), tableRows: [0, 1, 2] },
+    ]);
+    expect([...packed.subarray(FIRST_EDGE_KEY_ROW * 4, DISC_ROWS * 4)].every((v) => v === 0)).toBe(
+      true,
+    );
+  });
+
+  it("draws a map of no keys as the reconstruction leaves it, bit for bit", () => {
+    const record = recordAt(240, 60, SPHERE);
+    const draw = (surface: OrientedClassMap): ReturnType<typeof rasteriseDisc> =>
+      rasteriseDisc({ ...record, surface, tableRows: [0, 1, 2] }, CAMERA, VIEWPORT, surface.texels);
+    expect(draw(halves(undefined))).toEqual(draw(halves([0, 0])));
+  });
+
+  it("weighs its edges' gate by the share its record holds out near the hand-over (part 2)", () => {
+    const body = wgslFunction(bodyDiscWgsl, "surface_at");
+    expect([
+      body.includes("let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;"),
+      body.includes("if (sums.purity_norm > 0.0 && edge_weight > 0.0) {"),
+      wgslFunction(bodyDiscWgsl, "edge_shape_disc").includes(
+        "let gate = edge_gate(mean_purity, squares / (classes * classes)) * weight;",
+      ),
+    ]).toEqual([true, true, true]);
+  });
+
+  it("moves the pixels along a keyed edge and leaves those within one class's texels", () => {
+    const record = recordAt(240, 60, SPHERE);
+    const draw = (surface: OrientedClassMap): ReturnType<typeof rasteriseDisc> =>
+      rasteriseDisc({ ...record, surface, tableRows: [0, 1, 2] }, CAMERA, VIEWPORT, surface.texels);
+    const plain = draw(halves(undefined));
+    const shaped = draw(halves([0x51f00d, 0x2c0ffe]));
+    const moved = shaped.filter((pixel, k) => pixel.rgb[1] !== plain[k]?.rgb[1]).length;
+    // Within a texel's span of the classes' boundary the edge moves; the rest stays bit for bit.
+    expect([moved > 0, shaped.length - moved > 0.3 * shaped.length]).toEqual([true, true]);
   });
 });

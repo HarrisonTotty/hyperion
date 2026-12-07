@@ -3152,7 +3152,7 @@
               "water": 0.0,
               "envelope": 0.0
             },
-            "equilibrium_temperature_k": 231.71591426923456,
+            "equilibrium_temperature_k": 231.71591406163657,
             "effective_temperature_k": null
           }
         },
@@ -3192,9 +3192,9 @@
           "state": "ok",
           "value": {
             "geometric_albedo": {
-              "b": 0.30008792728465483,
-              "v": 0.26992972761817896,
-              "r": 0.25239039300812377
+              "b": 0.3000879283511731,
+              "v": 0.2699297292715481,
+              "r": 0.25239039506850197
             },
             "phase_template": "earth",
             "phase_exponent": {
@@ -3203,8 +3203,8 @@
               "r": 1.0
             },
             "lunar_lambert_share": 0.0,
-            "bond_albedo": 0.36911320892904476,
-            "bond_ratio": 0.9591434191553728,
+            "bond_albedo": 0.3691132111899309,
+            "bond_ratio": 0.959143419155373,
             "provisional": false
           }
         },
@@ -3213,30 +3213,34 @@
           "value": {
             "state": "temperate",
             "material": "rock",
-            "mean_surface_temperature_k": 273.7900883387697,
-            "equator_pole_contrast_k": 31.36889570582767,
-            "day_night_contrast_k": 0.05108735733057301,
-            "surface_pressure_pa": 532981.2656476205,
+            "mean_surface_temperature_k": 273.7900880459267,
+            "equator_pole_contrast_k": 31.36889559742025,
+            "day_night_contrast_k": 0.05108735714941304,
+            "surface_pressure_pa": 532981.2656408919,
             "gases": [
               {
                 "species": "N2",
-                "mole_fraction": 0.998348577510876
+                "mole_fraction": 0.9983485775304266
               },
               {
                 "species": "H2O",
-                "mole_fraction": 0.0009249442687166245
+                "mole_fraction": 0.0009249442491517028
               },
               {
                 "species": "Ar",
-                "mole_fraction": 0.000502244982551583
+                "mole_fraction": 0.0005022449825614183
               },
               {
                 "species": "CO2",
-                "mole_fraction": 0.00022423323785575788
+                "mole_fraction": 0.00022423323782850698
+              },
+              {
+                "species": "CH4",
+                "mole_fraction": 3.16420319054205e-14
               }
             ],
-            "mean_molar_mass_g_per_mol": 28.01433288900834,
-            "heat_capacity_over_r": 3.5008818150916556,
+            "mean_molar_mass_g_per_mol": 28.014332889203267,
+            "heat_capacity_over_r": 3.500881815073185,
             "stellar_flux_w_m2": 1036.438989212349,
             "radiation_class": "active",
             "liquid_water": true,
@@ -3246,26 +3250,26 @@
               "condensable": "H2O",
               "model": "energy_balance"
             },
-            "ocean_fraction": 0.8640236698929659,
-            "ice_fraction": 0.1721657800384978,
+            "ocean_fraction": 0.8640236118551291,
+            "ice_fraction": 0.1721657849025916,
             "cloud_fraction": 0.67,
             "surface_liquids": [
               {
                 "substance": "H2O",
-                "area_fraction": 0.8640236698929659
+                "area_fraction": 0.8640236118551291
               }
             ],
             "surface_ices": [
               {
                 "substance": "H2O",
-                "area_fraction": 0.1721657800384978
+                "area_fraction": 0.1721657849025916
               }
             ],
-            "sigma_h_m": 1744.966157690888,
+            "sigma_h_m": 1744.9661576909189,
             "continental_fraction": 0.10959624985261135,
             "heat_flow_w_m2": 0.3263122463032086,
             "tectonic_regime": "mobile_lid",
-            "volcanism_level": 0.07327296137300134,
+            "volcanism_level": 0.07327296140899114,
             "outgassing_earth": 4.460718979756832,
             "magnetic_field_class": "strong",
             "surface_age_s": 51922319028438.9,
@@ -3274,7 +3278,7 @@
               "lunar_equivalent_n_1km_per_km2": 0.00004593017086007021,
               "screening": {
                 "type": "atmosphere",
-                "column_mass_kg_m2": 65189.00900269301
+                "column_mass_kg_m2": 65189.00900187002
               },
               "projectile_density_kg_m3": 3000.0,
               "k_target": 1.0,
@@ -3293,75 +3297,75 @@
             },
             "vertical_structure": {
               "alpha": 0.6,
-              "skin_temperature_k": 194.9462470831408,
+              "skin_temperature_k": 194.94624690883327,
               "adiabat": [
                 {
-                  "pressure_pa": 532981.2656476205,
-                  "temperature_k": 273.7900883387697
+                  "pressure_pa": 532981.2656408919,
+                  "temperature_k": 273.7900880459267
                 },
                 {
-                  "pressure_pa": 470901.99416008196,
-                  "temperature_k": 268.0403443259075
+                  "pressure_pa": 470901.994184469,
+                  "temperature_k": 268.04034404214485
                 },
                 {
-                  "pressure_pa": 416053.43826578424,
-                  "temperature_k": 262.41112772426146
+                  "pressure_pa": 416053.43831412983,
+                  "temperature_k": 262.4111274493287
                 },
                 {
-                  "pressure_pa": 367593.3965867549,
-                  "temperature_k": 256.89995366516206
+                  "pressure_pa": 367593.39665314707,
+                  "temperature_k": 256.8999533988164
                 },
                 {
-                  "pressure_pa": 324777.7635907108,
-                  "temperature_k": 251.50438110207597
+                  "pressure_pa": 324777.7636702897,
+                  "temperature_k": 251.5043808440799
                 },
                 {
-                  "pressure_pa": 286949.10382616025,
-                  "temperature_k": 246.2220132229363
+                  "pressure_pa": 286949.1039149533,
+                  "temperature_k": 246.2220129730576
                 },
                 {
-                  "pressure_pa": 253526.55697944332,
-                  "temperature_k": 241.0504976783177
+                  "pressure_pa": 253526.55707422437,
+                  "temperature_k": 241.0504974363301
                 },
                 {
-                  "pressure_pa": 223996.91874552943,
-                  "temperature_k": 235.98752664531557
+                  "pressure_pa": 223996.91884369904,
+                  "temperature_k": 235.98752641099895
                 },
                 {
-                  "pressure_pa": 197906.76055905112,
-                  "temperature_k": 231.03083674643335
+                  "pressure_pa": 197906.76065853404,
+                  "temperature_k": 231.0308365195727
                 },
                 {
-                  "pressure_pa": 174855.46718378374,
-                  "temperature_k": 226.1782088419685
+                  "pressure_pa": 174855.46728294223,
+                  "temperature_k": 226.17820862235487
                 },
                 {
-                  "pressure_pa": 154489.08525252985,
-                  "temperature_k": 221.42746771334788
+                  "pressure_pa": 154489.08535008985,
+                  "temperature_k": 221.4274675007769
                 },
                 {
-                  "pressure_pa": 136494.88830153592,
-                  "temperature_k": 216.77648165365198
+                  "pressure_pa": 136494.88839652456,
+                  "temperature_k": 216.77648144792514
                 },
                 {
-                  "pressure_pa": 120596.57484536553,
-                  "temperature_k": 212.2231619802746
+                  "pressure_pa": 120596.57493705825,
+                  "temperature_k": 212.22316178119894
                 },
                 {
-                  "pressure_pa": 106550.02575851182,
-                  "temperature_k": 207.76546248328225
+                  "pressure_pa": 106550.02584638774,
+                  "temperature_k": 207.76546229066895
                 },
                 {
-                  "pressure_pa": 94139.55581820423,
-                  "temperature_k": 203.40137882166562
+                  "pressure_pa": 94139.55590190852,
+                  "temperature_k": 203.40137863533158
                 },
                 {
-                  "pressure_pa": 83174.60185072571,
-                  "temperature_k": 199.12894787830496
+                  "pressure_pa": 83174.601930038,
+                  "temperature_k": 199.12894769807104
                 },
                 {
-                  "pressure_pa": 73486.79662761884,
-                  "temperature_k": 194.9462470831408
+                  "pressure_pa": 73486.79670242667,
+                  "temperature_k": 194.94624690883327
                 }
               ]
             },
@@ -3374,17 +3378,17 @@
                   "shape": "crystal",
                   "size_distribution": {
                     "type": "log_normal",
-                    "effective_radius_m": 0.00003972646475089404,
+                    "effective_radius_m": 0.000039726464509051726,
                     "effective_variance": 0.6168066722416747
                   },
-                  "column_mass_kg_m2": 0.048517111738719,
-                  "tau_550": 1.9971815526030372,
+                  "column_mass_kg_m2": 0.04851711137569228,
+                  "tau_550": 1.99718154974137,
                   "tau_basis": "geometric_limit",
-                  "base_pa": 485675.86581624404,
-                  "top_pa": 72425.74409500387,
-                  "f_sed": 2.926448768669747,
+                  "base_pa": 485675.8663499104,
+                  "top_pa": 72425.74411670832,
+                  "f_sed": 2.926448772195158,
                   "coverage": 0.67,
-                  "temperature_k": 269.46323779854686
+                  "temperature_k": 269.4632375616401
                 },
                 {
                   "material": "H2SO4",
@@ -3399,23 +3403,23 @@
                   "column_mass_kg_m2": 3.1462539709875286e-6,
                   "tau_550": 0.00922286836446868,
                   "tau_basis": "sphere",
-                  "base_pa": 73486.79662761884,
-                  "top_pa": 14697.359325523768,
+                  "base_pa": 73486.79670242667,
+                  "top_pa": 14697.359340485335,
                   "f_sed": 0.0,
                   "coverage": 1.0,
-                  "temperature_k": 194.9462470831408
+                  "temperature_k": 194.94624690883327
                 }
               ],
               "decks": [
                 {
                   "condensate": "H2O",
                   "phase": "solid",
-                  "base_pa": 485675.86581624404,
-                  "base_temperature_k": 269.46323779854686,
-                  "top_pa": 72425.74409500387,
-                  "vapour_mole_fraction_below": 0.0009249442687166245,
-                  "vapour_mole_fraction_above": 1.0133752143966933e-6,
-                  "f_sed": 548.4852416369137,
+                  "base_pa": 485675.8663499104,
+                  "base_temperature_k": 269.4632375616401,
+                  "top_pa": 72425.74411670832,
+                  "vapour_mole_fraction_below": 0.0009249442491517028,
+                  "vapour_mole_fraction_above": 1.0133751855766314e-6,
+                  "f_sed": 548.485234879175,
                   "extrapolated": false
                 }
               ],
@@ -3423,8 +3427,8 @@
                 {
                   "species": "SO2",
                   "column_m2": 1.032888401200654e19,
-                  "base_pa": 532981.2656476205,
-                  "top_pa": 73486.79662761884,
+                  "base_pa": 532981.2656408919,
+                  "top_pa": 73486.79670242667,
                   "profile": null
                 }
               ],
@@ -3441,18 +3445,18 @@
               {
                 "substance": "H2O",
                 "phase": "liquid",
-                "reservoir_kg_m2": 1553158.473052477,
-                "reservoir_gel_m": 1553.0063598313625,
-                "area_fraction": 0.8640236698929659,
+                "reservoir_kg_m2": 1553157.73839422,
+                "reservoir_gel_m": 1553.0056252699906,
+                "area_fraction": 0.8640236118551291,
                 "trapped_area_fraction": 0.0,
                 "seasonal": false
               },
               {
                 "substance": "H2O",
                 "phase": "solid",
-                "reservoir_kg_m2": 304602.1935112163,
-                "reservoir_gel_m": 332.2799554743008,
-                "area_fraction": 0.1721657800384978,
+                "reservoir_kg_m2": 304602.20211695455,
+                "reservoir_gel_m": 332.2799648620018,
+                "area_fraction": 0.1721657849025916,
                 "trapped_area_fraction": 0.0,
                 "seasonal": true
               }
@@ -3476,7 +3480,8 @@
               "volcanic_deposits": [],
               "weathering_deposits": []
             },
-            "taxonomic_class": null
+            "taxonomic_class": null,
+            "silicate_vapour": null
           }
         },
         "envelope": {

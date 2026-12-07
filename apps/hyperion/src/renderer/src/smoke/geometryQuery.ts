@@ -53,6 +53,21 @@ export function queryOverride(parameters: URLSearchParams): GeometryOverride {
   const planetshineText = parameters.get("geometry-terrainPlanetshine");
   const terrainPlanetshine =
     planetshineText === "record" || planetshineText === "brightest" ? planetshineText : undefined;
+  const setsText = parameters.get("geometry-decorationSets");
+  const decorationSets = setsText === "generated" || setsText === "off" ? setsText : undefined;
+  const scatterText = parameters.get("geometry-scatter");
+  const scatter = scatterText === "drawn" || scatterText === "off" ? scatterText : undefined;
+  const decorationText = parameters.get("geometry-decoration");
+  const decoration =
+    decorationText === "on" || decorationText === "off" ? decorationText : undefined;
+  const selectionText = parameters.get("geometry-selectionScale");
+  const selectionScale =
+    selectionText === "presented" || selectionText === "rendered" ? selectionText : undefined;
+  const edgesText = parameters.get("geometry-classEdges");
+  const classEdges =
+    edgesText === "shaped" || edgesText === "off" || edgesText === "drawn" ? edgesText : undefined;
+  const castersText = parameters.get("geometry-meshCasters");
+  const meshCasters = castersText === "cast" || castersText === "off" ? castersText : undefined;
   const rate = parameters.get("geometry-farCascadeRate");
   const farCascadeRate = rate === "1" ? 1 : rate === "2" ? 2 : rate === "4" ? 4 : undefined;
   const toleranceText = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(
@@ -87,5 +102,11 @@ export function queryOverride(parameters: URLSearchParams): GeometryOverride {
     ...(discCells === undefined ? {} : { discCells }),
     ...(figureShading === undefined ? {} : { figureShading }),
     ...(terrainPlanetshine === undefined ? {} : { terrainPlanetshine }),
+    ...(decorationSets === undefined ? {} : { decorationSets }),
+    ...(scatter === undefined ? {} : { scatter }),
+    ...(decoration === undefined ? {} : { decoration }),
+    ...(selectionScale === undefined ? {} : { selectionScale }),
+    ...(classEdges === undefined ? {} : { classEdges }),
+    ...(meshCasters === undefined ? {} : { meshCasters }),
   };
 }

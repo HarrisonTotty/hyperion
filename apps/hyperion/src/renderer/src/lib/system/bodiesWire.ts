@@ -126,6 +126,7 @@ import type {
   WetEpoch,
   Zone,
 } from "./model";
+import { spinRateAt } from "./rotation";
 import { bodyDesignation, modelled, pending, toKeplerOrbit, toSystemModel } from "./wire";
 
 /**
@@ -200,6 +201,42 @@ export function bodyRecordOrbit(record: Pick<BodyRecordDto, "orbit">): KeplerOrb
   }
   const converted = faultOf(() => toOrbit(orbit.value));
   return "ok" in converted ? converted.ok.orbit : null;
+}
+
+/**
+ * A body record's bulk surface gravity, m/s², without reading the rest of the record: `null` where
+ * the section is not `ok` or its gravity is not positive and finite (plan R11, R11.T8.b: the sea's
+ * dispersion and equivalent wind where its air is not drawn).
+ */
+export function bodyRecordSurfaceGravity(record: Pick<BodyRecordDto, "bulk">): number | null {
+  const { bulk } = record;
+  if (bulk.state !== "ok") {
+    return null;
+  }
+  const gravity = bulk.value.surface_gravity_m_s2;
+  return gravity > 0 && Number.isFinite(gravity) ? gravity : null;
+}
+
+/**
+ * A body record's spin rate at `time`, rad/s, without reading the rest of the record: its rotation
+ * law's rate (`spinRateAt`), as the atmosphere's normal gravity turns at (plan R11, R11.T4.d: the
+ * rocks' sweep in the body's turning frame); `null` where the section is absent or not `ok`, or
+ * its law is not usable.
+ */
+export function bodyRecordSpinRate(
+  record: Pick<BodyRecordDto, "rotation">,
+  time: UniverseTime,
+): number | null {
+  const { rotation } = record;
+  if (rotation?.state !== "ok") {
+    return null;
+  }
+  const law = faultOf(() => toRotation(rotation.value));
+  if (!("ok" in law)) {
+    return null;
+  }
+  const rate = Math.abs(spinRateAt(law.ok, time));
+  return Number.isFinite(rate) ? rate : null;
 }
 
 /**
@@ -1614,11 +1651,26 @@ function toBiosphere(biosphere: BiosphereDto): Biosphere {
 }
 
 /**
- * A melt's own vapour (P14.T35.f), checked for nothing, since its type has no members until
- * P14.T55.b: a newer server's value reads as a value, never as a fault in the record.
+ * A melt's own vapour (P14.T55.b), checked as the air is: its temperature, pressure, mean molar
+ * mass and Jeans parameter positive, and its species a mixture ({@link toGases}).
  */
 function toSilicateVapour(vapour: SilicateVapourDto): SilicateVapour {
-  return vapour;
+  check(
+    positive(vapour.melt_temperature_k) &&
+      positive(vapour.vapour_pressure_pa) &&
+      positive(vapour.mean_molar_mass_g_per_mol) &&
+      positive(vapour.jeans_parameter) &&
+      vapour.species.length > 0,
+    "silicate vapour unusable",
+  );
+  return {
+    meltTemperatureK: vapour.melt_temperature_k,
+    vapourPressurePa: vapour.vapour_pressure_pa,
+    species: toGases(vapour.species, "silicate vapour species"),
+    meanMolarMassGPerMol: vapour.mean_molar_mass_g_per_mol,
+    jeansParameter: vapour.jeans_parameter,
+    escape: vapour.escape,
+  };
 }
 
 /**

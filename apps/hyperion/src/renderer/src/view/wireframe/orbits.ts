@@ -13,6 +13,32 @@ import { distanceSagWithin, type Polyline, sampleCurve } from "./curve";
  * `lib/orbit.ts`.
  */
 export function ellipseOf(orbit: KeplerOrbit): (eccentricAnomalyRad: number) => Vec3 {
+  const { a, e, b, p, q } = ellipseAxesOf(orbit);
+  return (eccentricAnomalyRad) =>
+    add(
+      scale(p, a * (Math.cos(eccentricAnomalyRad) - e)),
+      scale(q, b * Math.sin(eccentricAnomalyRad)),
+    );
+}
+
+/** An orbit's ellipse's figures and axes ({@link ellipseOf}'s). */
+interface EllipseAxes {
+  /** The semi-major axis a, m. */
+  readonly a: number;
+  /** The eccentricity e. */
+  readonly e: number;
+  /** The semi-minor axis b = a √(1 − e²), m. */
+  readonly b: number;
+  /** The unit vector P towards periapsis, in the axes of the parent's frame. */
+  readonly p: Vec3;
+  /**
+   * The unit vector Q square to P in the orbit's plane, along the motion at periapsis, in the same
+   * axes.
+   */
+  readonly q: Vec3;
+}
+
+function ellipseAxesOf(orbit: KeplerOrbit): EllipseAxes {
   const [periapsis, quarter] = orbitPolyline(orbit, 4);
   if (periapsis === undefined || quarter === undefined) {
     throw new Error("an orbit's polyline has fewer points than it was asked for");
@@ -22,11 +48,7 @@ export function ellipseOf(orbit: KeplerOrbit): (eccentricAnomalyRad: number) => 
   const b = a * Math.sqrt(1 - e * e);
   const p = scale(periapsis, 1 / (a * (1 - e)));
   const q = scale(add(quarter, scale(p, a * e)), 1 / b);
-  return (eccentricAnomalyRad) =>
-    add(
-      scale(p, a * (Math.cos(eccentricAnomalyRad) - e)),
-      scale(q, b * Math.sin(eccentricAnomalyRad)),
-    );
+  return { a, e, b, p, q };
 }
 
 /**
@@ -44,10 +66,21 @@ export function orbitPath(
   camera: ProjectionCamera,
   viewport: Viewport,
 ): ReadonlyArray<Polyline> {
-  const ellipse = ellipseOf(orbit);
+  const { a, e, b, p, q } = ellipseAxesOf(orbit);
+  const { x: parentX, y: parentY, z: parentZ } = parentM;
   return sampleCurve(
     {
-      point: (eccentricAnomalyRad) => add(parentM, ellipse(eccentricAnomalyRad)),
+      // The focus plus {@link ellipseOf}'s point, with no vector but the sum: the same products
+      // and sums in the same order as its `scale`s and `add`s (lane perf-long-tasks-5b).
+      point: (eccentricAnomalyRad) => {
+        const alongP = a * (Math.cos(eccentricAnomalyRad) - e);
+        const alongQ = b * Math.sin(eccentricAnomalyRad);
+        return {
+          x: parentX + (p.x * alongP + q.x * alongQ),
+          y: parentY + (p.y * alongP + q.y * alongQ),
+          z: parentZ + (p.z * alongP + q.z * alongQ),
+        };
+      },
       windows: [[0, 2 * Math.PI]],
       initialSpans: 16,
       depthSagWithin: distanceSagWithin,

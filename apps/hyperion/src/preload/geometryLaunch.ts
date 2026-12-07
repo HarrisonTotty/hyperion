@@ -12,11 +12,15 @@
  * `shading` `forward` or `visibility`, `terrainBudget` `patches` or `triangles`,
  * `standInStrides` `off`, `own-grids` or `all`, `hiddenMarks` `drawn` or `culled`, `edgeStandIns`
  * `off`, `surveyed` or `masks`, `discCells` `per-cell` or `packed`, `figureShading` `forward`
- * or `screen`, and `terrainPlanetshine` `record` or `brightest`. As `qualityLaunch.ts` does for the setting, it rides in the
- * renderer's own `argv` as an extra switch, `--hyperion-geometry=<override>`, present only when the
- * launch gave one, in the canonical form {@link geometryText} writes, and the preload gives it to
- * `HyperionApi.geometry`. Both sides of the hand-off use this module; it imports types only, so it
- * is safe in either bundle.
+ * or `screen`, `terrainPlanetshine` `record` or `brightest`, `decorationSets` `generated` or
+ * `off`, `scatter` `drawn` or `off`, `decoration` `on` or `off`, `selectionScale` `presented` or
+ * `rendered`, `classEdges` `shaped`, `off` or `drawn`, and `meshCasters` `cast` or `off` (plan R14,
+ * R14.T6.c). As
+ * `qualityLaunch.ts` does for the setting, it rides in the renderer's own `argv` as an extra
+ * switch, `--hyperion-geometry=<override>`, present only when the launch gave one, in the
+ * canonical form {@link geometryText} writes, and the preload gives it to
+ * `HyperionApi.geometry`. Both sides of the hand-off use this module; it imports types only, so
+ * it is safe in either bundle.
  */
 
 import type { GeometryOverride, MeshTolerancePx } from "./api";
@@ -50,6 +54,12 @@ const FIELDS = [
   "discCells",
   "figureShading",
   "terrainPlanetshine",
+  "decorationSets",
+  "scatter",
+  "decoration",
+  "selectionScale",
+  "classEdges",
+  "meshCasters",
 ] as const;
 
 /** A field's values, as a refusal names them. */
@@ -76,6 +86,12 @@ const VALUES: Readonly<Record<(typeof FIELDS)[number], string>> = {
   discCells: "per-cell or packed",
   figureShading: "forward or screen",
   terrainPlanetshine: "record or brightest",
+  decorationSets: "generated or off",
+  scatter: "drawn or off",
+  decoration: "on or off",
+  selectionScale: "presented or rendered",
+  classEdges: "shaped, off or drawn",
+  meshCasters: "cast or off",
 };
 
 /** The refusal of `text` as `field`'s value. */
@@ -198,6 +214,42 @@ function readField(out: OverrideBeingRead, field: (typeof FIELDS)[number], text:
         throw refused(field, text);
       }
       out.terrainPlanetshine = text;
+      break;
+    case "decorationSets":
+      if (text !== "generated" && text !== "off") {
+        throw refused(field, text);
+      }
+      out.decorationSets = text;
+      break;
+    case "scatter":
+      if (text !== "drawn" && text !== "off") {
+        throw refused(field, text);
+      }
+      out.scatter = text;
+      break;
+    case "decoration":
+      if (text !== "on" && text !== "off") {
+        throw refused(field, text);
+      }
+      out.decoration = text;
+      break;
+    case "selectionScale":
+      if (text !== "presented" && text !== "rendered") {
+        throw refused(field, text);
+      }
+      out.selectionScale = text;
+      break;
+    case "classEdges":
+      if (text !== "shaped" && text !== "off" && text !== "drawn") {
+        throw refused(field, text);
+      }
+      out.classEdges = text;
+      break;
+    case "meshCasters":
+      if (text !== "cast" && text !== "off") {
+        throw refused(field, text);
+      }
+      out.meshCasters = text;
       break;
     case "farCascadeRate": {
       const rate = text === "1" ? 1 : text === "2" ? 2 : text === "4" ? 4 : null;

@@ -4766,6 +4766,11 @@ select.form-field__input:not([aria-disabled="true"]):hover {
   height: 13rem;
 }
 
+/* A perf run's station draws its wireframe alone (plan R12): the instruments' canvases stay, hidden. */
+.spike__instruments[hidden] {
+  display: none;
+}
+
 .spike-instrument {
   display: flex;
   flex-direction: column;
@@ -5225,6 +5230,172 @@ select.form-field__input:not([aria-disabled="true"]):hover {
   min-width: 22ch;
 }
 
+/*
+ * VIEW's stills (plan R11, R11.T10.c): the still control, then the saved stills. The panel stands in
+ * the first column's camera place, folding with it (plan R11, R11.T10.b; the UX ruling,
+ * 2026-11-18), and shares the room left with the targets' list from a basis of 0, so that neither
+ * one's height follows the other's content: its list scrolls within its share.
+ */
+.view-stills {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.view--compact .view-stills {
+  flex: none;
+}
+
+/* Folded, its own display gives way to the attribute's. */
+.view-stills[hidden] {
+  display: none;
+}
+
+/* The stills' lines under the fold row and MAXIMIZE VIEW's, at the other folded lines' size. */
+.view-stills__standing {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.still-control__standing,
+.still-control__status {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* An empty status line keeps no room: the live region stays, holding nothing. */
+.still-control__status:has(output:empty) {
+  margin: 0;
+}
+
+/*
+ * The next still's SIZE choice (plan R11, R11.T10.e.1; the UX ruling, 2026-11-18): a number field's
+ * select on the command row after TAKE STILL, at its own width, in the reason's place.
+ */
+.still-control__size {
+  flex: none;
+}
+
+.still-control__command {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+}
+
+/* As the exposure's commands: the button keeps its label's width and its reason wraps beside it. */
+.still-control__command > .control {
+  flex: none;
+}
+
+.still-control__reason {
+  flex: 1 1 0;
+  contain: inline-size;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.still-control__progress {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.still-control__progress-label {
+  color: var(--text-muted);
+  letter-spacing: 0.15em;
+}
+
+/* A plain bar in the console's own colours, never the platform's: progress is neutral. */
+.still-control__bar {
+  flex: 1 1 0;
+  height: 0.5rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-0);
+  appearance: none;
+}
+
+.still-control__bar::-webkit-progress-bar {
+  background: var(--surface-0);
+}
+
+.still-control__bar::-webkit-progress-value {
+  background: var(--text);
+}
+
+.still-control__count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The passes done, right-aligned in a field as wide as the total's, so that the bar never moves. */
+.still-control__done {
+  display: inline-block;
+  text-align: right;
+}
+
+/* The saved stills and their labels, all in B612 Mono (Design note 17). */
+.still-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.still-list__entry + .still-list__entry {
+  border-top: 1px solid var(--line);
+}
+
+.still-list__still {
+  width: 100%;
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+  text-align: left;
+}
+
+.still-list__label {
+  margin: 0.25rem 0 0.5rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+}
+
+.still-list__label[hidden] {
+  display: none;
+}
+
+.still-list__row {
+  display: contents;
+}
+
+.still-list__label dt {
+  font-family: var(--font-mono);
+}
+
+.still-list__label dd {
+  overflow-wrap: anywhere;
+}
+
+.still-list__line {
+  display: block;
+}
+
+.still-list__annunciations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.still-list__empty {
+  font-family: var(--font-mono);
+}
+
 /* The exposure meter beside the exposure panel (plan R07, T13.b). */
 .view-meter__reading,
 .view-meter__value {
@@ -5365,8 +5536,10 @@ select.form-field__input:not([aria-disabled="true"]):hover {
 /*
  * The compact layout's row of disclosure buttons under the list (decision-r07-t19-layout, item 1b):
  * display controls, each naming its panel, the open one's chevron pointing down. Set a little
- * tighter than other controls, at the guide's least letter spacing, so that the four names stand
- * on one line in the 26rem column, `EXPOSURE METER` included (about 407 px of 416, measured).
+ * tighter than other controls, at the guide's least letter spacing, so that four names stand on
+ * one line in the 26rem column, `EXPOSURE METER` included (about 407 px of 416, measured); with
+ * `STILLS` and `WHITE BALANCE` beside a photorealistic image it wraps to a second line, which the
+ * measured heights hold (R11.T10.b's follow-up, 2026-11-18). The full layout's rows use it too.
  */
 .view-folds {
   display: flex;
@@ -5384,6 +5557,46 @@ select.form-field__input:not([aria-disabled="true"]):hover {
 /* A folded panel's fault or status, standing under the row while its panel is folded. */
 .view__side .view-folds__standing {
   flex: none;
+  margin: 0;
+}
+
+/*
+ * The folded panels' standing lines under a row, run on as one line where they fit, each part after
+ * a middle dot that leads it, wrapping between parts, as MAXIMIZE VIEW's foot sets them (the UX
+ * ruling, 2026-11-18), so that no dot ends a line.
+ */
+.view-folds__lines {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.view-folds__part {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* A part longer than the column wraps within itself, after its dot. */
+.view__side .view-folds__part > .view-folds__standing {
+  flex: 0 1 auto;
+}
+
+.view-folds__dot {
+  color: var(--text-muted);
+}
+
+.view-folds__lines > .view-folds__part:first-child > .view-folds__dot {
+  display: none;
+}
+
+/* The compact layout's white balance in a panel of its own, its reading under the title. */
+.view-balance > .view-exposure__balance {
   margin: 0;
 }
 

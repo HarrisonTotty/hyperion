@@ -54,6 +54,7 @@ import {
   patternedDeckCorrection,
   patternedDeckTables,
   patternedThickBake,
+  withPatternedDeckThermal,
 } from "../../test/thickTables";
 import { heldAppearanceOf } from "../appearance/fromWire";
 import { planLitBodies } from "../bodies/draw";
@@ -1909,7 +1910,35 @@ describe("the product's route through a Venus-class deck (R08.T15.b.2)", () => {
     ]);
   }, 180_000);
 
-  it("routes a hotter Venus-class world, at 1,000 K, through its deck, its tables taking the column's temperature above the split, and keeps its APPROXIMATE once the deck lands, its deck baking no thermal light", async () => {
+  it("sheds the deck's thermal note for a hotter Venus-class world once its deck's bake lands with its thermal light, a body of one band", async () => {
+    const h = harness(undefined, "product", "product");
+    const hot: MediumTemperature = {
+      heightsM: Float64Array.of(0, 100_000),
+      temperaturesK: Float64Array.of(1_000, 230),
+    };
+    const { setting, splitM } = venusSetting(hot);
+    const asked = keptFrame(h, [[A, setting, undefined]]);
+    const tables = madeAt(h, 0);
+    const decks = withPatternedDeckThermal(
+      patternedDeckTables(tables.plan.bands, tables.built.medium, 1, splitM, true),
+    );
+    latestDeck(h).settle({ kind: "baked", tables: decks, correction: null });
+    await microtasks();
+    const landed = keptFrame(h, [[A, setting, undefined]]);
+    expect([tables.plan.bands.length, asked.labels, [landed.labels, [...landed.reasons]]]).toEqual([
+      1,
+      ["atmosphereComputing"],
+      [[], []],
+    ]);
+  }, 180_000);
+
+  it("words the deck's thermal note as research-leans-33 §3 rules it", () => {
+    expect(DECK_THERMAL_REASON).toBe(
+      "thermal emission: drawn unscattered, and only from the air above its cloud deck",
+    );
+  });
+
+  it("routes a hotter Venus-class world, at 1,000 K, through its deck, its tables taking the column's temperature above the split, and keeps its APPROXIMATE once a deck lands that bakes no thermal light", async () => {
     const h = harness(undefined, "product", "product");
     // A test's profile, not fitted to Venus: only its peak at the ground decides the cut.
     const hot: MediumTemperature = {
@@ -2953,6 +2982,37 @@ describe("a body's disc table (R08.T16.b)", () => {
     ]);
   });
 
+  it("asks a body whose near medium leaves out its clouds' deck its table from its full medium (R11.T7.b)", async () => {
+    const h = harness();
+    // The full medium: the near one with a uniform haze of its first term again, as a deck would be.
+    const [first] = R05_EARTH_REFERENCE.terms;
+    if (first === undefined) {
+      throw new Error("the reference medium has no term");
+    }
+    const full = {
+      ...R05_EARTH_REFERENCE,
+      terms: [...R05_EARTH_REFERENCE.terms, { ...first, name: "aerosol:H2O" }],
+    };
+    const near = airAssembly();
+    if (near.medium === undefined) {
+      throw new Error("the air assembly draws a medium");
+    }
+    const sources = full.terms.map(channelSource);
+    await drawn(h, [lit(A)], {
+      ...near,
+      drawn: { ...near.drawn, disc: { medium: full, sources, regime: { kind: "thin" } } },
+    });
+    const { ask } = latestDisc(h);
+    expect([ask.column, ask.air.medium, ask.air.kernelMedium, ask.air.bake]).toEqual([
+      spectralColumnOf(full, sources),
+      full,
+      kernelMedium(full),
+      undefined,
+    ]);
+    // Its tables are of the near medium.
+    expect(madeAt(h, 0).built.medium).toBe(R05_EARTH_REFERENCE);
+  });
+
   /** A cache with A drawn with air, its table asked, landed `table` (or {@link aTable}'s). */
   async function landed(h: Harness, table?: DiscReflectanceTable): Promise<DiscReflectanceTable> {
     await drawn(h, [lit(A)], airAssembly());
@@ -3724,6 +3784,53 @@ describe("a decked air's cloud-free ground (fix-r08-decked-air-opacity; research
     );
   });
 
+  it("draws a near medium without its clouds' deck over R07's ground, and its disc's full medium over the cloud-free one (R11.T7.b)", async () => {
+    // The decked range takes a thick-scattering medium over the cloud-free ground alone.
+    const deckedThick = (regime: AtmosphereRegime, medium: AtmosphereMedium): boolean =>
+      regime.kind === "thickScattering" && deckedOverGround(regime, medium);
+    const h = harness(
+      undefined,
+      (): boolean => true,
+      routesNone,
+      undefined,
+      undefined,
+      deckedThick,
+    );
+    const near = sourcedEarth();
+    if (near.medium === undefined) {
+      throw new Error("R05's Earth's assembly draws its medium");
+    }
+    const disc = {
+      medium: R05_EARTH_REFERENCE,
+      sources: R05_EARTH_REFERENCE.terms.map(channelSource),
+      regime: { kind: "thickScattering" } as const,
+    };
+    note(h, [grounded(GROUND)]);
+    await answer(h, A, answerFor(A, earthDetail()));
+    await land(h, A, { kind: "built", assembled: { ...near, drawn: { ...near.drawn, disc } } });
+    note(h, [grounded(GROUND)]);
+    const built = h.cache.entryOf(A)?.built;
+    expect([built?.medium.groundAlbedo, built?.disc?.medium.groundAlbedo]).toEqual([
+      R05_EARTH_REFERENCE.groundAlbedo,
+      GROUND,
+    ]);
+    // Its view's ground moving a step builds it again, as its disc's medium takes that ground.
+    const asked = h.builder.builds.length;
+    note(h, [grounded(movedBy(2))]);
+    expect(h.builder.builds.length).toBe(asked + 1);
+  });
+
+  it("carries its record's clouds onto its drawn entry (R11.T7.b)", async () => {
+    const h = harness();
+    const air = airAssembly();
+    if (air.medium === undefined) {
+      throw new Error("the air assembly draws a medium");
+    }
+    const clouds = { cloudFraction: 0.6, surfacePressurePa: 101_325, decks: [] };
+    await drawn(h, [lit(A)], { ...air, drawn: { ...air.drawn, clouds } });
+    expect(h.cache.entryOf(A)?.clouds).toEqual(clouds);
+  });
+
   it("holds a ground that moves by less than its step", async () => {
     const h = await deckedDrawn(answerFor(A, earthDetail()));
     note(h, [grounded(movedBy(0.4))]);
@@ -3806,5 +3913,260 @@ describe("a decked air's cloud-free ground (fix-r08-decked-air-opacity; research
     expect(h.cache.entryOf(A)?.built?.medium.groundAlbedo).toEqual(
       R05_EARTH_REFERENCE.groundAlbedo,
     );
+  });
+});
+
+/** A preparation the stepped harness holds, settled by the test (lane perf-long-tasks-4). */
+interface HeldPreparation {
+  readonly built: BuiltAtmosphere;
+  readonly thickSlots: number;
+  readonly ready: () => void;
+  readonly refuse: (error: unknown) => void;
+}
+
+/** The stepped harness's own parts: its preparations, its tasks and its engine's restores. */
+interface SteppedParts {
+  readonly preparations: HeldPreparation[];
+  /** Runs the tasks the cache waits on (`between`), where the harness holds them. */
+  readonly runTasks: () => void;
+  /** Raises the engine's restore after a device loss. */
+  readonly restore: () => void;
+}
+
+/**
+ * A cache over the fakes whose tables are prepared ({@link AtmosphereCacheOptions.prepare}): each
+ * preparation held until the test settles it, its frame's step making a fake's tables; the tasks
+ * it waits on run at once, or, `heldTasks`, when the test runs them.
+ */
+function steppedHarness(heldTasks = false): Harness & SteppedParts {
+  const seam = new BodyDetailSeam();
+  const builder = new ScriptedBuilder();
+  const made: FakeTables[] = [];
+  const thickSlots: number[] = [];
+  const factory: { throws: Error | null } = { throws: null };
+  const preparations: HeldPreparation[] = [];
+  const tasks: Array<() => void> = [];
+  const restores: Array<() => void> = [];
+  const make = (built: BuiltAtmosphere, slots: number): FakeTables => {
+    if (factory.throws !== null) {
+      throw factory.throws;
+    }
+    thickSlots.push(slots);
+    const tables = new FakeTables(built, 1_000);
+    made.push(tables);
+    return tables;
+  };
+  const cache = new AtmosphereCache<FakeTables>({
+    requests: seam.client,
+    builder,
+    routes: routesNone,
+    corrects: routesNone,
+    tables: make,
+    prepare: (built, slots) =>
+      new Promise<() => FakeTables>((resolve, reject) => {
+        preparations.push({
+          built,
+          thickSlots: slots,
+          ready: () => {
+            resolve(() => make(built, slots));
+          },
+          refuse: reject,
+        });
+      }),
+    between: () =>
+      heldTasks
+        ? new Promise<void>((resolve) => {
+            tasks.push(resolve);
+          })
+        : Promise.resolve(),
+    onRestored: (listener) => {
+      restores.push(listener);
+      return () => {
+        restores.splice(restores.indexOf(listener), 1);
+      };
+    },
+  });
+  return {
+    seam,
+    builder,
+    made,
+    thickSlots,
+    cache,
+    view: cache.openView(),
+    factory,
+    preparations,
+    runTasks: () => {
+      for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) {
+        task();
+      }
+    },
+    restore: () => {
+      for (const listener of restores.slice()) {
+        listener();
+      }
+    },
+  };
+}
+
+/** Asks for, answers and lands `body`'s build as R05's Earth. */
+async function landEarth(h: Harness, body: BodyIdHex, bodies = [lit(body)]): Promise<void> {
+  note(h, bodies);
+  await answer(h, body);
+  await land(h, body, { kind: "built", assembled: earthAssembly() });
+}
+
+describe("a landed build's tables prepared in tasks (lane perf-long-tasks-4)", () => {
+  it("makes them in the first frame after their preparation, drawing nothing of the build before, pending", async () => {
+    const h = steppedHarness();
+    await landEarth(h, A);
+    const landing = note(h, [lit(A)]);
+    await microtasks();
+    const meanwhile = note(h, [lit(A)]);
+    expect([h.made.length, h.preparations.length, h.cache.entryOf(A), landing.pending]).toEqual([
+      0,
+      1,
+      null,
+      true,
+    ]);
+    expect(meanwhile.pending).toBe(true);
+    h.preparations[0]?.ready();
+    await microtasks();
+    note(h, [lit(A)]);
+    expect([h.made.length, h.cache.entryOf(A)?.tables]).toEqual([1, h.made[0]]);
+  });
+
+  it("prepares them under the thick slots the factory would be given, for the medium it would make", async () => {
+    const h = steppedHarness();
+    await landEarth(h, A);
+    note(h, [lit(A)]);
+    await microtasks();
+    expect(h.preparations.map((p) => [p.built.medium, p.thickSlots])).toEqual([
+      [R05_EARTH_REFERENCE, 0],
+    ]);
+  });
+
+  it("draws the entry drawn before while a rebuild's tables are prepared, and lets it go once they are made", async () => {
+    const h = steppedHarness();
+    await landEarth(h, A);
+    note(h, [lit(A)]);
+    await microtasks();
+    h.preparations[0]?.ready();
+    await microtasks();
+    note(h, [lit(A)]);
+    const first = h.made[0];
+    // Another light set: rebuilt from the reply held, its tables prepared again.
+    const relit = [lit(A, "disc", [SUN_LIGHT, { ...SUN_LIGHT, star: `${FIXTURE_SYSTEM}.0101` }])];
+    note(h, relit);
+    await land(h, A, { kind: "built", assembled: earthAssembly() });
+    note(h, relit);
+    await microtasks();
+    note(h, relit);
+    expect([h.cache.entryOf(A)?.tables, first?.disposed, h.preparations.length]).toEqual([
+      first,
+      false,
+      2,
+    ]);
+    h.preparations[1]?.ready();
+    await microtasks();
+    note(h, relit);
+    expect([h.cache.entryOf(A)?.tables, first?.disposed]).toEqual([h.made[1], true]);
+  });
+
+  it("asks a drawn entry's disc table in a task after the frame that made its tables, and once", async () => {
+    const h = steppedHarness();
+    note(h, [lit(A)]);
+    await answer(h, A);
+    await land(h, A, { kind: "built", assembled: airAssembly() });
+    note(h, [lit(A)]);
+    await microtasks();
+    h.preparations[0]?.ready();
+    await microtasks();
+    note(h, [lit(A)]);
+    note(h, [lit(A)]);
+    const inFrames = h.builder.discs.length;
+    await microtasks();
+    note(h, [lit(A)]);
+    expect([inFrames, h.builder.discs.length, h.made.length]).toEqual([0, 1, 1]);
+  });
+
+  it("prepares nothing for a build replaced, a body let go or a cache disposed before its first task", async () => {
+    const replaced = steppedHarness(true);
+    await landEarth(replaced, A);
+    note(replaced, [lit(A)]);
+    // Another light set: rebuilt from the reply held, the landed build replaced.
+    const relit = [lit(A, "disc", [SUN_LIGHT, { ...SUN_LIGHT, star: `${FIXTURE_SYSTEM}.0101` }])];
+    note(replaced, relit);
+    replaced.runTasks();
+    await microtasks();
+    const before = replaced.preparations.length;
+    const letGo = steppedHarness(true);
+    await landEarth(letGo, A);
+    note(letGo, [lit(A)]);
+    letGo.view.close();
+    // A new arrival lets go every body no view wants.
+    letGo.cache.openView().noteFrame({ nowMs: 0, scene: sceneOf({ arrival: {} }), bodies: [] });
+    letGo.runTasks();
+    await microtasks();
+    const disposed = steppedHarness(true);
+    await landEarth(disposed, A);
+    note(disposed, [lit(A)]);
+    disposed.cache.dispose();
+    disposed.runTasks();
+    await microtasks();
+    expect([before, letGo.preparations.length, disposed.preparations.length]).toEqual([0, 0, 0]);
+  });
+
+  it("prepares again a body whose preparation ended before a restore, with no problem", async () => {
+    const h = steppedHarness();
+    await landEarth(h, A);
+    note(h, [lit(A)]);
+    await microtasks();
+    expect(h.preparations).toHaveLength(1);
+    h.preparations[0]?.ready();
+    await microtasks();
+    h.restore();
+    const restored = note(h, [lit(A)]);
+    await microtasks();
+    expect([restored.problems.size, h.made.length, h.preparations.length]).toEqual([0, 0, 2]);
+    h.preparations[1]?.ready();
+    await microtasks();
+    note(h, [lit(A)]);
+    expect(h.cache.entryOf(A)?.tables).toBe(h.made[0]);
+  });
+
+  it("holds a refused preparation as the body's failed problem, with one console.error", async () => {
+    const h = steppedHarness();
+    const errors = vi.spyOn(console, "error").mockImplementation(ignore);
+    await landEarth(h, A);
+    note(h, [lit(A)]);
+    await microtasks();
+    h.preparations[0]?.refuse(new RangeError("a medium of too many terms"));
+    await microtasks();
+    const report = note(h, [lit(A)]);
+    expect([report.problems.get(A), errors.mock.calls.length, h.made]).toEqual([
+      { kind: "failed" },
+      1,
+      [],
+    ]);
+  });
+
+  it("prepares them again after a lost device, with no problem", async () => {
+    const h = steppedHarness();
+    await landEarth(h, A);
+    note(h, [lit(A)]);
+    await microtasks();
+    h.preparations[0]?.refuse(new EngineUnavailable("lost"));
+    await microtasks();
+    const lost = note(h, [lit(A)]);
+    note(h, [lit(A)]);
+    await microtasks();
+    h.preparations[1]?.ready();
+    await microtasks();
+    note(h, [lit(A)]);
+    expect([lost.problems.size, h.preparations.length, h.cache.entryOf(A)?.tables]).toEqual([
+      0,
+      2,
+      h.made[0],
+    ]);
   });
 });

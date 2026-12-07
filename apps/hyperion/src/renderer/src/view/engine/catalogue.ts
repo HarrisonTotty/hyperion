@@ -5,11 +5,19 @@
  * @remarks
  * Later plans register theirs here, so that the offline test covers every shader (R01's Generator
  * version section reserves it). An entry may name the settings it renders at; R01 has one setting,
- * `default`, and R12.T7.a adds the ladder's (R01 Design note 18).
+ * `default`, and R12.T7.a adds the ladder's (R01 Design note 18): {@link CatalogueSetting}.
  */
 
 import {
+  rockCasterMaterialSpec,
+  rockIdMaterialSpec,
+  rockLitMaterialSpec,
+  rockResolveMaterialSpec,
+  rockWireMaterialSpec,
+} from "../surface/scatter/rockMaterial";
+import {
   AERIAL_PERSPECTIVE_BELOW_DECK_KERNEL,
+  AERIAL_PERSPECTIVE_BELOW_DECK_THERMAL_KERNEL,
   AERIAL_PERSPECTIVE_KERNEL,
   AERIAL_PERSPECTIVE_THERMAL_KERNEL,
   AERIAL_PERSPECTIVE_THICK_KERNEL,
@@ -19,6 +27,7 @@ import {
   LIMB_KERNELS,
   MARCH_TABLE_ONLY_KERNELS,
   RAY_MARCH_BELOW_DECK_KERNEL,
+  RAY_MARCH_BELOW_DECK_THERMAL_KERNEL,
   RAY_MARCH_CENTRE_KERNEL,
   RAY_MARCH_CENTRE_ONE_BAND_KERNEL,
   RAY_MARCH_CENTRE_SPECIAL_KERNEL,
@@ -49,39 +58,67 @@ import {
   RAY_MARCH_THICK_TABLE_SPECIAL_KERNEL,
   RAY_MARCH_THICK_THERMAL_KERNEL,
   SKY_VIEW_BELOW_DECK_KERNEL,
+  SKY_VIEW_BELOW_DECK_THERMAL_KERNEL,
   SKY_VIEW_KERNEL,
   SKY_VIEW_THERMAL_KERNEL,
   SKY_VIEW_THICK_KERNEL,
   SKY_VIEW_THICK_THERMAL_KERNEL,
   THICK_LIMB_KERNELS,
 } from "../atmosphere/hillaire";
-import { MARCH_CENSUS_KERNEL } from "../atmosphere/marchProbe";
+import { COMPOSITE_CENSUS_KERNEL, MARCH_CENSUS_KERNEL } from "../atmosphere/marchProbe";
 import { LIT_BODY_PROBE } from "../appearance/litBodyProbe";
+import { CLOUD_LAYER_MATERIAL } from "../clouds/cloudLayer";
+import { CLOUD_PROBE_MATERIAL } from "../clouds/cloudProbe";
+import { CLOUD_VOLUME_MATERIALS } from "../clouds/cloudVolumePass";
+import { TERRAIN_LIT_CLOUD_MATERIALS } from "../terrain/cloudLight";
+import { OCEAN_FAR_PROBE } from "../ocean/oceanFarProbe";
+import { OCEAN_FAR_CLOUD_PASS_MATERIAL, OCEAN_FAR_PASS_MATERIAL } from "../ocean/oceanPass";
+import {
+  OCEAN_DEPTH_COPY_MATERIAL,
+  OCEAN_NEAR_CLOUD_PASS_MATERIAL,
+  OCEAN_NEAR_PASS_MATERIAL,
+} from "../ocean/oceanNearPass";
+import { RING_PARTICLE_MATERIAL, RING_PARTICLE_PLACE_KERNEL } from "../rings/ringParticles";
+import { RING_SLAB_MATERIALS } from "../rings/ringSlab";
 import {
   BODY_DISC_AIR_MATERIALS,
   BODY_DISC_CELLS_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_EMISSIVE_KERNEL,
+  BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_KERNEL,
+  BODY_DISC_CELLS_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_AIR_KERNEL,
   BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL,
+  BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL,
   BODY_DISC_CELLS_PACKED_KERNEL,
+  BODY_DISC_CELLS_PACKED_LEAN_KERNEL,
   BODY_DISC_EMISSIVE_AIR_MATERIALS,
+  BODY_DISC_EMISSIVE_LEAN_MATERIALS,
   BODY_DISC_EMISSIVE_MATERIALS,
+  BODY_DISC_LEAN_MATERIALS,
   BODY_DISC_MATERIALS,
+  FIGURE_RESOLVE_LEAN_MATERIALS,
   FIGURE_RESOLVE_MATERIALS,
+  leanCellKernel,
+  leanFormSpecs,
   SMOOTH_MESH_AIR_CLUSTER_MATERIAL,
   SMOOTH_MESH_AIR_MATERIAL,
   SMOOTH_MESH_CLUSTER_MATERIAL,
   SMOOTH_MESH_EMISSIVE_AIR_CLUSTER_MATERIAL,
   SMOOTH_MESH_EMISSIVE_AIR_MATERIAL,
   SMOOTH_MESH_EMISSIVE_CLUSTER_MATERIAL,
+  SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL,
+  SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL,
   SMOOTH_MESH_EMISSIVE_MATERIAL,
   SMOOTH_MESH_IDS_CLUSTER_MATERIAL,
   SMOOTH_MESH_IDS_MATERIAL,
+  SMOOTH_MESH_LEAN_CLUSTER_MATERIAL,
+  SMOOTH_MESH_LEAN_MATERIAL,
   SMOOTH_MESH_MATERIAL,
 } from "../bodies/draw";
+import { LEAN_CUT, LEAN_CUTS } from "../bodies/discShading";
 import {
   IRRADIANCE_KERNEL,
   IRRADIANCE_THICK_KERNEL,
@@ -90,12 +127,25 @@ import {
   SOURCE_TRANSMITTANCE_KERNEL,
   TRANSMITTANCE_KERNEL,
 } from "../atmosphere/tables";
-import { tableOnlyKernel, tableOnlyMaterial } from "../atmosphere/surfaceLighting";
+import {
+  airlessKernel,
+  airlessMaterial,
+  tableOnlyKernel,
+  tableOnlyMaterial,
+} from "../atmosphere/surfaceLighting";
 import type { KernelPair } from "./kernels";
 import { BLOOM_DOWN_MATERIAL, BLOOM_UP_MATERIAL } from "../post/bloomChain";
 import { HISTOGRAM_KERNEL } from "../post/histogram";
+import { DECORATION_TWIN_KERNEL } from "../surface/decoration/decorationTwin";
+import { DETAIL_KERNELS } from "../surface/decoration/detailTextureBake";
+import { decoratedMaterialSpec } from "../surface/decoration/terrainDecoration";
+import { TERRAIN_DECORATION_TWIN_KERNEL } from "../surface/decoration/terrainDecorationTwin";
+import { PEBBLE_MATERIALS } from "../surface/scatter/pebbleMaterial";
+import { PEBBLE_KERNELS } from "../surface/scatter/pebblePlace";
+import { SCATTER_CULL_TWIN_KERNEL } from "../surface/scatter/scatterCull";
 import { OVERLAY_SCENE_DEPTH_MATERIAL } from "../photoreal/overlayDepth";
 import { TONEMAP_MATERIAL } from "../post/tonemap";
+import { STILL_TILE_FIRST_MATERIAL } from "../stills/stillAccumulate";
 import { BAKE_KERNELS, BAKE_SPLAT } from "../sky/bake";
 import { BAND_MATERIAL } from "../sky/band";
 import { CUBE_DISPLAY_MATERIAL, CUBE_HDR_MATERIAL } from "../sky/cubeLayer";
@@ -106,6 +156,12 @@ import { TERRAIN_MATERIALS } from "../terrain/gpu/material";
 import { CLUSTER_COMPACT } from "../clusters/compact";
 import { CLUSTER_CULL_KERNEL, CLUSTER_CULL_OCCLUSION_KERNEL } from "../clusters/cull";
 import { DEPTH_PYRAMID_KERNEL } from "../clusters/hzb";
+import {
+  INSTANCE_COMPACT_KERNEL,
+  INSTANCE_CULL_KERNEL,
+  INSTANCE_FOLD_KERNEL,
+} from "../clusters/instanceCull";
+import { INSTANCE_TEST_PLACE_KERNEL, PARTICLE_TEST_MATERIAL } from "../clusters/instanceScene";
 import { CLUSTER_STATS_KERNEL } from "../clusters/stats";
 import {
   TERRAIN_CLUSTER_DEPTH_MATERIALS,
@@ -132,6 +188,7 @@ import {
   WIREFRAME_MATERIALS,
 } from "../wireframe/submit";
 import { ID_READ_MATERIAL, ID_WRITE_MATERIAL } from "./idTarget";
+import type { QualitySetting } from "../quality/qualitySetting";
 import { SUBGROUP_TWINS } from "./twins";
 import type {
   PointSplatSpec,
@@ -140,8 +197,18 @@ import type {
   WgslPostProcessSpec,
 } from "./types";
 
-/** A named rendering setting at which the harness renders an entry. */
-export type CatalogueSetting = "default";
+/**
+ * A named rendering setting at which the harness renders an entry: R01's `default`, once, for an
+ * entry whose WGSL and pipelines are the same at every setting, or one of the ladder's settings
+ * (plan R12, R12.T7.a).
+ *
+ * @remarks
+ * No entry declares a ladder setting: a setting decides which entries a frame makes, never an
+ * entry's source, so each is compiled once at `default` in its part of the smoke page. What each
+ * setting makes, the page's `ladder` part makes and draws at that setting, on both capability
+ * paths (`smoke/ladder.ts`), and checks against this catalogue.
+ */
+export type CatalogueSetting = "default" | QualitySetting;
 
 /** One shader the harness renders. */
 export type CatalogueEntry = (
@@ -204,6 +271,9 @@ const POST_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   { kind: "material", spec: TONEMAP_MATERIAL },
   // The scene's depth into the symbology's pass (plan R14, R14.T1.e).
   { kind: "material", spec: OVERLAY_SCENE_DEPTH_MATERIAL, targets: ["canvas"] },
+  // A still's tiles into its assembled image (plan R11, R11.T10.e.2); its additive form is the same
+  // WGSL.
+  { kind: "material", spec: STILL_TILE_FIRST_MATERIAL },
 ];
 
 /**
@@ -228,6 +298,8 @@ const ATMOSPHERE_VIEW_ENTRIES: ReadonlyArray<CatalogueEntry> = [
     COMPOSITE_BEHIND_KERNEL,
     // The inspection profile's census of the march's far limb (R08.T8.d), check-only.
     MARCH_CENSUS_KERNEL,
+    // Its census of the composite's pixels (perf-composite-close), check-only.
+    COMPOSITE_CENSUS_KERNEL,
   ].map((spec): CatalogueEntry => ({ kind: "compute", spec })),
   { kind: "material", spec: COMPOSITE_MATERIAL },
 ];
@@ -292,8 +364,9 @@ export const ATMOSPHERE_THICK_LEVER_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 /**
  * R08.T18.b's per-frame atmosphere with the medium's own light (`hillaire.ts`' `withThermalSource`):
  * the sky view, the aerial perspective and both marches' footprints, of the thin read and of the
- * thick, made only for a self-luminous body. The smoke page compiles them in the thick read's part
- * (`smoke/page.ts`), for the watchdog of the part that compiles the rest.
+ * thick, made only for a self-luminous body. The smoke page compiles them in part 30, beside their
+ * twins' group and R08.T11's (T) row (`smoke/page.ts`), for the watchdog of the part that compiles
+ * the rest.
  */
 export const ATMOSPHERE_THERMAL_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   SKY_VIEW_THERMAL_KERNEL,
@@ -311,8 +384,8 @@ export const ATMOSPHERE_THERMAL_ENTRIES: ReadonlyArray<CatalogueEntry> = [
  * footprints, each with its form specialised for one band and no layer edge, and their thermal
  * forms (`withThermalSource`, R08.T15.b.2's route), made only for a self-luminous body over a deck;
  * and R08.T15.b.2's kernels beneath a deck (`hillaire.ts`'s `belowDeckKernel`): the sky view, the
- * aerial perspective and the march. The smoke page compiles them in a part of their own
- * (`smoke/page.ts`), beside the deck's twins.
+ * aerial perspective and the march, and their thermal forms (`withBelowDeckThermal`), likewise. The
+ * smoke page compiles them in a part of their own (`smoke/page.ts`), beside the deck's twins.
  */
 export const ATMOSPHERE_DECK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   RAY_MARCH_DECK_KERNEL,
@@ -324,6 +397,9 @@ export const ATMOSPHERE_DECK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   SKY_VIEW_BELOW_DECK_KERNEL,
   AERIAL_PERSPECTIVE_BELOW_DECK_KERNEL,
   RAY_MARCH_BELOW_DECK_KERNEL,
+  SKY_VIEW_BELOW_DECK_THERMAL_KERNEL,
+  AERIAL_PERSPECTIVE_BELOW_DECK_THERMAL_KERNEL,
+  RAY_MARCH_BELOW_DECK_THERMAL_KERNEL,
 ].map((spec): CatalogueEntry => ({ kind: "compute", spec }));
 
 /**
@@ -404,6 +480,34 @@ const SKY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   ...BAKE_KERNELS.map((spec): CatalogueEntry => ({ kind: "compute", spec })),
 ];
 
+/**
+ * Plan R11's clouds (R11.T7.b): the two-dimensional layer, the probe that runs the field, the
+ * optics and the ground's tap against their twins in an `r32uint` target (`clouds/cloudProbe.ts`),
+ * the lit terrain's cloudy forms on both vertex paths (`terrain/cloudLight.ts`), and the volume's
+ * passes (R11.T7.c, `clouds/cloudVolumePass.ts`). The smoke
+ * harness compiles them in part 26, with the clouds' checks.
+ */
+export const CLOUD_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "material", spec: CLOUD_LAYER_MATERIAL },
+  { kind: "material", spec: CLOUD_PROBE_MATERIAL, targets: ["r32uint"] },
+  ...TERRAIN_LIT_CLOUD_MATERIALS.map((spec): CatalogueEntry => ({ kind: "material", spec })),
+  // The volume's march, resolve and composite (R11.T7.c), into the scene's `rgba16float`.
+  ...CLOUD_VOLUME_MATERIALS.map((spec): CatalogueEntry => ({ kind: "material", spec })),
+];
+
+/**
+ * Plan R11's rings (R11.T9.c and T9.d): the slab drawn into the scene target, testing its depth,
+ * and over an air's composite, reading the scene's depth (`rings/ringSlab.ts`); and the particles
+ * close to, their field's placement and their material (`rings/ringParticles.ts`). The smoke
+ * harness compiles them in part 32, beside its rings' groups.
+ */
+export const RING_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "material", spec: RING_SLAB_MATERIALS.attached },
+  { kind: "material", spec: RING_SLAB_MATERIALS.sampled },
+  { kind: "compute", spec: RING_PARTICLE_PLACE_KERNEL },
+  { kind: "material", spec: RING_PARTICLE_MATERIAL },
+];
+
 /** The point splats (R06.T13.h). */
 const SPLAT_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   { kind: "point-splat", spec: ENGINE_CHECK_SPLAT },
@@ -414,7 +518,8 @@ const SPLAT_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 /**
  * R07's lit-body shading library (`shaders/litBody.wgsl`, R07.T4.c and T6.c), compiled and run
  * inside its probe kernel, since a library of functions is no material of its own, with R08's
- * surface lighting (`surfaceLighting.wgsl`, R08.T9.b), which every one of these composes.
+ * surface lighting (`surfaceLighting.wgsl`, R08.T9.b) and R11's ring shadow
+ * (`rings/shaders/ringShadow.wgsl`, R11.T9.a), which every one of these composes.
  */
 const LIT_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   { kind: "compute", spec: LIT_BODY_PROBE },
@@ -491,6 +596,89 @@ export const DISC_EMISSIVE_AIR_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 ];
 
 /**
+ * Perf-bodies-pass-2's lean forms of the lit bodies (`draw.ts`' `leanSource`): the disc's interior and
+ * limb, the mesh regime's figure, instanced and on the cluster path, its resolve on the screen path
+ * (perf-bodies-pass-3; `figureShading` `screen`), and the `disc cells` kernel, per cell and packed,
+ * of the plain and the emissive forms, each with its planetshine and eclipse loops and its ring's
+ * shadow compiled out, drawn for a record of none (`isLeanRecord`). The smoke page compiles them in
+ * part 29, beside their check, not in part 1 or 9, for their watchdogs.
+ */
+export const LEAN_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "material", spec: BODY_DISC_LEAN_MATERIALS.interior },
+  { kind: "material", spec: BODY_DISC_LEAN_MATERIALS.limb },
+  { kind: "material", spec: SMOOTH_MESH_LEAN_MATERIAL },
+  { kind: "material", spec: SMOOTH_MESH_LEAN_CLUSTER_MATERIAL },
+  { kind: "material", spec: FIGURE_RESOLVE_LEAN_MATERIALS.plain },
+  { kind: "compute", spec: BODY_DISC_CELLS_LEAN_KERNEL },
+  { kind: "compute", spec: BODY_DISC_CELLS_PACKED_LEAN_KERNEL },
+  { kind: "material", spec: BODY_DISC_EMISSIVE_LEAN_MATERIALS.interior },
+  { kind: "material", spec: BODY_DISC_EMISSIVE_LEAN_MATERIALS.limb },
+  { kind: "material", spec: SMOOTH_MESH_EMISSIVE_LEAN_MATERIAL },
+  { kind: "material", spec: SMOOTH_MESH_EMISSIVE_LEAN_CLUSTER_MATERIAL },
+  { kind: "material", spec: FIGURE_RESOLVE_LEAN_MATERIALS.emissive },
+  { kind: "compute", spec: BODY_DISC_CELLS_EMISSIVE_LEAN_KERNEL },
+  { kind: "compute", spec: BODY_DISC_CELLS_PACKED_EMISSIVE_LEAN_KERNEL },
+];
+
+/**
+ * Perf-bodies-pass-3's lean forms of the lit bodies under every cut but the loops' alone
+ * (`draw.ts`' `leanFormSpecs` and `leanCellKernel`): the classes' edges' shaping, the texels'
+ * maturity, or both, compiled out, with or without the loops, each form's seven modules as
+ * {@link LEAN_BODY_ENTRIES}' are, of the plain and the emissive forms. The smoke page compiles them
+ * in part 26, alone, and their twins ({@link LEANER_TWIN_ENTRIES}) in parts 25 and 33, so that
+ * parts 16, 29 and `twins` keep their watchdogs.
+ */
+export const LEANER_BODY_ENTRIES: ReadonlyArray<CatalogueEntry> = LEAN_CUTS.filter(
+  (cuts) => cuts !== LEAN_CUT.loops,
+).flatMap((cuts) =>
+  (["plain", "emissive"] as const).flatMap((base): ReadonlyArray<CatalogueEntry> => {
+    const specs = leanFormSpecs(base, cuts);
+    return [
+      { kind: "material", spec: specs.interior },
+      { kind: "material", spec: specs.limb },
+      { kind: "material", spec: specs.mesh },
+      { kind: "material", spec: specs.meshCluster },
+      { kind: "material", spec: specs.resolve },
+      { kind: "compute", spec: leanCellKernel("per-cell", base, cuts) },
+      { kind: "compute", spec: leanCellKernel("packed", base, cuts) },
+    ];
+  }),
+);
+
+/**
+ * {@link LEANER_BODY_ENTRIES}' twins (perf-bodies-pass-3; `sourceTableEngine.ts`): their airless
+ * twins, which an airless record of their cuts is drawn by, and their table-only twins, a body of
+ * one band's. Apart from {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES}, whose parts
+ * (`twins` and 16) stand near their watchdogs.
+ */
+export const LEANER_TWIN_ENTRIES: Readonly<
+  Record<"airless" | "tableOnly", ReadonlyArray<CatalogueEntry>>
+> = {
+  airless: LEANER_BODY_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind === "material") {
+      const spec = airlessMaterial(entry.spec);
+      return spec === null ? [] : [{ ...entry, spec }];
+    }
+    if (entry.kind === "compute") {
+      const spec = airlessKernel(entry.spec);
+      return spec === null ? [] : [{ kind: "compute", spec }];
+    }
+    return [];
+  }),
+  tableOnly: LEANER_BODY_ENTRIES.flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind === "material") {
+      const spec = tableOnlyMaterial(entry.spec);
+      return spec === null ? [] : [{ ...entry, spec }];
+    }
+    if (entry.kind === "compute") {
+      const spec = tableOnlyKernel(entry.spec);
+      return spec === null ? [] : [{ kind: "compute", spec }];
+    }
+    return [];
+  }),
+};
+
+/**
  * Plan R07's packed `disc cells` kernels (`GeometrySettings.discCells` `packed`), the plain one and
  * R08.T18.a's emissive, R08.T16.b's air and R08.T18.b's emissive-with-air forms, each with its
  * table-only twin (R08.T9.b's lever, `sourceTableEngine.ts`). The smoke page compiles them in part
@@ -506,6 +694,80 @@ export const PACKED_CELL_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   const own: CatalogueEntry = { kind: "compute", spec };
   return twin === null ? [own] : [own, { kind: "compute", spec: twin }];
 });
+
+/**
+ * Plan R11's decoration (R11.T2): its library and the detail textures' projection in their twin
+ * (R11.T2.a), and the detail sets' four generator kernels (R11.T2.c). The smoke page compiles them
+ * in part 25, beside their checks, so that no part near its watchdog grows.
+ */
+export const DECORATION_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "compute", spec: DECORATION_TWIN_KERNEL },
+  ...DETAIL_KERNELS.map((spec): CatalogueEntry => ({ kind: "compute", spec })),
+];
+
+/**
+ * Plan R11's decoration on the terrain (R11.T2.b; `terrainDecoration.ts`' `decoratedMaterialSpec`):
+ * each form that shades the lit terrain on both vertex paths, decorated, which a session compiles
+ * in the plain forms' place where its setting draws decoration: R10's lit material and its emissive
+ * form, their interior patches' forms, both on the cluster path (plan R14, R14.T1.a, T2.a) and as
+ * the edge patches' fins (R14.T1.g), the cloudy forms (R11.T7.b–c) and the visibility buffer's
+ * resolve and its emissive form (R14.T2.d). Each draws its plain form's effect, its display name the
+ * plain form's. The smoke page compiles them in its `decoration` part, alone, beside their checks.
+ */
+export const DECORATED_TERRAIN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...TERRAIN_LIT_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_MATERIALS,
+  ...TERRAIN_LIT_INTERIOR_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_INTERIOR_MATERIALS,
+  ...TERRAIN_LIT_CLUSTER_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_CLUSTER_MATERIALS,
+  ...TERRAIN_LIT_FIN_MATERIALS,
+  ...TERRAIN_LIT_EMISSIVE_FIN_MATERIALS,
+  ...TERRAIN_LIT_CLOUD_MATERIALS,
+  ...TERRAIN_RESOLVE_MATERIALS,
+].map((spec): CatalogueEntry => ({ kind: "material", spec: decoratedMaterialSpec(spec) }));
+
+/**
+ * Plan R11's authoritative rocks' high forms (R11.T4.b; Design note 21; `rockBedrock.wgsl`): their
+ * lit draw and their resolve by the visibility buffer, decorated as the terrain's forms are, which
+ * sample their ground's `Bedrock` set; each its plain form's effect. The smoke page compiles them in
+ * its `decoration` part, beside the terrain's decorated forms.
+ */
+export const ROCK_BEDROCK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  rockLitMaterialSpec(true),
+  rockResolveMaterialSpec(true),
+].map((spec): CatalogueEntry => ({ kind: "material", spec }));
+
+/**
+ * The decorated forms' twins (R11.T2.b), the rocks' high forms' among them (R11.T4.b): each one's
+ * airless twin (plan R07, perf-bodies-pass) and table-only twin (R08.T9.b's lever), which
+ * `SourceTableEngine` makes beside it as it does beside a plain form, catalogued apart from
+ * {@link AIRLESS_ENTRIES} and {@link TABLE_ONLY_ENTRIES} so that the smoke page compiles them in
+ * the `decoration` part, not in the twins' part or part 16.
+ */
+export const DECORATED_TWIN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...DECORATED_TERRAIN_ENTRIES,
+  ...ROCK_BEDROCK_ENTRIES,
+].flatMap((entry): ReadonlyArray<CatalogueEntry> => {
+  if (entry.kind !== "material") {
+    return [];
+  }
+  return [airlessMaterial(entry.spec), tableOnlyMaterial(entry.spec)].flatMap(
+    (spec): ReadonlyArray<CatalogueEntry> => (spec === null ? [] : [{ kind: "material", spec }]),
+  );
+});
+
+/**
+ * Plan R11's decoration on the terrain (R11.T2.b) as the smoke page's `decoration` part compiles it:
+ * the decorated forms, the rocks' high forms (R11.T4.b), their twins, and the decorated hook's twin kernel
+ * (`terrainDecorationTwin.ts`), which holds the hook to its reference.
+ */
+export const TERRAIN_DECORATION_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...DECORATED_TERRAIN_ENTRIES,
+  ...ROCK_BEDROCK_ENTRIES,
+  ...DECORATED_TWIN_ENTRIES,
+  { kind: "compute", spec: TERRAIN_DECORATION_TWIN_KERNEL },
+];
 
 /**
  * The engine's ID target's own forms (plan R14, R14.T2.b; `idTarget.ts`): the writer into
@@ -527,6 +789,7 @@ export const TABLE_ONLY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
   ...THERMAL_ENTRIES,
   ...DISC_AIR_ENTRIES,
   ...DISC_EMISSIVE_AIR_ENTRIES,
+  ...LEAN_BODY_ENTRIES,
 ].flatMap((entry): ReadonlyArray<CatalogueEntry> => {
   if (entry.kind === "material") {
     const spec = tableOnlyMaterial(entry.spec);
@@ -541,6 +804,57 @@ export const TABLE_ONLY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 });
 
 /**
+ * The entries plan R07's airless twins are made of (perf-bodies-pass; `sourceTableEngine.ts`):
+ * each lit material and `disc cells` kernel, per cell and packed, of the plain and emissive forms,
+ * which a lit body without an atmosphere is drawn by; the air forms' records carry their air. And
+ * plan R11's lit passes, each of which binds a body's tables and is drawn by its twin wherever those
+ * are `createAirlessTables`' zeros: the clouds' layer and volume and the lit terrain's cloudy forms
+ * (R11.T7.b–c), the far and near seas (R11.T8.b–c), which a sea whose air the frame does not draw
+ * is lit through, and their cloudy forms (R11.T7.c), the rocks' lit draw and their resolve by the
+ * visibility buffer (R11.T4.b, R14.T5.e), which an airless body's ground carries, and the decorative
+ * scatter's pebbles on each vertex path (R11.T6.a), which the lit terrain's `shade_terrain` shades
+ * over that ground.
+ */
+const AIRLESS_SOURCES: ReadonlyArray<CatalogueEntry> = [
+  ...TERRAIN_ENTRIES,
+  ...LIT_BODY_ENTRIES,
+  ...THERMAL_ENTRIES,
+  { kind: "compute", spec: BODY_DISC_CELLS_PACKED_KERNEL },
+  { kind: "compute", spec: BODY_DISC_CELLS_PACKED_EMISSIVE_KERNEL },
+  // Perf-bodies-pass-2's lean forms, which an airless lean record is drawn by.
+  ...LEAN_BODY_ENTRIES,
+  ...CLOUD_ENTRIES,
+  { kind: "material", spec: OCEAN_FAR_PASS_MATERIAL },
+  { kind: "material", spec: OCEAN_NEAR_PASS_MATERIAL },
+  // Both seas' cloudy forms (R11.T7.c), which bind the same tables.
+  { kind: "material", spec: OCEAN_FAR_CLOUD_PASS_MATERIAL },
+  { kind: "material", spec: OCEAN_NEAR_CLOUD_PASS_MATERIAL },
+  { kind: "material", spec: rockLitMaterialSpec() },
+  { kind: "material", spec: rockResolveMaterialSpec() },
+  ...Object.values(PEBBLE_MATERIALS).map((spec): CatalogueEntry => ({ kind: "material", spec })),
+];
+
+/**
+ * Plan R07's airless twins (perf-bodies-pass; `sourceTableEngine.ts`): each of
+ * {@link AIRLESS_SOURCES}' lit materials and `disc cells` kernels with `surfaceLighting.wgsl`'s
+ * `AIRLESS_ONLY` set. The smoke page compiles them in its `twins` part, beside their checks.
+ */
+export const AIRLESS_ENTRIES: ReadonlyArray<CatalogueEntry> = AIRLESS_SOURCES.flatMap(
+  (entry): ReadonlyArray<CatalogueEntry> => {
+    if (entry.kind === "material") {
+      const spec = airlessMaterial(entry.spec);
+      return spec === null ? [] : [{ ...entry, spec }];
+    }
+    // The lit-body probe binds no body's table where a twin would stand in.
+    if (entry.kind === "compute" && entry.spec.name.startsWith("BODY DISC CELLS")) {
+      const spec = airlessKernel(entry.spec);
+      return spec === null ? [] : [{ kind: "compute", spec }];
+    }
+    return [];
+  },
+);
+
+/**
  * R08.T8.e's table's table-only twins of the thin read's marches (`hillaire.ts`'s
  * `MARCH_TABLE_ONLY_KERNELS`): each march a view's frame dispatches with a body of one band's
  * sources' table bound, its sliced lookup a step compiled out (`sourceTableEngine.ts`). The smoke
@@ -550,6 +864,78 @@ export const TABLE_ONLY_ENTRIES: ReadonlyArray<CatalogueEntry> = [
 export const MARCH_TABLE_ONLY_ENTRIES: ReadonlyArray<CatalogueEntry> = MARCH_TABLE_ONLY_KERNELS.map(
   (spec): CatalogueEntry => ({ kind: "compute", spec }),
 );
+
+/**
+ * Plan R11's ocean (R11.T8.b to T8.d): `oceanFar.wgsl`, the far ocean's library, inside its probe
+ * kernel, as R07's lit-body library is held, the `ocean` pass's far sea (`oceanPass.wgsl`), which
+ * draws it, its near sea (`oceanNear.wgsl`, with the shoreline's library, `shoreline.wgsl`), the
+ * scene's depth copy the near sea reads, and both seas' cloudy forms (R11.T7.c). The smoke page
+ * compiles them in part 27 with their checks (`smoke/ocean.ts`), not in part 1, for that part's
+ * watchdog.
+ */
+export const OCEAN_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "compute", spec: OCEAN_FAR_PROBE },
+  { kind: "material", spec: OCEAN_FAR_PASS_MATERIAL },
+  // R11.T8.c's near sea and the copy of the scene's depth it reads.
+  { kind: "material", spec: OCEAN_NEAR_PASS_MATERIAL },
+  { kind: "material", spec: OCEAN_DEPTH_COPY_MATERIAL, targets: ["r32uint"] },
+  // Both seas' cloudy forms, lit beneath their body's clouds (R11.T7.c, `ocean/oceanClouds.ts`).
+  { kind: "material", spec: OCEAN_FAR_CLOUD_PASS_MATERIAL },
+  { kind: "material", spec: OCEAN_NEAR_CLOUD_PASS_MATERIAL },
+];
+
+/**
+ * Plan R14's instance path (R14.T5.d): the instance cull of the particles, the instances' cull
+ * above the cluster cull and the survivors' fold, and the test scene's placement and particles
+ * (`clusters/instanceScene.ts`). The smoke page compiles them in part 29, alone, beside their
+ * group's checks.
+ */
+export const INSTANCE_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...[
+    INSTANCE_CULL_KERNEL,
+    INSTANCE_COMPACT_KERNEL,
+    INSTANCE_FOLD_KERNEL,
+    INSTANCE_TEST_PLACE_KERNEL,
+  ].map((spec): CatalogueEntry => ({ kind: "compute", spec })),
+  { kind: "material", spec: PARTICLE_TEST_MATERIAL },
+];
+
+/**
+ * Plan R11's authoritative rocks (R11.T4.b; plan R14, R14.T5.c, T5.e and T6.c): their lit draw and
+ * their wireframe's on the cluster path, their ID raster and resolve by the visibility buffer, and
+ * their casters into the shadow cascades, without `unclippedDepth` as the terrain's casters here
+ * (`surface/scatter/rockMaterial.ts`). Their high forms are {@link ROCK_BEDROCK_ENTRIES}. The smoke page compiles them in part 33, alone, beside their
+ * group's checks.
+ */
+export const ROCK_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  { kind: "material", spec: rockLitMaterialSpec() },
+  { kind: "material", spec: rockWireMaterialSpec() },
+  { kind: "material", spec: rockIdMaterialSpec(), targets: ["r32uint"] },
+  { kind: "material", spec: rockResolveMaterialSpec() },
+  { kind: "material", spec: rockCasterMaterialSpec(false), targets: ["depth-only"] },
+];
+
+/**
+ * Plan R11's decorative scatter (R11.T6.a): the pebbles' placement on each vertex path, the cull's
+ * twin, and the pebbles' materials with their table-only twins (R08.T9.b's lever, which
+ * `SourceTableEngine` makes beside a lit material at its first one-band draw). The smoke page
+ * compiles them in its `scatter` part, alone, beside their group's checks.
+ */
+export const SCATTER_ENTRIES: ReadonlyArray<CatalogueEntry> = [
+  ...[...Object.values(PEBBLE_KERNELS), SCATTER_CULL_TWIN_KERNEL].map((spec): CatalogueEntry => ({
+    kind: "compute",
+    spec,
+  })),
+  ...Object.values(PEBBLE_MATERIALS).flatMap((spec): ReadonlyArray<CatalogueEntry> => {
+    const tableOnly = tableOnlyMaterial(spec);
+    return tableOnly === null
+      ? [{ kind: "material", spec }]
+      : [
+          { kind: "material", spec },
+          { kind: "material", spec: { ...tableOnly, displayName: `${spec.displayName} TABLE` } },
+        ];
+  }),
+];
 
 /** Every shader the engine can create; later plans add theirs here. */
 export const WGSL_CATALOGUE: ReadonlyArray<CatalogueEntry> = [
@@ -566,13 +952,26 @@ export const WGSL_CATALOGUE: ReadonlyArray<CatalogueEntry> = [
   ...ATMOSPHERE_THERMAL_ENTRIES,
   ...ATMOSPHERE_DECK_ENTRIES,
   ...TERRAIN_ENTRIES,
+  ...DECORATION_ENTRIES,
   ...SPLAT_ENTRIES,
   ...LIT_BODY_ENTRIES,
   ...THERMAL_ENTRIES,
   ...DISC_AIR_ENTRIES,
   ...DISC_EMISSIVE_AIR_ENTRIES,
   ...PACKED_CELL_ENTRIES,
+  ...LEAN_BODY_ENTRIES,
+  ...LEANER_BODY_ENTRIES,
   ...SKY_ENTRIES,
   ...TABLE_ONLY_ENTRIES,
+  ...AIRLESS_ENTRIES,
+  ...LEANER_TWIN_ENTRIES.airless,
+  ...LEANER_TWIN_ENTRIES.tableOnly,
   ...MARCH_TABLE_ONLY_ENTRIES,
+  ...CLOUD_ENTRIES,
+  ...RING_ENTRIES,
+  ...OCEAN_ENTRIES,
+  ...INSTANCE_ENTRIES,
+  ...ROCK_ENTRIES,
+  ...SCATTER_ENTRIES,
+  ...TERRAIN_DECORATION_ENTRIES,
 ];

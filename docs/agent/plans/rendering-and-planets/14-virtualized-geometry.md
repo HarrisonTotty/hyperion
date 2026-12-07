@@ -1613,6 +1613,7 @@ Size L–XL, tool and client, after T4; each subtask waits on its content except
   procedural builder's pages are the same bytes for the same seed, in a worker and on the main
   thread. _Acceptance:_ R11.T4.c's collision-agrees test holds with the rocks drawn through the
   path.
+  - _Built_ (2026-11-18): records at the end of Risks.
 - **R14.T5.d Instances.** Size M, with R11.T6.a and R11.T9.d. Instance culling above the cluster
   cull (an instance's bounds first), folded dispatches beyond 65,535, a few size templates for
   particles; scatter and ring particles drawn by bucket. _Tests:_ the instance cull's twin against a
@@ -1621,10 +1622,12 @@ Size L–XL, tool and client, after T4; each subtask waits on its content except
   recorded), and the ring particles within the rings row; R11.T9.d's own (the slab plus the
   instances conserve transmittance to 1% over 10⁴ rays; no instances on low); on low, scatter as R11
   has it (off, or a token density).
+  - _Built_ (2026-11-14): records at the end of Risks.
 - **R14.T5.e Mesh shading.** Size M. A mesh `ResolveMaterial` through R07's `body_brdf` with the
   cascades' receiver, in the visibility path (a resolve pass of its own, Design note 9), and its
   forward twin. _Tests:_ the barycentric and BRDF twin. _Acceptance:_ a lit test mesh's pixels
   within 1/3 stop of its forward rendering.
+  - _Built_ (2026-11-18): records at the end of Risks.
 - **R14.T5.f Meshes in the wireframe.** Size S–M, after T5.b. The DAG consumers' occluder depth for
   hidden-line removal at `meshTolerancePx.wireframeOccluder`, under the strokes' half-width (Design
   note 13). _Acceptance:_ in test-render's hidden-line frames no hull edge flips between hidden and
@@ -2864,3 +2867,142 @@ pages are assets and presentation; collision never reads them. No domain tag is 
   `setsid` or `timeout` is missing. place-ship with `--survey` and no body takes the first planet
   whose `surface` and `figure` are `ok` (`firstPlanetToSurvey`): at v30 the sweep's served world is
   42002cb1ffc00004.0100.
+- **R14.T5.d** (`r14-t5d-instances`, 2026-11-14; no consumer yet, R11.T6.a and T9.d draw through it):
+  - Files: `clusters/{fold,particles,particlePath,instanceCull,instanceScene}.ts`; WGSL
+    `instanceCull`, `instanceCompact`, `instanceFold`, `particleInstance` (the vertex library),
+    `particleTest`, `instanceTestPlace`; all in `catalogue.ts`' `INSTANCE_ENTRIES`, test-render part 29.
+  - The fold: `foldedWorkgroups(n)` (y = ⌈n ÷ 65,535⌉ rows of ⌈n ÷ y⌉), WGSL `folded_group`; the
+    cluster cull's instance is `folded_group(group, groups)` (one row up to 65,535: as before), and
+    `ClusterConsumerPath.cull` dispatches `foldedWorkgroups(count)`.
+  - The pass tests are shared: `cull.ts`' `CULL_PASS_TESTS_WGSL`, `clusterCull.wgsl` between its
+    `//PASS TESTS` markers; a kernel composing it declares `params.viewAxis` and `ROUNDING_M`, and
+    the twins' keeps take `roundingM` (default `CULL_ROUNDING_M`).
+  - (lean, 2026-11-14) `INSTANCE_ROUNDING_M` is 1 mm, an instance's centre being the `f32` its
+    producer wrote: the cluster cull's 1 m kept 28% more of the 10⁶ field than the exact test.
+  - For T6.a and T9.d, the instance buffer: `PARTICLE_INSTANCE_BYTES` 32: centre less the camera
+    (3 `f32`, m, the passes' frame), radius (word 3; negative for none), rotation xyzw as four
+    `snorm16` (words 4–5), colour `rgba8unorm` (6), tag (7); `packParticleInstance` packs it.
+  - The producer writes up to `ParticlePath.capacity` records into `ParticlePath.instances` and the
+    count into word 0 of `ParticlePath.count` (both `STORAGE | COPY_DST`) before `cull`.
+  - The cull's inputs: `ParticlePath.cull(kernel, frame, label)`, the kernel
+    `INSTANCE_CULL_KERNEL`'s and the frame a `ParticleCull` (its passes, `CullPass`es: cameras
+    appended, cascades with receivers, at most the path's; the view axis; a pass mask); one
+    dispatch (`instance cull`), 64 instances a workgroup, folded over the capacity.
+  - (lean, 2026-11-14) A particle's instance cull is its whole cull: the bucket is a (pass,
+    template) of `ClusterBuckets`, an entry the instance's index (not (instance << 8) | cluster),
+    each template's list every instance once a pass (passes × templates × capacity within 2²⁴).
+  - Its template: the coarsest whose error fraction × r ≤ τ_rad max(|S| − k r, 0) (camera) or the
+    texel (cascade), k `ParticleTemplates.boundsScale`, the cull's bounds k r; the finest where none is.
+  - (lean, 2026-11-14) `sphereParticleTemplates()`: octahedron, icosahedron and its two divisions
+    (8 / 20 / 80 / 320), each scaled by √(4π ÷ S) to its sphere's mean projected area (Cauchy's
+    formula), for T9.d's coverage: errors 0.347 / 0.146 / 0.038 / 0.0095 r, bounds 1.347 r.
+  - The draw: `ParticlePath.drawItems(pass, mesh, base)` binds `particleInstances` and
+    `particleLists` (group 2, bindings 0 and 1, vertex); a material composes `frame.wgsl`, its
+    `Draw` with `clusterBase: u32`, then `PARTICLE_INSTANCE_WGSL`, and calls `particle_place`.
+  - (lean, 2026-11-14) Particle buckets fill in append order in colour passes too (Design note 5's
+    stable compaction not taken): differences only at exact depth ties; `CLUSTER_COMPACT` the fallback.
+  - Low: `instancePathOn(ladder)` (R11's decoration and `scatterDensity`, or `rings: "particles"`)
+    is false on low; a consumer makes no `ParticlePath`, kernel or material there. No
+    `GeometrySettings` field.
+  - For T5.c, instances above the cluster cull: `ClusterConsumerPath.cullInstances`, its kernels
+    the compaction's, the fold's and the cluster cull's, a bounding radius at the record's
+    `radiusWord` (≥ 4); survivors copied whole in an irreproducible order (appended passes only);
+    draws bind `compactedInstances`.
+  - Not built, for T5.c and T5.e: an instance's own rotation and scale in the cluster cull and a
+    mesh's vertex stage (T5.f's "T5.d's", lean 2026-11-14), T5.b's demand's visibility and motion,
+    and a cull input through the compaction for a could-touch instance's finest cut.
+  - Memory (lean; Design note 15 to take a row): 32 B + 4 B × passes × templates an instance
+    (48 MB at 10⁶, one pass), `geometry-clusters`; R11.T6.a may move its instances to `scatter`.
+  - Timed passes: a particle path one dispatch a frame; `cullInstances` three. No restore record yet:
+    the path's restore test comes with its owner (T6.a, T9.d); the probe's scene is made again.
+  - The probe: `views-check --inspection --timing --setting high --instance-probe <count>` (1 to
+    4,194,304; refused on low) draws `InstanceScene`'s field before `discs` in its own pass
+    (`instance probe`); timing file version 11, `-instances-<count>`; Mac pair `instances`, counted.
+  - Pending (the owner's RTX run), at high: `just views-check --inspection --timing --hidden`
+    with `--universe <ID> --body <ID> --setting high --hyperion-gpu-timing`, A with
+    `--instance-probe 1000000`, B without: `instance cull` + `instance probe` against 1–2 ms.
+    Windows NOT RUN.
+- **R14.T5.c** (`r11-rocks-client`, 2026-11-18, with R11.T4):
+  - The builder is a TypeScript writer of the page format, version 2 (`clusters/meshWrite.ts`'
+    `writeProceduralMesh`), not `tools/meshbuild` in a worker (lean, 2026-11-18): a procedural mesh
+    is clustered as it is generated, so it needs no clusteriser or simplifier. A one-level DAG:
+    every cluster a root of no group, every page a root page; a vertex's word 3 is its consumer's
+    where the page has no UVs (the rocks': its rock's index).
+  - R11's rocks (`surface/scatter/rockPages.ts`' `buildRockPages`): a cube face's tile of 8 × 8
+    quads a cluster, each rock's clusters its sphere and errors (0, its largest diameter), so the
+    camera pass draws a rock while it subtends τ and a pass at τ 0 always (the could-touch region).
+  - In a worker: the mesh page worker's `rocks` request (`meshPageWork.ts`), through
+    `createWorkerRockPageBuilder` or `InThreadRockPageBuilder` (`meshPageProducer.ts`).
+  - `GeometryPagePool` takes an owner (category and name); the rocks' pool is root slots alone,
+    category `scatter` (new in `MemoryCategory`, `@hyperion/perf`'s `MEMORY_ITEMS`).
+  - Decoration's bounded prototypes a biome (the task's last sentence) are not built: no
+    decoration mesh exists until R11.T6.
+- **R14.T5.e** (`r11-rocks-client`, 2026-11-18, with R11.T4's rocks, the one mesh consumer):
+  - The mesh is the rocks': their ID raster (`rockId.wgsl`) and resolve (`rockResolve.wgsl`) are
+    `rockMaterial.ts`' `rockIdMaterialSpec` and `rockResolveMaterialSpec`, over the forward draw's
+    own `rock_vertex` and `rock_fragment` (R11's `shade_terrain` with the cascades' receiver), not a
+    generic `body_brdf` mesh (lean, 2026-11-18: no other mesh consumer is drawn yet).
+  - The ID: the mesh template's vertex carries its triangle (`local.y`), so the raster writes it
+    from the vertex stage on every device, no de-indexed mesh and no `primitive_index`.
+  - Range: `TerrainVisibility.meshes` (`RockVisibility`: raster, resolve, entries), each body's
+    rocks' range just after its terrain's (`rangedVisibility`); `VisibleConsumer` gains `rocks`, and
+    `visibleConsumerRanges` takes `{ consumer, entries }` lists. Forward over the resolve until the
+    forms are made.
+  - Bindings: a cluster's template is read from its page's own records (`rockPage.wgsl`), so the
+    rocks bind no pool records; the resolve's fragment stage binds eight storage buffers, its
+    lights the resolve frame's rows, IDs and frame at 29 and 30. `resolveBarycentrics.wgsl` holds
+    the resolves' shared snap and weights.
+  - Twins (`rockResolve.test.ts`): the corner decode against `pageClusterCorners`; the snapped
+    barycentrics put a pixel's place within 1/256 px of its centre; the face normal from the edges
+    the derivatives' to 10⁻⁹. The BRDF twin is the shading's own source (lean): both forms compose
+    `rock.wgsl` to the byte, the resolve reading the lights from the resolve frame's rows.
+  - Acceptance: smoke part 32 (`checkRocksByIds`), the lit test mesh a layer of 12 rocks of 1–3 m
+    laid on each finest bake within 40 m of a grounded craft, by IDs against forward within ⅓ stop
+    at T2.d's 99.5%: on SwiftShader, both variants, 179 rock px, every one the same, the frames and
+    depth byte for byte (2026-11-18).
+  - Mac pair `rocks` (`macProfile.ts`, B `--geometry pageBytes=0`, no rock built or drawn), a body
+    lever out of the defaults: its sides differ only near the ground.
+  - Fixed beside it: `result.test.ts`' part count, which R11.T4.b's part 31 left at 30.
+  - T5.c and T5.e's checks: restore tests of the rocks (`terrainPassCascades.test.ts`); new goldens
+    alone (R11's `collision_*`, `bake_moon_like`). Not measured: Design note 18's counts, and the
+    `scatter` category's bytes (the rocks' pool, ½ of `pageBytes`: 64 MiB high, 16 MiB low) against
+    Design note 15, which has no row for it. NOT RUN: the owner's Mac pair `rocks` and RTX runs;
+    Windows.
+- **R14.T6.c** (built; `r14-t6c-mesh-casters`, 2026-11-25): no `ShadowCasters` provider existed
+  (`add` had no caller), so none moved and the rocks' casting is the feature (lean, 2026-11-25):
+  the rocks' one cull (`RockView.cull`) takes each cascade the frame renders after its two camera
+  passes (`ROCK_CASCADE_PASS` + c). `ShadowCasters` stays for craft, drawn without a cull; none
+  casts yet.
+  - A drawn patch's instances, whatever their rule, enter the cascades its
+    `RockDrawnPatch.casterSphere` (bounding sphere widened by its largest rock) is admitted to by
+    `castsInto` and T1.c's `receiversRefuse`; each cluster then by the cascade's box and receivers;
+    the DAG cut at the texel, so a rock casts where it is wider than the cascade's texel (lean).
+  - `RockView` steps: `pack` (CPU, laid out before the casters, T6.a's inputs) → `cull(pack, input)`
+    → `draws` and `casterDraws(index, mesh, base)`; `frame` is all three. In the pass: `#rockPlan`
+    before `#writeOrNone`, the cull in `#drawCasters` once reuse is decided, `#rockFrame` drawing
+    that cull's buckets (culling them itself on a frame without casters).
+  - The caster: `rockCasterMaterialSpec(unclippedDepth)` (`rockCaster.wgsl`, `rock-caster`,
+    depth-only, the terrain casters' states and bias), made with the rocks' forms where the pass is
+    lit and draws cascades, its base the view's caster uniforms; in `ROCK_ENTRIES` (part 33).
+  - `GeometrySettings.meshCasters` (`cast` | `off`; `cast` on both settings, `off` in
+    `GEOMETRY_BEFORE_R14`; lean): a T6.a shared input; `--geometry meshCasters=off` is the Mac pair
+    `mesh-casters`' B (a body lever, out of the defaults); a results file without it reads `off`.
+    Design note 17's table and R12.T0's inventory are to take it.
+  - T6.a and T6.b: `RockMeshes.revision` (a mesh held or let go), the rocks' instance words and
+    each cascade's entering instances are caster inputs; no rock change cuts a held far cascade, as
+    no draw-set change does. T6.a's lean closed: a provider with a revision may be held, and a
+    provider added or removed, or a revision changed, cuts the holds (`ViewState.otherCasters`): a
+    removal now renders all four once (T6.b's test, `[4, 2]`).
+  - Counts: `TerrainCascadeFrame.rockCasters` (instances a cascade), `TerrainPass.rockClusterStats`
+    (`ROCK_PASS_NAMES`, under `terrain clusters (<view>) rocks`, so the terrain's prefix row times
+    it); `counts().casterTriangles` adds the rocks' (`null` until their sample is back). The rocks'
+    visibility range stays their camera passes' lists. `casterHeightM` stays 0.
+  - `PASS_ROWS` takes `rock cull` (R14.T5.c's label, which had no row) in `terrain` on a primary and
+    the wireframe's rows elsewhere. Verification's exactness holds for the terrain alone: frames
+    with rocks under the high setting's cascades move where the rocks now cast.
+  - Smoke: the named part `--part=casters` (`checkMeshCasters`, `smoke/sharedPass.ts`, a 256 MiB
+    cache for the craft's forced region), run after the numbered parts. NOT RUN: the owner's Mac pair
+    `mesh-casters` and RTX caster passes timed (pending: the owner's RTX run); Windows.
+- **R14.T3.c's edge cracks below the datum** (fix-seam-pinholes, 2026-12-02): a lit foot hangs at
+  least 1 m (R10.T10.c's record), so Design note 2's strip floor is min(h_min − f, 0) and T3.a's
+  e_s takes the feet and their bend at f, f = `skirtFootM` of the skirt depth.

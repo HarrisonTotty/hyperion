@@ -6076,8 +6076,9 @@ Per Design notes 9 and 10, in six subtasks. R08.T14.d follows R08.T14.f.
       below the split after its re-trace; the gates recorded, no deck routed, the owner's runs
       pending_ (Risks, "Deviations in T15.b.2, as built"). _Routed 2026-11-02: a Venus-class
       deck over a surface opens on its gates, the thermal forms read a deck; the RTX frame a close
-      item_ (Risks, "T15.b.2's route, as built"). _The composite past the deck's datum built
-      2026-11-03_ (Risks, "The composite's reach over a deck, as built").
+      item. Its thermal light baked 2026-11-03: a one-band deck sheds its thermal note_ (Risks,
+      "T15.b.2's route, as built"). _The composite past the deck's datum built 2026-11-03_ (Risks,
+      "The composite's reach over a deck, as built").
 
   By hand, the Venus-class surface and a descent through its deck are recorded here.
 
@@ -24326,7 +24327,8 @@ belowDeckBinding?)`). Over such a deck the lookups take heights above the body's
   - `DECK_ROUTE_RANGE.ground` is `SURFACE_DECK_ROUTE_RANGE` (both Venus-class cases' channels),
     opened on `ABOVE_DECK_GATE_TALLIES` (`giant-deck` above its split, `deck.routed`) and
     `SURFACE_DECK_GATE_TALLIES` (`deck.venusClass`), each held to the file. Images refused
-    throughout in both Venus cases: `ground-s0`, `-s30`, `-s60`, `-s80`, the disc's five, `aerial`.
+    throughout, on the re-traced references: `ground-s90` in both Venus cases, `ground-s95` in
+    `venus-58bar`.
   - Not a condition of the route: R08.T12.b's flux sanity, 0.049 and 0.064 of the top at `flux-lsfr`
     against 2–4%, as before recorded and not asserted.
   - The low sun beneath a deck (lean, 2026-11-02): a camera under a routed deck over a surface, its
@@ -24335,16 +24337,94 @@ belowDeckBinding?)`). Over such a deck the lookups take heights above the body's
   - `ATMOSPHERE TEST` draws `TEST VENUS` and `TEST VENUS 5.80 MPa` under their deck's cover
     (`thickCases.ts`'s `venusDeckCover`, `thickCaseCovers`; `FixtureCase.cover`), so both route.
     `thickCasesReplyOf` takes the covers as a second argument.
-  - The thermal forms over a deck: `RAY_MARCH_DECK_THERMAL_KERNEL` and its form by slot,
-    `withThermalSource(pair, "emitted")`: emission alone, the step's shares the deck form's, since a
-    deck's bake holds no scattered thermal light. With the scattered read too, SwiftShader's GPU
-    process segfaulted compiling it (`exit_code=139`, about 300 s). The thermal source is at binding
-    26 where the kernel holds 25 (the deck's table). `FrameKernels.thermal` takes a `ThermalRead`,
-    `thin`, `thick` or `deck`. VIEW's bound is 49. Smoke part 14 holds both to their twin
-    (`checkDeckThermalFrameTwins`).
-  - A self-luminous body's deck keeps `atmosphereApproximate` with `DECK_THERMAL_REASON` once its
-    bake lands (lean, 2026-11-02; its words await the owner's UX sign-off): the deck's bake carries no
-    thermal light, and the kernels beneath a deck draw no emission. Both are left undone.
+  - The thermal forms over a deck: `RAY_MARCH_DECK_THERMAL_KERNEL` and its form by slot are
+    `withThermalSource(pair, "over a deck")`. They read J_th from the deck's section of the thermal
+    source (`thermalDeck.wgsl`'s `thermalDeckScatteringAt`) and add the deck's glow once at the bare
+    ground, through the march's throughput (`DECK_GLOW`). The source is at binding 26, where the
+    kernel holds 25 (the deck's table). `FrameKernels.thermal` takes a `ThermalRead`: `thin`,
+    `thick` or `deck`.
+  - The deck's bake carries its thermal light (2026-11-03, main's item 2). `deck.ts`'s
+    `deckEmission` solves the deck alone, mode 0, for its emission up at the nodes and view cosines.
+    The upper medium takes that as its ground's (`discreteOrdinates.ts`'s `GroundEmission`, through
+    `BakeBandOptions.groundEmission`), so its J_th and the glow at its top (`DeckTables.thermalUp`)
+    are the whole column's. The field below (`BelowDeckTable.thermal`) is the whole column's
+    thermal solve (`deckColumnSolve`).
+  - Its checks: a slab's reflectance plus its own emission as the ground gives the whole column's
+    field above it to 10⁻¹² (`discreteOrdinatesThermal.test.ts`). The glow at the split matches the
+    whole column's solve there (`deckColumnSolve`), and the J_th above it T14.b's whole-column bake,
+    each to 10⁻⁹. Beneath an isothermal column over a black floor the field below reads B upward at
+    the ground to 10⁻⁶, and an envelope glows over its black floor with no field below
+    (`deckThermal.test.ts`).
+  - The section (`deckThermalOf`, `thermalSource.ts`'s `DeckThermal`) follows the bands: its
+    header, 64 rows of J_th evenly in h* from the split to the top, the glow at the 16 travel
+    cosines, and the field below at the table below's altitudes. The glow's downward half mirrors
+    its upward, so that a ray within 1/16 of grazing the deck reads the first upward cosine's glow,
+    not a blend toward 0. `packThermalSource` lays the section only for a deck, so a body without
+    one packs as before, and refuses a band whose parts are not their rows' sizes.
+  - The deck march's reads of the section search nothing and loop over nothing, and a test holds
+    `thermalDeck.wgsl` and `belowDeckThermal.wgsl` to no loop of their own. With the altitudes'
+    search, SwiftShader's GPU process segfaulted compiling the deck march (exit 139, about 300 s),
+    and again with a search of the bands and a loop over two. The loop-free reads compile in
+    8.5–9.6 s on the pod's SwiftShader (32 cores, load average about 16, the re-trace running at
+    nice 19). Beneath a deck the field below is placed by the table below's own altitude search
+    (`belowDeck.wgsl`'s `belowDeckAltitudePlace`), as the plain kernels there are.
+  - So the section holds one band. On a body of several bands, `deckThermalDrawn` is false: the
+    section is laid empty and the J_th above the deck is stripped, so the glow is drawn unscattered,
+    and only from the air above the deck, as the note says.
+  - `deckAboveTables` now shifts the thermal altitudes into the split's frame, as it does J's; they
+    were the datum's. The bug was live from the route's opening (b0707c7): the deck's upper bake
+    already held a J_th for a column with a temperature, the deck taken as one ground at the
+    split's B, and the thick thermal sky view and aerial perspective over a deck read it a deck's
+    altitude off. A regression test holds the shift (`deckRead.test.ts`).
+  - Beneath a deck, `withBelowDeckThermal` forms the sky view, the aerial perspective and the march
+    with the field below (`belowDeckThermal.wgsl`). A path's light is I(h_camera) − T I(h_target),
+    computed as (I_c − I_t) + (1 − T) I_t from the rows' weights, so that f32 keeps its figures
+    where the two heights lie close. 1 − e^(−τ) is by its series under 0.045, where the series'
+    remainder meets the difference's error under WGSL's bound on `exp`, both 4 × 10⁻⁶.
+    `#dispatchFrame` picks those forms when the tables carry a thermal source. The three are
+    catalogued in `ATMOSPHERE_DECK_ENTRIES`, which smoke part 14 compiles. VIEW's bound rises by
+    three, to 122 as landed over train 33.
+  - Smoke part 14 holds the deck marches over the two Earth airs and a sphere with no gravity,
+    each of one band and so each with the deck's section and glow, and the kernels beneath a deck
+    with and without the glow, to their twins (`tablesCpu.ts`; `checkDeckThermalFrameTwins`,
+    `checkBelowDeckFrameTwins`). A cool glow's blue, and under about 960 K its green, are negative
+    in Rec. 709, so the glowing composite takes a signed range.
+  - Outside the thick routes nothing moves: the thin and thick kernels' pinned digests
+    (`thickKernels.test.ts`) and their thermal forms are unchanged, and a body without a deck packs
+    its thermal source as before. `withThermalSource` now refuses a kernel holding binding 25
+    unless it is formed over a deck.
+  - `DECK_THERMAL_REASON` takes research-leans-33 §3's words. A deck whose bake lands with its
+    thermal light drawn sheds it (`AtmosphereCache`'s `#deckLanded`, `deckThermalDrawn`); a body of
+    several bands keeps it, as does a bake that fails. The guide's APPROXIMATE row names the
+    strongly flattened body, at the cell's old length, so that the table keeps its padding.
+  - For later tasks: `GroundEmission`, `BakeBandOptions.groundEmission`, `columnPlanckAt`,
+    `PreparedDeck.deckPlanck`, `deckEmission`, `DeckTables.thermalUp`, `BelowDeckTable.thermal`,
+    `DeckThermal`, `DECK_THERMAL_ROWS`, `thermalSourceOf`'s fourth argument, `deckThermalDrawn`,
+    `deckThermalOf`, `belowDeckThermalInto`, `withBelowDeckThermal`, and `ThermalLight`'s
+    `"over a deck"`, in place of `"emitted"`. `deckThermalDrawn` holds for an envelope of one band,
+    which has no table below.
+  - The ground under the deck judged (2026-11-03 to 11-18, main's round-2 item 1): `venus-92bar`
+    and `venus-58bar` re-traced at ruling 8's counts, N_p (σ ÷ (0.85 T ÷ 8))² from the pilots, s90,
+    s95 and the aggregates held (`sampleCounts.json`), resumed from `--work` checkpoints through
+    some fifteen pod changes, about 2,200 thread-hours a case. On them the route first missed 58 of
+    `venus-92bar`'s 360: `aerial` 27% dim and the blue up to 9% bright on the ground, the disc and
+    `aerial`.
+  - Its two fixes. The table below a deck read linearly across the horizon, between the rows at
+    ∓1/16, the one above the horizon near the ground the ground's own light: a read there now lies
+    on the sky's side's last two rows' line carried to μ and held at the horizontal beyond it
+    (`deckRead.ts`'s `belowTravelPlace`, `belowDeck.wgsl`'s twin, the thermal field below alike).
+    A deck over a surface solves its channels at their own wavelengths where its lights allow all
+    three (`deck.ts`'s `deckOwnChannels`), its bins' converted blue having read 1.14–1.15 times the
+    field at 433.6 nm beneath the deck; its thermal light keeps the bins. `giant-deck`'s tallies
+    hold on it. The disc's and terrain's pinned digests are re-pinned for `belowDeck.wgsl`.
+  - Then `venus-92bar` passes 237 of 360, `venus-58bar` 234, neither misses, the worst 0.77 and
+    0.67 of the edge; the refusals are the twilight's suns.
+  - R08.T12.b's red shift (`references.test.ts`): on the re-traced reference the surface flux's
+    heavy tail reads the red past the blue at 3.2σ at flux-lsfr's 32,768 samples (7.3σ before) and
+    its green's mean above its red's. By research-leans-54's ruling 9 it is judged over the five
+    surface aggregates (flux-s0, -s30, -s60, -s80 and -lsfr) together: Z = Σ z_i ÷ √5 of their red
+    over blue z_i must pass 4 (18.3), and each aggregate keeps no channel below a bluer one by 4σ,
+    the steps and Z pinned in `sanityRanges.json`. No re-trace.
   - _By hand_: `just views-check --software --atmosphere`, high and low, pass with no fault line,
     engine fault or console error; the software tour's captures stand short of their range, so
     `TEST VENUS`'s look is not judged there. Pending, the owner's runs: the routed frame on the RTX
@@ -25174,7 +25254,8 @@ belowDeckBinding?)`). Over such a deck the lookups take heights above the body's
   disc table draws its point by that table's disc (plan 07's "R07.T8.a, an air body's point"),
   closing T16.b's left item "a body drawn as a point has no air" and T10.b's "a point draws no
   air"; its planetshine and its eclipses keep its figure and photometry, as T16.a.2 left them. Its
-  air's own light and its ground's emission (R08.T18) are not in the point.
+  air's own light and its ground's emission (R08.T18) are not in the point. _Added 2026-11-10:
+  "R08.T18, a glowing body's point"._
 - **The composite's march candidates read once** (2026-11-05, perf-body-shading; the owner's Mac).
   `composite.wgsl`'s `marchCandidatesOf` reads a half-resolution pixel's four march candidates'
   scene depths once; `rayMarchTexelFrom`, `rayMarchedFrom` and `behindAtMarch(…, candidates)` take
@@ -25294,3 +25375,50 @@ belowDeckBinding?)`). Over such a deck the lookups take heights above the body's
   - Pending: the owner's RTX frame of the routed decked world against 16.67 ms, and the lobe term's
     and the departure's cost there; the departure below its range (a pixel under about 0.6 times the
     deck's height).
+- **R08.T18, a glowing body's point (2026-11-10, fix-point-emission).** `pointFlux` adds its disc's
+  own light (`airPoint.ts`' `GlowPointBody`, `glowPointLight`, `warmGlowPoint`, `glowPointSum`): the
+  twin's 32 × 64 samples with no light, so `discEmissionAt` dimmed by the table's alpha, plus
+  `discThermalAt`.
+  - Held per table, or per ground field airless, and found in `stepAirPoints`' slices (one queue
+    for ratios and glows). A body under the cut whose table holds no thermal layer: bit for bit.
+  - `draw.test.ts` holds each channel to 1% of its light, |reflected| + |glow| (a cool glow's blue
+    is negative), and the glow alone to 1% of its brightest channel. Pinned: the locked lava world
+    at 165°, 3% whole (its reflected point's) and 4% glow (the disc's cells on its cap's sliver).
+  - `test/glowingAirs.ts` holds the ultra-hot giant (from `thermalWorlds.test.ts`) and its baked
+    table.
+  - `law.ts`, `phase.ts` and `assemble.ts` take `pinnedMath.ts`' `pow`, `sin` and `log`, listed in
+    `pinnedMathPaths.test.ts` (89): no capture and no air switch fixture's bake moved.
+  - test-render part 1's captures, both variants, at BASE and after each part: byte-identical (157
+    frames each); none draws an emitting point, the smoke page stepping no slice. NOT RUN: the RTX
+    look.
+- **R08.T18, `lawFor` kept per template (2026-11-18, perf-law-for-cache).** `phase.ts` keeps each
+  template's grid with its nodes' pinned `pow` log₂ parts (`pinnedMath.ts`' `powLog2Parts`,
+  `powFromLog2Parts`, pow's main path split at y) and the last 256 solved exponents per template by
+  q; every law bit for bit (`phase.test.ts`). Pod, no CPU quota: a cold colour law 14–45 → 7–24 ms,
+  a repeated one 44 → 0.001 ms, and the app's twelve Lambert q 1.5 laws 542 → 21 ms.
+- **The composite's cost, as built** (2026-11-13; lane `perf-composite-close`; figures in the
+  lane's outbox). Renderer only; every pixel's bits unchanged.
+  - `CompositeProbe` adds `edge-off`, `limb-off`, `aerial-off`, `discs-off` and `scene-only`
+    (`COMPOSITE_PROBE` 5–9; `COMPOSITE_PROBE_NAMES`), paired in `macProfile.ts` as
+    `composite-<probe>`.
+  - `MarchCensus.composite` (`CompositeCensus`, `compositeCensus.wgsl`,
+    `COMPOSITE_CENSUS_KERNEL`): the composite's pixels by term, beside the march's census;
+    `viewOutputPxOf`, `compositeCensusWorkgroupsOf`.
+  - `fragmentMain` forms each term in a loop of at most one pass, and `transmittanceFromAbove` takes
+    one lookup from either start; `severalSuns.test.ts` counts seven returns.
+  - Pending, the owner's Mac pairs: the M5's composite figure stood at the march's passes before it
+    plus about 0.5 ms in every run of the 11-08 batch, so `composite-scene-only` decides its own cost.
+  - No `AtmosphereSettings` lever (lean, 2026-11-13). On SwiftShader from orbit, `limb-off` and
+    `discs-off` each take about half the composite, though 0.3% of the pixels form a footprint and
+    none lies in a disc, so the cost is likely the code's size. On the M5 the composite's own work
+    is about 0.5 ms, and the footprint is R08.T8.c's limb. The owner's `composite-limb-off` and
+    `composite-discs-off` pairs decide.
+- **The disc table under a thin opaque slab** (fix-r08-disc-table-under-slab, 2026-11-13):
+  - `thick/discBake.ts` halves a ground body's view steps where its 48 quadratic steps misjudge a
+    piece, seen through the view above it, by more than `DISC_STEP_DEPTH_TOLERANCE` (0.1), each
+    halved to `DISC_STEP_MOST_DEPTH` (0.05). `viewStepsOf(input, options)` returns `ViewSteps`.
+  - Kept to the bit: Earth, Mars, the oblate Saturn, the served temperate worlds, the hand ice giant
+    and every deck's 768 steps. Halved: `TEST TITAN`, `TEST VENUS`, the closed giants' envelopes and
+    warm sub-Neptunes; `test-titan.json` and `test-venus.json` re-blessed by name (x86_64).
+  - Pending at the 32 bump: re-pin P14.T24.h.b's dark sub-Neptune twin, whose table now meets the
+    march within 0.02 stops inside its disc.

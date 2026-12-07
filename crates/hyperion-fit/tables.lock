@@ -6,7 +6,7 @@ name = "binary_awd"
 path = "binary.rs"
 task = "binary_awd"
 revision = 0
-inputs_sha256 = "26e727e7545d08d00c8fb6bfbf11f559b88c3702aa98796f779c86166005a99b"
+inputs_sha256 = "43465744fc7a64a541167c867988363c2dc22616d16afc51ae1619621137726c"
 body_sha256 = "87896b5ada0fad15ecba67b32979e534237870866fc41c40cf83bc6c41930e91"
 fingerprint = [0.1667766498460038, 0.03421288723233607, 0.009460799072758106, 210473067.41130117, 46200686663.12756, 6883375562.556747, 21080337660.330036, 9034430425.85573, 1772469207.3583622, 860421945.3195934, 1.0960630250705998, 21.0, 1.0, 0.6529028848978797, 0.0322439496270119, 0.000000000012255222349553427]
 since_generator_version = 29
@@ -30,7 +30,7 @@ name = "binary_merger"
 path = "binary.rs"
 task = "binary_merger"
 revision = 0
-inputs_sha256 = "ab00c82f45a90665f044fca8c84efa29db5affa712bdfed13211022e15a2ae58"
+inputs_sha256 = "94acbfbd27b9e32f2aed15b5fc4656e7a8df2c4822b27598c4b3b306cf7175d3"
 body_sha256 = "61752033667debf131af3bf95b5e0f9d82ecdcf508d2672ce6be5548d3be2bb2"
 fingerprint = [0.6709887138678556, 0.1185609499810464, 0.1667766498460038, 0.03421288723233607, 0.009460799072758106, 210473067.41130117, 46200686663.12756, 6883375562.556747, 21080337660.330036, 9034430425.85573, 1772469207.3583622, 860421945.3195934, 32.0, 0.0, 660300442.9930085, 0.0, 132693060.07669601, 0.0, 684424073.1467187, 0.0, 203414168.6319185, 0.0, 321893691.6470565, 0.0, 48634296.22086901, 0.0, 6185247.925306689]
 since_generator_version = 31
@@ -42,7 +42,7 @@ name = "binary_nsm"
 path = "binary.rs"
 task = "binary_nsm"
 revision = 0
-inputs_sha256 = "dd4bf064d56f60bb7b3bcb1f22693b3d19b75551a6594ba2686063ec67ac85c9"
+inputs_sha256 = "dd7686967e602aca27ddc46d1aa1abc1cc9da964d56b384838e89e2b9ebc7991"
 body_sha256 = "71e1c83c0cfb7890a2ddde749531a72c8e39407a224ae31d1d606e9369ba80d6"
 fingerprint = [0.03421288723233607, 0.009460799072758106, 210473067.41130117, 46200686663.12756, 6883375562.556747, 21080337660.330036, 9034430425.85573, 1772469207.3583622, 860421945.3195934, 29.0, 0.0, 153680261.30380228]
 since_generator_version = 31
@@ -113,13 +113,13 @@ acceptance = "672 cells × 105 age bins from 33067 samples; the largest stored B
 name = "binary_xrb"
 path = "binary.rs"
 task = "binary_xrb"
-revision = 0
-inputs_sha256 = "8c5053e3736057c4ac25011a9ebd1da8156cb09ac2627f0029ea44f3cfd256f6"
-body_sha256 = "03ad34caa05d2ebc77a4982df897c4607030236cd88913ddddf00399f93dab8e"
+revision = 1
+inputs_sha256 = "e5698bb2e015b24b1447555af7a0a82db44b2711201909e5d0cb9cf0662a283f"
+body_sha256 = "4c8d954826318f1057669dfc3fa782bb976cc59ef79237c829a1e063af1dc2a1"
 fingerprint = [0.03421288723233607, 0.009460799072758106, 210473067.41130117, 46200686663.12756, 6883375562.556747, 21080337660.330036, 9034430425.85573, 1772469207.3583622, 860421945.3195934, 25.0, 1.0, 1.55261502182327, 1.3396048261069489, -1.5866839897114011]
-since_generator_version = 31
+since_generator_version = 32
 provisional = false
-acceptance = "slab members by kind 388/9725/4/91/7/0/239/4/0; young members by kind 543/400/108/169/873/4/97/0/5; census kinds 0.0375/0.9385/0.0007/0.0070/0.0009/0.0000/0.0150/0.0003/0.0000; weights 0.0329/0.8223/0.0006/0.1300/0.0132/0.0002 and 0.0007/0.0000/0.0000; black-hole transients 1300 of 1e4 (the census's 70); high-mass hosts 8; donor mass's own nodes 14; layers C 0.000 D 0.147 E 0.853; rates a system 1.54e-4/2.29e-4/1.67e-4/1.30e-4/1.98e-4/1.21e-4/2.94e-5; scratch marks: NeutronStarRecurrence, BlackHoleRecurrence, SupergiantPeriod, SupergiantDonorMass, SupergiantRate, SupergiantRecoil, SupergiantSinceSupernova, UltracompactRecurrence, SymbioticPeriod, SymbioticDonorMass, SymbioticFilling, BlackHoleHighMassAccretorMass, BlackHoleHighMassPeriod, BlackHoleHighMassDonorMass, BlackHoleHighMassRate; the K–S tests against the other half of the census are the sim's slow `fitted_tables::the_x_ray_binary_sampler_against_the_engine`"
+acceptance = "slab members by kind 388/9725/4/91/7/0/239/4/0; young members by kind 543/400/108/169/873/4/97/0/5; census kinds 0.0375/0.9385/0.0007/0.0070/0.0009/0.0000/0.0150/0.0003/0.0000; weights 0.0216/0.5392/0.0004/0.1300/0.0086/0.0001 and 0.2958/0.0040/0.0002; black-hole transients 1300 of 1e4 (the census's 70); high-mass hosts 3000; donor mass's own nodes 12; layers C 0.000 D 0.147 E 0.853; rates a system 1.54e-4/2.29e-4/1.67e-4/1.30e-4/1.98e-4/1.21e-4/2.94e-5; scratch marks: NeutronStarRecurrence, BlackHoleRecurrence, SupergiantPeriod, SupergiantDonorMass, SupergiantRate, SupergiantRecoil, SupergiantSinceSupernova, UltracompactRecurrence, SymbioticPeriod, SymbioticDonorMass, SymbioticFilling, BlackHoleHighMassAccretorMass, BlackHoleHighMassPeriod, BlackHoleHighMassDonorMass, BlackHoleHighMassRate; the K–S tests against the other half of the census are the sim's slow `fitted_tables::the_x_ray_binary_sampler_against_the_engine`; pinned high-mass kinds Supergiant 40 and BlackHoleHighMass 2"
 
 [[table]]
 name = "bowl_permanent_shadow"
@@ -732,12 +732,24 @@ name = "type_ia_yield"
 path = "binary.rs"
 task = "type_ia_yield"
 revision = 0
-inputs_sha256 = "f7e157e1dc81cb8385ba1c14154891b93da35e860fdafb66ea8c6608dec492f1"
+inputs_sha256 = "bf3957ab2ed3f7b77c3eb018cf16286e898486de87abab5ea06c2f77ff1ff0b6"
 body_sha256 = "b1c9ec5e1cde8f41acc5e366d483b653322d7840363838c94c7555998c9c8d3a"
 fingerprint = [0.1667766498460038, 0.03421288723233607, 0.009460799072758106, 1.0960630250705998, 0.00007045175165970433, 0.0000687768912141925, 0.0000671418474864471, 0.00006554567390744563, 0.00006398744641109867, 0.00006246626289928335, 0.00006098124271959729, 0.00005953152615552191, 0.00005811627392871585, 0.00005673466671313003, 0.00005538590466068287, 0.00005406920693820183, 0.00005278381127539033, 0.00005152897352351225, 0.00005030396722460306, 0.00004910808319089251, 0.00004794062909424209, 0.000046800929065338604, 0.00004568832330241403, 0.00004460216768927103, 0.00004354183342238668, 0.000042506706646881515, 0.00004149618810114428, 0.00004050969276990198, 120.0, 69.0, 2.0, 228623318.61134434, 1.0, 1.44, 1.0, 375197383.3958119, 1.0, 1.2730355319210962, 0.0]
 since_generator_version = 28
 provisional = false
 acceptance = "24 of 24 bins capped at η 1, every short bin among them (passes), the pool ÷ target by bin 0.005/0.110/0.431/0.390/0.510/0.648/0.761/0.587/0.135/0.012/0.025/0.110/0.225/0.423/0.079/0.094/0.098/0.106/0.104/0.108/0.105/0.094/0.093/0.099; the pool 3.1053e-4 per M☉ formed, 0.239 of the yield (mergers 0.056, accretions 0.183); exploded 3.1053e-4, min(pool, target) in every bin within 0.00 σ (passes); η of the even and odd parts within 0.00 σ (passes; both under 4.098 σ, α = 10⁻³ over the bins); 16173 detonatable candidates (mergers 3802, accretions 12371) of 41655; records C/D/E 7924768/1625728/449568, pairs 1709086/951506/301363; recorded, not asserted: the double white dwarfs' contacts over the last Gyr 4.092e-14 per M☉ formed a year, 0.567 × the delay-time distribution's 7.221e-14 at the same ages (Maoz, Hallakoun and Badenes 2018: 4.5–7)"
+
+[[table]]
+name = "warm_haze"
+path = "warm_haze.rs"
+task = "warm_haze"
+revision = 1
+inputs_sha256 = "a9a464597f1611ebf9d6192d7556300af8219901a1707812f38cd6099ae274dd"
+body_sha256 = "a5c1bacdd114ecc2edd3940b82129387f31bb700ed9d9c7dc3680d2ddc7cb4e1"
+fingerprint = [0.445505929614545, 0.1788365395179475, 595.3094197273796, 0.4964516153120823, 0.1788365394773738, 595.3094197273796, 0.5326824702788682, 0.17883653944466324, 595.3094197273796]
+since_generator_version = 32
+provisional = false
+acceptance = "GJ 1214 b's Bond albedo by its coagulated haze's τ(550): 10 0.4455, 20 0.4801, 30 0.4965, 40 0.5066, 50 0.5138, 60 0.5193, 70 0.5236, 80 0.5271, 90 0.5301, 100 0.5327; fitted τ(550) 44.3180 (bisected between the bracketing depths); the Bond albedo 0.5100 (0.39–0.63; passes); `p_V` 0.1788 (0.15–0.25; passes); B/V 0.6268 (0.6–0.7; passes); R/V 1.3638 (1.1–1.6; passes); p in B, V and R 0.0879, 0.1788 and 0.2792 at q 2.32, 1.82 and 1.59"
 
 [[table]]
 name = "wd_cooling"

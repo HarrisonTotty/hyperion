@@ -54,8 +54,13 @@ import type { ViewRole } from "../../view/camera/state";
 import { IDENTITY_ROTATION } from "../../view/coords/rotation";
 import type { TextureHandle } from "../../view/engine/types";
 import type { ClassMapSource } from "../../view/terrain/classMap";
+import { type OceanSea, oceanSeaOf, type OceanSource } from "../../view/ocean/oceanBody";
+import { packOceanTexels } from "../../view/ocean/oceanMap";
+import { oceanMaskOf } from "../../view/ocean/oceanMask";
+import { waterWorldAnswer, waterWorldHeader } from "../../test/oceanFixtures";
 import { sceneHostDiscs } from "../../view/lighting/hostLights";
-import type { ViewScene } from "../../view/scene/model";
+import type { ViewRing, ViewScene } from "../../view/scene/model";
+import { aViewRing } from "../../test/ringFixtures";
 import {
   frameGlareAir,
   glareOccluders,
@@ -90,6 +95,26 @@ const NO_TERRAIN = {
   opaqueDraws: () => [],
 };
 
+/** A water world's sea for `body`, its map's texture a stand-in handle. */
+function waterSeaOf(body: string): OceanSea {
+  const answer = waterWorldAnswer(4000, 64, 152);
+  const mask = oceanMaskOf(answer);
+  const sea = oceanSeaOf(
+    waterWorldHeader(body),
+    {
+      answer,
+      mask,
+      texels: packOceanTexels(answer, mask, { from: 0, to: 0, weight: 0 }),
+      texture: { kind: "texture", name: `ocean map ${body}` },
+    },
+    null,
+  );
+  if (sea === null) {
+    throw new Error("the water world has a sea");
+  }
+  return sea;
+}
+
 /** A lit body lit as a static scene's: by the frame's hosts and the bodies where drawn. */
 function drawnOnly(body: LitBodyInput): LitBodyInput {
   return { ...body, lighting: undefined };
@@ -112,12 +137,25 @@ function phaseRun(rotated: boolean): ReturnType<typeof startRun> {
 }
 
 async function frameOfPhaseScene(
-  sources: Pick<PhotorealInputs, "classMaps" | "reliefs" | "terrain" | "atmosphereFailed"> = {},
+  sources: Partial<
+    Pick<
+      PhotorealInputs,
+      | "classMaps"
+      | "reliefs"
+      | "terrain"
+      | "atmosphereFailed"
+      | "setting"
+      | "floorStepped"
+      | "oceans"
+    >
+  > = {},
   rotated = false,
   presentedPx: Viewport = VIEWPORT,
+  rings: ReadonlyArray<ViewRing> = [],
 ): Promise<ReturnType<typeof photorealFrame>> {
   const engine = await countingRenderEngine();
-  const run = phaseRun(rotated);
+  const plain = phaseRun(rotated);
+  const run = rings.length === 0 ? plain : { ...plain, scene: { ...plain.scene, rings } };
   const pose = runPose(run);
   const camera = { pose, fovXRad: (run.camera.fovDeg * Math.PI) / 180 };
   const list = buildWireframeDrawList(run.scene, camera, VIEWPORT, TOKENS, {
@@ -200,6 +238,31 @@ describe("a photorealistic frame of the phase scene", () => {
     };
     await frameOfPhaseScene({ classMaps });
     expect(asked).toEqual([...PHASE_PLANETS, PHASE_GIANT]);
+  });
+
+  it("gives each lit body whose rotation is known its sea from the view's seas, its camera in its axes (R11.T8.b)", async () => {
+    const asked: string[] = [];
+    const giantSea = waterSeaOf(PHASE_GIANT);
+    const oceans: OceanSource = {
+      oceanOf: (body) => {
+        asked.push(body);
+        return body === PHASE_GIANT ? giantSea : null;
+      },
+    };
+    const turning = await frameOfPhaseScene({ oceans }, true);
+    expect(asked).toEqual([...PHASE_PLANETS, PHASE_GIANT]);
+    expect(turning.oceans?.map((ocean) => [ocean.id, ocean.sea])).toEqual([
+      [PHASE_GIANT, giantSea],
+    ]);
+    const [giant] = turning.oceans ?? [];
+    const body = turning.bodies.find((each) => each.id === PHASE_GIANT);
+    // The rotation is the identity: the camera from the body's centre is its centre negated.
+    expect(giant?.camera.positionM.x).toBeCloseTo(-(body?.centreM.x ?? 0), -1);
+    expect(giant?.toBodyFixed).toEqual(expect.objectContaining({ w: expect.any(Number) }));
+    // A body whose rotation is not known has no sea drawn: its map could not be placed.
+    asked.length = 0;
+    const still = await frameOfPhaseScene({ oceans }, false);
+    expect([asked, still.oceans]).toEqual([[], []]);
   });
 
   it("gives each lit body with a rotation its relief from the view's reliefs (R10.T10.e)", async () => {
@@ -323,6 +386,51 @@ function sliceScene() {
   const scene = viewSceneOf(model, shipFrameOf(model));
   return { scene, pose: runPose(startServerRun(scene)) };
 }
+
+/** The phase scene's giant's ring, from 1.2 to 2.3 of its radius, in its equator's plane. */
+function giantRing(): ViewRing {
+  const giant = startRun(phaseScene()).scene.bodies.find((body) => body.id === PHASE_GIANT);
+  const radiusM = giant?.radiusM ?? 0;
+  return aViewRing(PHASE_GIANT, 1.2 * radiusM, 2.3 * radiusM, vec3(0, 0, 1));
+}
+
+describe("the ring's shadow on its planet in a frame (R11.T9.a)", () => {
+  /** Which of the frame's lit bodies carry a ring for its shadow. */
+  async function ringedBodies(
+    inputs: Pick<PhotorealInputs, "setting" | "floorStepped">,
+  ): Promise<ReadonlyArray<string>> {
+    const frame = await frameOfPhaseScene(inputs, false, VIEWPORT, [giantRing()]);
+    return frame.bodies.filter((body) => body.ring !== undefined).map((body) => body.id);
+  }
+
+  it("gives the ringed body its ring on the high setting, and no other body one", async () => {
+    expect(await ringedBodies({ setting: "high" })).toEqual([PHASE_GIANT]);
+    const giant = (await frameOfPhaseScene({}, false, VIEWPORT, [giantRing()])).bodies.find(
+      (body) => body.id === PHASE_GIANT,
+    );
+    expect(giant?.ring?.normal).toEqual(vec3(0, 0, 1));
+  });
+
+  it("gives none on the low setting, whose ringShadowOnBody is off", async () => {
+    expect(await ringedBodies({ setting: "low" })).toEqual([]);
+  });
+
+  it("sheds it while the frame-rate floor holds the view stepped down, and gives it back once calm", async () => {
+    expect(await ringedBodies({ setting: "high", floorStepped: true })).toEqual([]);
+    expect(await ringedBodies({ setting: "high", floorStepped: false })).toEqual([PHASE_GIANT]);
+  });
+});
+
+describe("the scene's rings in a frame (R11.T9.c)", () => {
+  it("carries the scene's rings, for the renderer to draw as slabs, on both settings", async () => {
+    for (const setting of ["high", "low"] as const) {
+      // One frame at a time, as a view draws them.
+      // oxlint-disable-next-line no-await-in-loop
+      const frame = await frameOfPhaseScene({ setting }, false, VIEWPORT, [giantRing()]);
+      expect(frame.rings?.map((ring) => ring.body)).toEqual([PHASE_GIANT]);
+    }
+  });
+});
 
 describe("a server scene's lit bodies (R07.T2.b)", () => {
   it("shade a body with its sections' figure and photometry, and pass its rotation", () => {
@@ -671,5 +779,39 @@ describe("the air between the camera and a star (fix-view-light)", () => {
         AU_M,
       ),
     ).toEqual([alone(SUN_CURVES), alone(SUN_CURVES)]);
+  });
+});
+
+describe("a body's clouds in a frame (R11.T7.b)", () => {
+  it("carries the cache's clouds of each body whose air it draws, and the scene's clock", async () => {
+    const engine = await countingRenderEngine();
+    const { scene, pose } = sliceScene();
+    const tables = new AtmosphereTables(engine, R05_EARTH_REFERENCE, 6_371_008.8);
+    const clouds = { cloudFraction: 0.67, surfacePressurePa: 101_325, decks: [] };
+    const frame = photorealFrame({
+      run: startServerRun(scene),
+      pose,
+      viewport: VIEWPORT,
+      presentedPx: VIEWPORT,
+      setting: "high",
+      exposureScale: exposureScale(controlEv100(DEFAULT_EXPOSURE)),
+      white: null,
+      list: emptyDrawList(viewStrokesAt(1)),
+      sky: null,
+      hostDiscs: null,
+      band: null,
+      discs: new HostDiscLayer(engine),
+      cube: null,
+      previousRegimes: new Map(),
+      overlay: null,
+      meter: "average",
+      atmospheres: (id) => (id === FIXTURE_EARTH ? tables : null),
+      clouds: (id) => (id === FIXTURE_EARTH ? clouds : null),
+    });
+    expect(frame.atmospheres?.map((each) => [each.id, each.clouds])).toEqual([
+      [FIXTURE_EARTH, clouds],
+    ]);
+    expect([frame.time, frame.timeRate]).toEqual([scene.time, scene.timeRate]);
+    tables.dispose();
   });
 });

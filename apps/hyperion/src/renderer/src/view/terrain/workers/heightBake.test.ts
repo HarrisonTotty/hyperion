@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
+import { oceanMaskOf } from "../../ocean/oceanMask";
 import { keptBody } from "../../scenes/kept";
 import {
   answerRequest,
   type HeightModule,
+  postedMessageOf,
   StandInFields,
   type WasmBakedTerrain,
   type WasmClassMap,
   type WasmFieldBlock,
   type WasmGroundReadout,
   type WasmNormalMap,
+  type WasmOceanMap,
   type WasmSurfaceFields,
   WASM_SIGMA_SURVEY,
   WorkerFields,
@@ -84,6 +87,27 @@ function oneCellNormals(freed: string[]): WasmNormalMap {
   };
 }
 
+/** The fake module's ocean map: two cells, one under 12.5 m of open water and one dry. */
+function twoCellOcean(freed: string[]): WasmOceanMap {
+  return {
+    level: 6,
+    seaLevelM: -2.5,
+    months: 12,
+    seasonEccentricity: 0.0167,
+    cells: () => Uint32Array.from([7, 9]),
+    depthM: () => Float32Array.from([12.5, 0]),
+    levelM: () => Float32Array.from([0, 40]),
+    ice: () => Uint8Array.from([3, 0]),
+    winds: () => Uint8Array.from({ length: 48 }, (_, k) => k),
+    windSpeedsMps: () =>
+      Float64Array.from({ length: 256 }, (_, c) => (c === 0 ? 0 : 0.01 * 2 ** ((c - 1) / 16))),
+    complete: true,
+    free: () => {
+      freed.push("ocean map");
+    },
+  };
+}
+
 /**
  * The fake module's readout: on the ground, its sight's, reading's and material's getters, a
  * capacity and a friction that depends on the temperature, at `temperatureK`; or, off the ground
@@ -133,6 +157,11 @@ interface FakeBake {
   readonly nodesAsked: Array<{ readonly level: number; readonly palette: Uint8Array }>;
   /** The weights and horizon layers each bake was asked with, as the module's enum values. */
   readonly layersAsked: Array<{ readonly weights: number; readonly horizon: number }>;
+  /**
+   * The winds at the bake's centre as the module answers them (R11.T2.b): 24 bytes counting up by
+   * default, or none, for a cell with no climate record.
+   */
+  readonly winds?: Uint8Array;
 }
 
 /** A body's bake of the fake module: zeros of a patch's sizes, a palette of one slot, `codes`. */
@@ -155,6 +184,7 @@ function fakeBaked(codes: Uint16Array): WasmBakedTerrain {
     horizonFar: () => new Uint32Array(),
     horizonRefusedCells: () => new Uint32Array(),
     maturity: () => codes,
+    rocks: () => undefined,
     boundM: 1,
     sigmaM: 0,
     complete: true,
@@ -212,6 +242,8 @@ function fakeModule(
     },
     fieldChunk: (system, body, block) => take(system, body, block, false),
     fieldRelease: (system, body) => held.delete(key(system, body)),
+    rocksNear: () => undefined,
+    surfaceHeightWithRocksM: () => undefined,
     // A held body's datum: the Moon's sphere.
     figureM: (system, body) =>
       held.has(key(system, body)) ? Float64Array.of(1_737_400, 1_737_400) : undefined,
@@ -230,6 +262,27 @@ function fakeModule(
     material: () => undefined,
     photometry: (system, body) =>
       bake !== undefined && held.has(key(system, body)) ? new Float32Array(40) : undefined,
+    rockAbundances: (system, body) =>
+      bake !== undefined && held.has(key(system, body)) ? new Float32Array(8) : undefined,
+    patchWinds: (system, body) =>
+      bake !== undefined && held.has(key(system, body))
+        ? (bake.winds ?? Uint8Array.from({ length: 24 }, (_, k) => k)).slice()
+        : undefined,
+    // A held body's N(>D) on the inverse square of a lunar 0.018 km⁻² at 1 km; body 3 the module's
+    // refusal, body 4 a trap.
+    craterDensities: (system, body, diametersM) => {
+      if (body === 3) {
+        throw new Error("a crater diameter must be finite and positive, got 0 m");
+      }
+      if (body === 4) {
+        throw new WebAssembly.RuntimeError("unreachable");
+      }
+      return held.has(key(system, body))
+        ? diametersM.map((d) => 0.018 / (d / 1000) ** 2)
+        : undefined;
+    },
+    windSpeedsMps: () =>
+      Float64Array.from({ length: 256 }, (_, c) => (c === 0 ? 0 : 0.01 * 2 ** ((c - 1) / 16))),
     maturityNodes: (system, body, palette, level) => {
       bake?.nodesAsked.push({ level, palette });
       return held.has(key(system, body)) ? new Float32Array(8 * 2 * 16 * 3) : undefined;
@@ -249,6 +302,20 @@ function fakeModule(
     // A held body's normal map of the class map's cell; seed 0xbeef, a broken module's, none.
     normalMap: (system, body, seed) =>
       held.has(key(system, body)) && seed !== 0xbeefn ? oneCellNormals(freed) : undefined,
+    // A held body's sea of two cells; body 3 the module's refusal, body 4 a trap, body 5 a broken
+    // module's map at a level R09 does not serve.
+    oceanMap: (system, body) => {
+      if (body === 3) {
+        throw new Error("a body index above 65,535");
+      }
+      if (body === 4) {
+        throw new WebAssembly.RuntimeError("unreachable");
+      }
+      if (body === 5) {
+        return { ...twoCellOcean(freed), level: 4 };
+      }
+      return held.has(key(system, body)) ? twoCellOcean(freed) : undefined;
+    },
     // A held body's readout on the ground at the season's anomaly as its temperature, kelvin, and
     // `not-surveyed` with none held; seed 0xdead the module's refusal, 0xffff a trap.
     groundReadout: (system, body, seed, ...rest) => {
@@ -693,6 +760,166 @@ describe("a height worker's fields", () => {
     );
   });
 
+  describe("an ocean-map query (R11.T8.b)", () => {
+    /** An ocean-map query of `body`, the worker holding `held`'s fields. */
+    function askOceanMap(
+      held: ReadonlyArray<readonly [string, "stand-in" | "payload"]>,
+      body: string,
+    ): ReturnType<typeof answerRequest> & { readonly freed: ReadonlyArray<string> } {
+      const { module, freed } = fakeModule();
+      const fields = new WorkerFields(module);
+      held.forEach(([each, form], n) => {
+        answerRequest(
+          module,
+          {
+            kind: "field-init",
+            id: n + 1,
+            body: each,
+            block: new ArrayBuffer(8),
+            form,
+            sigma: "skipped",
+          },
+          fields,
+        );
+      });
+      return { ...answerRequest(module, { kind: "ocean-map", id: 5, body }, fields), freed };
+    }
+
+    it("answers the module's map, copied out, its arrays transferred and the answer freed", () => {
+      const { reply, transfer, freed } = askOceanMap([[MOON, "payload"]], MOON);
+      if (reply.kind !== "ocean-map" || reply.sea === null) {
+        throw new Error(`no ocean map: ${JSON.stringify(reply)}`);
+      }
+      const { map, mask } = reply.sea;
+      expect([map.level, map.seaLevelM, map.months, map.seasonEccentricity, map.complete]).toEqual([
+        6,
+        -2.5,
+        12,
+        0.0167,
+        true,
+      ]);
+      expect([[...map.cells], [...map.depthM], [...map.levelM], [...map.ice]]).toEqual([
+        [7, 9],
+        [12.5, 0],
+        [0, 40],
+        [3, 0],
+      ]);
+      expect(map.winds.length).toBe(48);
+      expect(map.windSpeedsMps.length).toBe(256);
+      // Its mask decided beside it, as the page decided it before (perf-long-tasks-5).
+      expect(mask).toEqual(oceanMaskOf(map));
+      expect(transfer).toEqual([
+        map.cells.buffer,
+        map.depthM.buffer,
+        map.levelM.buffer,
+        map.ice.buffer,
+        map.winds.buffer,
+        map.windSpeedsMps.buffer,
+        mask.places.buffer,
+        mask.open.buffer,
+      ]);
+      expect(freed).toEqual(["ocean map"]);
+    });
+
+    it("answers no map of a body with no field, or a stand-in's", () => {
+      expect(askOceanMap([], MOON).reply).toEqual({
+        kind: "ocean-map",
+        id: 5,
+        body: MOON,
+        sea: null,
+      });
+      expect(askOceanMap([[PLANET, "stand-in"]], PLANET).reply).toMatchObject({
+        kind: "ocean-map",
+        sea: null,
+      });
+    });
+
+    it("answers the module's refusal as ocean-map-failed, and rethrows a trap", () => {
+      const refused = keptBody(3);
+      expect(askOceanMap([[refused, "payload"]], refused).reply).toEqual({
+        kind: "ocean-map-failed",
+        id: 5,
+        body: refused,
+        message: "a body index above 65,535",
+      });
+      const trapped = keptBody(4);
+      expect(() => askOceanMap([[trapped, "payload"]], trapped)).toThrow(WebAssembly.RuntimeError);
+    });
+
+    it("answers a map whose mask cannot be decided as ocean-map-failed (perf-long-tasks-5)", () => {
+      const broken = keptBody(5);
+      expect(askOceanMap([[broken, "payload"]], broken).reply).toEqual({
+        kind: "ocean-map-failed",
+        id: 5,
+        body: broken,
+        message: "a coarse field is at level 5 to 8, not 4",
+      });
+    });
+  });
+
+  describe("a decoration-body query (R11.T2.b)", () => {
+    /** A decoration-body query of `body` at `diametersM`, the worker holding `held`'s fields. */
+    function askDecorationBody(
+      held: ReadonlyArray<readonly [string, "stand-in" | "payload"]>,
+      body: string,
+      diametersM: Float64Array = Float64Array.of(1, 2, 4, 8),
+    ): ReturnType<typeof answerRequest> {
+      const { module } = fakeModule();
+      const fields = new WorkerFields(module);
+      held.forEach(([each, form], n) => {
+        answerRequest(
+          module,
+          {
+            kind: "field-init",
+            id: n + 1,
+            body: each,
+            block: new ArrayBuffer(8),
+            form,
+            sigma: "skipped",
+          },
+          fields,
+        );
+      });
+      return answerRequest(module, { kind: "decoration-body", id: 6, body, diametersM }, fields);
+    }
+
+    it("answers the module's N(>D) at each diameter asked, in order, and its speed table, both transferred", () => {
+      const { reply, transfer } = askDecorationBody([[MOON, "payload"]], MOON);
+      if (reply.kind !== "decoration-body" || reply.answer === null) {
+        throw new Error(`no decoration body: ${JSON.stringify(reply)}`);
+      }
+      const { cumulativePerKm2, windSpeedsMps } = reply.answer;
+      expect([...cumulativePerKm2]).toEqual([18_000, 4_500, 1_125, 281.25]);
+      expect(windSpeedsMps).toHaveLength(256);
+      expect(transfer).toEqual([cumulativePerKm2.buffer, windSpeedsMps.buffer]);
+    });
+
+    it("answers none of a body with no field, or a stand-in's", () => {
+      expect(askDecorationBody([], MOON)).toEqual({
+        reply: { kind: "decoration-body", id: 6, body: MOON, answer: null },
+        transfer: [],
+      });
+      expect(askDecorationBody([[PLANET, "stand-in"]], PLANET).reply).toMatchObject({
+        kind: "decoration-body",
+        answer: null,
+      });
+    });
+
+    it("answers the module's refusal as decoration-body-failed, and rethrows a trap", () => {
+      const refused = keptBody(3);
+      expect(askDecorationBody([[refused, "payload"]], refused).reply).toEqual({
+        kind: "decoration-body-failed",
+        id: 6,
+        body: refused,
+        message: "a crater diameter must be finite and positive, got 0 m",
+      });
+      const trapped = keptBody(4);
+      expect(() => askDecorationBody([[trapped, "payload"]], trapped)).toThrow(
+        WebAssembly.RuntimeError,
+      );
+    });
+  });
+
   /** A ground-readout query of `body` by `detailSeed`, the worker holding `held`'s fields. */
   function askReadout(
     held: ReadonlyArray<readonly [string, "stand-in" | "payload"]>,
@@ -872,12 +1099,18 @@ describe("a height worker's fields", () => {
     function bakedWith(
       codes: Uint16Array,
       source: Partial<Extract<HeightSourceSetting, { kind: "body" }>> = {},
+      winds?: Uint8Array,
     ): {
       readonly answer: ReturnType<typeof answerRequest>;
       readonly asked: FakeBake["nodesAsked"];
       readonly layers: FakeBake["layersAsked"];
     } {
-      const bake: FakeBake = { codes, nodesAsked: [], layersAsked: [] };
+      const bake: FakeBake = {
+        codes,
+        nodesAsked: [],
+        layersAsked: [],
+        ...(winds === undefined ? {} : { winds }),
+      };
       const { module } = fakeModule(bake);
       const fields = new WorkerFields(module);
       answerRequest(
@@ -953,5 +1186,38 @@ describe("a height worker's fields", () => {
       expect(Object.hasOwn(answer.reply.bake.layers ?? {}, "maturity")).toBe(false);
       expect(asked).toEqual([]);
     });
+
+    it("posts the winds of the field's cell at the patch's centre, transferred (R11.T2.b)", () => {
+      const { answer } = bakedWith(new Uint16Array());
+      if (answer.reply.kind !== "baked") {
+        throw new Error(`not baked: ${JSON.stringify(answer.reply)}`);
+      }
+      const winds = answer.reply.bake.layers?.winds;
+      expect([...(winds ?? [])]).toEqual(Array.from({ length: 24 }, (_, k) => k));
+      expect(answer.transfer).toContain(winds?.buffer);
+    });
+
+    it("posts no winds where the field holds no climate record at the patch's centre (R11.T2.b)", () => {
+      const { answer } = bakedWith(new Uint16Array(), {}, new Uint8Array());
+      if (answer.reply.kind !== "baked") {
+        throw new Error(`not baked: ${JSON.stringify(answer.reply)}`);
+      }
+      expect(Object.hasOwn(answer.reply.bake.layers ?? {}, "winds")).toBe(false);
+    });
+  });
+});
+
+describe("a worker's message", () => {
+  const reply = { kind: "bake-failed", id: 7, message: "out of range" } as const;
+
+  it("carries the module's memory's byte length once it has loaded (R12.T3.b)", () => {
+    expect(postedMessageOf(reply, { buffer: { byteLength: 17 * 65_536 } })).toEqual({
+      ...reply,
+      wasmBytes: 17 * 65_536,
+    });
+  });
+
+  it("is the reply as it is before the module has loaded", () => {
+    expect(postedMessageOf(reply, null)).toBe(reply);
   });
 });

@@ -483,7 +483,12 @@ fn the_whole_cube_s_core_collapses_with_the_lists_measured() {
 /// The census of each class the lists hold beside its cells, measured and logged as the brief's
 /// count table, not asserted beyond its shape: the whole cube's hosts and detections of each from
 /// the Sun-like point in the Milky Way fixture of seed `0x0926_0000`, under the version's rules (the
-/// cells and the lists) and in the 26-like budget (the field holding every young star, no lists).
+/// cells and the lists) and in the 26-like budget (the field holding every young star, no feature
+/// listing its recently dead or its luminous blue variables). The binary classes' lists (P11.T8.f)
+/// are every rule's, so the budget's draw the version's entries, though the hosts seen of them may
+/// differ: at 36 the slow accreting white dwarfs' lists hold 2 hosts V sees over the millennium in
+/// both, and the stellar mergers' 1 of the same 7,370 entries in the budget against none
+/// (P11.T15's slow re-run).
 /// The sensors: X-rays at 10⁻¹⁴ W m⁻² and V
 /// at 10⁻¹² (some twelfth magnitude), over windows that see each class's events: the core
 /// collapses' as [`the_whole_cube_s_core_collapses_with_the_lists_measured`]'s, the novae' and the
@@ -507,11 +512,20 @@ fn every_listed_class_s_whole_cube_hosts_counted() {
         (ClassId::STELLAR_MERGER, v, (0, 1_000)),
         (ClassId::NEUTRON_STAR_MERGER, v, (0, 1_000)),
     ];
+    let binary = [
+        ClassId::ACCRETING_WHITE_DWARF,
+        ClassId::ACCRETING_WHITE_DWARF_SLOW,
+        ClassId::XRAY_BINARY,
+        ClassId::STELLAR_MERGER,
+        ClassId::NEUTRON_STAR_MERGER,
+    ];
+    // Each class's entries drawn from the lists under the version's rules.
+    let mut version_drawn = Vec::new();
     for (label, rules) in [("29", listed()), ("budget", budget())] {
         let galaxy = galaxy(0x0926_0000, params(), rules);
         let (features, lists) = (KeepCells::default(), KeepLists::default());
         every_feature_cell_made(&galaxy, &features);
-        for &(class, (band, detect), window) in &classes {
+        for (k, &(class, (band, detect), window)) in classes.iter().enumerate() {
             let query = query(class, sun(), (band, detect), window);
             let walked = whole_cube(&galaxy, &query, (&features, &lists), true);
             eprintln!(
@@ -530,8 +544,15 @@ fn every_listed_class_s_whole_cube_hosts_counted() {
             );
             assert!(walked.cells.iter().all(|d| !is_listed(d.host())));
             assert!(walked.lists.iter().all(|d| is_listed(d.host())));
-            if label == "budget" {
-                assert_eq!(walked.lists.len(), 0);
+            if label != "budget" {
+                version_drawn.push(walked.drawn);
+            } else if binary.contains(&class) {
+                assert_eq!(
+                    walked.drawn, version_drawn[k],
+                    "{class}: the budget's lists are the version's"
+                );
+            } else {
+                assert_eq!(walked.lists.len(), 0, "{class}");
             }
         }
     }

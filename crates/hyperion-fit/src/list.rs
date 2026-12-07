@@ -4,9 +4,9 @@
 //! its lock entry, its task's class and the run time the class bounds, its state as the staleness
 //! check finds it without reruns, and its file. Then one row for each lock entry that no registered
 //! task makes, and one for each table file whose own header neither a registered task nor a lock
-//! entry writes: the hand-made `binary` (`tables/binary.rs`, whose blocks are two tasks' but whose
-//! header is plan 11's scratch, until P11.T15 registers it), so that plan 15's close sees every
-//! table that is not yet a fit's.
+//! entry writes, so that plan 15's close sees every table that is not yet a fit's. Since P11.T15
+//! cleared the last such header, `tables/binary.rs`'s (plan 11's scratch, beside its tasks'
+//! blocks), there are none.
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -31,7 +31,7 @@ pub enum ListState {
     /// The check fails it for another reason.
     Stale,
     /// Neither a registered task nor a lock entry writes its header, which declares the kind
-    /// held: the word after its `@`, `provisional` for the hand-made `binary`.
+    /// held: the word after its `@` (`provisional` for a scratch stand-in's).
     Unregistered(String),
 }
 
@@ -259,8 +259,8 @@ fn unregistered(
                 .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
                 .next()
                 .unwrap_or_default();
-            // A hand-made header need not be in the grammar (the `binary` one is not): its kind
-            // still shows, and its revision and figures where it parses.
+            // A hand-made header need not be in the grammar: its kind still shows, and its
+            // revision and figures where it parses.
             let header = split.header().ok();
             rows.push(ListRow {
                 name: file.strip_suffix(".rs").unwrap_or(&file).to_owned(),

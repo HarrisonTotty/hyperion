@@ -44,6 +44,17 @@ describe("the spike report's check", () => {
     expect(readDescentSpikeReport(inFlight)?.frames.inFlightResolves).toEqual([0, 2, 1]);
   });
 
+  it("passes the device losses through, one before the script's first frame among them (plan R07, perf-bodies-pass)", () => {
+    const lost: DescentSpikeReport = {
+      ...smallReport(),
+      deviceLosses: [
+        { scriptTimeS: -0.4, kind: "device-lost", reason: "unknown", message: "before" },
+        { scriptTimeS: 1163.2, kind: "device-lost", reason: "unknown", message: "VK_ERROR" },
+      ],
+    };
+    expect(readDescentSpikeReport(lost)).toEqual(lost);
+  });
+
   it.each<[string, (r: DescentSpikeReport) => unknown]>([
     ["a non-object", () => "report"],
     ["a series of another length", (r) => ({ ...r, frames: { ...r.frames, ourCodeMs: [4] } })],
@@ -90,7 +101,27 @@ describe("the spike report's check", () => {
       "a pass of an unknown row",
       (r) => ({
         ...r,
-        frames: { ...r.frames, passes: [{ label: "t", row: "x", gpuMs: [1, 1, 1] }] },
+        frames: {
+          ...r.frames,
+          passes: [{ label: "t", row: "x", gpuMs: [1, 1, 1], ownMs: [1, 1, 1] }],
+        },
+      }),
+    ],
+    [
+      "a pass without its own times",
+      (r) => ({
+        ...r,
+        frames: { ...r.frames, passes: [{ label: "t", row: "terrain", gpuMs: [1, 1, 1] }] },
+      }),
+    ],
+    [
+      "a pass's own times of another length",
+      (r) => ({
+        ...r,
+        frames: {
+          ...r.frames,
+          passes: [{ label: "t", row: "terrain", gpuMs: [1, 1, 1], ownMs: [1, 1] }],
+        },
       }),
     ],
     [
@@ -136,6 +167,20 @@ describe("the spike report's check", () => {
       "a trace window with no failure field",
       (r) => ({ ...r, traceWindows: [{ startedMs: 0, stopRequestedMs: 100 }] }),
     ],
+    ["no device losses", (r) => ({ ...r, deviceLosses: undefined })],
+    [
+      "a device loss with no script time",
+      (r) => ({ ...r, deviceLosses: [{ kind: "device-lost", reason: "unknown", message: "x" }] }),
+    ],
+    [
+      "a fault of another kind among the device losses",
+      (r) => ({
+        ...r,
+        deviceLosses: [
+          { scriptTimeS: 1, kind: "gpu-process-gone", reason: "unknown", message: "x" },
+        ],
+      }),
+    ],
     ["no guard", (r) => ({ ...r, traceGuardS: undefined })],
     ["a negative guard", (r) => ({ ...r, traceGuardS: -1 })],
     ["a guard that is not finite", (r) => ({ ...r, traceGuardS: Number.NaN })],
@@ -168,6 +213,12 @@ describe("the spike report's check", () => {
         discCells: "per-cell",
         figureShading: "forward",
         terrainPlanetshine: "record",
+        decorationSets: "generated",
+        scatter: "drawn",
+        decoration: "on",
+        selectionScale: "presented",
+        classEdges: "shaped",
+        meshCasters: "off",
       },
       segments: [
         {
@@ -188,8 +239,9 @@ describe("the spike report's check", () => {
     // lever (T1.g), off, the camera's strides (T3.c), off, the occlusion (T3.d), off, the lit
     // selection's budget (T3.e), its patches, the stand-ins' strides (T3.c's stand-ins), off, and
     // the overlay's hidden marks (R10.T16.c), drawn, the edge bakes' stand-ins (T3.c's edge
-    // stand-ins), off, plan R07's disc cells, per cell, its figure's shading, forward, and the terrain's
-    // planetshine, every source the record carries.
+    // stand-ins), off, plan R07's disc cells, per cell, its figure's shading, forward, the terrain's
+    // planetshine, every source the record carries, the lit terrain's τ, at the presented CSS px,
+    // the classes' edges (fix-jagged-biome-edges), shaped, and the meshes' casters (T6.c), off.
     const {
       figureClusters: _figureClusters,
       hullClusters: _hullClusters,
@@ -206,6 +258,10 @@ describe("the spike report's check", () => {
       discCells: _discCells,
       figureShading: _figureShading,
       terrainPlanetshine: _terrainPlanetshine,
+      decorationSets: _decorationSets,
+      selectionScale: _selectionScale,
+      classEdges: _classEdges,
+      meshCasters: _meshCasters,
       ...beforeT4
     } = geometry.settings;
     expect([

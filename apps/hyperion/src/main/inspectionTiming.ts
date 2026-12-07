@@ -38,7 +38,9 @@ import type {
   InspectionLongTasks,
   InspectionReactCommits,
   InspectionTimingCompile,
+  InspectionTimingCompositeCensus,
   InspectionTimingFirstFrame,
+  InspectionTimingMarchAir,
   InspectionTimingMarchCensus,
   InspectionTimingClusters,
   InspectionTimingMemory,
@@ -82,9 +84,13 @@ export const INSPECTION_TIMING_SCHEMA = "hyperion.views-check.inspection-timing"
  * since the run's long tasks (lane perf-page-long-tasks), 9 since the run's pacing and offscreen
  * frame clock and each window's callbacks, frame intervals and measured vsync period (R07.T19), 10
  * since the run's pipeline compiles, each window's compiles alongside it and the primary's first
- * frames (plan R08, fix-r08-decked-air-route).
+ * frames (plan R08, fix-r08-decked-air-route), 11 since the run's instance probe (plan R14,
+ * R14.T5.d), 12 since each pass's own time beside its span's, its share of the GPU taken from its
+ * own time, and the frame's GPU time the union of its spans (lane fix-mac-gpu-time), 13 since each
+ * window's census's air, the march's samples and resolution as its frame drew them (lane
+ * perf-air-mac; a file before it reads `null` there).
  */
-export const INSPECTION_TIMING_VERSION = 10;
+export const INSPECTION_TIMING_VERSION = 13;
 
 /**
  * V8's CPU profiler's category, which samples every isolate's stack: the renderer's main thread,
@@ -574,13 +580,23 @@ export function summariseTimes(values: ReadonlyArray<number>): TimeSummary {
   };
 }
 
-/** One pass label's GPU time over a window, summarised. */
+/**
+ * One pass label's GPU time over a window, summarised: its spans' (`medianMs`, `p95Ms`, `meanMs`)
+ * and its own time's (lane fix-mac-gpu-time), which on a serial timer are the same.
+ */
 export interface PassFigures {
   readonly label: string;
   readonly medianMs: number | null;
   readonly p95Ms: number | null;
   readonly meanMs: number | null;
-  /** Its mean over the mean of the frames' GPU time, 0 to 1, or `null` with no frame timed. */
+  /** Its own time's median, ms (`InspectionTimingPass.ownMs`): less than its span's on Metal. */
+  readonly ownMedianMs: number | null;
+  /** Its own time's mean, ms. */
+  readonly ownMeanMs: number | null;
+  /**
+   * Its own time's mean over the mean of the frames' GPU time, 0 to 1, or `null` with no frame
+   * timed: the passes' shares sum to 1, as their own times sum to the frame's.
+   */
   readonly shareOfGpu: number | null;
   /** The kernels its dispatches ran, each once; none for a render pass. */
   readonly kernels: ReadonlyArray<string>;
@@ -867,10 +883,13 @@ export interface InspectionTimingWindowResults {
     readonly mainThreadMs: TimeSummary;
     /** The primary's encoding and submission each draw. */
     readonly submitMs: TimeSummary;
-    /** Each frame's passes on the GPU, every view's, of the frames timed in full. */
+    /**
+     * Each frame's passes on the GPU, every view's, of the frames timed in full: each resolve's
+     * union of its passes' spans, the frame-rate floor's reading (`gpuTimeMs`).
+     */
     readonly gpuMs: TimeSummary;
   };
-  /** Each pass label's GPU time, the dearest by its mean first. */
+  /** Each pass label's GPU time, the dearest by its own mean first. */
   readonly passes: ReadonlyArray<PassFigures>;
   readonly untimedFrames: number;
   /**
@@ -986,6 +1005,11 @@ export interface InspectionTimingResults {
      * measurement), or `null`, the surfaces lit as a player's are.
      */
     readonly litProbe: LitProbeName | null;
+    /**
+     * The test particles the profile drew in `VIEW`'s primary each frame (`--instance-probe`; plan
+     * R14, R14.T5.d), or `null`, none; a setting with no instance pipeline (low) draws none.
+     */
+    readonly instanceProbe: number | null;
   };
   readonly windows: ReadonlyArray<InspectionTimingWindowResults>;
   /** The page's long tasks over the run, or `null` where none were recorded. */
@@ -1008,6 +1032,8 @@ export interface InspectionTimingInput {
   readonly atmosphereLevers: AtmosphereLeversOverride | null;
   /** The lit passes' probe the launch drew under, or `null` (`ViewsCheckLaunch.litProbe`). */
   readonly litProbe: LitProbeName | null;
+  /** The test particles the launch drew, or `null` (`ViewsCheckLaunch.instanceProbe`). */
+  readonly instanceProbe: number | null;
   readonly record: InspectionTimingRecord;
   /** Each window's reduced trace, by name; a window without one is recorded as missing. */
   readonly traces: ReadonlyMap<InspectionTimingWindowName, Measured<ProfileTraceFigures>>;
@@ -1093,6 +1119,7 @@ function windowResults(
   const passes = window.passes
     .map((pass): PassFigures => {
       const summary = summariseTimes(pass.ms);
+      const own = summariseTimes(pass.ownMs);
       const dispatched = pass.workgroups.filter((count) => count > 0);
       const perWorkgroup = pass.ms.flatMap((ms, i) => {
         const count = pass.workgroups[i] ?? 0;
@@ -1104,10 +1131,12 @@ function windowResults(
         medianMs: summary.medianMs,
         p95Ms: summary.p95Ms,
         meanMs: summary.meanMs,
+        ownMedianMs: own.medianMs,
+        ownMeanMs: own.meanMs,
         shareOfGpu:
-          summary.meanMs === null || gpu.meanMs === null || !(gpu.meanMs > 0)
+          own.meanMs === null || gpu.meanMs === null || !(gpu.meanMs > 0)
             ? null
-            : summary.meanMs / gpu.meanMs,
+            : own.meanMs / gpu.meanMs,
         kernels: pass.kernels,
         workgroupsMedian: summariseTimes(dispatched).medianMs,
         nsPerWorkgroup,
@@ -1117,10 +1146,10 @@ function windowResults(
             : null,
       };
     })
-    .toSorted((a, b) => (b.meanMs ?? 0) - (a.meanMs ?? 0));
+    .toSorted((a, b) => (b.ownMeanMs ?? 0) - (a.ownMeanMs ?? 0));
   const terrainMeanMs = passes
     .filter((pass) => TERRAIN_PASS_LABELS.test(pass.label))
-    .reduce((sum, pass) => sum + (pass.meanMs ?? 0), 0);
+    .reduce((sum, pass) => sum + (pass.ownMeanMs ?? 0), 0);
   return {
     name: window.name,
     durationMs,
@@ -1308,6 +1337,7 @@ export function buildInspectionTimingResults(
       marchProbe: input.marchProbe,
       atmosphereLevers: input.atmosphereLevers,
       litProbe: input.litProbe,
+      instanceProbe: input.instanceProbe,
     },
     windows: record.windows.map((window) =>
       windowResults(window, input.traces.get(window.name), record.compiles),
@@ -1539,7 +1569,65 @@ function censusMarkdown(census: InspectionTimingMarchCensus | null): string[] {
   );
   const waiting = census.rays > 0 ? (census.laneRays / census.rays).toFixed(2) : "—";
   return [
+    ...marchAirMarkdown(census.air),
     `The march's far limb, the frame after the window (\`${cell(census.kernel)}\`): texels by node rays ${counted.length === 0 ? "—" : counted.join(", ")}; ${String(census.wholeMeans)} at w_L 1, with no centre ray; ${String(census.centresInAir)} centre rays in the air; ${String(census.limbTiles)} of ${String(census.tiles)} tiles hold a node ray; ${String(census.rays)} rays in the air, ${String(census.laneRays)} as each tile waits on its slowest texel (${waiting} times).`,
+    "",
+    ...compositeCensusMarkdown(census.composite),
+  ];
+}
+
+/**
+ * The air a window's census's march was drawn at as lines of the summary (lane perf-air-mac): its
+ * samples a ray and its resolution, named high's own, the floor's middle step or low's where they
+ * are one of those; nothing where they were not read.
+ */
+function marchAirMarkdown(air: InspectionTimingMarchAir | null): string[] {
+  if (air === null) {
+    return [];
+  }
+  const named = marchAirNameOf(air);
+  const said: Readonly<Record<MarchAirName, string>> = {
+    own: ": high's own air",
+    middle: ": the frame-rate floor's middle step",
+    low: ": the low setting's air",
+  };
+  return [
+    `The march's air, the frame after the window: ${String(air.samples)} samples a ray at most, at ${String(air.scale)} of the output's resolution${named === null ? "" : said[named]}.`,
+    "",
+  ];
+}
+
+/** The air a march was drawn at, by the sizes it is one of (lane perf-air-mac). */
+export type MarchAirName = "own" | "middle" | "low";
+
+/**
+ * Which sizes `air` is (lane perf-air-mac): high's own (36 samples a ray at full resolution), the
+ * frame-rate floor's middle step's (36 at half) or the low setting's (16 at half), as
+ * `hillaire.ts`'s `TABLE_SIZES` and `FLOOR_MIDDLE_SIZES` hold them; `null` for other sizes.
+ */
+export function marchAirNameOf(air: InspectionTimingMarchAir): MarchAirName | null {
+  if (air.samples === 36 && air.scale === 1) {
+    return "own";
+  }
+  if (air.samples === 36 && air.scale === 0.5) {
+    return "middle";
+  }
+  return air.samples === 16 && air.scale === 0.5 ? "low" : null;
+}
+
+/**
+ * A window's composite census as lines of the summary (perf-composite-close): its pixels by the
+ * terms the composite forms for each, as counts and shares of the output; nothing where none was
+ * taken.
+ */
+function compositeCensusMarkdown(census: InspectionTimingCompositeCensus | null): string[] {
+  if (census === null) {
+    return [];
+  }
+  const share = (count: number): string =>
+    `${String(count)} (${census.pixels > 0 ? ((100 * count) / census.pixels).toFixed(1) : "—"}%)`;
+  return [
+    `The composite's pixels, the same frame: ${String(census.pixels)} in the output; ${share(census.outside)} outside the march's area from above the top, kept at once; sky ${share(census.sky)}, of which behind read at the march's resolution ${share(census.skyFromMarch)}, per pixel ${share(census.skyPerPixel)} and within a drawn disc ${share(census.discs)}; surfaces ${share(census.surface)}, of which through the aerial volume ${share(census.aerial)}; a drawn edge searched ${share(census.edges)}.`,
     "",
   ];
 }
@@ -1573,11 +1661,11 @@ function windowMarkdown(window: InspectionTimingWindowResults): string[] {
     ...(window.passes.length === 0
       ? ["No pass was timed (the adapter has no `timestamp-query`, or no frame was timed in full)."]
       : [
-          "| Pass | Median (ms) | p95 (ms) | Mean (ms) | Share of GPU | Kernels | Workgroups | µs a workgroup | ns a texel a step |",
-          "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+          "| Pass | Median (ms) | Own median (ms) | p95 (ms) | Mean (ms) | Own mean (ms) | Share of GPU | Kernels | Workgroups | µs a workgroup | ns a texel a step |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
           ...listedPasses(window.passes).map(
             (pass) =>
-              `| ${cell(pass.label)} | ${msText(pass.medianMs, 2)} | ${msText(pass.p95Ms, 2)} | ${msText(pass.meanMs, 2)} | ${pass.shareOfGpu === null ? "—" : `${(100 * pass.shareOfGpu).toFixed(1)}%`} | ${pass.kernels.length === 0 ? "—" : cell(pass.kernels.join(", "))} | ${pass.workgroupsMedian === null ? "—" : pass.workgroupsMedian.toFixed(0)} | ${pass.nsPerWorkgroup === null ? "—" : (pass.nsPerWorkgroup / 1000).toFixed(2)} | ${pass.nsPerTexelStep === null ? "—" : pass.nsPerTexelStep.toFixed(1)} |`,
+              `| ${cell(pass.label)} | ${msText(pass.medianMs, 2)} | ${msText(pass.ownMedianMs, 2)} | ${msText(pass.p95Ms, 2)} | ${msText(pass.meanMs, 2)} | ${msText(pass.ownMeanMs, 2)} | ${pass.shareOfGpu === null ? "—" : `${(100 * pass.shareOfGpu).toFixed(1)}%`} | ${pass.kernels.length === 0 ? "—" : cell(pass.kernels.join(", "))} | ${pass.workgroupsMedian === null ? "—" : pass.workgroupsMedian.toFixed(0)} | ${pass.nsPerWorkgroup === null ? "—" : (pass.nsPerWorkgroup / 1000).toFixed(2)} | ${pass.nsPerTexelStep === null ? "—" : pass.nsPerTexelStep.toFixed(1)} |`,
           ),
           ...(window.passes.length > listedPasses(window.passes).length
             ? [
@@ -1585,6 +1673,8 @@ function windowMarkdown(window: InspectionTimingWindowResults): string[] {
                 `${String(window.passes.length - listedPasses(window.passes).length)} passes of under ${String(100 * LISTED_PASS_SHARE)}% of the GPU's time each are left out here, and listed in the JSON.`,
               ]
             : []),
+          "",
+          "A pass's median, p95 and mean are its span's, its end's timestamp less its beginning's; its own time is the part of its span that no pass ending before it covers. The frame's GPU time is the union of its spans, which the own times and the shares sum to; on a timer whose passes overlap (Metal's), the spans sum to more.",
           "",
           `The atmosphere's ray march takes ${String(window.marchSamples)} samples a ray here; its time a texel a step is a workgroup's over its ${String(MARCH_WORKGROUP_TEXELS)} texels and those samples.`,
         ]),
@@ -1688,6 +1778,7 @@ function leversText(levers: AtmosphereLeversOverride | null): string {
     return "";
   }
   const named = [
+    ...(levers.floorAir === undefined ? [] : [`floor air ${levers.floorAir}`]),
     ...(levers.marchCover === undefined ? [] : [`march cover ${levers.marchCover}`]),
     ...(levers.limbRays === undefined ? [] : [`limb rays ${levers.limbRays}`]),
     ...(levers.marchSourceTransmittance === undefined
@@ -1697,6 +1788,15 @@ function leversText(levers: AtmosphereLeversOverride | null): string {
     ...(levers.deckedAirSurface === undefined
       ? []
       : [`decked air surface ${levers.deckedAirSurface}`]),
+    ...(levers.oceanRefraction === undefined ? [] : [`sea refraction ${levers.oceanRefraction}`]),
+    ...(levers.oceanWhitecaps === undefined ? [] : [`sea whitecaps ${levers.oceanWhitecaps}`]),
+    ...(levers.cloudVolume === undefined ? [] : [`cloud volume ${levers.cloudVolume}`]),
+    ...(levers.cloudVolumeStepped === undefined
+      ? []
+      : [`cloud volume stepped ${levers.cloudVolumeStepped}`]),
+    ...(levers.cloudMarchReach === undefined
+      ? []
+      : [`cloud march reach ${levers.cloudMarchReach}`]),
   ];
   return `; atmosphere levers ${named.join(", ")} over the setting's`;
 }
@@ -1715,7 +1815,7 @@ export function inspectionTimingMarkdown(results: InspectionTimingResults): stri
     `- **Body:** ${run.served === null ? "—" : `\`${run.served.body}\` of universe \`${run.served.universe}\``}`,
     `- **Machine:** ${cell(run.machine.cpu)}, ${String(run.machine.logicalCores)} threads; GPU ${cell(gpu)}`,
     `- **Versions:** app ${run.versions.app}, Electron ${run.versions.electron}, Chromium ${run.versions.chromium}`,
-    `- **Launch:** ${run.platform}, ${run.launchMode} mode, setting ${run.setting}, window ${run.shown ? "shown" : "hidden"} ${String(run.window.widthDip)} × ${String(run.window.heightDip)} DIP at a device-pixel ratio of ${String(run.devicePixelRatio)}; pacing ${run.framePacing}${run.frameRateHz === null ? "" : `, offscreen frame clock ${String(run.frameRateHz)} Hz`}; pass timer ${run.timer}${run.compositeProbe === null ? "" : `; composite probe ${run.compositeProbe}, not the picture a player sees`}${run.marchProbe === null ? "" : `; march probe ${run.marchProbe}, not the picture a player sees`}${leversText(run.atmosphereLevers)}${run.litProbe === null ? "" : `; lit probe ${run.litProbe}, not the picture a player sees`}`,
+    `- **Launch:** ${run.platform}, ${run.launchMode} mode, setting ${run.setting}, window ${run.shown ? "shown" : "hidden"} ${String(run.window.widthDip)} × ${String(run.window.heightDip)} DIP at a device-pixel ratio of ${String(run.devicePixelRatio)}; pacing ${run.framePacing}${run.frameRateHz === null ? "" : `, offscreen frame clock ${String(run.frameRateHz)} Hz`}; pass timer ${run.timer}${run.compositeProbe === null ? "" : `; composite probe ${run.compositeProbe}, not the picture a player sees`}${run.marchProbe === null ? "" : `; march probe ${run.marchProbe}, not the picture a player sees`}${leversText(run.atmosphereLevers)}${run.litProbe === null ? "" : `; lit probe ${run.litProbe}, not the picture a player sees`}${run.instanceProbe === null ? "" : `; instance probe ${String(run.instanceProbe)} test particles, not the picture a player sees`}`,
     "- **A profile, not a measurement:** nothing is judged; a hidden run's frames are never presented, and the machine may be shared.",
     "",
     ...compilesMarkdown(results),
@@ -1782,8 +1882,10 @@ const NODE_FILES: ResultsFiles = {
  * Writes the timing file and its summary into `dir` as
  * `<date>-<machine>-<setting>-inspection-timing.json` and `.md` (with `-composite-<probe>` and
  * `-march-<probe>` after it for a probed run, `-cover-<cover>`, `-limb-<rays>`, `-sources-<way>`,
- * `-lobes-<lobes>` and `-ground-<ground>` for one drawn with a lever over its setting's, and
- * `-lit-<probe>` for one drawn under the lit probe), adding
+ * `-lobes-<lobes>`, `-ground-<ground>`, `-refraction-<on|off>` and `-whitecaps-<on|off>` for one
+ * drawn with a lever over its setting's, and
+ * `-lit-<probe>` for one drawn under the lit probe, `-instances-<count>` for one drawn with the
+ * instance probe's test particles), adding
  * `-2`, `-3` and so on where a run of the same name is there, and warns of a file over the
  * repository's limit for added files.
  *
@@ -1799,7 +1901,8 @@ export async function writeInspectionTimingResults(
   const march = results.run.marchProbe;
   const levers = results.run.atmosphereLevers;
   const lit = results.run.litProbe;
-  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${lit === null ? "" : `-lit-${lit}`}`;
+  const particles = results.run.instanceProbe;
+  const stem = `${results.run.startedAt.slice(0, 10)}-${results.run.machine.name}-${results.run.setting}-inspection-timing${levers?.floorAir === undefined ? "" : `-floor-air-${levers.floorAir}`}${probe === null ? "" : `-composite-${probe}`}${march === null ? "" : `-march-${march}`}${levers?.marchCover === undefined ? "" : `-cover-${levers.marchCover}`}${levers?.limbRays === undefined ? "" : `-limb-${levers.limbRays}`}${levers?.marchSourceTransmittance === undefined ? "" : `-sources-${levers.marchSourceTransmittance}`}${levers?.surfaceLobes === undefined ? "" : `-lobes-${levers.surfaceLobes}`}${levers?.deckedAirSurface === undefined ? "" : `-ground-${levers.deckedAirSurface}`}${levers?.oceanRefraction === undefined ? "" : `-refraction-${levers.oceanRefraction}`}${levers?.oceanWhitecaps === undefined ? "" : `-whitecaps-${levers.oceanWhitecaps}`}${levers?.cloudVolume === undefined ? "" : `-clouds-${levers.cloudVolume}`}${levers?.cloudVolumeStepped === undefined ? "" : `-clouds-stepped-${levers.cloudVolumeStepped}`}${levers?.cloudMarchReach === undefined ? "" : `-clouds-reach-${levers.cloudMarchReach}`}${lit === null ? "" : `-lit-${lit}`}${particles === null ? "" : `-instances-${String(particles)}`}`;
   const candidates = Array.from({ length: MAX_RUNS_A_DAY }, (_, i) =>
     i === 0 ? stem : `${stem}-${String(i + 1)}`,
   );

@@ -23,6 +23,7 @@ import { atmosphereToBodyFixed, bodyAtmosphereCamera } from "../../view/atmosphe
 import { tablesFigureOf } from "../../view/atmosphere/hillaire";
 import type { AtmosphereTables } from "../../view/atmosphere/tables";
 import type { SurfaceTemperatureField } from "../../view/atmosphere/thermal";
+import type { BodyClouds } from "../../view/clouds/condensates";
 
 import { rotateToBody } from "../../view/coords/rotation";
 import { relativeToCamera } from "../../view/coords/relative";
@@ -48,8 +49,10 @@ import {
 } from "../../view/lighting/hostLights";
 import type { Occluder } from "../../view/lighting/annuli";
 import { isLitBody, type LitBodyLighting, lightingFramesOf } from "../../view/lighting/retarded";
+import type { OceanSource } from "../../view/ocean/oceanBody";
 import type {
   FrameAtmosphere,
+  FrameOcean,
   FrameTerrain,
   PhotorealFrame,
   PhotorealOverlay,
@@ -60,7 +63,9 @@ import {
   type QualitySetting,
   SETTINGS,
 } from "../../view/quality/qualitySetting";
-import { sceneOrigins, type ViewScene } from "../../view/scene/model";
+import { ringProfile } from "../../view/rings/ringProfile";
+import { shadowingRing } from "../../view/rings/ringShadows";
+import { sceneOrigins, type ViewRing, type ViewScene } from "../../view/scene/model";
 import type { BandLayer } from "../../view/sky/band";
 import type { ClassMapSource } from "../../view/terrain/classMap";
 import type { HandoverReliefSource } from "../../view/terrain/handover";
@@ -103,10 +108,18 @@ export interface PhotorealInputs {
   readonly geometry?: GeometrySettings | undefined;
   /** The setting whose sizes the frame's air is drawn at (`PhotorealFrame.atmosphereSetting`). */
   readonly atmosphereSetting?: QualitySetting | undefined;
+  /** Whether its air is at the floor's middle step's sizes (`PhotorealFrame.atmosphereMiddle`). */
+  readonly atmosphereMiddle?: boolean | undefined;
   /** The levers over its setting's its air is drawn with (`PhotorealFrame.atmosphereLevers`). */
   readonly atmosphereLevers?: AtmosphereLeversOverride | undefined;
   /** Whether its frame-rate floor stands at its lowest step (`PhotorealFrame.floorLowest`). */
   readonly floorLowest?: boolean | undefined;
+  /**
+   * Whether its frame-rate floor has stepped it down (`BudgetedScale.airStepped`), which sheds the
+   * ring's shadow on its planet (plan R11, R11.T9.a; {@link withRingShadows}) until it is calm
+   * again; `false` where absent.
+   */
+  readonly floorStepped?: boolean | undefined;
   /** The exposure scale (`exposureScale`), the target's pre-exposure. */
   readonly exposureScale: number;
   /**
@@ -176,6 +189,12 @@ export interface PhotorealInputs {
    */
   readonly atmospheres?: ((body: BodyIdHex) => AtmosphereTables | null) | undefined;
   /**
+   * What of a lit body's record its clouds read, as the view's atmosphere cache holds it (plan R11,
+   * R11.T7.b; `AtmosphereCache.entryOf(id).clouds`), `null` for none; read for the bodies whose air
+   * the frame draws. Absent, no clouds are drawn.
+   */
+  readonly clouds?: ((body: BodyIdHex) => BodyClouds | null) | undefined;
+  /**
    * A lit body's ground temperature field as its record gives it (plan R08, R08.T18.a;
    * `AtmosphereCache.groundFieldOf`), `null` for one with a medium or no record held; absent, no
    * ground is drawn emitting.
@@ -193,6 +212,11 @@ export interface PhotorealInputs {
    */
   readonly atmosphereFailed?:
     ((body: BodyIdHex, error: unknown, viewName: string) => void) | undefined;
+  /**
+   * The lit bodies' seas (plan R11, R11.T8.b; `TerrainSession.oceans`), each drawn by the `ocean`
+   * pass where its body's rotation is known; absent, no sea is drawn.
+   */
+  readonly oceans?: OceanSource | undefined;
 }
 
 /**
@@ -341,6 +365,9 @@ function litBodyOf(
   const surface = classMaps?.classMapOf(id, photometry.law) ?? null;
   // Its terrain, mask and class map are drawn in its body-fixed axes, so it hands over only with them.
   const reliefM = body.rotation === null ? null : (terrain.reliefs?.reliefM(id) ?? null);
+  // Its header's relief alone, by which its class map's edges are held out near the hand-over
+  // (lane fix-jagged-biome-edges, part 2), before its survey's coverage lets it hand over.
+  const edgeReliefM = body.rotation === null ? null : (terrain.reliefs?.edgeReliefM?.(id) ?? null);
   const coverage = terrain.terrain?.surveyCoverage(id) ?? null;
   const thermal = groundFields?.(id) ?? null;
   const ground = discGrounds?.(id) ?? null;
@@ -352,6 +379,7 @@ function litBodyOf(
     ...(body.rotation === null ? {} : { rotation: body.rotation }),
     ...(surface === null ? {} : { surface }),
     ...(reliefM === null ? {} : { handoverReliefM: reliefM }),
+    ...(edgeReliefM === null ? {} : { classEdgeReliefM: edgeReliefM }),
     // The mask is read in the body's axes, so it is given only with its rotation.
     ...(coverage === null || body.rotation === null
       ? {}
@@ -430,6 +458,34 @@ export function framePlacedLights(
   return placeLights(hostLights(scene, discs), centreOf);
 }
 
+/**
+ * Each lit body with the ring whose shadow falls on it (plan R11, R11.T9.a; Design note 14), where
+ * `ringShadowOnBody` is on: the setting's, as it is on the high setting, while the view's frame-rate
+ * floor has not stepped it down (`PhotorealInputs.floorStepped`). Each takes its densest ring's
+ * provisional profile and plane (`shadowingRing`, `ringProfile`). Off, the low setting or a stepped
+ * floor, no body carries one, and its records' ring rows read none.
+ *
+ * @remarks
+ * Its cost is one `exp` a star a lit fragment of a ringed body, after a walk of at most
+ * `RING_SHADOW_MAX_BANDS` bands (`ringShadow.wgsl`): at most 0.1 ms on the target, a lean
+ * (2026-11-13) that the owner's Mac pair `ring-shadow-on-body` measures (`main/macProfile.ts`).
+ */
+export function withRingShadows(
+  bodies: ReadonlyArray<LitBodyInput>,
+  rings: ReadonlyArray<ViewRing>,
+  ringShadowOnBody: boolean,
+): LitBodyInput[] {
+  if (!ringShadowOnBody || rings.length === 0) {
+    return [...bodies];
+  }
+  return bodies.map((body) => {
+    const ring = shadowingRing(rings.filter((each) => each.body === body.id));
+    return ring === null
+      ? body
+      : { ...body, ring: { profile: ringProfile(ring), normal: ring.normal } };
+  });
+}
+
 /** The photorealistic frame of a stage's run. */
 export function photorealFrame(inputs: PhotorealInputs): PhotorealFrame {
   const { run, pose, viewport, sky, exposureScale } = inputs;
@@ -487,6 +543,32 @@ export function photorealFrame(inputs: PhotorealInputs): PhotorealFrame {
           tables,
           camera: air,
           toBodyFixed: atmosphereToBodyFixed(body),
+          clouds: inputs.clouds?.(body.id) ?? null,
+        });
+      }
+    }
+  }
+  // Each lit body's sea the session holds, with its camera in its body-fixed axes, its ocean map's,
+  // where its rotation is known (plan R11, R11.T8.b).
+  const oceans: FrameOcean[] = [];
+  const seaOf = inputs.oceans;
+  if (seaOf !== undefined) {
+    for (const body of scene.bodies.filter(isLitBody)) {
+      const sea = body.rotation === null ? null : seaOf.oceanOf(body.id);
+      const seaCamera =
+        sea === null
+          ? null
+          : bodyAtmosphereCamera(scene, body, pose, origins, {
+              fovXRad: camera.fovXRad,
+              viewport,
+            });
+      if (sea !== null && seaCamera !== null) {
+        oceans.push({
+          id: body.id,
+          sea,
+          camera: seaCamera,
+          toBodyFixed: atmosphereToBodyFixed(body),
+          time: scene.time,
         });
       }
     }
@@ -494,14 +576,19 @@ export function photorealFrame(inputs: PhotorealInputs): PhotorealFrame {
   // A disc stands on its ground beneath a gas envelope's air only where the frame draws that air.
   const withAir = new Set(atmospheres.map((each) => each.id));
   const groundOf = inputs.discGrounds;
-  const litBodies = litBodiesOf(
-    scene,
-    pose,
-    discs,
-    inputs.classMaps,
-    { reliefs: inputs.reliefs, terrain: inputs.terrain },
-    inputs.groundFields,
-    groundOf === undefined ? undefined : (id) => (withAir.has(id) ? groundOf(id) : null),
+  const litBodies = withRingShadows(
+    litBodiesOf(
+      scene,
+      pose,
+      discs,
+      inputs.classMaps,
+      { reliefs: inputs.reliefs, terrain: inputs.terrain },
+      inputs.groundFields,
+      groundOf === undefined ? undefined : (id) => (withAir.has(id) ? groundOf(id) : null),
+    ),
+    scene.rings,
+    // Shed with the floor's step, as decoration is (`decorationAllowed`; the frame rate first).
+    SETTINGS[inputs.setting].ringShadowOnBody && inputs.floorStepped !== true,
   );
   // A disc's glare is of the light that reaches the camera past the frame's bodies.
   const occluders = glareOccluders(litBodies, withAir);
@@ -514,9 +601,13 @@ export function photorealFrame(inputs: PhotorealInputs): PhotorealFrame {
     setting: inputs.setting,
     geometry: inputs.geometry,
     atmosphereSetting: inputs.atmosphereSetting,
+    atmosphereMiddle: inputs.atmosphereMiddle,
     atmosphereLevers: inputs.atmosphereLevers,
     floorLowest: inputs.floorLowest,
     exposureScale,
+    // The scene's clock, at which its clouds are drawn (plan R11, R11.T7.b).
+    time: scene.time,
+    timeRate: scene.timeRate,
     sky: [...(band === null ? [] : [band]), ...(inputs.cube === null ? [] : [inputs.cube])],
     starSprites: [...inputs.list.sprites.map(starRecord), ...hostSprites],
     hostDraws,
@@ -542,6 +633,11 @@ export function photorealFrame(inputs: PhotorealInputs): PhotorealFrame {
     meter: inputs.meter,
     present: inputs.present,
     atmospheres,
+    oceans,
+    // Each drawn as its slab where its planet is larger than a point (plan R11, R11.T9.c).
+    rings: scene.rings,
+    // From which a ring's particles close to turn and shear (R11.T9.d).
+    sceneTime: scene.time,
     onAtmosphereFailed: inputs.atmosphereFailed,
   };
 }

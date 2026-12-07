@@ -45,8 +45,9 @@ use crate::emit::{RustTable, TableItem, literal};
 use crate::manifest::{Manifest, ManifestParamError, SimFingerprint};
 use crate::task::{FitTask, RunTaskError, TaskClass, TaskOutput, check_manifest};
 
-/// The X-ray binaries' task's revision.
-pub const XRB_VERSION: u32 = 0;
+/// The X-ray binaries' task's revision: 1 from generator version 32, whose manifest pins the
+/// high-mass side to its own count (P11.T8.b's fix, folded from task `binary_xrb_32`).
+pub const XRB_VERSION: u32 = 1;
 
 /// The X-ray binaries' block's items, in its order: the sampler, then the share row.
 pub const XRB_ITEMS: [&str; 9] = [
@@ -92,26 +93,84 @@ pub struct XrbParams {
     /// The galaxy's X-ray binaries at Milky Way parameters: the observed count the row is scaled
     /// to.
     pub total_hosts: f64,
+    /// The high-mass side's own count and its pinned kinds (P11.T8.b's fix, read from generator
+    /// version 32), from the manifest's `high_mass_hosts` and pins.
+    pub high_mass: HighMassPins,
     /// The least members a mark, or a node's law, is fitted to.
     pub min_members: usize,
 }
+
+/// The X-ray binaries' high-mass side pinned to its own count (P11.T8.b's fix,
+/// research-leans-51): what [`sided_kind_weights`] reads, as checked by [`XrbParams::of`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct HighMassPins {
+    /// The galaxy's high-mass X-ray binaries at Milky Way parameters, the count the high-mass
+    /// kinds' weights are pinned to together: the manifest's `high_mass_hosts`.
+    pub hosts: f64,
+    /// The high-mass kinds pinned to their own counts inside [`hosts`](Self::hosts), each with
+    /// its hosts at Milky Way parameters, in [`PINNED_HIGH_MASS_KEYS`]' order: the manifest's
+    /// `supergiant_hosts` and `black_hole_high_mass_hosts`, each where given. The high-mass kinds
+    /// left unpinned, the Be/X hosts, take the rest of the side.
+    pub kinds: Vec<(XrbHostKind, f64)>,
+}
+
+/// The manifest's keys that pin a high-mass kind's hosts ([`HighMassPins::kinds`]), each with its
+/// kind.
+pub const PINNED_HIGH_MASS_KEYS: [(&str, XrbHostKind); 2] = [
+    ("supergiant_hosts", XrbHostKind::Supergiant),
+    ("black_hole_high_mass_hosts", XrbHostKind::BlackHoleHighMass),
+];
 
 impl XrbParams {
     /// The parameters of `manifest`.
     ///
     /// # Errors
     ///
-    /// [`ManifestParamError`] as [`CensusParams::of`], or if the total is not positive or the
-    /// least members under 20.
+    /// [`ManifestParamError`] as [`CensusParams::of`], or if the total is not positive, if the
+    /// high-mass hosts are missing, are not positive or leave the low-mass kinds besides the pinned
+    /// black-hole transients no share of the total ([`sided_kind_weights`]), if a pinned high-mass
+    /// kind's hosts are given but are not positive, or together leave the Be/X hosts none of the
+    /// side, or if the least members are under 20.
     pub fn of(manifest: &Manifest) -> Result<Self, ManifestParamError> {
+        let high_mass_hosts = manifest.f64("high_mass_hosts")?;
+        let mut kinds = Vec::new();
+        for (key, kind) in PINNED_HIGH_MASS_KEYS {
+            if manifest.params().contains_key(key) {
+                let hosts = manifest.f64(key)?;
+                if !(hosts.is_finite() && hosts > 0.0) {
+                    return Err(ManifestParamError::new(key, "positive"));
+                }
+                kinds.push((kind, hosts));
+            }
+        }
         let params = Self {
             census: CensusParams::of(manifest)?,
             total_hosts: manifest.f64("total_hosts")?,
+            high_mass: HighMassPins {
+                hosts: high_mass_hosts,
+                kinds,
+            },
             min_members: usize::try_from(manifest.u64("min_members")?)
                 .map_err(|_| ManifestParamError::new("min_members", "a count"))?,
         };
         if !(params.total_hosts.is_finite() && params.total_hosts > 0.0) {
             return Err(ManifestParamError::new("total_hosts", "positive"));
+        }
+        let pins = &params.high_mass;
+        let room = 1.0 - BLACK_HOLE_TRANSIENT_SHARE;
+        let h = pins.hosts;
+        if !(h.is_finite() && h > 0.0 && h / params.total_hosts < room) {
+            return Err(ManifestParamError::new(
+                "high_mass_hosts",
+                "positive and under the share of `total_hosts` the black-hole transients leave",
+            ));
+        }
+        let pinned: f64 = pins.kinds.iter().map(|&(_, hosts)| hosts).sum();
+        if pinned >= h {
+            return Err(ManifestParamError::new(
+                "high_mass_hosts",
+                "over the pinned high-mass kinds' hosts, so that the Be/X hosts keep a share",
+            ));
         }
         if params.min_members < 20 {
             return Err(ManifestParamError::new("min_members", "at least 20"));
@@ -289,8 +348,9 @@ pub fn census_kind_shares(galaxy: &Galaxy, censuses: &Censuses) -> [f64; 9] {
     totals.map(|t| t / sum)
 }
 
-/// The kinds' weights the class draws, in [`XrbHostKind::ALL`]'s order: the black-hole transients'
-/// [`BLACK_HOLE_TRANSIENT_SHARE`], the others the `census` shares scaled together to the rest.
+/// The kinds' weights the class drew before generator version 32, in [`XrbHostKind::ALL`]'s order:
+/// the black-hole transients' [`BLACK_HOLE_TRANSIENT_SHARE`], the others the `census` shares scaled
+/// together to the rest ([`sided_kind_weights`]' comparison).
 ///
 /// # Panics
 ///
@@ -305,6 +365,87 @@ pub fn kind_weights(census: &[f64; 9]) -> [f64; 9] {
             BLACK_HOLE_TRANSIENT_SHARE
         } else {
             census[k] * (1.0 - BLACK_HOLE_TRANSIENT_SHARE) / rest
+        }
+    })
+}
+
+/// The kinds' weights the class draws from generator version 32 (task `binary_xrb`, P11.T8.b's
+/// fix), in [`XrbHostKind::ALL`]'s order: the black-hole transients' [`BLACK_HOLE_TRANSIENT_SHARE`];
+/// the high-mass kinds' together `high_mass_share`, the observed high-mass hosts' share of the
+/// class's, of which each kind in `pinned` takes its own share of the class's hosts and the
+/// high-mass kinds left unpinned (the Be/X hosts) the rest, each in its `census` share of them;
+/// and the other low-mass kinds' the rest of the class, each in its `census` share of them.
+///
+/// Each side is pinned to its own observed count, as the black-hole transients are (plan 11's
+/// design note 11: counts are observed, the engine gives their shape). [`kind_weights`] gives the
+/// high-mass kinds the engine's share of the whole class instead, about 7.6 × 10⁻⁴ at 31, since the
+/// engine makes over a thousand low-mass members for each high-mass one, so that the row's 10⁴
+/// leave the high-mass side some eight hosts. The persistent high-mass kinds are pinned too
+/// (research-leans-51): at the engine's shares of the side, a supergiant host is some 0.4% of it,
+/// against the third of the catalogued systems that are supergiant ones.
+///
+/// # Panics
+///
+/// If a kind of `pinned` is not a high-mass kind, is pinned twice or at a share that is not
+/// positive; if the census holds no unpinned high-mass kind or no low-mass kind besides the
+/// black-hole transients; or if `high_mass_share` leaves the unpinned high-mass kinds or the other
+/// low-mass kinds nothing.
+#[must_use]
+pub fn sided_kind_weights(
+    census: &[f64; 9],
+    high_mass_share: f64,
+    pinned: &[(XrbHostKind, f64)],
+) -> [f64; 9] {
+    for (i, &(kind, share)) in pinned.iter().enumerate() {
+        assert!(
+            kind.is_high_mass() && share > 0.0 && pinned[..i].iter().all(|&(k, _)| k != kind),
+            "a pinned kind is a high-mass kind, pinned once at a positive share: {kind:?} {share}"
+        );
+    }
+    let transients = kind_index(XrbHostKind::BlackHoleTransient);
+    let pin = |k: usize| {
+        pinned
+            .iter()
+            .find(|&&(kind, _)| kind_index(kind) == k)
+            .map(|&(_, share)| share)
+    };
+    let is_high = |k: usize| XrbHostKind::ALL[k].is_high_mass();
+    let (high, low) = (0..census.len()).fold((0.0, 0.0), |(high, low), k| {
+        if is_high(k) {
+            if pin(k).is_some() {
+                (high, low)
+            } else {
+                (high + census[k], low)
+            }
+        } else if k == transients {
+            (high, low)
+        } else {
+            (high, low + census[k])
+        }
+    });
+    let unpinned = pinned
+        .iter()
+        .fold(high_mass_share, |left, &(_, share)| left - share);
+    let rest = 1.0 - BLACK_HOLE_TRANSIENT_SHARE - high_mass_share;
+    assert!(
+        high > 0.0 && low > 0.0,
+        "the census holds unpinned high-mass kinds and low-mass kinds besides the black-hole \
+         transients"
+    );
+    assert!(
+        high_mass_share > 0.0 && unpinned > 0.0 && rest > 0.0,
+        "the high-mass share {high_mass_share} leaves the unpinned high-mass kinds {unpinned} and \
+         the other low-mass kinds {rest}"
+    );
+    std::array::from_fn(|k| {
+        if k == transients {
+            BLACK_HOLE_TRANSIENT_SHARE
+        } else if let Some(share) = pin(k) {
+            share
+        } else if is_high(k) {
+            census[k] * unpinned / high
+        } else {
+            census[k] * rest / low
         }
     })
 }
@@ -343,7 +484,8 @@ fn by_kind(members: &[XrayMarks]) -> [usize; 9] {
 ///
 /// # Panics
 ///
-/// As [`census_kind_shares`] and [`kind_weights`].
+/// As [`census_kind_shares`], and as [`sided_kind_weights`]: a census with no member of an
+/// unpinned high-mass kind or no low-mass one besides the black-hole transients.
 #[must_use]
 pub fn xrb_sampler(galaxy: &Galaxy, censuses: &Censuses, params: &XrbParams) -> XrbSampler {
     let slab = xray_members(censuses.slab.iter().flat_map(|c| &c.members));
@@ -354,7 +496,13 @@ pub fn xrb_sampler(galaxy: &Galaxy, censuses: &Censuses, params: &XrbParams) -> 
             .flat_map(|c| &c.members),
     );
     let census = census_kind_shares(galaxy, censuses);
-    let weights = kind_weights(&census);
+    let pins = &params.high_mass;
+    let pinned: Vec<(XrbHostKind, f64)> = pins
+        .kinds
+        .iter()
+        .map(|&(kind, hosts)| (kind, hosts / params.total_hosts))
+        .collect();
+    let weights = sided_kind_weights(&census, pins.hosts / params.total_hosts, &pinned);
     let mut sources = [MarkSource::Scratch; 30];
     let marks = std::array::from_fn(|k| {
         let mark = XrbMark::ALL[k];
@@ -417,7 +565,9 @@ pub struct XrbFit {
 /// # Panics
 ///
 /// If the Milky Way fixture does not build, or as [`share_rows`] and [`census_kind_shares`]: the
-/// censuses find no member of the class, or run no record of a population.
+/// censuses find no member of the class, or run no record of a population; or, with the
+/// manifest's high-mass hosts, as [`sided_kind_weights`]: they find no high-mass member, or no
+/// low-mass one besides the black-hole transients.
 pub fn fit_xrb(params: &XrbParams, threads: NonZeroUsize) -> Result<XrbFit, RunCensusError> {
     let galaxy = params.census.galaxy();
     let censuses = run_censuses(&galaxy, &params.census, threads)?;
@@ -465,13 +615,15 @@ fn limits_item(name: &str, doc: &str, limits: &[(f64, f64)]) -> TableItem {
     TableItem::Source(out)
 }
 
-/// The block's contents for `fit`.
+/// The sampler's items for `fit`, named by `names` in its block's order: the
+/// marks' residuals, the donor mass's node laws, the medians' spans, the medians, the limits, and
+/// the two kind choices' weights.
 #[must_use]
-pub fn render_xrb(fit: &XrbFit) -> RustTable {
+fn sampler_items(fit: &XrbFit, names: &[&str; 7]) -> Vec<TableItem> {
     let s = &fit.sampler;
-    let items = vec![
+    vec![
         TableItem::Nested {
-            name: XRB_ITEMS[0].to_owned(),
+            name: names[0].to_owned(),
             doc: vec![
                 "The X-ray binaries' marks' residual quantiles at the ranks k ÷ 16 over all their members, in".to_owned(),
                 "[`XrbMark`]'s order, each in its mark's unit.".to_owned(),
@@ -479,7 +631,7 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
             rows: s.marks.iter().map(|m| m.residual.to_vec()).collect(),
         },
         TableItem::Nested {
-            name: XRB_ITEMS[1].to_owned(),
+            name: names[1].to_owned(),
             doc: vec![
                 "The low-mass donor's mass's residual laws at its median's 17 nodes, each row its node's".to_owned(),
                 "quantiles at the ranks k ÷ 16, log₁₀ M☉.".to_owned(),
@@ -491,7 +643,7 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
                 .collect(),
         },
         TableItem::Tuples {
-            name: XRB_ITEMS[2].to_owned(),
+            name: names[2].to_owned(),
             doc: vec![
                 "The X-ray binaries' marks' medians' spans of their conditions, first and last node, in".to_owned(),
                 "[`XrbMark`]'s order; only the low-mass donor's mass's is read.".to_owned(),
@@ -499,7 +651,7 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
             rows: s.marks.iter().map(|m| vec![m.span.0, m.span.1]).collect(),
         },
         TableItem::Nested {
-            name: XRB_ITEMS[3].to_owned(),
+            name: names[3].to_owned(),
             doc: vec![
                 "The X-ray binaries' marks' medians at their 17 nodes, in [`XrbMark`]'s order; only the low-mass".to_owned(),
                 "donor's mass's is read.".to_owned(),
@@ -507,12 +659,12 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
             rows: s.marks.iter().map(|m| m.median.to_vec()).collect(),
         },
         limits_item(
-            XRB_ITEMS[4],
+            names[4],
             "The X-ray binaries' marks' least and greatest values, in [`XrbMark`]'s order.",
             &s.marks.iter().map(|m| m.limits).collect::<Vec<_>>(),
         ),
         TableItem::Array {
-            name: XRB_ITEMS[5].to_owned(),
+            name: names[5].to_owned(),
             doc: vec![
                 "The low-mass kinds' weights, as shares of all the class's hosts, in".to_owned(),
                 "[`XrbHostKind::LOW_MASS`]' order: the black-hole transients' pinned at".to_owned(),
@@ -521,13 +673,23 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
             values: s.low_mass_kinds.to_vec(),
         },
         TableItem::Array {
-            name: XRB_ITEMS[6].to_owned(),
+            name: names[6].to_owned(),
             doc: vec![
                 "The high-mass kinds' weights, as shares of all the class's hosts, in".to_owned(),
                 "[`XrbHostKind::HIGH_MASS`]' order: their sum is the young thin disc's share.".to_owned(),
             ],
             values: s.high_mass_kinds.to_vec(),
         },
+    ]
+}
+
+/// The block's contents for `fit`.
+#[must_use]
+pub fn render_xrb(fit: &XrbFit) -> RustTable {
+    let pins = &fit.params.high_mass;
+    let sampler_names: [&str; 7] = std::array::from_fn(|k| XRB_ITEMS[k]);
+    let mut items = sampler_items(fit, &sampler_names);
+    items.extend([
         TableItem::Array {
             name: XRB_ITEMS[7].to_owned(),
             doc: vec![
@@ -543,21 +705,23 @@ pub fn render_xrb(fit: &XrbFit) -> RustTable {
             ],
             values: fit.row.layer_shares.to_vec(),
         },
-    ];
+    ]);
     RustTable {
         summary: vec![
-            "The X-ray binaries' sampler and share row refitted against plan 11's engine at generator"
+            "The X-ray binaries' sampler and share row refitted against plan 11's engine on the"
                 .to_owned(),
-            "version 29 on the generator's own pairs (plan 15, P15.T10.b).".to_owned(),
+            "generator's own pairs, each side pinned to its observed count from generator version 32"
+                .to_owned(),
+            "(plan 15, P15.T10.b; P11.T8.b's fix).".to_owned(),
         ],
-        notes: xrb_notes(fit),
+        notes: xrb_notes(fit, pins),
         items,
     }
 }
 
-/// The block's notes after its header.
+/// The block's notes after its header, for `fit` with its high-mass side `pins`.
 #[must_use]
-fn xrb_notes(fit: &XrbFit) -> Vec<String> {
+fn xrb_notes(fit: &XrbFit, pins: &HighMassPins) -> Vec<String> {
     let p = &fit.params;
     let text = format!(
         "\
@@ -567,17 +731,39 @@ engine's members of the nine kinds `XrbHostKind` holds at generator version {ver
 low-mass and history marks to the solar circle's slab, the high-mass marks to the young thin
 disc's own census of {young} records, each unconditional but the low-mass donor's mass, which
 follows the period with a law at each node, from the members under the node's triangle where
-their Kish size is {min} or more. A mark with under {min} members keeps `XRB_SAMPLER`'s law. The
-kinds' weights are the galaxy's shares of its hosts of each kind, the black-hole transients'
-pinned at `BLACK_HOLE_TRANSIENT_SHARE` and the rest keeping their ratios; each mark's members
-are weighted so that their kinds are in those shares. The row counts every member of the class and is
-scaled to {total:e} hosts at Milky Way parameters (plan 11's design note 11).",
+their Kish size is {min} or more. A mark with under {min} members keeps `XRB_SAMPLER`'s law. Each
+side of the class is pinned to its own count (plan 11's design note 11; P11.T8.b's fix, from
+generator version 32): the high-mass kinds' weights together {high} of the row's {total:e} hosts,
+about the log-centre of the Galaxy's intrinsic 10^3-10^4 Be/X-ray binaries (Rappaport and van den
+Heuvel 1982, IAU Symp. 98, 327; recalled), quiescent ones included (research-leans-51), of which
+{pinned}, about the catalogued systems (Liu et al. 2006, A&A 455, 1165, about 36 supergiant ones;
+Cyg X-1 and a second allowed; recalled), and the Be/X hosts the rest; the black-hole transients'
+`BLACK_HOLE_TRANSIENT_SHARE`; and the other low-mass kinds the rest of the row, each unpinned kind
+in its share of its side's hosts in the galaxy's census. Each mark's members are weighted so that
+their kinds are in those shares. The row counts every member of the class and is scaled to
+{total:e} hosts at Milky Way parameters.",
         version = p.census.version.get(),
         young = p.census.young_records,
         min = p.min_members,
         total = p.total_hosts,
+        high = pins.hosts,
+        pinned = pinned_high_mass_text(&pins.kinds),
     );
     text.lines().map(str::to_owned).collect()
+}
+
+/// The pinned high-mass kinds and their hosts as the notes and the acceptance name them, or
+/// "none pinned".
+#[must_use]
+fn pinned_high_mass_text(pinned: &[(XrbHostKind, f64)]) -> String {
+    if pinned.is_empty() {
+        return "none pinned".to_owned();
+    }
+    pinned
+        .iter()
+        .map(|(kind, hosts)| format!("{kind:?} {hosts}"))
+        .collect::<Vec<_>>()
+        .join(" and ")
 }
 
 /// The acceptance's figures for `fit`.
@@ -637,6 +823,51 @@ fn xrb_acceptance(fit: &XrbFit) -> String {
     out
 }
 
+/// The X-ray binaries' task's fingerprint, on `galaxy`, the fingerprints' galaxy: the galaxy's band shares of layers D and E and its systems born by
+/// population, which the row and the kinds' weights read; and the engine on one layer-E cell's
+/// records: its records, its members, and each X-ray member's compact star's mass, donor's mass
+/// and rate over the line.
+#[must_use]
+fn xrb_fingerprint(galaxy: &Galaxy) -> SimFingerprint {
+    let shares = BandShares::of(galaxy.mass_function());
+    let mut probes: Vec<(String, f64)> = [MassBand::D, MassBand::E]
+        .iter()
+        .map(|&b| (format!("band share {b:?}"), shares.share(b)))
+        .collect();
+    for population in POPULATIONS {
+        let born = galaxy
+            .fields()
+            .components()
+            .iter()
+            .filter(|c| c.population() == population)
+            .fold(0.0, |sum, c| sum + c.count());
+        probes.push((format!("born {population:?}"), born));
+    }
+    let census = class_census_in(
+        galaxy,
+        MassBand::E,
+        FINGERPRINT_CELL,
+        CensusRecords::All,
+        u64::MAX,
+        CensusPart::new(0, 1),
+    );
+    #[expect(clippy::cast_precision_loss, reason = "a cell's few records")]
+    probes.push(("cell records".to_owned(), census.scanned_total() as f64));
+    #[expect(clippy::cast_precision_loss, reason = "a cell's few members")]
+    probes.push(("cell members".to_owned(), census.members().len() as f64));
+    for (i, m) in census.members().iter().enumerate() {
+        if let Some(x) = m.xray() {
+            probes.push((format!("member {i} compact star"), x.accretor_mass.value()));
+            probes.push((format!("member {i} donor"), x.donor_mass.value()));
+            probes.push((
+                format!("member {i} rate excess"),
+                x.rate_excess_dex.unwrap_or(-99.0),
+            ));
+        }
+    }
+    SimFingerprint::new(probes)
+}
+
 /// The task: P15.T10.b's X-ray binaries, slow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct BinaryXrbTask;
@@ -666,65 +897,28 @@ impl FitTask for BinaryXrbTask {
         &XRB_ITEMS
     }
 
-    /// The galaxy's band shares of layers D and E and its systems born by population, which the
-    /// row and the kinds' weights read; and the engine on one layer-E cell's records: its
-    /// records, its members, and each X-ray member's compact star's mass, donor's mass and rate
-    /// over the line.
     fn fingerprint(&self) -> SimFingerprint {
-        let galaxy = fingerprint_galaxy();
-        let shares = BandShares::of(galaxy.mass_function());
-        let mut probes: Vec<(String, f64)> = [MassBand::D, MassBand::E]
-            .iter()
-            .map(|&b| (format!("band share {b:?}"), shares.share(b)))
-            .collect();
-        for population in POPULATIONS {
-            let born = galaxy
-                .fields()
-                .components()
-                .iter()
-                .filter(|c| c.population() == population)
-                .fold(0.0, |sum, c| sum + c.count());
-            probes.push((format!("born {population:?}"), born));
-        }
-        let census = class_census_in(
-            &galaxy,
-            MassBand::E,
-            FINGERPRINT_CELL,
-            CensusRecords::All,
-            u64::MAX,
-            CensusPart::new(0, 1),
-        );
-        #[expect(clippy::cast_precision_loss, reason = "a cell's few records")]
-        probes.push(("cell records".to_owned(), census.scanned_total() as f64));
-        #[expect(clippy::cast_precision_loss, reason = "a cell's few members")]
-        probes.push(("cell members".to_owned(), census.members().len() as f64));
-        for (i, m) in census.members().iter().enumerate() {
-            if let Some(x) = m.xray() {
-                probes.push((format!("member {i} compact star"), x.accretor_mass.value()));
-                probes.push((format!("member {i} donor"), x.donor_mass.value()));
-                probes.push((
-                    format!("member {i} rate excess"),
-                    x.rate_excess_dex.unwrap_or(-99.0),
-                ));
-            }
-        }
-        SimFingerprint::new(probes)
+        xrb_fingerprint(&fingerprint_galaxy())
     }
 
     fn run(&self, manifest: &Manifest, threads: NonZeroUsize) -> Result<TaskOutput, RunTaskError> {
         check_manifest(self, manifest)?;
         let params = XrbParams::of(manifest)?;
+        let pinned = pinned_high_mass_text(&params.high_mass.kinds);
         let fit = fit_xrb(&params, threads).map_err(|e| census_error("binary_xrb", e))?;
         Ok(TaskOutput {
             table: render_xrb(&fit),
             source:
                 "plan 11's binary engine (Hurley, Tout and Pols 2002, MNRAS 329, 897, as P11.T4 \
                      builds it) and classes (P11.T5), over plan 06's tracks, at the manifest's \
-                     generator version's rules; the total against the brainstorm's 10⁴, the \
-                     black-hole transients pinned at Corral-Santana et al.'s (2016, A&A 587, A61) \
-                     observed 1,300"
+                     generator version's rules; the total against the brainstorm's 10⁴; the \
+                     high-mass kinds pinned at the Galaxy's intrinsic Be/X-ray binaries, 10³–10⁴ \
+                     (Rappaport and van den Heuvel 1982, IAU Symp. 98, 327; recalled), the \
+                     supergiant and black-hole high-mass hosts about the catalogued systems (Liu \
+                     et al. 2006, A&A 455, 1165; Cyg X-1; recalled), the black-hole transients at \
+                     Corral-Santana et al.'s (2016, A&A 587, A61) observed 1,300"
                     .to_owned(),
-            acceptance: xrb_acceptance(&fit),
+            acceptance: format!("{}; pinned high-mass kinds {pinned}", xrb_acceptance(&fit)),
             provisional: None,
         })
     }
@@ -836,5 +1030,163 @@ mod tests {
         assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
         assert!((weights[3] - BLACK_HOLE_TRANSIENT_SHARE).abs() < 1e-15);
         assert!((weights[1] / weights[6] - census[1] / census[6]).abs() < 1e-12);
+    }
+
+    /// From 32 the weights pin each side to its own share: the black-hole transients at theirs,
+    /// the high-mass kinds together at the observed share in their census ratios, and the other
+    /// low-mass kinds the rest in theirs, summing to one (P11.T8.b's fix). Under 31's weights the
+    /// same census gives the high-mass kinds their census share, 0.012, scaled with every unpinned
+    /// kind's to make room for the transients.
+    #[test]
+    fn the_sided_weights_pin_the_high_mass_side_to_its_share() {
+        let census = [0.005, 0.58, 0.002, 0.02, 0.008, 0.0001, 0.38, 0.001, 0.0039];
+        let high_kinds = [4, 5, 8];
+        let weights = sided_kind_weights(&census, 0.0152, &[]);
+        assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!((weights[3] - BLACK_HOLE_TRANSIENT_SHARE).abs() < 1e-15);
+        let high: f64 = high_kinds.iter().map(|&k| weights[k]).sum();
+        assert!((high - 0.0152).abs() < 1e-15, "{high}");
+        assert!((weights[4] / weights[8] - census[4] / census[8]).abs() < 1e-12);
+        assert!((weights[1] / weights[6] - census[1] / census[6]).abs() < 1e-12);
+        for k in high_kinds {
+            assert!(XrbHostKind::ALL[k].is_high_mass(), "{k}");
+        }
+        let joint: f64 = high_kinds.iter().map(|&k| kind_weights(&census)[k]).sum();
+        assert!(
+            (joint - 0.012 * (1.0 - 0.13) / 0.98).abs() < 1e-12,
+            "{joint}"
+        );
+    }
+
+    /// The pinned high-mass kinds take their own shares (research-leans-51's supergiant 40 and
+    /// black-hole high-mass 2 of 3,000 on the row's 10⁴), the Be/X hosts the rest of the side, and
+    /// the low-mass side is as without the pins; the weights sum to one.
+    #[test]
+    fn the_persistent_high_mass_kinds_take_their_pinned_shares() {
+        let census = [0.005, 0.58, 0.002, 0.02, 0.008, 0.0001, 0.38, 0.001, 0.0039];
+        let pinned = [
+            (XrbHostKind::Supergiant, 40.0e-4),
+            (XrbHostKind::BlackHoleHighMass, 2.0e-4),
+        ];
+        let weights = sided_kind_weights(&census, 0.3, &pinned);
+        assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!((weights[5] - 40.0e-4).abs() < 1e-18, "{}", weights[5]);
+        assert!((weights[8] - 2.0e-4).abs() < 1e-18, "{}", weights[8]);
+        assert!(
+            (weights[4] - (0.3 - 42.0e-4)).abs() < 1e-15,
+            "{}",
+            weights[4]
+        );
+        let unpinned = sided_kind_weights(&census, 0.3, &[]);
+        for k in [0, 1, 2, 3, 6, 7] {
+            assert!(weights[k].total_cmp(&unpinned[k]).is_eq(), "{k}");
+        }
+        assert!(
+            ((1.0 - 0.13 - 0.3) - [0, 1, 2, 6, 7].map(|k| weights[k]).iter().sum::<f64>()).abs()
+                < 1e-15
+        );
+    }
+
+    /// A pin must be a high-mass kind's.
+    #[test]
+    #[should_panic(expected = "a pinned kind is a high-mass kind")]
+    fn a_pinned_kind_is_a_high_mass_kind() {
+        let census = [0.005, 0.58, 0.002, 0.02, 0.008, 0.0001, 0.38, 0.001, 0.0039];
+        let _ = sided_kind_weights(&census, 0.3, &[(XrbHostKind::Symbiotic, 1.0e-4)]);
+    }
+
+    /// Pins that take the whole side leave the Be/X hosts nothing.
+    #[test]
+    #[should_panic(expected = "leaves the unpinned high-mass kinds")]
+    fn the_pins_leave_the_be_x_hosts_a_share() {
+        let census = [0.005, 0.58, 0.002, 0.02, 0.008, 0.0001, 0.38, 0.001, 0.0039];
+        let _ = sided_kind_weights(
+            &census,
+            0.004,
+            &[
+                (XrbHostKind::Supergiant, 0.003),
+                (XrbHostKind::BlackHoleHighMass, 0.001),
+            ],
+        );
+    }
+
+    /// The manifest's `high_mass_hosts` and pins: the high-mass hosts refused where missing, where
+    /// they leave the low-mass kinds besides the pinned transients no share, or the Be/X hosts
+    /// none past the pins; a pin read where given and refused where it is not positive; and task
+    /// `binary_xrb` refuses a manifest without the high-mass hosts before any census runs.
+    #[test]
+    fn the_high_mass_hosts_are_read_and_checked() {
+        let text = include_str!("../../../manifests/binary_xrb.smoke.toml");
+        let manifest = |body: String| {
+            Manifest::from_bytes("binary_xrb.smoke.toml".as_ref(), body.into_bytes())
+                .expect("the smoke manifest parses")
+        };
+        let given = XrbParams::of(&manifest(text.to_owned())).expect("the smoke manifest's");
+        assert_eq!(
+            given.high_mass,
+            HighMassPins {
+                hosts: 3_000.0,
+                kinds: vec![
+                    (XrbHostKind::Supergiant, 40.0),
+                    (XrbHostKind::BlackHoleHighMass, 2.0)
+                ],
+            }
+        );
+        let pins = "supergiant_hosts = 40.0\nblack_hole_high_mass_hosts = 2.0\n";
+        assert!(text.contains(pins), "the smoke manifest pins both kinds");
+        let unpinned = text.replace(pins, "");
+        let read = XrbParams::of(&manifest(unpinned.clone())).expect("a manifest without the pins");
+        assert_eq!(read.high_mass.kinds, []);
+        let without = unpinned.replace("high_mass_hosts = 3000.0\n", "");
+        let missing = ManifestParamError::new("high_mass_hosts", "a number");
+        assert_eq!(
+            XrbParams::of(&manifest(without.clone())),
+            Err(missing.clone())
+        );
+        let refused = ManifestParamError::new(
+            "high_mass_hosts",
+            "positive and under the share of `total_hosts` the black-hole transients leave",
+        );
+        for bad in ["9000.0", "0.0", "-1.0"] {
+            let body = unpinned.replace(
+                "high_mass_hosts = 3000.0",
+                &format!("high_mass_hosts = {bad}"),
+            );
+            assert_eq!(
+                XrbParams::of(&manifest(body)),
+                Err(refused.clone()),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            XrbParams::of(&manifest(
+                text.replace("high_mass_hosts = 3000.0", "high_mass_hosts = 42.0")
+            )),
+            Err(ManifestParamError::new(
+                "high_mass_hosts",
+                "over the pinned high-mass kinds' hosts, so that the Be/X hosts keep a share",
+            ))
+        );
+        let pin_refused = |key: &str| ManifestParamError::new(key, "positive");
+        assert_eq!(
+            XrbParams::of(&manifest(text.replace(
+                "black_hole_high_mass_hosts = 2.0",
+                "black_hole_high_mass_hosts = 0.0"
+            ))),
+            Err(pin_refused("black_hole_high_mass_hosts"))
+        );
+        let run = BinaryXrbTask.run(&manifest(without), NonZeroUsize::MIN);
+        assert!(
+            matches!(&run, Err(RunTaskError::Param(e)) if *e == missing),
+            "{run:?}"
+        );
+    }
+
+    /// A census with no high-mass member leaves nothing to pin.
+    #[test]
+    #[should_panic(expected = "the census holds unpinned high-mass kinds")]
+    fn the_sided_weights_need_high_mass_members() {
+        let census = [0.005, 0.58, 0.002, 0.02, 0.0, 0.0, 0.393, 0.0, 0.0];
+        let _ = sided_kind_weights(&census, 0.0152, &[]);
     }
 }

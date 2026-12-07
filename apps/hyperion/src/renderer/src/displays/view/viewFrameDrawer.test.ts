@@ -13,6 +13,7 @@ import { relativeToCamera } from "../../view/coords/relative";
 import { IDENTITY_ROTATION, rotateToBodyFixed } from "../../view/coords/rotation";
 import { DEFAULT_EXPOSURE } from "../../view/photometry/exposure";
 import { PHOTOREAL_PASS_LABELS } from "../../view/photoreal/passes";
+import type { PhotorealFrame } from "../../view/photoreal/renderer";
 import { sceneOrigins, type ViewStar } from "../../view/scene/model";
 import { ATMOSPHERE_STARS } from "../../view/scenes/atmosphereScene";
 import { PHASE_GIANT, PHASE_PLANETS, phaseScene } from "../../view/scenes/phaseScene";
@@ -27,6 +28,9 @@ import type {
 import { PoseIntervals } from "../../view/terrain/poseInterval";
 import type { ResidentHeightsView } from "../../view/terrain/residentHeights";
 import { SETTINGS } from "../../view/quality/qualitySetting";
+import { skyCubeCacheOf } from "../../view/sky/cache";
+import type { SkyModel } from "../../view/sky/model";
+import { decodedSky, skyPayload, skyRequest, skyResponse } from "../../test/skyFixtures";
 import type { TerrainViewFrameInput } from "../../view/terrain/terrainPass";
 import { heightAboveGroundM } from "../../view/terrain/terrainWire";
 import { buildWireframeDrawList, viewStrokesAt } from "../../view/wireframe/drawList";
@@ -40,6 +44,7 @@ import {
   type ViewFrameDrawn,
   type ViewFrameInputs,
 } from "./viewFrameDrawer";
+import type { DrawnSky } from "./useViewSky";
 import { runPose, startRun, type ViewRun } from "./viewRun";
 
 /** A canvas view that records whether it was disposed. */
@@ -487,6 +492,11 @@ describe("a view's hand-over at its frame's internal scale (R10.T10.g)", () => {
   });
 });
 
+/** `frame`'s sprites' places, each times `k`, x then y. */
+function placed(frame: PhotorealFrame | undefined, k: number): number[] {
+  return (frame?.starSprites ?? []).flatMap((record) => [record[0] * k, record[1] * k]);
+}
+
 describe("what a view drew, for the terrain session (R10.T16.a)", () => {
   const LIT = [...PHASE_PLANETS, PHASE_GIANT];
 
@@ -548,6 +558,72 @@ describe("what a view drew, for the terrain session (R10.T16.a)", () => {
     expect([planned.size > 0, kept === planned]).toEqual([true, true]);
   });
 
+  it("holds its last photorealistic frame and plan for a still, none before one (plan R11, R11.T10.b)", async () => {
+    const engine = await countingRenderEngine();
+    const fresh = new ViewFrameDrawer(engine, new RecordingView("view"), "view");
+    const before = fresh.lastPhotoreal;
+    fresh.dispose();
+    const drawer = await plannedDrawer();
+    const last = drawer.lastPhotoreal;
+    const planned = drawer.regimes;
+    drawer.dispose();
+    expect([before, last?.plan.regimes === planned, last?.frame.viewport]).toEqual([
+      null,
+      true,
+      { widthPx: 320, heightPx: 180 },
+    ]);
+  });
+
+  it("makes its frame again for a still at twice its output size, its sprites there, its hand-over at its own (plan R11, R11.T10.e)", async () => {
+    // Stars all round, so that some stand in the view: a Fibonacci sphere of 400.
+    const stars = Array.from({ length: 400 }, (_, n): ViewStar => {
+      const z = 1 - (2 * (n + 0.5)) / 400;
+      const r = Math.sqrt(1 - z * z);
+      const phi = n * Math.PI * (3 - Math.sqrt(5));
+      return {
+        id: "0000000000000001",
+        direction: vec3(r * Math.cos(phi), r * Math.sin(phi), z),
+        distanceM: 1e17,
+        absoluteV: -2,
+        tEffK: 5_800,
+      };
+    });
+    const engine = await countingRenderEngine();
+    const drawer = new ViewFrameDrawer(engine, new RecordingView("view"), "view");
+    const inputs = { ...inputsOf("photorealistic"), stars };
+    drawer.draw(inputs);
+    await vi.waitFor(() => {
+      expect(drawer.photorealStatus).toBe("ready");
+    });
+    drawer.draw(inputs);
+    const last = drawer.lastPhotoreal;
+    const still = { widthPx: 640, heightPx: 360 };
+    const remade = last?.remake?.({ viewport: still, setting: "high", terrain: undefined });
+    drawer.dispose();
+    const viewed = placed(last?.frame, 2);
+    const there = placed(remade, 1);
+    // Each sprite at twice its place on the view, to rounding: the multiple keeps the aspect.
+    const offPx = Math.max(...there.map((px, n) => Math.abs(px - (viewed[n] ?? Number.NaN))));
+    expect([
+      remade?.viewport,
+      remade?.presentedPx,
+      remade?.setting,
+      remade?.overlay,
+      remade?.meter,
+      remade?.present,
+      viewed.length > 0 && there.length === viewed.length,
+      offPx < 1e-9,
+    ]).toEqual([still, last?.frame.presentedPx, "high", null, null, true, true, true]);
+  });
+
+  it("holds no frame for a still once it draws the wireframe (plan R11, R11.T10.b)", async () => {
+    const drawer = await plannedDrawer();
+    drawer.draw(inputsOf("wireframe"));
+    const last = drawer.lastPhotoreal;
+    drawer.dispose();
+    expect(last).toBeNull();
+  });
+
   it("reports its scene, pose, field of view, presented and selection sizes, styles, setting and priority", () => {
     const inputs = inputsOf("wireframe", 1.5);
     const regimes = new Map();
@@ -565,6 +641,57 @@ describe("what a view drew, for the terrain session (R10.T16.a)", () => {
       regimes,
       regimesFromM: null,
     });
+  });
+
+  it("reports no lit τ scale at the presented CSS px, the settings' own (perf-terrain-selection-scale)", () => {
+    const report = terrainReportOf(
+      inputsOf("photorealistic"),
+      new Map(),
+      "primary",
+      "photorealistic",
+      null,
+    );
+    expect(report === null ? null : Object.hasOwn(report, "litTauScale")).toBe(false);
+  });
+
+  it("reports its lit τ scale at the larger of a CSS and a rendered pixel where its geometry says rendered", () => {
+    const rendered = { ...SETTINGS.low.geometry, selectionScale: "rendered" } as const;
+    const at = (ratio: number, scales: Partial<ViewFrameInputs>): number | undefined =>
+      terrainReportOf(
+        { ...inputsOf("photorealistic", ratio), geometry: rendered, ...scales },
+        new Map(),
+        "primary",
+        "photorealistic",
+        null,
+      )?.litTauScale;
+    expect([
+      // At its full scale its 320 CSS px are rendered at 320.
+      at(1, {}),
+      // Its held selection scale's 256 px, not the frame's own scale.
+      at(1, { renderScale: 0.9, selectionScale: 0.8 }),
+      // Its frame's scale where none is held.
+      at(1, { renderScale: 0.8 }),
+      // At a ratio of 2 its 640 device px at half scale are its 320 CSS px; at 0.4, 256.
+      at(2, { selectionScale: 0.5 }),
+      at(2, { selectionScale: 0.4 }),
+    ]).toEqual([1, 1.25, 1.25, 1, 1.25]);
+  });
+
+  it("counts the high setting's render rows in its rendered pixel", () => {
+    const report = terrainReportOf(
+      {
+        ...inputsOf("photorealistic"),
+        size: { widthPx: 2000, heightPx: 1200, devicePixelRatio: 1, remPx: 16 },
+        setting: "high",
+        geometry: { ...SETTINGS.high.geometry, selectionScale: "rendered" },
+      },
+      new Map(),
+      "primary",
+      "photorealistic",
+      null,
+    );
+    // 1,080 of its 1,200 rows: 1,800 of its 2,000 px.
+    expect(report?.litTauScale).toBe(2000 / 1800);
   });
 
   it("reports nothing while its stage is not laid out", () => {
@@ -1576,5 +1703,305 @@ describe("a kept scene's own stars, offline (R08.T10.b)", () => {
 
   it("draws the interim field, not the scene's own stars, where it has stars", async () => {
     expect(await spritesDrawn(ATMOSPHERE_STARS, [INTERIM_STAR])).toBe(1);
+  });
+});
+
+/** A drawn sky of two stars, both baked; each call is another arrival's. */
+function drawnSky(): DrawnSky {
+  const stars = [
+    { direction: [1, 0, 0], distanceLy: 40, vMag: 9 },
+    { direction: [0, 1, 0], distanceLy: 400, vMag: 9.5 },
+  ] as const;
+  const payload = skyPayload(stars, 2, null);
+  const request = skyRequest(0);
+  const model: SkyModel = {
+    request,
+    response: skyResponse(request, payload, stars.length, 2),
+    ...decodedSky(payload, stars.length),
+    stale: false,
+  };
+  return {
+    model,
+    selection: { sprites: new Uint32Array(0), baked: Uint32Array.from([0, 1]) },
+    bandIlluminanceLx: new Float64Array(6 * 2 * 2 * 3),
+  };
+}
+
+describe("a view's sky while its cube is baked (lane perf-long-tasks-3)", () => {
+  /**
+   * A drawer on an engine without float32-blendable whose bakes' tasks wait to be run, each one
+   * step, and the cubes the bakes made.
+   */
+  async function bakingDrawer(failing = false): Promise<{
+    readonly frameWith: (sky: DrawnSky | null) => ReadonlyArray<TextureHandle>;
+    /** Whether the last frame drew a sky: the kept scene's own stars stand in where it drew none. */
+    readonly skyDrawn: () => boolean;
+    readonly runTasks: () => void;
+    readonly restore: () => void;
+    readonly tasks: Array<() => void>;
+    readonly cubes: TextureHandle[];
+    readonly released: TextureHandle[];
+    readonly errors: unknown[];
+  }> {
+    const engine = await countingRenderEngine();
+    const cubes: TextureHandle[] = [];
+    const released: TextureHandle[] = [];
+    const errors: unknown[] = [];
+    vi.spyOn(console, "error").mockImplementation((...said: unknown[]) => {
+      errors.push(said);
+    });
+    vi.spyOn(engine, "createPackedCube").mockImplementation(() => {
+      if (failing) {
+        throw new Error("out of memory for the cube");
+      }
+      const cube: TextureHandle = { kind: "texture", name: `cube ${String(cubes.length + 1)}` };
+      cubes.push(cube);
+      return cube;
+    });
+    vi.spyOn(engine, "writePackedCubeLevel").mockImplementation(() => undefined);
+    const releaseTexture = engine.releaseTexture.bind(engine);
+    vi.spyOn(engine, "releaseTexture").mockImplementation((texture) => {
+      if (cubes.includes(texture)) {
+        released.push(texture);
+      } else {
+        releaseTexture(texture);
+      }
+    });
+    const tasks: Array<() => void> = [];
+    let clockMs = 0;
+    skyCubeCacheOf(engine, {
+      schedule: (task) => {
+        tasks.push(task);
+      },
+      now: () => {
+        clockMs += 10;
+        return clockMs;
+      },
+    });
+    const view = new RecordingView("view");
+    const drawer = new ViewFrameDrawer(engine, view, "view");
+    // The phase scene with stars of its own, which stand in where no sky is drawn.
+    const run = phaseRun(false);
+    const starred = { ...run, scene: { ...run.scene, stars: ATMOSPHERE_STARS } };
+    let last: ViewFrameDrawn | null = null;
+    return {
+      skyDrawn: () => last?.sceneStars === false,
+      frameWith: (sky) => {
+        last = drawer.draw({
+          run: starred,
+          size: { widthPx: 320, heightPx: 180, devicePixelRatio: 1, remPx: 16 },
+          tokens: TOKENS,
+          exposure: DEFAULT_EXPOSURE,
+          white: null,
+          stars: [],
+          sky,
+          hostDiscs: null,
+          selection: null,
+          style: "wireframe",
+          setting: "low",
+          geometry: undefined,
+          renderScale: 1,
+          availability: { wireframe: true, photorealistic: true },
+          meter: null,
+        });
+        const frame = view.frames.at(-1);
+        // The cubes the frame's draws sample.
+        return (frame?.draws ?? []).flatMap((item) =>
+          Object.values(item.textures).filter((texture) => cubes.includes(texture)),
+        );
+      },
+      runTasks: () => {
+        for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) {
+          task();
+        }
+      },
+      restore: () => {
+        engine.restore();
+      },
+      tasks,
+      cubes,
+      released,
+      errors,
+    };
+  }
+
+  it("draws a sky's first cube once its stars are laid out in the tasks after its first frame and it is baked", async () => {
+    const { frameWith, runTasks, cubes } = await bakingDrawer();
+    const sky = drawnSky();
+    expect([frameWith(sky), cubes]).toEqual([[], []]);
+    runTasks();
+    // On the CPU, the bake's last step is a frame's, which draws it.
+    expect(cubes).toEqual([]);
+    expect(frameWith(sky)).toEqual(cubes);
+    expect(cubes).toHaveLength(1);
+  });
+
+  it("draws the cube it drew before while a new sky's is baked, and lets it go as the new one is drawn", async () => {
+    const { frameWith, runTasks, cubes, released } = await bakingDrawer();
+    const first = drawnSky();
+    frameWith(first);
+    runTasks();
+    expect(frameWith(first)).toEqual([cubes[0]]);
+    const next = drawnSky();
+    expect([frameWith(next), released]).toEqual([[cubes[0]], []]);
+    runTasks();
+    // Baked: the new sky's frame draws its cube, and the old one goes.
+    expect(frameWith(next)).toEqual([cubes[1]]);
+    expect(released).toEqual([cubes[0]]);
+  });
+
+  it("draws a sky's own stars with no cube once its bake fails, and bakes it no more", async () => {
+    const { frameWith, runTasks, tasks, cubes, errors } = await bakingDrawer(true);
+    const sky = drawnSky();
+    frameWith(sky);
+    runTasks();
+    expect([frameWith(sky), errors]).toEqual([
+      [],
+      [["the sky's cube could not be baked:", expect.any(Error)]],
+    ]);
+    frameWith(sky);
+    expect([tasks, cubes, errors.length]).toEqual([[], [], 1]);
+  });
+
+  it("draws a sky that comes while another's bake runs only after that bake's sky is drawn", async () => {
+    const { frameWith, tasks, runTasks, cubes } = await bakingDrawer();
+    const first = drawnSky();
+    frameWith(first);
+    // The first bake under way, a step taken: a newer reply comes.
+    tasks.shift()?.();
+    const newer = drawnSky();
+    expect(frameWith(newer)).toEqual([]);
+    runTasks();
+    // The first sky's cube, then the newer's bake in the tasks after.
+    expect(frameWith(newer)).toEqual([cubes[0]]);
+    runTasks();
+    expect([frameWith(newer), cubes.length]).toEqual([[cubes[1]], 2]);
+  });
+
+  it("draws no sky after a device loss's restore until its cube is baked again", async () => {
+    const { frameWith, skyDrawn, runTasks, restore, cubes } = await bakingDrawer();
+    const sky = drawnSky();
+    frameWith(sky);
+    runTasks();
+    expect([frameWith(sky), skyDrawn()]).toEqual([[cubes[0]], true]);
+    restore();
+    // Not the sky's sprites and band without its cube: none of it, the stand-in drawn.
+    expect([frameWith(sky), skyDrawn()]).toEqual([[], false]);
+    runTasks();
+    expect([frameWith(sky), skyDrawn()]).toEqual([[cubes[1]], true]);
+  });
+
+  it("draws a sky that a held cube serves at once though another's bake runs, and bakes no more", async () => {
+    const { frameWith, runTasks, cubes, released } = await bakingDrawer();
+    const first = drawnSky();
+    frameWith(first);
+    runTasks();
+    expect(frameWith(first)).toEqual([cubes[0]]);
+    frameWith(drawnSky());
+    // The first sky again, culled anew (a zoom and back): the cube it holds serves it.
+    const again: DrawnSky = { ...first, selection: { ...first.selection } };
+    expect(frameWith(again)).toEqual([cubes[0]]);
+    runTasks();
+    expect([frameWith(again), cubes, released]).toEqual([[cubes[0]], [cubes[0]], []]);
+  });
+
+  it("drops a bake under way where the frame's sky goes", async () => {
+    const { frameWith, runTasks, cubes } = await bakingDrawer();
+    frameWith(drawnSky());
+    expect(frameWith(null)).toEqual([]);
+    runTasks();
+    expect(cubes).toEqual([]);
+  });
+});
+
+describe("a view's lights while its sky's cube is baked (lane perf-long-tasks-3)", () => {
+  /** The phase scene served, lit by its held sky's hosts rather than its own discs. */
+  function servedPhaseRun(): ViewRun {
+    const run = phaseRun(false);
+    // Its own discs left out: a served scene's lights are its held sky's.
+    const { hostDiscs: _own, ...scene } = run.scene;
+    return { ...run, scene: { ...scene, provenance: { kind: "server" } } };
+  }
+
+  /** A drawn sky of the phase scene's system, its hosts the scene's own discs. */
+  function litSky(): DrawnSky {
+    const sky = drawnSky();
+    const scene = phaseRun(false).scene;
+    const request = skyRequest(0, scene.system);
+    return {
+      ...sky,
+      model: {
+        ...sky.model,
+        request,
+        response: { ...sky.model.response, hosts: [...(scene.hostDiscs ?? [])] },
+      },
+    };
+  }
+
+  /**
+   * The bodies' writes of a photorealistic frame drawn with `sky`, once the
+   * renderer is made; its bake's tasks never run where `bake` is false, so that the frame is drawn
+   * while its first cube is baked.
+   */
+  async function bodiesLitWith(sky: DrawnSky | null, bake: boolean): Promise<string> {
+    const engine = await countingRenderEngine();
+    const tasks: Array<() => void> = [];
+    skyCubeCacheOf(engine, {
+      schedule: (task) => {
+        tasks.push(task);
+      },
+      now: () => 0,
+    });
+    vi.spyOn(engine, "createPackedCube").mockImplementation(() => ({
+      kind: "texture",
+      name: "cube",
+    }));
+    vi.spyOn(engine, "writePackedCubeLevel").mockImplementation(() => undefined);
+    const drawer = new ViewFrameDrawer(engine, new RecordingView("view"), "view");
+    const inputs: ViewFrameInputs = {
+      run: servedPhaseRun(),
+      size: { widthPx: 320, heightPx: 180, devicePixelRatio: 1, remPx: 16 },
+      tokens: TOKENS,
+      exposure: DEFAULT_EXPOSURE,
+      white: null,
+      stars: [],
+      sky,
+      hostDiscs: null,
+      selection: null,
+      style: "photorealistic",
+      setting: "low",
+      geometry: undefined,
+      renderScale: 1,
+      availability: { wireframe: true, photorealistic: true },
+      meter: null,
+    };
+    drawer.draw(inputs);
+    await vi.waitFor(() => {
+      expect(drawer.photorealStatus).toBe("ready");
+    });
+    // Frames enough for the bake's tasks and its frame's step, where it is to end.
+    const frames = bake ? 20 : 0;
+    for (let frame = 0; frame < frames; frame += 1) {
+      for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) {
+        task();
+      }
+      drawer.draw(inputs);
+    }
+    const from = engine.writes.length;
+    drawer.draw(inputs);
+    // What the frame wrote of its bodies, their lights among it.
+    const written = engine.writes
+      .slice(from)
+      .filter((write) => write.buffer.startsWith("bodies:"))
+      .map((write) => [write.buffer, write.offsetBytes, Array.from(write.data)]);
+    drawer.dispose();
+    return JSON.stringify(written);
+  }
+
+  it("lights the bodies by the arrived sky's hosts, as once its cube is baked", async () => {
+    const baking = await bodiesLitWith(litSky(), false);
+    expect(baking).toBe(await bodiesLitWith(litSky(), true));
+    // Not as with no sky, which brings no light.
+    expect(baking).not.toBe(await bodiesLitWith(null, false));
   });
 });

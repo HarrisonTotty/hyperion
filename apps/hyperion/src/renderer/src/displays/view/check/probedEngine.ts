@@ -14,7 +14,13 @@
  * 2026-11-01), `--march-probe` (plan R08, R08.T8.d) and `--lit-probe` (R08.T9.b's measurement) are
  * the changes it makes: the atmosphere's composite, or its march, made under the probe, and every
  * lit material and kernel under the lit one. It also takes the march's far-limb census beside a
- * march's dispatch when asked ({@link ProbedEngine.marchCensus}), a dispatch of its own after it.
+ * march's dispatch when asked ({@link ProbedEngine.marchCensus}), a dispatch of its own after it,
+ * and the composite's census of the same frame after that (perf-composite-close).
+ * An inspection profile's `--instance-probe` (plan R14, R14.T5.d; the owner's Mac pair `instances`)
+ * adds the instance path's test field to the primary's frame: before each `discs` pass into the
+ * primary's scene target, the field placed and culled for that pass's view (two dispatches) and its
+ * bucket draws rendered into the target in a pass of their own, {@link INSTANCE_PROBE_LABEL},
+ * loading its colour and depth (`clusters/instanceScene.ts`); a device restore makes it again.
  */
 
 import type {
@@ -27,8 +33,16 @@ import {
   COMPOSITE_MATERIAL,
   type CompositeProbe,
   compositeProbedMaterial,
+  viewMarchOf,
+  viewOutputPxOf,
 } from "../../../view/atmosphere/hillaire";
 import {
+  COMPOSITE_CENSUS_BUFFER,
+  COMPOSITE_CENSUS_KERNEL,
+  type CompositeCensus,
+  compositeCensusBindingsOf,
+  compositeCensusOf,
+  compositeCensusWorkgroupsOf,
   MARCH_CENSUS_BUFFER,
   MARCH_CENSUS_KERNEL,
   type MarchCensus,
@@ -38,7 +52,10 @@ import {
   marchProbedKernel,
 } from "../../../view/atmosphere/marchProbe";
 import { type LitProbe, litProbedWgsl } from "../../../view/atmosphere/surfaceLighting";
+import { InstanceScene } from "../../../view/clusters/instanceScene";
 import type { KernelPair } from "../../../view/engine/kernels";
+import { PHOTOREAL_PASS_LABELS } from "../../../view/photoreal/passes";
+import { PRIMARY_VIEW_NAME } from "../viewNames";
 import type { GraphicsFault } from "../../../view/engine/status";
 import type {
   BufferHandle,
@@ -114,6 +131,15 @@ export interface EngineProbe {
  */
 export const AIR_BINDING = "oblateBody";
 
+/** The pass label of the instance probe's test field (plan R14, R14.T5.d), drawn before `discs`. */
+export const INSTANCE_PROBE_LABEL = "instance probe";
+
+/** The target the instance probe draws into: the primary's scene target (`sceneTarget.ts`). */
+const INSTANCE_PROBE_TARGET = `${PRIMARY_VIEW_NAME}:hdr`;
+
+/** A pass a target renders before `frame`, of its size, or `null` for none. */
+type BeforeRender = (frame: FrameSubmission, size: ViewSize) => FrameSubmission | null;
+
 /** A view that reports its renders and sizes. */
 class ProbedView implements RenderView {
   readonly name: string;
@@ -162,13 +188,24 @@ class ProbedTarget implements RenderTarget {
   readonly #engine: RenderEngine;
   readonly #probe: EngineProbe;
   readonly #nowMs: () => number;
+  readonly #before: BeforeRender | null;
+  #size: ViewSize;
 
-  constructor(inner: RenderTarget, engine: RenderEngine, probe: EngineProbe, nowMs: () => number) {
+  constructor(
+    inner: RenderTarget,
+    engine: RenderEngine,
+    probe: EngineProbe,
+    nowMs: () => number,
+    size: ViewSize,
+    before: BeforeRender | null = null,
+  ) {
     this.name = inner.name;
     this.#inner = inner;
     this.#engine = engine;
     this.#probe = probe;
     this.#nowMs = nowMs;
+    this.#size = size;
+    this.#before = before;
     INNER_TARGETS.set(this, inner);
   }
 
@@ -183,10 +220,20 @@ class ProbedTarget implements RenderTarget {
 
   resize(size: ViewSize): void {
     this.#probe.sized(this.name, "target", size);
+    this.#size = size;
     this.#inner.resize(size);
   }
 
   render(frame: FrameSubmission): void {
+    const before = this.#before?.(frame, this.#size) ?? null;
+    if (before !== null) {
+      this.#renderInner(before);
+    }
+    this.#renderInner(frame);
+  }
+
+  /** Renders `frame` through the inner target, the probe told of it. */
+  #renderInner(frame: FrameSubmission): void {
     const first = this.#engine.passTimesFrame;
     const startMs = this.#nowMs();
     this.#inner.render(frame);
@@ -260,6 +307,12 @@ export class ProbedEngine implements RenderEngine {
   readonly #compositeProbe: CompositeProbe | null;
   readonly #marchProbe: MarchProbe | null;
   readonly #litProbe: LitProbe | null;
+  /** The instance probe's test particles, or `null` for none (`--instance-probe`; R14.T5.d). */
+  readonly #instanceProbe: number | null;
+  /** The instance probe's scene, made at its first `discs` pass and again after a restore. */
+  #instanceScene: InstanceScene | null = null;
+  /** Stops following the inner engine's restores, which drop the instance probe's scene. */
+  readonly #unfollowRestores: () => void;
   /** The censuses asked for and not yet taken, each settled by the next march's census. */
   #censusesAsked: Array<{
     readonly resolve: (census: MarchCensus) => void;
@@ -278,6 +331,9 @@ export class ProbedEngine implements RenderEngine {
    * @param litProbe - The inspection profile's probe of the lit passes (`--lit-probe`; R08.T9.b's
    *   measurement): each material and kernel made through this engine that reads the surface's
    *   lighting is made under it ({@link litProbedWgsl}); `null`, the default, as drawn.
+   * @param instanceProbe - The inspection profile's test particles (`--instance-probe`; plan R14,
+   *   R14.T5.d), drawn in the primary's frame before each `discs` pass (see the module's remarks);
+   *   `null`, the default, none, and nothing of the instance path made.
    */
   constructor(
     inner: RenderEngine,
@@ -286,6 +342,7 @@ export class ProbedEngine implements RenderEngine {
     compositeProbe: CompositeProbe | null = null,
     marchProbe: MarchProbe | null = null,
     litProbe: LitProbe | null = null,
+    instanceProbe: number | null = null,
   ) {
     this.#inner = inner;
     this.#probe = probe;
@@ -293,6 +350,40 @@ export class ProbedEngine implements RenderEngine {
     this.#compositeProbe = compositeProbe;
     this.#marchProbe = marchProbe;
     this.#litProbe = litProbe;
+    this.#instanceProbe = instanceProbe;
+    // A restore's engine has none of the lost device's handles: the scene is made again.
+    this.#unfollowRestores =
+      instanceProbe === null
+        ? () => undefined
+        : inner.onRestored(() => {
+            this.#instanceScene = null;
+          });
+  }
+
+  /**
+   * The instance probe's pass before `frame` (see the module's remarks): where it is the primary's
+   * `discs` pass, the test field placed and culled for its view, and its draws in a pass that loads
+   * the target's colour and depth; `null` for any other pass.
+   */
+  #instancePass(frame: FrameSubmission, size: ViewSize): FrameSubmission | null {
+    const count = this.#instanceProbe;
+    if (count === null || frame.label !== PHOTOREAL_PASS_LABELS.discs) {
+      return null;
+    }
+    this.#instanceScene ??= new InstanceScene(this, `${PRIMARY_VIEW_NAME} instance probe`, count);
+    const draws = this.#instanceScene.frame({
+      viewRotation: frame.viewRotation,
+      projection: frame.projection,
+      widthPx: size.widthPx,
+    });
+    return {
+      label: INSTANCE_PROBE_LABEL,
+      viewRotation: frame.viewRotation,
+      projection: frame.projection,
+      draws,
+      postProcesses: [],
+      colourLoad: "load",
+    };
   }
 
   /**
@@ -327,7 +418,8 @@ export class ProbedEngine implements RenderEngine {
 
   /**
    * The census asked for beside the dispatch of `kernel` over `workgroups` with `bindings`, where
-   * it is a march's over an area: its kernel and buffer made for it, released once it is read.
+   * it is a march's over an area: its kernel and buffer made for it, released once it is read; and
+   * the composite's census over the frame's output beside it, where the march's view holds its size.
    */
   #takeCensus(
     kernel: string,
@@ -338,40 +430,86 @@ export class ProbedEngine implements RenderEngine {
     if (bound === null) {
       return;
     }
-    const inner = this.#inner;
-    const buffer = inner.createBuffer({
-      name: MARCH_CENSUS_KERNEL.name,
-      ...MARCH_CENSUS_BUFFER,
-      category: "other",
-    });
     const asked = this.#censusesAsked;
     this.#censusesAsked = [];
-    let counter: ComputeHandle | null = null;
-    let read: Promise<MarchCensus>;
-    try {
-      counter = inner.createCompute(MARCH_CENSUS_KERNEL);
-      inner.writeBuffer(buffer, 0, new Uint32Array(MARCH_CENSUS_BUFFER.bytes / 4));
-      inner.dispatch(counter, bound(buffer), workgroups, MARCH_CENSUS_KERNEL.name);
-      read = inner
-        .readBuffer(buffer)
-        .then((bytes) => marchCensusOf(kernel, new Uint32Array(bytes)));
-    } catch (error: unknown) {
-      read = Promise.reject(
-        error instanceof Error ? error : new Error(String(error), { cause: error }),
-      );
-    }
-    // Released once read, so that nothing the dispatch holds goes before it has run.
-    const made = counter;
-    const released = read.finally(() => {
-      inner.releaseBuffer(buffer);
-      if (made !== null) {
-        inner.releaseCompute(made);
-      }
-    });
+    const march = this.#countInto(
+      MARCH_CENSUS_KERNEL,
+      MARCH_CENSUS_BUFFER.bytes,
+      MARCH_CENSUS_BUFFER.usage,
+      bound,
+      workgroups,
+      (words) => marchCensusOf(kernel, words),
+    );
+    const view = bindings.uniforms["view"];
+    const groups = compositeCensusWorkgroupsOf(view === undefined ? [0, 0] : viewOutputPxOf(view));
+    const compositeBound = compositeCensusBindingsOf(bindings);
+    // The composite's census is the check's own addition beside the march's: where it fails, the
+    // march's stands, with none of the composite's, and the failure is said.
+    const composite: Promise<CompositeCensus | null> =
+      compositeBound === null || groups === null
+        ? Promise.resolve(null)
+        : this.#countInto(
+            COMPOSITE_CENSUS_KERNEL,
+            COMPOSITE_CENSUS_BUFFER.bytes,
+            COMPOSITE_CENSUS_BUFFER.usage,
+            compositeBound,
+            groups,
+            compositeCensusOf,
+          ).catch((error: unknown) => {
+            console.warn("views check: the composite's census failed:", error);
+            return null;
+          });
+    // The air the march was drawn at, from the view's uniforms it took (lane perf-air-mac).
+    const air = view === undefined ? null : viewMarchOf(view);
+    const released = Promise.all([march, composite]).then(([census, frame]) => ({
+      ...census,
+      composite: frame,
+      air,
+    }));
     for (const { resolve, reject, release } of asked) {
       release();
       void released.then(resolve, reject);
     }
+  }
+
+  /**
+   * A census's dispatch of `pair` over `workgroups` with `bound`'s bindings into a buffer of `bytes`
+   * made and zeroed for it, read back as `read` gives it, the buffer and kernel released once read
+   * so that nothing the dispatch holds goes before it has run. It never throws: every failure, its
+   * buffer's making among them (a lost device's), is the promise's rejection.
+   */
+  #countInto<T>(
+    pair: KernelPair,
+    bytes: number,
+    usage: GPUBufferUsageFlags,
+    bound: (census: BufferHandle) => ComputeBindings,
+    workgroups: readonly [number, number, number],
+    read: (words: Uint32Array) => T,
+  ): Promise<T> {
+    const inner = this.#inner;
+    let buffer: BufferHandle | null = null;
+    let counter: ComputeHandle | null = null;
+    let counted: Promise<T>;
+    try {
+      buffer = inner.createBuffer({ name: pair.name, bytes, usage, category: "other" });
+      counter = inner.createCompute(pair);
+      inner.writeBuffer(buffer, 0, new Uint32Array(bytes / 4));
+      inner.dispatch(counter, bound(buffer), workgroups, pair.name);
+      counted = inner.readBuffer(buffer).then((data) => read(new Uint32Array(data)));
+    } catch (error: unknown) {
+      counted = Promise.reject(
+        error instanceof Error ? error : new Error(String(error), { cause: error }),
+      );
+    }
+    const [held, made] = [buffer, counter];
+    return counted.finally(() => {
+      if (held !== null) {
+        inner.releaseBuffer(held);
+      }
+      if (made !== null) {
+        inner.releaseCompute(made);
+      }
+    });
   }
 
   /**
@@ -428,7 +566,11 @@ export class ProbedEngine implements RenderEngine {
   createRenderTarget(spec: RenderTargetSpec): RenderTarget {
     const target = this.#inner.createRenderTarget(spec);
     this.#probe.sized(spec.name, "target", spec.size);
-    const probed = new ProbedTarget(target, this, this.#probe, this.#nowMs);
+    const before =
+      this.#instanceProbe !== null && spec.name === INSTANCE_PROBE_TARGET
+        ? (frame: FrameSubmission, size: ViewSize) => this.#instancePass(frame, size)
+        : null;
+    const probed = new ProbedTarget(target, this, this.#probe, this.#nowMs, spec.size, before);
     this.#probe.madeTarget(spec, probed);
     return probed;
   }
@@ -610,6 +752,14 @@ export class ProbedEngine implements RenderEngine {
     return this.#inner.readTexture(texture, level, rect, access);
   }
 
+  submittedWorkDone(): Promise<void> {
+    return this.#inner.submittedWorkDone();
+  }
+
+  submitEmpty(): void {
+    this.#inner.submitEmpty();
+  }
+
   onPassTimes(listener: (times: PassTimes) => void): () => void {
     return this.#inner.onPassTimes(listener);
   }
@@ -631,6 +781,9 @@ export class ProbedEngine implements RenderEngine {
   }
 
   dispose(): void {
+    this.#unfollowRestores();
+    this.#instanceScene?.dispose();
+    this.#instanceScene = null;
     this.#inner.dispose();
   }
 }

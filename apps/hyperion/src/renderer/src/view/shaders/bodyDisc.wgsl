@@ -26,7 +26,8 @@
 // the rows and law 0 stay as they are. With no maturity (row 25's w 0) every value is as before.
 //
 // A library composed by concatenation after frame.wgsl, preciseTrig.wgsl, R08's common.wgsl,
-// oblate.wgsl and surfaceLighting.wgsl (plan R08, R08.T9.b), litBody.wgsl, cubeTexel.wgsl (the
+// oblate.wgsl and surfaceLighting.wgsl (plan R08, R08.T9.b), litBody.wgsl, R11's ringShadow.wgsl
+// (R11.T9.a, whose two functions it defines from the record's ring rows), cubeTexel.wgsl (the
 // cube sphere's texel lookup, moved out of this file by R10.T11) and maturityNodes.wgsl (the
 // maturity nodes' formula, R10.T1.c), with no entry point of
 // its own: its includer declares `draw`, a `Draw` whose `disc` is the body's record in `discs`, and
@@ -69,7 +70,9 @@
 //      it carries its texels' maturity (`class_map_maturity`, R10.T1.c), 0 otherwise;
 //   26 + k, class k (law k + 1): its A per channel, scaled; w, its L(0);
 //   42 to 45  the classes' rows of `phase_factor_table`, four a row;
-//   46  the planetshine sources (x);
+//   46  the planetshine sources (x); y and z, the first rows of its emission and air blocks, 0 for
+//      none; w, the share of its class map's edges' shaping held out near the hand-over (lane
+//      fix-jagged-biome-edges, part 2; `classEdgeWeight`), 0 for none;
 //   47 + 2j, source j: the neighbour's unit direction from the body's centre, w its distance ÷ a;
 //      its illuminance face-on at the body's centre per channel (lx), w its radius ÷ a;
 //   51  where the `disc cells` pass left the pixels' sums (T8.d): for a disc whose every pixel
@@ -79,7 +82,13 @@
 //      top, px, and w −1; x −1 for a disc whose draws sum their own cells;
 //   52 + K k + j, class k's maturity node j (R10.T1.c, K = MATURITY_NODES): its A per channel at
 //      the node's maturity, scaled as the class's; node 0's w 1 where the class is drawn from its
-//      nodes; written only where row 25's w is 1, and 0 otherwise.
+//      nodes; written only where row 25's w is 1, and 0 otherwise;
+//   308 to 317  R11's ring as its shadow on the body reads it (plan R11, R11.T9.a;
+//      `ringShadow.wgsl`'s `ring_shadow_row`, `ringShadows.ts`' `packRingShadowRows`), along the
+//      galactic axes over a, all 0 for a body that casts none;
+//   318 + ⌊k ÷ 4⌋, channel k mod 4: class k's edge key (lane fix-jagged-biome-edges;
+//      `classEdge.ts`' `edgeKey`), a 24-bit whole number, 0 for a class whose edges are drawn as
+//      the reconstruction leaves them (`edge_shape_disc`).
 // Past the records, the spans of the large discs whose row 51 points at them (T8.f–g;
 // `discShading.ts`' `packDiscRecords`): four rows a pixel row, the limb draw's two spans of it and
 // then the face's near-limb band's two, each the index in `cell_sums` of its first pixel's sums,
@@ -129,7 +138,7 @@
 // texture where it is 0, unread.
 @group(2) @binding(14) var surface_normals : texture_2d_array<f32>;
 
-const DISC_ROWS : u32 = 308u;
+const DISC_ROWS : u32 = 322u;
 const FIRST_LIGHT_ROW : u32 = 6u;
 const LIGHT_ROWS : u32 = 8u;
 const FIRST_OCCLUDER_ROW : u32 = 22u;
@@ -141,6 +150,8 @@ const FIRST_SECONDARY_ROW : u32 = 47u;
 const SECONDARY_ROWS : u32 = 2u;
 const CELL_SUMS_ROW : u32 = 51u;
 const FIRST_NODE_ROW : u32 = 52u;
+const FIRST_RING_SHADOW_ROW : u32 = 308u;
+const FIRST_EDGE_KEY_ROW : u32 = 318u;
 const MAX_DISC_LIGHTS : u32 = 2u;
 const MAX_DISC_OCCLUDERS : u32 = 2u;
 const MAX_DISC_SECONDARIES : u32 = 2u;
@@ -164,15 +175,40 @@ fn disc_row(i : u32) -> vec4f {
   return discs[draw.disc * DISC_ROWS + i];
 }
 
+// `ringShadow.wgsl`'s rows, the record's own (R11.T9.a), and its axes, the galactic, into the view's.
+fn ring_shadow_row(i : u32) -> vec4f {
+  return disc_row(FIRST_RING_SHADOW_ROW + min(i, RING_SHADOW_ROWS - 1u));
+}
+
+fn ring_shadow_axes(v : vec3f) -> vec3f {
+  return to_view(v);
+}
+
 // A direction along the galactic axes in the view's axes.
 fn to_view(v : vec3f) -> vec3f {
   return (frame.viewRotation * vec4f(v, 0.0)).xyz;
 }
 
-// The ray through a point of the view, px, in view space (looking down −z), unit.
+// The ray through a point of the image, px, in view space (looking down −z), unit: the point less
+// the tile's origin is the output's, and the projection's third column holds M's off-axis terms
+// (plan R11, R11.T10.e.2), so that a still's tile takes the still's ray; both 0 for every view's
+// frame, whose ray is as it was, bit for bit.
 fn view_ray(px : vec2f) -> vec3f {
-  let ndc = vec2f(px.x / frame.viewport.x * 2.0 - 1.0, 1.0 - px.y / frame.viewport.y * 2.0);
-  return normalize(vec3f(ndc.x / frame.clipProjection[0][0], ndc.y / frame.clipProjection[1][1], -1.0));
+  let at = px - frame.tile.xy;
+  let ndc = vec2f(at.x / frame.viewport.x * 2.0 - 1.0, 1.0 - at.y / frame.viewport.y * 2.0);
+  return normalize(vec3f(
+    (ndc.x + frame.clipProjection[2][0]) / frame.clipProjection[0][0],
+    (ndc.y + frame.clipProjection[2][1]) / frame.clipProjection[1][1],
+    -1.0,
+  ));
+}
+
+// The centre of the image's pixel the fragment at `position` (the output's px) shades: its pixel of
+// the image, the tile's origin added (plan R11, R11.T10.e.2), whatever its sample's sub-pixel
+// offset, so that a disc stays on the image's pixels; the fragment's own centre for every view's
+// frame, bit for bit.
+fn image_pixel_centre(position : vec2f) -> vec2f {
+  return floor(position + frame.tile.xy) + 0.5;
 }
 
 // The body as one fragment sees it, in view space and units of D.
@@ -213,40 +249,26 @@ fn body_of() -> Body {
   body.axis_y = to_view(y_row.xyz);
   body.axis_z = cross(body.axis_x, body.axis_y);
   body.normals = axes_row.w > 0.5;
-  body.maturity = y_row.w > 0.5;
+  body.maturity = !UNMATURED_FORM && y_row.w > 0.5;
   return body;
 }
 
 // A body-fixed direction's texel on R05's cube sphere (`class_map_texel`, `cube_face_uv`) is
 // cubeTexel.wgsl's, composed before this file (R10.T11).
 
-// One class-map texel's share of each of the disc's laws, and whether it holds any weight: each
-// class's weight at stored texel `texel`, its classes 4g to 4g + 3 in layer `layer` + `step` g (a
-// face's texel: its face and 6; a fine page's cell: its page's first layer and 1), scaled down to
-// sum to 1 where it sums to more, and law 0 (`elsewhere`) what they leave (`surfaceShares`).
-struct TexelShares {
-  shares : array<f32, SURFACE_LAWS>,
-  surveyed : bool,
-}
-
-fn texel_shares(texel : vec2u, layer : u32, step : u32, count : u32) -> TexelShares {
-  var out : TexelShares;
+// One class-map texel's weights' sum: each class's weight at stored texel `texel`, its classes 4g
+// to 4g + 3 in layer `layer` + `step` g (a face's texel: its face and 6; a fine page's cell: its
+// page's first layer and 1), summed in class order. The texel holds weight where it is above 0;
+// `add_term` takes its shares from it (`surfaceShares`).
+fn texel_total(texel : vec2u, layer : u32, step : u32, count : u32) -> f32 {
   var total = 0.0;
   for (var group = 0u; group * 4u < count; group = group + 1u) {
     let weights = textureLoad(class_weights, texel, layer + step * group, 0);
     for (var c = 0u; c < min(4u, count - group * 4u); c = c + 1u) {
-      out.shares[group * 4u + c + 1u] = weights[c];
       total = total + weights[c];
     }
   }
-  if (total > 1.0) {
-    for (var k = 1u; k <= count; k = k + 1u) {
-      out.shares[k] = out.shares[k] / total;
-    }
-  }
-  out.shares[0] = select(1.0 - total, 0.0, total >= 1.0);
-  out.surveyed = total > 0.0;
-  return out;
+  return total;
 }
 
 // The largest byte of a unorm8 channel, and of a maturity code (`bake::encode_maturity`, unorm16).
@@ -274,11 +296,17 @@ fn class_drawn(k : u32) -> bool {
   return class_node(k, 0u).w > 0.5;
 }
 
-// The disc's laws at a point: each one's share, and its A there (R10.T1.c), its law's own but for
-// a class drawn from its maturity nodes.
+// The laws whose A `SurfaceAt` holds: every one, or one never written in a form with the texels'
+// maturity compiled out (`UNMATURED_FORM`, perf-bodies-pass-3), so that a sample zero-fills none.
+const MATURED_LAWS : u32 = SURFACE_LAWS;
+
+// The disc's laws at a point: each one's share, and where the record carries its texels' maturity
+// (`matured`, R10.T1.c) each one's A there, its law's own but for a class drawn from its maturity
+// nodes. Without it `albedo` is left unwritten, and each law's A is its own (`surface_law`).
 struct SurfaceAt {
   shares : array<f32, SURFACE_LAWS>,
-  albedo : array<vec3f, SURFACE_LAWS>,
+  albedo : array<vec3f, MATURED_LAWS>,
+  matured : bool,
 }
 
 // A class map's layout, as `surface_at` reads it (`discSurface.ts`): its classes and their layers'
@@ -332,30 +360,62 @@ fn fine_tile(texel : vec2u, face : u32, map_layout : ClassMapLayout) -> FineTile
 
 // The survey-masked reconstruction's running sums at a point: each law's share by its term's
 // weight, the weights' sum, and under a maturity each term's weight and code's segment, at most 16
-// terms (four corners, each a refined texel's four cells).
+// terms (four corners, each a refined texel's four cells); and the purity of each term's classes by
+// its weight, over the terms that hold a class, with those terms' weights' sum (`edge_shape_disc`'s
+// gate, lane fix-jagged-biome-edges).
+// The terms a maturity's sums hold: 16, or one never written in a form with the texels' maturity
+// compiled out (`UNMATURED_FORM`, perf-bodies-pass-3).
+const MATURITY_TERMS : u32 = 16u;
+
 struct SurfaceSums {
   sum : array<f32, SURFACE_LAWS>,
   norm : f32,
   terms : u32,
-  b : array<f32, 16>,
-  segment : array<MaturitySegment, 16>,
+  b : array<f32, MATURITY_TERMS>,
+  segment : array<MaturitySegment, MATURITY_TERMS>,
+  purity : f32,
+  purity_norm : f32,
 }
 
-// Adds the surveyed texel `one`, stored at `texel` with its code in layer `code_layer`, at the
-// weight `b`.
+// Adds the texel stored at `texel`, its weights read as `texel_total` reads them and summing to
+// `total`, with its code in layer `code_layer`, at the weight `b`: each class's share its weight,
+// scaled down to sum to 1 where they sum to more, and law 0 (`elsewhere`) what they leave
+// (`surfaceShares`), each added as it is formed, so that no texel's shares are held whole.
 fn add_term(
   sums : ptr<function, SurfaceSums>,
-  one : TexelShares,
+  texel : vec2u,
+  layer : u32,
+  step : u32,
+  total : f32,
   b : f32,
   map_layout : ClassMapLayout,
-  texel : vec2u,
   code_layer : u32,
 ) {
-  for (var m = 0u; m <= map_layout.count; m = m + 1u) {
-    (*sums).sum[m] = (*sums).sum[m] + b * one.shares[m];
+  let count = map_layout.count;
+  (*sums).sum[0] = (*sums).sum[0] + b * select(1.0 - total, 0.0, total >= 1.0);
+  var classes = 0.0;
+  var squares = 0.0;
+  for (var group = 0u; group * 4u < count; group = group + 1u) {
+    let weights = textureLoad(class_weights, texel, layer + step * group, 0);
+    for (var c = 0u; c < min(4u, count - group * 4u); c = c + 1u) {
+      var share = weights[c];
+      if (total > 1.0) {
+        share = share / total;
+      }
+      let m = group * 4u + c + 1u;
+      (*sums).sum[m] = (*sums).sum[m] + b * share;
+      if (!UNKEYED_FORM) {
+        classes = classes + share;
+        squares = squares + share * share;
+      }
+    }
   }
   (*sums).norm = (*sums).norm + b;
-  if (map_layout.maturity) {
+  if (!UNKEYED_FORM && classes > 0.0) {
+    (*sums).purity = (*sums).purity + b * squares / (classes * classes);
+    (*sums).purity_norm = (*sums).purity_norm + b;
+  }
+  if (!UNMATURED_FORM && map_layout.maturity) {
     (*sums).b[(*sums).terms] = b;
     (*sums).segment[(*sums).terms] = maturity_segment(class_map_maturity(texel, code_layer));
   }
@@ -385,12 +445,12 @@ fn add_clamped_cells(
   for (var corner = 0u; corner < 4u; corner = corner + 1u) {
     let step = vec2u(corner & 1u, corner >> 1u);
     let stored = tile.origin + first + step + vec2u(1u);
-    let one = texel_shares(stored, tile.layer, 1u, map_layout.count);
-    if (!one.surveyed) {
+    let total = texel_total(stored, tile.layer, 1u, map_layout.count);
+    if (!(total > 0.0)) {
       continue;
     }
     let w = select(1.0 - f.x, f.x, step.x == 1u) * select(1.0 - f.y, f.y, step.y == 1u);
-    add_term(sums, one, b * w, map_layout, stored, tile.layer + map_layout.groups);
+    add_term(sums, stored, tile.layer, 1u, total, b * w, map_layout, tile.layer + map_layout.groups);
   }
 }
 
@@ -409,12 +469,12 @@ fn add_cell_corners(
   for (var corner = 0u; corner < 4u; corner = corner + 1u) {
     let step = vec2u(corner & 1u, corner >> 1u);
     let stored = tile.origin + cell + step;
-    let one = texel_shares(stored, tile.layer, 1u, map_layout.count);
-    if (!every && !one.surveyed) {
+    let total = texel_total(stored, tile.layer, 1u, map_layout.count);
+    if (!every && !(total > 0.0)) {
       continue;
     }
     let w = select(1.0 - f.x, f.x, step.x == 1u) * select(1.0 - f.y, f.y, step.y == 1u);
-    add_term(sums, one, b * w, map_layout, stored, tile.layer + map_layout.groups);
+    add_term(sums, stored, tile.layer, 1u, total, b * w, map_layout, tile.layer + map_layout.groups);
   }
 }
 
@@ -443,6 +503,74 @@ fn add_clamped_corners(
   add_cell_corners(sums, tile, cell, local - vec2f(cell), b, map_layout, false);
 }
 
+// Class k's edge key (row FIRST_EDGE_KEY_ROW + ⌊k ÷ 4⌋, channel k mod 4), 0 for none.
+fn edge_key_of(k : u32) -> u32 {
+  return u32(disc_row(FIRST_EDGE_KEY_ROW + k / 4u)[k % 4u]);
+}
+
+// The classes' edges of `surface`'s shares shaped (lane fix-jagged-biome-edges; `classEdge.ts`'
+// `edgeShapedShares`, its twin): where two or more classes of an edge key hold a share at the
+// unit body-fixed direction `p`, each one's share of their sum sharpened about the others' by its
+// own noise, under the gate of the lattice points' mean purity `mean_purity` against the purity of
+// the classes' mix here, at the footprint `footprint_rad` against the lattice's spacing
+// `lattice_rad`, both on the unit sphere, the gate scaled by `weight` (the hand-over's hold, part
+// 2); law 0 and a class of no key keep their shares, and the keyed classes' sum is kept.
+fn edge_shape_disc(
+  surface : ptr<function, SurfaceAt>,
+  count : u32,
+  p : vec3f,
+  footprint_rad : f32,
+  lattice_rad : f32,
+  mean_purity : f32,
+  weight : f32,
+) {
+  var keyed = 0u;
+  var kept = 0.0;
+  var classes = 0.0;
+  var squares = 0.0;
+  for (var m = 1u; m <= count; m = m + 1u) {
+    let s = (*surface).shares[m];
+    classes = classes + s;
+    squares = squares + s * s;
+    if (s > 0.0 && edge_key_of(m - 1u) != 0u) {
+      keyed = keyed + 1u;
+      kept = kept + s;
+    }
+  }
+  if (keyed < 2u || !(classes > 0.0)) {
+    return;
+  }
+  let gate = edge_gate(mean_purity, squares / (classes * classes)) * weight;
+  if (!(gate > 0.0)) {
+    return;
+  }
+  let plan = edge_plan(footprint_rad);
+  let q = edge_sharpness(lattice_rad / footprint_rad, plan);
+  var logits : array<f32, SURFACE_LAWS>;
+  var largest = -3.4e38;
+  for (var m = 1u; m <= count; m = m + 1u) {
+    let s = (*surface).shares[m];
+    let key = edge_key_of(m - 1u);
+    if (!(s > 0.0) || key == 0u) {
+      continue;
+    }
+    logits[m] = edge_logit(s / kept, gate, q, edge_noise(p, key, plan));
+    largest = max(largest, logits[m]);
+  }
+  var sum = 0.0;
+  for (var m = 1u; m <= count; m = m + 1u) {
+    if ((*surface).shares[m] > 0.0 && edge_key_of(m - 1u) != 0u) {
+      logits[m] = exp(logits[m] - largest);
+      sum = sum + logits[m];
+    }
+  }
+  for (var m = 1u; m <= count; m = m + 1u) {
+    if ((*surface).shares[m] > 0.0 && edge_key_of(m - 1u) != 0u) {
+      (*surface).shares[m] = kept * logits[m] / sum;
+    }
+  }
+}
+
 // The share of each of the disc's laws at the point `q` (from the body's centre ÷ a): law 0's
 // alone on a uniform surface; under a class map, by the survey-masked bilinear reconstruction
 // (R10.T10.d, decision-r07-t8b; `classMapSharesAt`) at the point's cube-sphere direction (R05's
@@ -460,12 +588,17 @@ fn add_clamped_corners(
 // carries its texels' maturity (`body.maturity`, R10.T1.c; `classMapAlbedoAt`): there a class of a
 // share above 0 drawn from its nodes takes Σ b T(x) ÷ Σ b over the same surveyed terms and weights
 // b, T(x) its nodes' albedo at the term's code (`maturity_segment`, `maturity_mix`), a zero share's
-// class skipped before any node is read.
-fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
+// class skipped before any node is read. Last, the classes' edges are shaped (`edge_shape_disc`,
+// lane fix-jagged-biome-edges) at the pixel's footprint `footprint` on the unit sphere, rad, against
+// the lattice the point was read on: a refined texel's cells, or the map's texels.
+fn surface_at(body : Body, q : vec3f, classes : u32, footprint : f32) -> SurfaceAt {
   var out : SurfaceAt;
   let count = min(classes, MAX_DISC_CLASSES);
-  for (var m = 0u; m <= count; m = m + 1u) {
-    out.albedo[m] = surface_law(m).a;
+  out.matured = body.maturity;
+  if (!UNMATURED_FORM && body.maturity) {
+    for (var m = 0u; m <= count; m = m + 1u) {
+      out.albedo[m] = surface_law(m).a;
+    }
   }
   out.shares[0] = 1.0;
   if (classes == 0u) {
@@ -486,12 +619,15 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
   let st_n = vec2f(uv_to_st(at.uv.x), uv_to_st(at.uv.y)) * f32(n);
   let holding = vec2i(clamp(floor(st_n), vec2f(0.0), vec2f(last)));
   var sums : SurfaceSums;
+  // The lattice's spacing, cell coordinates: the map's texels, or a refined texel's cells.
+  var lattice_st = 1.0 / f32(n);
   let own = fine_tile(vec2u(holding + vec2i(1)), at.face, map_layout);
   if (own.found && own.corners) {
     // In a refined texel of a fine page at its cells' corners: the corners of its cell holding the
     // point, as the terrain's patch of level L − 6 draws its quad there, a corner not surveyed as
     // the patch's vertex of no weight.
     let r = f32(own.side);
+    lattice_st = lattice_st / r;
     let local = st_n * r - r * vec2f(holding);
     let held = vec2u(clamp(floor(local), vec2f(0.0), vec2f(r - 1.0)));
     if (!fine_cell_surveyed(own, held)) {
@@ -501,9 +637,10 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
   } else if (own.found) {
     // In a refined texel: its tile's cells, on the grid of N r a face.
     let r = f32(own.side);
+    lattice_st = lattice_st / r;
     let local = st_n * r - r * vec2f(holding);
     let held = vec2u(clamp(floor(local), vec2f(0.0), vec2f(r - 1.0)));
-    if (!texel_shares(own.origin + held + vec2u(1u), own.layer, 1u, count).surveyed) {
+    if (!(texel_total(own.origin + held + vec2u(1u), own.layer, 1u, count) > 0.0)) {
       return out;
     }
     let first = vec2i(clamp(floor(local - 0.5), vec2f(-1.0), vec2f(r - 1.0)));
@@ -511,12 +648,12 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
     for (var corner = 0u; corner < 4u; corner = corner + 1u) {
       let step = vec2i(i32(corner & 1u), i32(corner >> 1u));
       let stored = vec2u(vec2i(own.origin) + first + step + vec2i(1));
-      let one = texel_shares(stored, own.layer, 1u, count);
-      if (!one.surveyed) {
+      let total = texel_total(stored, own.layer, 1u, count);
+      if (!(total > 0.0)) {
         continue;
       }
       let b = select(1.0 - f.x, f.x, step.x == 1) * select(1.0 - f.y, f.y, step.y == 1);
-      add_term(&sums, one, b, map_layout, stored, own.layer + map_layout.groups);
+      add_term(&sums, stored, own.layer, 1u, total, b, map_layout, own.layer + map_layout.groups);
     }
   } else {
     let corner_at = st_n - 0.5;
@@ -526,11 +663,11 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
       let step = vec2i(i32(corner & 1u), i32(corner >> 1u));
       let texel = first + step;
       let stored = vec2u(texel + vec2i(1));
-      let one = texel_shares(stored, at.face, 6u, count);
-      if (all(texel == holding) && !one.surveyed) {
+      let total = texel_total(stored, at.face, 6u, count);
+      if (all(texel == holding) && !(total > 0.0)) {
         return out;
       }
-      if (!one.surveyed) {
+      if (!(total > 0.0)) {
         continue;
       }
       let b = select(1.0 - f.x, f.x, step.x == 1) * select(1.0 - f.y, f.y, step.y == 1);
@@ -539,7 +676,7 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
         add_clamped_cells(&sums, tile, texel, st_n, b, map_layout);
         continue;
       }
-      add_term(&sums, one, b, map_layout, stored, at.face + 6u * map_layout.groups);
+      add_term(&sums, stored, at.face, 6u, total, b, map_layout, at.face + 6u * map_layout.groups);
     }
   }
   if (!(sums.norm > 0.0)) {
@@ -548,7 +685,15 @@ fn surface_at(body : Body, q : vec3f, classes : u32) -> SurfaceAt {
   for (var m = 0u; m <= count; m = m + 1u) {
     out.shares[m] = sums.sum[m] / sums.norm;
   }
-  if (!body.maturity) {
+  // The share of the edges' shaping held out near the hand-over (row 46's w; lane
+  // fix-jagged-biome-edges, part 2), so that there the disc draws what the terrain does.
+  if (!UNKEYED_FORM) {
+    let edge_weight = 1.0 - disc_row(SECONDARY_COUNT_ROW).w;
+    if (sums.purity_norm > 0.0 && edge_weight > 0.0) {
+      edge_shape_disc(&out, count, p, footprint, edge_lattice_rad(lattice_st), sums.purity / sums.purity_norm, edge_weight);
+    }
+  }
+  if (UNMATURED_FORM || !body.maturity) {
     return out;
   }
   for (var k = 0u; k < count; k = k + 1u) {
@@ -707,7 +852,7 @@ fn light_annuli(j : u32, c : u32, count : u32) -> DiscAnnuli {
 // irradiance factor `h` (`lit_disc_term`), at phase `alpha`, each law's A the point's
 // (`surface_at`'s albedo, R10.T1.c).
 fn surface_reflectance(
-  surface : SurfaceAt,
+  surface : ptr<function, SurfaceAt>,
   laws : u32,
   h : f32,
   mu0 : f32,
@@ -717,15 +862,20 @@ fn surface_reflectance(
 ) -> vec3f {
   var reflectance = vec3f(0.0);
   for (var m = 0u; m < laws; m = m + 1u) {
-    let share = surface.shares[m];
+    let share = (*surface).shares[m];
     if (!(share > 0.0)) {
       continue;
     }
     let law = surface_law(m);
+    // The law's own A, or the point's under the record's maturity.
+    var albedo = law.a;
+    if (!UNMATURED_FORM && (*surface).matured) {
+      albedo = (*surface).albedo[m];
+    }
     // f and L(α) from the law's row (plan R10, R10.T10.b; decision-r07-t8b).
     let row = phase_row(law.table_row, alpha);
     let disc_term = lit_disc_term(row.a, h, mu0, mu, source_radius);
-    reflectance = reflectance + share * surface.albedo[m] * row.rgb * disc_term;
+    reflectance = reflectance + share * albedo * row.rgb * disc_term;
   }
   return reflectance;
 }
@@ -735,6 +885,28 @@ struct Shaded {
   radiance : vec3f,
   lit : bool,
 }
+
+// Whether this module is a lean form (perf-bodies-pass-2; `draw.ts`' `leanSource`), drawn only for
+// a record of no planetshine source, no occluder and no ring's shadow (`isLeanRecord`): its counts'
+// loops compiled out as the record's counts of 0 and the ring's shadow as its 1 (`ring_shadow_on_body`
+// for no band), so that it draws the full form's bytes for every such record. SwiftShader, the checks'
+// adapter, runs a loop's first pass and every branch whether or not a lane needs them, so that only
+// code compiled out costs nothing there (lane perf-bodies-pass's measure: the figure 13% less).
+const LEAN_FORM : bool = false;
+
+// Whether this module compiles the classes' edges' shaping out (perf-bodies-pass-3; `leanSource`),
+// drawn only for a record of which fewer than two classes carry an edge key, or whose shaping is
+// held wholly out (`isUnkeyedRecord`): `edge_shape_disc` leaves such a record's shares as they are
+// at every point, so that its call, the purity sums its gate reads and the pixel's footprint
+// compiled out draw the full form's bytes. On TEST MOON at 250 s, one class, lane perf-bodies-pass-2
+// measured them a sixth of the figure on SwiftShader.
+const UNKEYED_FORM : bool = false;
+
+// Whether this module compiles the texels' maturity out (perf-bodies-pass-3; `leanSource`), drawn
+// only for a record whose class map carries none (`isUnmaturedRecord`): its `body.maturity` false,
+// as such a record's row 25 says, and its sums' and albedos' arrays one long and never written
+// (`MATURITY_TERMS`, `MATURED_LAWS`), the full form's bytes.
+const UNMATURED_FORM : bool = false;
 
 // The radiance of the point `q` (from the body's centre ÷ a) seen along `ray`, pre-exposed: lit on
 // its shading normal n′ (`shading_normal`, R10.T10.g) and its datum's ν, as the header says.
@@ -764,19 +936,32 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
   // sky seen by a tilted plane), as the terrain takes it (`shade_terrain`'s `sky_factor`); 1 on the
   // datum.
   let sky_tilt = select(1.0, 0.5 * (1.0 + dot(tilted, normal)), shading.mapped);
-  let surface = surface_at(body, q, laws - 1u);
+  // A pixel's footprint on the unit sphere, rad (lane fix-jagged-biome-edges): its angle at the
+  // camera, 2 ÷ (H P₁₁) at the view's centre, times the point's distance in units of a, over the
+  // datum's μ held at EDGE_GRAZING_MU.
+  // None where the edges' shaping is compiled out (`UNKEYED_FORM`), which alone reads it.
+  var footprint = 0.0;
+  if (!UNKEYED_FORM) {
+    let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]);
+    footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum);
+  }
+  var surface = surface_at(body, q, laws - 1u, footprint);
   // The surface's mean A, for R08's sky light on the Lambert share's flat term.
   var mean_a = vec3f(0.0);
   for (var m = 0u; m < laws; m = m + 1u) {
     if (surface.shares[m] > 0.0) {
-      mean_a = mean_a + surface.shares[m] * surface.albedo[m];
+      var albedo = surface_law(m).a;
+      if (!UNMATURED_FORM && surface.matured) {
+        albedo = surface.albedo[m];
+      }
+      mean_a = mean_a + surface.shares[m] * albedo;
     }
   }
   // R08's lookups (R08.T9.b): the point's geodetic latitude and its north, its geodetic height 0 on
   // the figure at zero height.
   let local = local_frame(normal, body.pole);
   let lights = min(u32(counts.z), MAX_DISC_LIGHTS);
-  let occluders = min(u32(counts.w), MAX_DISC_OCCLUDERS);
+  let occluders = select(min(u32(counts.w), MAX_DISC_OCCLUDERS), 0u, LEAN_FORM);
   for (var j = 0u; j < lights; j = j + 1u) {
     let place = disc_row(FIRST_LIGHT_ROW + j * LIGHT_ROWS);
     let light = disc_row(FIRST_LIGHT_ROW + j * LIGHT_ROWS + 1u);
@@ -841,7 +1026,10 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
       }
     }
     visible = max(visible, vec3f(0.0));
-    let ring = ring_shadow_on_body(q, towards);
+    var ring = vec3f(1.0);
+    if (!LEAN_FORM) {
+      ring = ring_shadow_on_body(q, towards);
+    }
     // The sky light shares the point's eclipse and ring shadow: the air above the point is taken to
     // lie in the shadow with it, as an umbra's air does.
     out.radiance = out.radiance + light.xyz * misc.z * mean_a * sky * visible * ring;
@@ -857,7 +1045,7 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
       let alpha = acos(clamp(dot(towards, -ray), -1.0, 1.0));
       // `body_brdf` with the disc's μ₀ factor replaced by the horizon term (`lit_disc_term`), each
       // of the surface's laws by its share.
-      let reflectance = surface_reflectance(surface, laws, horizon, mu0, mu, alpha, star_radius);
+      let reflectance = surface_reflectance(&surface, laws, horizon, mu0, mu, alpha, star_radius);
       // R08's transmittance to the star's centre (R08.T9.b; Design note 7: a star's disc is under
       // about 1°), its light slot j's, 0 where the ground hides it, at the datum's cosine.
       let transmitted = atmosphere_sun_transmittance(
@@ -877,7 +1065,7 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
   // side, which stays unlit for the meter. As the terrain takes it (R10.T10.g): its direct term and
   // the law's μ₀ on n′, the source's disc cut by the datum's tangent plane as a star's is, so that
   // the body's curvature sets planetshine's terminator too; the sky's and the air's on ν.
-  let secondaries = min(u32(disc_row(SECONDARY_COUNT_ROW).x), MAX_DISC_SECONDARIES);
+  let secondaries = select(min(u32(disc_row(SECONDARY_COUNT_ROW).x), MAX_DISC_SECONDARIES), 0u, LEAN_FORM);
   for (var j = 0u; j < secondaries; j = j + 1u) {
     let place = disc_row(FIRST_SECONDARY_ROW + j * SECONDARY_ROWS);
     let source = disc_row(FIRST_SECONDARY_ROW + j * SECONDARY_ROWS + 1u);
@@ -902,7 +1090,7 @@ fn shade(body : Body, q : vec3f, ray : vec3f) -> Shaded {
     }
     let alpha = acos(clamp(dot(towards, -ray), -1.0, 1.0));
     let source_radius = asin(min(1.0, source.w / distance));
-    let reflectance = surface_reflectance(surface, laws, irradiance, mu0, mu, alpha, source_radius);
+    let reflectance = surface_reflectance(&surface, laws, irradiance, mu0, mu, alpha, source_radius);
     let transmitted = atmosphere_source_transmittance(
       0.0, mu0_datum, local.latitude, local_azimuth(local, towards), source_radius, 0u
     );
@@ -1142,15 +1330,17 @@ struct DiscPixel {
   drawn : bool,
 }
 
-// The pixel whose centre is `position` (the fragment's, px), as the first draw (`edge_pass` 0, the
-// pixels the body covers wholly, opaque with the meter class) or the second (1, the limb's,
-// premultiplied by their coverage) leaves it; not drawn where the draw has none of it.
-fn disc_pixel(position : vec2f, edge_pass : u32) -> DiscPixel {
+// The image's pixel of the fragment at `position` (its own, px of the output; the image's pixel
+// centre, `image_pixel_centre`), as the first draw (`edge_pass` 0, the pixels the body covers
+// wholly, opaque with the meter class) or the second (1, the limb's, premultiplied by their
+// coverage) leaves it; not drawn where the draw has none of it.
+fn disc_pixel(fragment : vec2f, edge_pass : u32) -> DiscPixel {
   var none : DiscPixel;
   none.colour = vec4f(0.0);
   none.drawn = false;
   let body = body_of();
   let counts = disc_row(3u);
+  let position = image_pixel_centre(fragment);
   let pixel = floor(position);
   if (dot(body.centre, view_ray(pixel + 0.5)) <= 0.0) {
     return none;

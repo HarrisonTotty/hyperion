@@ -7,6 +7,7 @@ import type {
 } from "@hyperion/protocol";
 import {
   type FocusEvent,
+  Fragment,
   type KeyboardEvent,
   memo,
   type ReactNode,
@@ -100,7 +101,7 @@ import {
 } from "../../view/lighting/hostLights";
 import { type HostDiscsAsk, useHostDiscs } from "../../view/lighting/useHostDiscs";
 import { SkyKeep } from "../../view/sky/useSky";
-import type { PhotorealStatus } from "../../view/photoreal/renderer";
+import { type PhotorealStatus, PhotorealStills } from "../../view/photoreal/renderer";
 import { AutoExposure, type Metering, meteringFor } from "../../view/post/autoExposure";
 import {
   type BalancedWhite,
@@ -190,12 +191,18 @@ import {
   type ViewFrameInputs,
 } from "./viewFrameDrawer";
 import { ViewLabelBlock } from "./ViewLabelBlock";
+import { scriptedRun, type ViewPerfHooks } from "./viewPerf";
 import { ViewLowerPlate } from "./ViewLowerPlate";
 import { InstrumentStub } from "./InstrumentStub";
 import { measureRoom, NOT_MEASURED, type RoomMeasures, sameRoomMeasures } from "./plateMeasures";
 import type { PlacePage } from "./PlaceTabs";
 import { useGroundPage } from "./useGroundPage";
 import { BESIDE_CLASS, COLUMNS_CLASS, ViewRoomSizers } from "./ViewRoomSizers";
+import { ViewStills } from "./ViewStills";
+import { useStillsAwayLines, useViewStills, type ViewStillsModel } from "./useViewStills";
+import type { StillSource } from "../../view/stills/stillJob";
+import { stillRequestOf } from "./viewStillRequest";
+import { STILLS_DISABLED } from "../../view/stills/StillControl";
 import { useReasonFolds } from "./reasonFolds";
 import { surveyPassStatement } from "./surveyPassStatement";
 import type { InspectionSurvey } from "../../view/scenes/inspectionSurvey";
@@ -224,7 +231,7 @@ import { styleName } from "../../view/photoreal/style";
 import { isTerrainFault, type TerrainAnnunciation } from "../../view/terrain/annunciation";
 import { surveyReadingStands } from "../../view/terrain/readouts";
 import { TerrainFailureGuard } from "../../view/terrain/failureGuard";
-import type { TerrainSession } from "../../view/terrain/session";
+import type { TerrainSession, TerrainViewReport } from "../../view/terrain/session";
 import type { SlopeBaselineM } from "../../view/terrain/workers/messages";
 import type { WorkerLike } from "../../view/terrain/workers/pool";
 import { useServerLink } from "../../lib/serverLink";
@@ -265,10 +272,16 @@ import {
   DEFAULT_FOLD,
   FOLD_BUTTONS,
   type FoldPanel,
+  inSecondColumnFold,
+  SECOND_COLUMN_FOLD,
+  type SecondColumnFold,
+  secondColumnFolds,
   type SideFolds,
   toggledFold,
+  toggledSecondFold,
   viewLayout,
 } from "./viewLayout";
+import { WhiteBalancePanel } from "./WhiteBalancePanel";
 import {
   commandCutsImage,
   commandRun,
@@ -283,6 +296,7 @@ import {
   type MarkRow,
   markRows,
   PRESET_NAMES,
+  SCRIPTED_CAMERA,
   rangesFromCamera,
   runPose,
   SCENE_OPTIONS,
@@ -376,8 +390,32 @@ const FOLD_PANELS: ReadonlyArray<FoldPanel> = [
   "camera",
   "style",
   "exposure",
+  "balance",
   "meter",
+  "stills",
 ];
+
+/**
+ * The folded panels' standing lines under a row of disclosure buttons, `null` among them left out,
+ * run on as one line where they fit, each part after a middle dot that leads it, wrapping between
+ * parts, as `MAXIMIZE VIEW`'s foot sets them, each keeping its own live region (the UX ruling,
+ * 2026-11-18); `null` where none stands.
+ */
+function foldLines(lines: ReadonlyArray<readonly [string, ReactNode]>): ReactNode {
+  const standing = lines.filter(([, line]) => line !== null);
+  return standing.length === 0 ? null : (
+    <div className="view-folds__lines">
+      {standing.map(([key, line]) => (
+        <div className="view-folds__part" key={key}>
+          <span className="view-folds__dot" aria-hidden="true">
+            ·
+          </span>
+          {line}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** No statement of a scene's opening. */
 const NO_SCENE_STATEMENTS: ReadonlyArray<LabelStatement> = [];
@@ -470,6 +508,20 @@ interface ViewDisplayProps {
    * the inspection is of a planet or a moon; absent, and the control with it, otherwise.
    */
   readonly onPlanetViewer?: (() => void) | undefined;
+  /**
+   * Where a still's scene and device come from (plan R11, R11.T10.b), read once at the mount: the
+   * photorealistic renderer's hook (`PhotorealStills`, `App`'s), which the stage's drawing loop
+   * attaches its view to; none, when `VIEW` offers no still and its `STILLS` panel does not stand,
+   * as in the `PLANET VIEWER`.
+   */
+  readonly stillSource?: StillSource | undefined;
+  /**
+   * A perf run's hooks on the drawing loop (plan R12, R12.T4.c; `viewPerf.ts`), read at each frame:
+   * the primary's free scripted camera over the server's scene, and each frame it drew, told to the
+   * run; with them `MAXIMIZE VIEW` is on as the display mounts, its label block hidden. Absent, as
+   * on every launch but a `--perf-run`'s, `VIEW` is as it always is.
+   */
+  readonly perf?: ViewPerfHooks | undefined;
 }
 
 /** What a view of the server's scene reads of `useScene`, kept current by its stage. */
@@ -587,6 +639,25 @@ interface ViewStageProps {
    * for any other scene.
    */
   readonly sceneStatements: ReadonlyArray<LabelStatement>;
+  /**
+   * `VIEW`'s stills (plan R11, R11.T10.b), kept through every scene, or `null` where it offers no
+   * still: its `STILLS` panel and fold stand only with them.
+   */
+  readonly stills: ViewStillsModel | null;
+  /**
+   * Their source, which the stage's drawing loop attaches its view to where it is the
+   * photorealistic renderer's hook (`PhotorealStills`), and whose cause, while the view gives no
+   * still, holds `TAKE STILL` back at each publish; `undefined` with no stills.
+   */
+  readonly stillSource: StillSource | undefined;
+  /**
+   * The display's status lines over the stage (`SCENE STALE: NO CARRIER`, a camera report's
+   * fault), stable in identity while their words are, which a still's label takes among its
+   * annunciations.
+   */
+  readonly sceneAnnunciations: ReadonlyArray<string>;
+  /** A perf run's hooks on the drawing loop (`ViewDisplayProps.perf`), or `undefined`. */
+  readonly perf: ViewPerfHooks | undefined;
 }
 
 /** What the drawing loop reads of the several views' budgets, kept current by an effect. */
@@ -703,7 +774,21 @@ interface LoopInputs {
    * photorealistic image takes the symbology over it, read at each frame.
    */
   readonly grid: boolean;
+  /** A perf run's hooks (`ViewDisplayProps.perf`), read at each frame, or `undefined`. */
+  readonly perf: ViewPerfHooks | undefined;
 }
+
+/** The primary's label block as last rendered: what a still's label takes of it (plan R11). */
+interface StillLabelBlock {
+  readonly lines: ReadonlyArray<LabelLine>;
+  /** The display's status lines over the stage. */
+  readonly scene: ReadonlyArray<string>;
+  readonly faults: ReadonlyArray<string>;
+  readonly statements: ReadonlyArray<LabelStatement>;
+}
+
+/** No label block yet rendered. */
+const NO_STILL_LABEL_BLOCK: StillLabelBlock = { lines: [], scene: [], faults: [], statements: [] };
 
 /** What the loop publishes for the DOM, at most every {@link READOUT_INTERVAL_MS}. */
 interface Published {
@@ -962,8 +1047,13 @@ function ViewStage({
   atmosphere,
   linkUp,
   sceneStatements,
+  stills,
+  stillSource,
+  sceneAnnunciations,
+  perf,
 }: ViewStageProps) {
   const legendId = useId();
+  const stillsAway = useStillsAwayLines(stills);
   const maximized = maximize !== "off";
   const server = source.kind === "server" ? source.server : null;
   // A kept scene's terrain fixture follows the script the stage plays (R10.T16.d).
@@ -1041,6 +1131,9 @@ function ViewStage({
   const cutRef = useRef(false);
   // The marks' labels by their target's key, which the loop moves with their marks every frame.
   const labelsRef = useRef(new Map<string, HTMLElement>());
+  // The primary's label block as last rendered, which a still's label takes at its request (plan
+  // R11, R11.T10.b).
+  const stillLabelRef = useRef<StillLabelBlock>(NO_STILL_LABEL_BLOCK);
   const inputsRef = useRef<LoopInputs>({
     exposure,
     whiteBalance,
@@ -1062,6 +1155,7 @@ function ViewStage({
     lineOfSightPoint: undefined,
     grid: GRID_AT_OPEN,
     slopeBaselineM,
+    perf,
   });
 
   // The sky replaces the interim field once it arrives, asked on the published run (R06.T13.c).
@@ -1263,6 +1357,7 @@ function ViewStage({
       lineOfSightPoint: hasPoint === undefined ? undefined : { hasPoint, rangeM: pointRangeM },
       slopeBaselineM,
       grid,
+      perf,
     };
   }, [
     exposure,
@@ -1286,6 +1381,7 @@ function ViewStage({
     pointRangeM,
     slopeBaselineM,
     grid,
+    perf,
   ]);
 
   // The drawing loop reads the server's scene, as the latest render holds it, through a ref.
@@ -1365,6 +1461,10 @@ function ViewStage({
     const releaseDrawer = makeViewFrameDrawer(engine, view, VIEW_NAME, (made) => {
       drawer = made;
     });
+    // The exposure the loop's frames are drawn at, its `AutoExposure`'s applied control, and
+    // whether its last frame drew decoration, as a still's label takes them (plan R11, R11.T10.b).
+    let appliedExposure = inputsRef.current.exposure;
+    let stillDecoration = false;
     // Each of the primary's frames with every view's GPU time in it, and its internal scale from
     // its budget and resolution controller (R07.T19; decision-r07-t18, item 1).
     const primaryTimes = new PrimaryFrameTimes(engine.passTimesFrame);
@@ -1428,6 +1528,9 @@ function ViewStage({
     const labelStates = new WeakMap<HTMLElement, MarkLabelState>();
     // The terrain session the view last told what it drew, which forgets it when it goes.
     let reportedTo: TerrainSession | null = null;
+    // What the view last told it, from which a still makes its own terrain view (plan R11,
+    // R11.T10.e); `null` before, and once a session is let go.
+    let reportedTerrain: TerrainViewReport | null = null;
     // The view's handle on the stage's atmosphere cache, and what the cache said of its last frame
     // drawn (R08.T10.b).
     const air = new ViewAtmosphereHandle();
@@ -1458,6 +1561,41 @@ function ViewStage({
     // which the primary's frames give the instruments' with their own.
     const poseIntervals = new PoseIntervals();
     let frame = 0;
+    // The still hook freezes the primary's last photorealistic frame and its label's inputs at each
+    // request (plan R11, R11.T10.b), and holds TAKE STILL back while it gives none.
+    const detachStills =
+      stillSource instanceof PhotorealStills
+        ? stillSource.attach({
+            engine,
+            timer: () => budgetRef.current.timer,
+            frameIntervalNs: () => pacer.periodMs * 1e6,
+            setting: () => budgetRef.current.setting,
+            drawn: () => drawer?.lastPhotoreal ?? null,
+            request: () => {
+              const block = stillLabelRef.current;
+              const session = inputsRef.current.terrain;
+              return stillRequestOf({
+                run: runRef.current,
+                exposure: appliedExposure,
+                lines: block.lines,
+                scene: block.scene,
+                faults: block.faults,
+                statements: block.statements,
+                setting: budgetRef.current.setting,
+                decoration: stillDecoration,
+                coverage: (body) => session?.survey(body)?.coverage ?? null,
+              });
+            },
+            // The still's own terrain view, in the session the view last told what it drew
+            // (R11.T10.e); the frozen frame gives its slope term.
+            terrain: () =>
+              reportedTo === null || reportedTerrain === null
+                ? null
+                : { session: reportedTo, report: reportedTerrain, occluderSlopePx: 0 },
+          })
+        : () => undefined;
+    // TAKE STILL held back from the start, with the view's cause until it draws its image.
+    stills?.session.refresh();
     const tick = (nowMs: number): void => {
       pacer.frame(nowMs);
       const paced = budgetRef.current;
@@ -1482,6 +1620,8 @@ function ViewStage({
         frame = requestAnimationFrame(tick);
         return;
       }
+      // A perf run times the callback of each frame the primary draws (plan R12, R12.T4.c).
+      const callbackStartMs = inputsRef.current.perf === undefined ? 0 : performance.now();
       // The previous primary frame's resolves end here, every view's counted in; the frames whose
       // passes have all resolved since the last are the controller's.
       primaryTimes.startFrame(engine.passTimesFrame);
@@ -1490,6 +1630,7 @@ function ViewStage({
         primaryBudget,
         paced.timer === "absent" ? undefined : gpuFramesMs,
         primaryMs === null ? 0 : nowMs - primaryMs,
+        paced.atmosphereLevers?.floorAir,
       );
       primaryMs = nowMs;
       const dtS = lastMs === null ? 0 : (nowMs - lastMs) / 1000;
@@ -1507,16 +1648,22 @@ function ViewStage({
         cutRef.current = false;
         cutExposure();
       }
-      const run = stepRun(runRef.current, {
+      const stepped = stepRun(runRef.current, {
         // The server's scene where the ship sees it at this frame's time (R03's `frameAt`).
         serverScene: current === null ? null : serverSceneAtFrame(current, nowMs),
         dtS,
         held: heldRef.current,
         reducedMotion: inputs.reducedMotion,
         turn: turnRef.current,
-        // The ground drawn under an ORBIT camera, its floor (plan R15, T4).
+        // The ground drawn under an ORBIT camera, its floor (plan R15, T4), and under a FREE one, its
+        // clearance (fix-black-edges-reverse).
         orbitGround: orbitGroundOf(runRef.current, inputs.terrain),
       });
+      // A perf run's free scripted camera, at its script's pose for this frame, over the server's
+      // scene alone, before anything reads the run (plan R12, R12.T4.c).
+      const scripted =
+        stepped.source.kind === "server" ? (inputs.perf?.cameraAt(stepped, nowMs) ?? null) : null;
+      const run = scripted === null ? stepped : scriptedRun(stepped, scripted);
       turnRef.current = NO_TURN;
       runRef.current = run;
       // A kept scene's terrain fixture is told how far its script has played: its field's revision
@@ -1556,6 +1703,7 @@ function ViewStage({
       if (reportedTo !== session) {
         reportedTo?.forgetView(VIEW_ID);
         reportedTo = session;
+        reportedTerrain = null;
         stepGuard = new TerrainFailureGuard();
       }
       terrainAnnunciation = null;
@@ -1635,10 +1783,18 @@ function ViewStage({
           // Its air at the low setting's sizes while its frame-rate floor holds it stepped down
           // (the owner's report, 2026-11-01).
           atmosphereSetting: primaryScale.airStepped ? "low" : paced.setting,
+          // At its floor's middle step's sizes in place of low's where it stands there (lane
+          // perf-air-mac).
+          atmosphereMiddle: primaryScale.airStep === "middle",
           // Its large discs' limbs at fewer cells while the floor holds its lowest step (R07.T8.i).
           floorLowest: primaryScale.atLowestStep,
+          // The ring's shadow on its planet shed while the floor holds it stepped down (R11.T9.a).
+          floorStepped: primaryScale.airStepped,
           // The scene target at the render resolution times the budget's or controller's scale.
           renderScale,
+          // That scale snapped to the floor's steps and held, at whose rendered pixel its lit
+          // terrain selects where its geometry says `rendered` (perf-terrain-selection-scale).
+          selectionScale: primaryScale.selectionScale,
           availability: inputs.availability,
           // The exposure's source: its frames take the histogram its meter reads (Design note 11),
           // none under INCIDENT.
@@ -1647,6 +1803,8 @@ function ViewStage({
           present: !auto.holds,
           // Every view's lit bodies shade and hand over by the session's (R10.T16.a).
           classMaps: session?.classMaps,
+          // Every view's seas by the session's (plan R11, R11.T8.b).
+          oceans: session?.oceans,
           reliefs: session?.reliefsFor(VIEW_ID),
           // The view's own terrain of the session's passes, and its survey edges (R10.T16.c),
           // its contour interval through the stage's holder (R10.T12.b).
@@ -1674,21 +1832,31 @@ function ViewStage({
               );
         if (session !== null && report !== null) {
           // Its FRAME body, whose terrain readout it states, is wanted wherever the camera is
-          // (R10.T12).
-          session.noteView(VIEW_ID, { ...report, readoutBody: readoutBodyOf(run) });
+          // (R10.T12); while its frame-rate floor has stepped it down, no body's detail sets are
+          // generated (R11.T2.c).
+          session.noteView(VIEW_ID, {
+            ...report,
+            readoutBody: readoutBodyOf(run),
+            floorStepped: primaryScale.airStepped,
+          });
+          reportedTerrain = report;
         }
       }
       // Guarded: no throw of the step stops this loop or the instruments' (S5), and one that lasts
       // faults the terrain (R10.T16.e).
       stepTerrainSession(session, stepGuard, nowMs);
+      // The style this frame drew in, for a perf run's report; `null` where it drew nothing.
+      let drewStyle: RenderStyle | null = null;
       if (drawer !== null && frameInputs !== null) {
         const drawn = drawer.draw(frameInputs);
         if (drawn !== null && inputs.size !== null) {
+          drewStyle = drawn.drawnStyle;
           imageDrawn = drawn.drawnStyle === "photorealistic";
           imageLimited =
             imageDrawn && (renderScale < primaryBudget.renderScale || primaryScale.airStepped);
           terrainAnnunciation = drawn.terrain;
           decorationDrawn = drawn.decoration;
+          stillDecoration = drawn.decoration;
           surveyEdges = drawn.surveyEdges;
           contourIntervalM = drawn.contourIntervalM;
           atmosphereReport = drawn.atmosphere;
@@ -1716,6 +1884,7 @@ function ViewStage({
       // be drawn opens the window before its first histogram, and one gone has nothing to meter
       // (R07.T16.b).
       auto.noteImage(imageDrawn);
+      appliedExposure = reading.control;
       // The readouts change at 4 Hz, every view's in the same frame, so React renders them once:
       // a frame the instruments draw in too, at their 30 Hz, so that every view's block states
       // what it drew in that frame, one interval among them where they stand at one pose
@@ -1747,6 +1916,8 @@ function ViewStage({
       });
       if (publish) {
         publishedMs = nowMs;
+        // TAKE STILL held back while the view gives no still, with the cause, at the readout rate.
+        stills?.session.refresh();
         // The control the controller moved to reaches the display's state at the readout rate,
         // when its readout would change: its automation level with who inhibited it or why, or
         // its EV100 to the readout's 0.1.
@@ -1780,6 +1951,19 @@ function ViewStage({
         // readouts' turn (R10.T12.c); the other readouts keep theirs.
         setGround(grounds.publish(session, run, nowMs, inputs.slopeBaselineM));
       }
+      // A frame drawn at a perf run's scripted camera, told once its callback's work is done.
+      if (scripted !== null && drewStyle !== null && inputs.size !== null) {
+        inputs.perf?.onDrawn({
+          rafTimestampMs: nowMs,
+          callbackStartMs,
+          callbackMs: performance.now() - callbackStartMs,
+          size: presentedViewport(inputs.size),
+          drawnStyle: drewStyle,
+          photoreal: drawer?.photorealStatus ?? "idle",
+          renderScale,
+          streaming: terrainAnnunciation === "TERRAIN: STREAMING",
+        });
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -1787,6 +1971,9 @@ function ViewStage({
     return () => {
       loopRunsRef.current = false;
       cancelAnimationFrame(frame);
+      detachStills();
+      // No view drawn: TAKE STILL held back until the loop runs again.
+      stills?.session.refresh();
       unsubscribeTimes();
       unsubscribeTimesRestored();
       reportedTo?.forgetView(VIEW_ID);
@@ -1794,7 +1981,7 @@ function ViewStage({
       // The drawer disposes of the view with itself.
       releaseDrawer();
     };
-  }, [engineState, canvas, framePacing]);
+  }, [engineState, canvas, framePacing, stills, stillSource]);
 
   const command = useCallback(
     (action: ViewKeyAction): void => {
@@ -2123,6 +2310,16 @@ function ViewStage({
   const bare = maximize === "hidden";
   const plateLines = bare ? NO_LINES : primaryLines;
   const plateStatements = bare ? failedRequests(primaryStatements) : primaryStatements;
+  // A still's label takes the block whole, whatever MAXIMIZE VIEW folds (plan R11, R11.T10.b), as
+  // each render made it.
+  useLayoutEffect(() => {
+    stillLabelRef.current = {
+      lines: primaryLines,
+      scene: sceneAnnunciations,
+      faults,
+      statements: primaryStatements,
+    };
+  });
   const plateCount = bare ? null : primaryCount;
 
   // The plates as laid out after each render, for the room's next decision (R10.T12.b): read from
@@ -2153,10 +2350,31 @@ function ViewStage({
   const [focusedFold, setFocusedFold] = useState<FoldPanel | null>(null);
   const [foldLayout, setFoldLayout] = useState(layout);
   // The panels that stand: every one but the meter's, which stands beside a drawn photorealistic
-  // image only; the style's stands in every engine state (decision-r07-t19b-exposure-fit, item 2).
-  // One that goes gives its place to CAMERA; on a switch to the compact layout, the panel holding
-  // the focus is the one open.
-  const stands = (panel: FoldPanel): boolean => panel !== "meter" || meterStands;
+  // image only, and the white balance's, a part of its own in the compact layout alone, beside any
+  // view's photorealistic image; the style's stands in every engine state
+  // (decision-r07-t19b-exposure-fit, item 2). One that goes gives its place to CAMERA; on a switch
+  // to the compact layout, the panel holding the focus is the one open.
+  const stands = (panel: FoldPanel): boolean => {
+    let standing: boolean;
+    switch (panel) {
+      case "meter":
+        standing = meterStands;
+        break;
+      case "balance":
+        standing = compact && balanceStands;
+        break;
+      case "stills":
+        standing = stills !== null;
+        break;
+      case "instruments":
+      case "camera":
+      case "style":
+      case "exposure":
+        standing = true;
+        break;
+    }
+    return standing;
+  };
   const focusOpens =
     foldLayout !== layout && layout === "compact" && focusedFold !== null && stands(focusedFold)
       ? focusedFold
@@ -2168,13 +2386,51 @@ function ViewStage({
   if (foldLayout !== layout) {
     setFoldLayout(layout);
   }
-  const folded = (panel: FoldPanel): boolean => compact && opened !== panel;
+  // Below its whole height the full layout's second column folds EXPOSURE and EXPOSURE METER behind
+  // a row of their own, EXPOSURE open by default, by a fold of its own, so that a press in one column
+  // never folds the other; each time the column starts to fold, EXPOSURE is open, or the one holding
+  // the focus (plan R11, R11.T10.b's follow-up; the UX ruling, 2026-11-18).
+  const secondFolds = secondColumnFolds(viewBox);
+  const [secondFold, setSecondFold] = useState<SecondColumnFold>(SECOND_COLUMN_FOLD);
+  const [secondFoldsBefore, setSecondFoldsBefore] = useState(secondFolds);
+  // The white balance's control stands in the exposure panel in the full layout.
+  const focusedSecond = focusedFold === "balance" ? "exposure" : focusedFold;
+  const startsToFold = secondFolds && !secondFoldsBefore;
+  const secondOpened: SecondColumnFold = startsToFold
+    ? inSecondColumnFold(focusedSecond) && stands(focusedSecond)
+      ? focusedSecond
+      : SECOND_COLUMN_FOLD
+    : stands(secondFold)
+      ? secondFold
+      : SECOND_COLUMN_FOLD;
+  if (secondOpened !== secondFold) {
+    setSecondFold(secondOpened);
+  }
+  if (secondFoldsBefore !== secondFolds) {
+    setSecondFoldsBefore(secondFolds);
+  }
+  // In the full layout CAMERA and STILLS share the first column's last place, behind the same row of
+  // disclosure buttons, CAMERA open unless STILLS is the fold, so that the place is the taller of the
+  // two, never their sum (plan R11, R11.T10.b; the UX ruling, 2026-11-18).
+  const sharesPlace = (panel: FoldPanel): boolean =>
+    stills !== null && (panel === "camera" || panel === "stills");
+  const folded = (panel: FoldPanel): boolean => {
+    if (compact) {
+      return opened !== panel;
+    }
+    if (secondFolds && inSecondColumnFold(panel)) {
+      return secondOpened !== panel;
+    }
+    return sharesPlace(panel) && (panel === "stills") !== (opened === "stills");
+  };
   const foldIds: Readonly<Record<FoldPanel, string>> = {
     instruments: `${legendId}-instruments`,
     camera: `${legendId}-camera`,
     style: `${legendId}-style`,
     exposure: `${legendId}-exposure`,
+    balance: `${legendId}-balance`,
     meter: `${legendId}-meter`,
+    stills: `${legendId}-stills`,
   };
   // The operated instrument's GROUND page in the camera panel's place (plan R10, R10.T12.d).
   const groundPage = useGroundPage({
@@ -2205,6 +2461,11 @@ function ViewStage({
           };
   }, [pagedSlot, pageHasPoint, pageRangeM]);
   const foldOf = (target: EventTarget | null): FoldPanel | null => {
+    // The white balance's control, in the exposure panel in the full layout and in a panel of its
+    // own in the compact one, is the white balance's wherever it stands.
+    if (target instanceof Element && target.closest(".view-exposure__balance") !== null) {
+      return "balance";
+    }
     const section = target instanceof Element ? target.closest("section") : null;
     return FOLD_PANELS.find((panel) => section !== null && section.id === foldIds[panel]) ?? null;
   };
@@ -2261,13 +2522,25 @@ function ViewStage({
   // goes away (the meter, on a style switch, a fault or the stand-in while the pipelines compile)
   // gives its focus to CAMERA's in the compact layout, and in the full layout to INHIBIT, the
   // control before it in the second column (the orchestrator's ruling on R07.T16.b).
+  // In the full layout's folding second column the same holds for its row: a panel that folds gives
+  // its focus to its button, and the white balance, whose control moves between the exposure panel
+  // and its own on a switch of layout, to its own button in the compact layout and to INHIBIT in the
+  // full one (the UX ruling, 2026-11-18).
   useLayoutEffect(() => {
     if (focusedFold === null) {
       return;
     }
-    const folding = compact && focusedFold !== opened;
-    const meterGone = !compact && focusedFold === "meter" && !meterStands;
-    if (!folding && !meterGone) {
+    const focusedInSecond = focusedFold === "balance" ? "exposure" : focusedFold;
+    const folding = compact
+      ? focusedFold !== opened
+      : secondFolds && inSecondColumnFold(focusedInSecond) && focusedInSecond !== secondOpened;
+    // The white balance goes from the full layout's exposure panel when no view draws a
+    // photorealistic image any more, as the meter goes with the primary's.
+    const meterGone =
+      !compact &&
+      ((focusedFold === "meter" && !meterStands) || (focusedFold === "balance" && !balanceStands));
+    const balanceMoved = focusedFold === "balance";
+    if (!folding && !meterGone && !balanceMoved) {
       return;
     }
     const active = document.activeElement;
@@ -2279,13 +2552,29 @@ function ViewStage({
     if (!lost) {
       return;
     }
-    if (folding) {
-      const buttons = foldButtonsRef.current;
-      (buttons.get(focusedFold) ?? buttons.get(DEFAULT_FOLD))?.focus();
+    const buttons = foldButtonsRef.current;
+    if (meterGone) {
+      inhibitButtonRef.current?.focus();
+    } else if (folding) {
+      (compact
+        ? (buttons.get(focusedFold) ?? buttons.get(DEFAULT_FOLD))
+        : (buttons.get(focusedInSecond) ?? buttons.get(SECOND_COLUMN_FOLD))
+      )?.focus();
+    } else if (compact) {
+      buttons.get("balance")?.focus();
     } else {
       inhibitButtonRef.current?.focus();
     }
-  }, [compact, focusedFold, opened, meterStands, foldButtonsRef]);
+  }, [
+    compact,
+    focusedFold,
+    opened,
+    meterStands,
+    balanceStands,
+    foldButtonsRef,
+    secondFolds,
+    secondOpened,
+  ]);
   // The focus in a panel that MAXIMIZE VIEW hides goes to the CONTROLS view's canvas, so that the
   // keys go on acting on that view, or where none stands to MAXIMIZE VIEW's button, never to the
   // page (the owner's request, 2026-11-01).
@@ -2317,6 +2606,29 @@ function ViewStage({
   const orbitOffered = offeredPresets(controlledCamera).includes("orbit");
   // The exposure's status, `AUTO NOT AVAILABLE: …`, which stands under the row while it is folded.
   const exposureStanding = autoNotAvailable(meterShown);
+  // The stills' standing, `STILLS LIMITED` or `STILLS DISABLED`, which lasts the session, and a
+  // still's status, its step or how it ended: they stand under the row while their panel is folded,
+  // and under MAXIMIZE VIEW, live regions as in the panel (plan R11, R11.T10.b).
+  // Their standing and status run on as one part, the status left out while STILLS DISABLED says
+  // its cause, so that the part takes two lines at most (the UX ruling, 2026-11-18): as two parts
+  // the status would take a line of its own, past the full layout's least height.
+  const stillsLines = [
+    stillsAway.standing,
+    stillsAway.standing?.startsWith(STILLS_DISABLED) === true ? null : stillsAway.status,
+  ].filter((line) => line !== null);
+  const stillsStanding =
+    stillsLines.length === 0 ? null : (
+      <p className="view-stills__standing view-folds__standing">
+        <output>
+          {stillsLines.map((line, index) => (
+            <Fragment key={line}>
+              {index === 0 ? null : " · "}
+              <StatusText text={line} />
+            </Fragment>
+          ))}
+        </output>
+      </p>
+    );
   // The faults and statuses that stand for the panels hidden, folded in the compact layout or every
   // one under MAXIMIZE VIEW (decision-r07-t19-layout, item 1b); the limit reasons go with their
   // controls.
@@ -2366,34 +2678,79 @@ function ViewStage({
         </output>
       </p>
     );
-  // The compact layout's row of disclosure buttons, and under it the standing lines of the panels
-  // folded.
-  const foldRow = compact ? (
+  // One maker for both columns' rows and the compact one, since their buttons share the fold IDs and
+  // the button refs the focus goes back to.
+  const foldButtonsOf = (
+    buttons: ReadonlyArray<{ readonly panel: FoldPanel; readonly label: string }>,
+    open: FoldPanel,
+    onFold: (panel: FoldPanel) => void,
+  ): ReactNode => (
+    <div className="view-folds">
+      {buttons.map(({ panel, label }) => (
+        <button
+          key={panel}
+          ref={foldButtonRef(panel)}
+          type="button"
+          className="control disclosure view-folds__button"
+          aria-expanded={open === panel}
+          aria-controls={foldIds[panel]}
+          onClick={() => {
+            onFold(panel);
+          }}
+        >
+          <DisclosureGlyph expanded={open === panel} />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  // The row of disclosure buttons, and under it the standing lines of the panels folded: the compact
+  // layout's, of every folding panel, and the full layout's first column's, of CAMERA and STILLS,
+  // where STILLS stands.
+  const rowButtons = FOLD_BUTTONS.filter(
+    ({ panel }) => stands(panel) && (compact || sharesPlace(panel)),
+  );
+  const rowOpen: FoldPanel = compact || opened === "stills" ? opened : DEFAULT_FOLD;
+  const foldRow =
+    compact || stills !== null ? (
+      <>
+        {foldButtonsOf(rowButtons, rowOpen, (panel) => {
+          setFold(toggledFold(rowOpen, panel));
+        })}
+        {foldLines([
+          ["camera", folded("camera") ? cameraStanding : null],
+          ["style", folded("style") ? styleStanding : null],
+          ["exposure", compact && folded("exposure") ? exposureStandingLine : null],
+          ["keyed", compact && folded("exposure") ? keyedLine : null],
+          ["stills", folded("stills") ? stillsStanding : null],
+        ])}
+      </>
+    ) : null;
+  // The full layout's second column's row below its whole height, after STYLE: EXPOSURE, and
+  // EXPOSURE METER while the meter stands, with the exposure's standing lines under it while it is
+  // folded; EXPOSURE stands alone while the meter does not, so that nothing moves when it comes.
+  const secondRow = secondFolds ? (
     <>
-      <div className="view-folds">
-        {FOLD_BUTTONS.filter(({ panel }) => stands(panel)).map(({ panel, label }) => (
-          <button
-            key={panel}
-            ref={foldButtonRef(panel)}
-            type="button"
-            className="control disclosure view-folds__button"
-            aria-expanded={opened === panel}
-            aria-controls={foldIds[panel]}
-            onClick={() => {
-              setFold(toggledFold(opened, panel));
-            }}
-          >
-            <DisclosureGlyph expanded={opened === panel} />
-            {label}
-          </button>
-        ))}
-      </div>
-      {folded("camera") ? cameraStanding : null}
-      {folded("style") ? styleStanding : null}
-      {folded("exposure") ? exposureStandingLine : null}
-      {folded("exposure") ? keyedLine : null}
+      {foldButtonsOf(
+        FOLD_BUTTONS.filter(({ panel }) => inSecondColumnFold(panel) && stands(panel)),
+        secondOpened,
+        (panel) => {
+          if (inSecondColumnFold(panel)) {
+            setSecondFold(toggledSecondFold(secondOpened, panel));
+          }
+        },
+      )}
+      {foldLines([
+        ["exposure", folded("exposure") ? exposureStandingLine : null],
+        ["keyed", folded("exposure") ? keyedLine : null],
+      ])}
     </>
   ) : null;
+  const balanceControl = {
+    balance: whiteBalance,
+    balancedTeffK: shown.balancedTeffK,
+    onBalance: onWhiteBalanceChange,
+  };
   // Under MAXIMIZE VIEW, after the key legend on its row, what the hidden panels would show (the
   // owner's request, 2026-11-01): the line naming its key, the hidden controls' keys, the CONTROLS
   // view where it is an instrument and that view's selection; then the slots held whole for want of room, as the
@@ -2448,6 +2805,7 @@ function ViewStage({
       {standingPart(styleStanding, "style")}
       {standingPart(exposureStandingLine, "exposure")}
       {standingPart(keyedLine, "keyed")}
+      {standingPart(stillsStanding, "stills")}
     </>
   ) : null;
   const sideFolds: SideFolds = {
@@ -2471,7 +2829,9 @@ function ViewStage({
                 "VIEW",
                 styleName(shown.drawnStyle),
                 PRIMARY_NAME,
-                PRESET_NAMES[shown.run.camera.preset],
+                shown.run.scripted === true
+                  ? SCRIPTED_CAMERA
+                  : PRESET_NAMES[shown.run.camera.preset],
               ].join(", ")}
               describedBy={
                 lowerParts.length === 0
@@ -2747,6 +3107,15 @@ function ViewStage({
               groundNote={groundPage.groundNote}
             />
           )}
+          {/* In CAMERA's place, folding with it (the UX ruling, 2026-11-18). */}
+          {stills === null ? null : (
+            <ViewStills
+              designator={PRIMARY_NAME}
+              id={foldIds.stills}
+              hidden={folded("stills")}
+              model={stills}
+            />
+          )}
         </div>
         <div className="view__column view__column--b">
           <StyleControl
@@ -2784,6 +3153,7 @@ function ViewStage({
                   }
             }
           />
+          {secondRow}
           <ExposurePanel
             exposure={exposure}
             metering={meterShown}
@@ -2792,16 +3162,18 @@ function ViewStage({
             id={foldIds.exposure}
             hidden={folded("exposure")}
             inhibitRef={inhibitButtonRef}
-            whiteBalance={
-              balanceStands
-                ? {
-                    balance: whiteBalance,
-                    balancedTeffK: shown.balancedTeffK,
-                    onBalance: onWhiteBalanceChange,
-                  }
-                : undefined
-            }
+            // In the compact layout the white balance folds as a part of its own, after the
+            // exposure (the UX ruling, 2026-11-18).
+            whiteBalance={balanceStands && !compact ? balanceControl : undefined}
           />
+          {stands("balance") ? (
+            <WhiteBalancePanel
+              id={foldIds.balance}
+              hidden={folded("balance")}
+              designator={PRIMARY_NAME}
+              balance={balanceControl}
+            />
+          ) : null}
           {meterStands ? (
             <MeterControl
               meter={meter}
@@ -3080,6 +3452,8 @@ function ViewPanels({
   sceneBar = true,
   hostStatements = NO_SCENE_STATEMENTS,
   onPlanetViewer,
+  stillSource,
+  perf,
 }: ViewDisplayProps) {
   const statusId = useId();
   const host = use(ViewSceneContext);
@@ -3088,6 +3462,8 @@ function ViewPanels({
   }
   const { scene, sceneName, keptName, knownSystem, choose, inspection, closeInspection } = host;
   const engineState = useViewEngine(engineSource);
+  // Kept through every scene: a suspension lasts the session (plan R11, R11.T10.b).
+  const stills = useViewStills(stillSource, window.hyperion.stills);
   const [exposure, setExposure] = useState<ExposureControl>(DEFAULT_EXPOSURE);
   // The photorealistic style's white balance, the display's own, kept through every scene.
   const [whiteBalance, setWhiteBalance] = useState<WhiteBalance>(DEFAULT_WHITE_BALANCE);
@@ -3104,8 +3480,10 @@ function ViewPanels({
   const [placePage, setPlacePage] = useState<PlacePage>("camera");
   // MAXIMIZE VIEW (the owner's request, 2026-11-01): off as the display mounts, VIEW's own, and kept
   // while it stays mounted, through every scene and while another display is shown; on, with the
-  // primary's upper label block hidden, as each time it is turned on, or shown whole by its key.
-  const [maximize, setMaximize] = useState<Maximize>("off");
+  // primary's upper label block hidden, as each time it is turned on, or shown whole by its key. A
+  // perf run's display mounts with it on, its label block whole, so that its primary stands at the
+  // most of the window and still states its setting (plan R12, R12.T4.c; a lean).
+  const [maximize, setMaximize] = useState<Maximize>(() => (perf === undefined ? "off" : "block"));
   // Its keys act from anywhere on the display but a text field, as the view's single keys do; the
   // label block's only while it is on.
   useEffect(() => {
@@ -3322,6 +3700,13 @@ function ViewPanels({
       ? [cameraAnnunciation(scene.cameraFault)]
       : []),
   ];
+  // Their words for a still's label, one array while they are the same, so that the memoised stage
+  // renders for no new identity (plan R11, R11.T10.b).
+  const sceneWords = lines.map((line) => line.text).join("\n");
+  const sceneAnnunciations = useMemo(
+    () => (sceneWords === "" ? [] : sceneWords.split("\n")),
+    [sceneWords],
+  );
   return (
     <div className="view-display">
       {!sceneBar && lines.length === 0 ? null : (
@@ -3433,6 +3818,10 @@ function ViewPanels({
         atmosphere={atmosphere}
         linkUp={link.status === "connected"}
         sceneStatements={sceneStatements}
+        stills={stills}
+        stillSource={stillSource}
+        sceneAnnunciations={sceneAnnunciations}
+        perf={perf}
       />
     </div>
   );

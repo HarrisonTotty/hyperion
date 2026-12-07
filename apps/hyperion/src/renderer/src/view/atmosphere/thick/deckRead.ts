@@ -130,6 +130,12 @@ import type { MsSourceTable } from "./bake";
 import type { DeckFloor, DeckTables } from "./deck";
 import type { PolarisationTable } from "./polarisation";
 import {
+  deckBelowInto,
+  type DeckThermal,
+  deckScatteringRows,
+  THERMAL_TRAVEL_COSINES,
+} from "../thermalSource";
+import {
   THICK_SOURCE_MODES,
   THICK_SUN_COSINES,
   THICK_SUN_COSINES_BELOW,
@@ -827,6 +833,34 @@ function belowAltitudePlace(
 }
 
 /**
+ * The thermal field below a deck over a surface at h\* = `heightStarM` and the light's travel cosine
+ * `muTravel`, cd m⁻², into `out` (R08.T15.b.2; `belowDeckThermal.wgsl`'s belowDeckThermalAt): its
+ * rows the table below's altitudes and its travel cosines, placed as the table's own reads place
+ * them ({@link belowTravelPlace}'s horizon among them), over its first layer's.
+ */
+export function belowDeckThermalInto(
+  deck: DeckThermal,
+  table: PackedBelowDeckTable,
+  heightStarM: number,
+  muTravel: number,
+  out: [number, number, number],
+): void {
+  const place = belowAltitudePlace(table, 0, heightStarM);
+  const travel = belowTravelPlace(muTravel);
+  const row: [number, number, number] = [0, 0, 0];
+  out.fill(0);
+  for (const [dv, w] of [
+    [0, 1 - travel.f],
+    [1, travel.f],
+  ] as const) {
+    deckBelowInto(deck, place.i0, place.f, belowTravelCosineAt(travel.i0 + dv), row);
+    out[0] += w * row[0];
+    out[1] += w * row[1];
+    out[2] += w * row[2];
+  }
+}
+
+/**
  * Where `muSun` lies among the sun cosines: the row below it, its share to the next, held at the
  * last row; below the first row, (1/64), the first row, which the reads scale by μ₀ ÷ (1/64).
  */
@@ -845,10 +879,27 @@ function belowLowSunScale(muSun: number): number {
   return Math.min(Math.max(muSun * 2 * BELOW_DECK_SUN_COSINES, 0), 1);
 }
 
-/** Where `muTravel` lies among the travel cosines: y = 8 (μ + 1) − ½ in [0, 15]. */
-function belowTravelPlace(muTravel: number): BelowPlace {
+/**
+ * Where `muTravel` lies among the table below's travel cosines (R08.T15.b.2): y = 8 (μ + 1) − ½ in
+ * [0, 15], linear between the rows about it, but across the horizon, |μ| < 1/16, on the line of the
+ * sky's side's last two rows, −3/16 and −1/16, carried to μ and held at the horizontal beyond it
+ * (a share past 1 of the row at −1/16), so that no read is linear across μ = 0.
+ *
+ * @remarks
+ * Near the ground the row just above the horizon, +1/16, holds light from the ground a few metres
+ * off, and the one below it, −1/16, the sky's over a long path. A path near the horizontal gathers
+ * the source function there, an optically thick horizontal path's radiance, which is the sky's
+ * side's carried to the horizontal: a read between the rows drew `venus-92bar`'s `aerial` images
+ * some 27% too dim, their mean, and one held at −1/16 some 8% too bright in the red, where the
+ * source function rises with height and the sky 3.6° up reads more of it than the horizon. A ray just
+ * below the horizontal takes the horizon's, the source function about it varying little in μ.
+ */
+export function belowTravelPlace(muTravel: number): BelowPlace {
   const half = BELOW_DECK_TRAVEL_COSINES / 2;
   const y = Math.min(Math.max((muTravel + 1) * half - 0.5, 0), BELOW_DECK_TRAVEL_COSINES - 1);
+  if (y > half - 1 && y < half) {
+    return { i0: half - 2, f: Math.min(y, half - 0.5) - (half - 2) };
+  }
   const v0 = Math.min(Math.floor(y), BELOW_DECK_TRAVEL_COSINES - 2);
   return { i0: v0, f: y - v0 };
 }
@@ -1288,13 +1339,90 @@ function fromSplit(altitudesM: Float64Array, splitM: number): Float64Array {
 
 /**
  * The bake's J above the deck, one table a band, its altitudes from the split, as the upper medium's
- * kernels read it (`read.ts`'s `packThickTable` against {@link upperMediumOf}'s kernel medium).
+ * kernels read it (`read.ts`'s `packThickTable` against {@link upperMediumOf}'s kernel medium), and
+ * its scattered thermal light's with them (R08.T15.b.2), which the thermal source reads at the same
+ * heights, where the deck's thermal light is drawn ({@link deckThermalDrawn}); none where it is not,
+ * so that a body of several bands draws its glow unscattered throughout, as its note says
+ * (`AtmosphereCache.ts`'s `DECK_THERMAL_REASON`).
  */
 export function deckAboveTables(bands: ReadonlyArray<DeckTables>): MsSourceTable[] {
-  return bands.map((band) => ({
-    ...band.above,
-    altitudesM: fromSplit(band.above.altitudesM, band.deckAltitudeM),
-  }));
+  const drawn = deckThermalDrawn(bands);
+  return bands.map((band) => {
+    const { thermal, ...rest } = band.above;
+    return {
+      ...rest,
+      altitudesM: fromSplit(band.above.altitudesM, band.deckAltitudeM),
+      ...(thermal === undefined || !drawn
+        ? {}
+        : {
+            thermal: { ...thermal, altitudesM: fromSplit(thermal.altitudesM, band.deckAltitudeM) },
+          }),
+    };
+  });
+}
+
+/**
+ * Whether a deck's tables' thermal light is drawn (R08.T15.b.2): its bake holds it, J_th above, the
+ * glow at its top and, over a surface, the field below, on a body of one band, which
+ * {@link deckThermalOf} lays for the deck's marches; not for a body of several bands, whose marches'
+ * reads would have to search them, which SwiftShader's compiler refused (`thermalDeck.wgsl`).
+ */
+export function deckThermalDrawn(bands: ReadonlyArray<DeckTables>): boolean {
+  const [only] = bands;
+  return (
+    bands.length === 1 &&
+    only !== undefined &&
+    only.above.thermal !== undefined &&
+    only.thermalUp !== null &&
+    (only.below === null || only.below.thermal !== null)
+  );
+}
+
+/**
+ * A deck's thermal light as its tables' thermal source holds it (R08.T15.b.2; `thermalSource.ts`'s
+ * `DeckThermal`), on a body of one band: its J_th above the deck from the split, resampled to the
+ * source's rows; its glow at its top on the 16 travel cosines, the downward half mirrored; and its field
+ * below where it stands over a surface. No band where the bake holds none (a column without a
+ * temperature) or the body has several, so that the deck's marches' thermal forms read 0 of it:
+ * their reads search nothing, which SwiftShader's compiler needs of them (`thermalDeck.wgsl`).
+ *
+ * @param topHeightM - The upper medium's top above the split, m: the tables' medium's.
+ * @throws RangeError for a deck whose view cosines are not the 16 travel cosines' upper half.
+ */
+export function deckThermalOf(bands: ReadonlyArray<DeckTables>, topHeightM: number): DeckThermal {
+  const half = THERMAL_TRAVEL_COSINES / 2;
+  const [only] = bands;
+  const thermal = only?.above.thermal;
+  const glow = only?.thermalUp ?? null;
+  const below = only?.below ?? null;
+  if (!deckThermalDrawn(bands) || only === undefined || thermal === undefined || glow === null) {
+    return { topHeightM, belowAltitudeCount: 0, band: null };
+  }
+  if (
+    only.viewCosines.length !== half ||
+    only.viewCosines.some((mu, v) => Math.abs(mu - (v + 0.5) / half) > 1e-12)
+  ) {
+    throw new RangeError("a deck's glow is held at the 16 travel cosines' upper half alone");
+  }
+  // The downward half mirrors the upward, so that a ray grazing the deck reads the first upward
+  // cosine's glow, as the reads hold at their edges, not a blend toward 0.
+  const travelled = new Float32Array(THERMAL_TRAVEL_COSINES * 3);
+  travelled.set(glow, half * 3);
+  for (let v = 0; v < half; v += 1) {
+    travelled.set(glow.subarray((half - 1 - v) * 3, (half - v) * 3), v * 3);
+  }
+  return {
+    topHeightM,
+    belowAltitudeCount: below?.altitudesM.length ?? 0,
+    band: {
+      scattering: deckScatteringRows(
+        { ...thermal, altitudesM: fromSplit(thermal.altitudesM, only.deckAltitudeM) },
+        topHeightM,
+      ),
+      glow: travelled,
+      below: below?.thermal ?? new Float32Array(),
+    },
+  };
 }
 
 /**

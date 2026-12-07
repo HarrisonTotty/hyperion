@@ -32,6 +32,11 @@
 //!   alone, and a narrower rule for supersaturated thin airs left its one case on its own
 //!   threshold.
 //!
+//! - **The methane's terrain** ([`methane_terrain_temperature`], from generator version 35;
+//!   P14.T55.e.a). Where its ice holds the nitrogen, the methane beside it is held saturated over
+//!   methane-rich terrain [`METHANE_TERRAIN_WARMING_K`] warmer than that ice, in place of the minor
+//!   branch's humidity at the mean (science-p14-t24f §1, finding 4).
+//!
 //! Exospheres are P14.T55.c's, and seasonal transport and frost by month P14.T55.e's.
 
 use crate::math;
@@ -132,6 +137,62 @@ pub fn ice_temperature(gas: Gas, equilibrium: Kelvin, heat_flow: WattsPerSquareM
         (light + heat) / (ice_emissivity(gas) * STEFAN_BOLTZMANN),
         0.25,
     ))
+}
+
+/// How much warmer than the nitrogen ice that holds a tenuous air the methane-rich terrain lies
+/// whose saturated vapour is the air's methane, K: 6.5 (P14.T55.e.a; science-p14-t24f §1, finding
+/// 4).
+///
+/// Methane ice is not buffered by the nitrogen's latent heat, so the terrain rich in it lies a few
+/// kelvin warmer than the nitrogen ice, whose temperature is one over the body; its vapour is
+/// that ice's saturation, some 250 times the minor branch's h `p_sat` at the nitrogen ice's
+/// temperature and some 10⁴ times its value at the mean, on the registry's curves
+/// (science-p14-t24f §1 gives 9 and 83 times for the measured Triton and Pluto at their ice).
+/// The figure is Pluto's on the registry's curves: its measured surface CH₄ ÷ N₂ of 0.006–0.0084
+/// (0.008 adopted) over its 11 ± 1 µbar (Gladstone et al. 2016, Science 351, aad8866, read) is
+/// 6.6–9.2 mPa of CH₄, saturated at 43.1–43.6 K, over β-N₂ at 36.65–36.95 K: 6.15–6.98 K warmer,
+/// 6.5 near the centre. Later measures of Pluto's methane are lower, 0.44% (Lellouch et al. 2015,
+/// Icarus 246, 268), which gives 5.8 K: the rule sits in the upper half of the published spread
+/// (recorded). Triton's measured 9.8 ± 3.7 nbar of CH₄ (Lellouch et al. 2010, A&A 512,
+/// L8, §2, 2009, as the partition's tests read it) is pure methane ice at 40.3 K on the same curve,
+/// some 2–3 K over its 38 K nitrogen ice (Tryka et al. 1993, Science 261, 751, recalled): Triton's
+/// terrain, warmer by less, holds less methane than this rule gives it (recorded). The terrain's
+/// share and its albedo, which set the two apart, and its seasons are P14.T55.e's.
+pub const METHANE_TERRAIN_WARMING_K: f64 = 6.5;
+
+/// The temperature of the methane-rich terrain over which a tenuous air's methane is held, where
+/// its nitrogen ice lies at `nitrogen_ice`: [`METHANE_TERRAIN_WARMING_K`] warmer (P14.T55.e.a).
+///
+/// A temperature that is not finite, or is negative, is given back as it is, which the partition
+/// then reads as no terrain ([`ColumnInventory::with_terrain_temperature`]).
+///
+/// [`ColumnInventory::with_terrain_temperature`]: crate::planetary::chem::partition::ColumnInventory::with_terrain_temperature
+///
+/// # Examples
+///
+/// Pluto's nitrogen ice at 36.8 K, at its measured 11 µbar, holds its methane over terrain at
+/// 43.3 K, whose saturated vapour is about 0.7% of the air, within New Horizons' 0.6–0.84%:
+///
+/// ```
+/// use hyperion_sim::planetary::chem::tenuous::methane_terrain_temperature;
+/// use hyperion_sim::planetary::derive::atmosphere::Gas;
+/// use hyperion_sim::substance::saturation_pressure;
+/// use hyperion_sim::units::Kelvin;
+///
+/// let terrain = methane_terrain_temperature(Kelvin::new(36.8));
+/// let methane = saturation_pressure(Gas::Methane.substance(), terrain).ok_or("CH4's curve")?;
+/// let share = methane.value() / 1.1;
+/// assert!((0.006..0.0084).contains(&share), "{share}");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn methane_terrain_temperature(nitrogen_ice: Kelvin) -> Kelvin {
+    let t = nitrogen_ice.value();
+    if t.is_finite() && t >= 0.0 {
+        Kelvin::new(t + METHANE_TERRAIN_WARMING_K)
+    } else {
+        nitrogen_ice
+    }
 }
 
 /// The upper atmosphere's temperature over its ice's in an ice-held condensable's vapour air, at

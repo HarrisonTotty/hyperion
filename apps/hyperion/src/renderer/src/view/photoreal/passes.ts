@@ -5,19 +5,27 @@
  * @remarks
  * In order: R06's sky; the small discs' cells and the larger discs' limbs' and their faces'
  * near-limb bands' (R07.T8.d–g, a compute pass, a dispatch a set of bound textures, whose sums the
- * bodies' draws read); R10's terrain shadows (R10.T9.b, the shadow cascades' four caster passes, depth
+ * bodies' draws read); R11's decorative scatter on the high setting (R11.T6.a, its pebbles'
+ * placement and their instance cull, two dispatches, the pebbles drawn in the bodies pass after the
+ * terrain's draws that never discard); R10's terrain shadows (R10.T9.b, the shadow cascades' four caster passes, depth
  * alone into the engine's layers, which the terrain's draws read); mesh bodies (opaque, depth);
  * R10's terrain; or, by plan R14's visibility buffer (R14.T2.c to T2.e), in the bodies pass's place,
  * the terrain's ID raster and the resolve's pass, the figures after its shading; with plan R14's
  * two-pass occlusion (R14.T3.d) the depth pyramid of the first raster and the terrain's clusters it
- * leaves to a second, by IDs before the resolve (R14.T2.d); host discs, disc bodies and point bodies in one painter order (Design note 2);
+ * leaves to a second, by IDs before the resolve (R14.T2.d); R11's ocean, each sea over the opaque
+ * ground with its depth, so that the air is laid over it (R11.T8.b); host discs, disc bodies and
+ * point bodies in one painter order (Design note 2);
  * R08's atmosphere, each body's composite over everything drawn before it (R08.T10.b); R11's
- * rings, clouds and oceans; the histogram; bloom of the light above the
- * display's range; the tone-mapping pass; the symbology cased over the result. A style owns no
- * scene, camera or projection, so switching style is a change of pass list. The slots of R06, R08,
- * R10 and R11 are listed with the labels their plans give or (for R11, whose passes are not built)
- * the lane's provisional names, marked `built: false` until those plans fill them (R06's sky, drawn
- * by R07.T8.a's frame, is; R08's atmosphere since R08.T10.b, its slot carrying its passes' labels); the settings share one order today, their differences being
+ * rings (R11.T9.c), each body's among its air's composites, the fragments beyond its air before
+ * the composite and the others after it (`rings/ringSlab.ts`' `transparentSteps`); R11's clouds;
+ * the histogram; bloom of the light above the display's range; the tone-mapping pass; the
+ * symbology cased over the result. A style owns no scene, camera or projection, so switching style
+ * is a change of pass list. The slots of R06, R08, R10 and R11 are listed with the labels their
+ * plans give or (for R11's passes not yet built) the lane's provisional names, marked
+ * `built: false` until those plans fill them (R06's sky, drawn by R07.T8.a's frame, is; R08's
+ * atmosphere since R08.T10.b, its slot carrying its passes' labels; R11's clouds since R11.T7.b,
+ * each body's after its composite; R11's ocean since R11.T8.b; R11's rings since R11.T9.c); the
+ * settings share one order today, their differences being
  * each pass's parameters (Design note 18): on the high setting the terrain's cascade passes are
  * submitted before the bodies pass, while the low setting, which has no cascades, submits none in
  * their slot.
@@ -28,7 +36,11 @@ import {
   ATMOSPHERE_VIEW_PASS,
 } from "../atmosphere/hillaire";
 import { ATMOSPHERE_TABLES_PASS } from "../atmosphere/tables";
+import { CLOUD_LAYER_PASS } from "../clouds/cloudLayer";
+import { CLOUD_SHADOW_PASS } from "../clouds/cloudShadowMap";
+import { CLOUD_MAP_PASS, CLOUD_RESOLVE_PASS, CLOUD_VOLUME_PASS } from "../clouds/cloudVolumePass";
 import { DISC_CELLS_PASS } from "../bodies/draw";
+import { OCEAN_PASS_LABEL } from "../ocean/oceanPass";
 import { DEPTH_PYRAMID_LABEL } from "../clusters/hzb";
 import {
   VISIBILITY_LATE_RASTER_LABEL,
@@ -36,6 +48,10 @@ import {
   VISIBILITY_RESOLVE_LABEL,
 } from "../clusters/visibility";
 import type { QualitySetting } from "../quality/qualitySetting";
+import { RING_PARTICLES_PASS_LABEL } from "../rings/ringParticles";
+import { RINGS_PASS_LABEL } from "../rings/ringSlab";
+import { SCATTER_PASS_LABEL } from "../surface/scatter/pebblePlace";
+import { SCATTER_CULL_LABEL } from "../surface/scatter/scatterPass";
 import { TERRAIN_PASS_LABEL, TERRAIN_SHADOW_PASS_LABEL } from "../terrain/gpu/material";
 import { BLOOM_PASS } from "../post/bloomChain";
 import { HISTOGRAM_PASS } from "../post/histogram";
@@ -95,6 +111,20 @@ export const ATMOSPHERE_PASS_LABELS: ReadonlyArray<string> = [
   ATMOSPHERE_COMPOSITE_PASS,
 ];
 
+/**
+ * The labels R11's clouds submit their passes under (plan R11, R11.T7.b and T7.c), in a frame's
+ * order: the volume's map and its shadow map, before the terrain draws, then its march and its
+ * temporal resolve, for the body drawn as a volume, then each body's layer or the volume's
+ * composite over its air.
+ */
+export const CLOUD_PASS_LABELS: ReadonlyArray<string> = [
+  CLOUD_MAP_PASS,
+  CLOUD_SHADOW_PASS,
+  CLOUD_VOLUME_PASS,
+  CLOUD_RESOLVE_PASS,
+  CLOUD_LAYER_PASS,
+];
+
 /** The plan that owns a pass. */
 export type PassOwner = "R06" | "R07" | "R08" | "R10" | "R11" | "R14";
 
@@ -148,6 +178,9 @@ export function photorealisticPasses(setting: QualitySetting): PassList {
       slot(SKY_PASS_LABEL, "R06", true),
       // Before the mesh bodies' figures, which read its sums as the discs' draws do.
       own(PHOTOREAL_PASS_LABELS.discCells),
+      // R11's decorative scatter (R11.T6.a): its pebbles' placement and cull, dispatched as the
+      // terrain's draws are made, before its cascades; the pebbles are drawn in the bodies pass.
+      slot(SCATTER_PASS_LABEL, "R11", true, [SCATTER_PASS_LABEL, SCATTER_CULL_LABEL]),
       // Before the bodies, whose resolve times them, and the terrain, which reads the layers.
       slot(TERRAIN_SHADOW_PASS_LABEL, "R10", true),
       own(PHOTOREAL_PASS_LABELS.bodies),
@@ -168,12 +201,19 @@ export function photorealisticPasses(setting: QualitySetting): PassList {
       slot(VISIBILITY_LATE_RASTER_LABEL, "R14", true),
       slot(VISIBILITY_RESOLVE_LABEL, "R14", true),
       own(PHOTOREAL_PASS_LABELS.bodiesLate),
+      // A ring's particles close to (R11.T9.d), opaque with depth, before the painter's sequence.
+      slot(RING_PARTICLES_PASS_LABEL, "R11", true),
+      // Each sea over the opaque ground, the rings' particles among it, writing its depth, before
+      // the painter's sequence and the air laid over it (R11.T8.b).
+      slot(OCEAN_PASS_LABEL, "R11", true),
       own(PHOTOREAL_PASS_LABELS.discs),
       // Each body's air over everything opaque drawn before it (R08.T10.b).
       slot("atmosphere", "R08", true, ATMOSPHERE_PASS_LABELS),
-      slot("rings", "R11", false),
-      slot("clouds", "R11", false),
-      slot("ocean", "R11", false),
+      // Each ring among its body's air's composites (R11.T9.c), a pass a step.
+      slot(RINGS_PASS_LABEL, "R11", true),
+      // Each body's clouds after its composite, into the target it drew (plan R11, R11.T7.b): the
+      // volume's march and resolve where a body draws it (R11.T7.c), then the layer or its composite.
+      slot(CLOUD_LAYER_PASS, "R11", true, CLOUD_PASS_LABELS),
       own(PHOTOREAL_PASS_LABELS.histogram),
       own(PHOTOREAL_PASS_LABELS.bloom),
       own(PHOTOREAL_PASS_LABELS.tonemap),

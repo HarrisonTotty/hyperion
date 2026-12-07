@@ -34,11 +34,37 @@ export interface CancelledRequest {
 /** The one IPC channel the page reports on, fixed on both sides of the bridge. */
 export const SMOKE_RESULT_CHANNEL = "smoke:result";
 
+/**
+ * The client's still channels (`main/stills.ts`'s `STILLS_CHANNELS`, which `result.test.ts` holds
+ * equal), on which the smoke's preload calls the main process's still handlers for part 28 (plan
+ * R11, R11.T10.c). Repeated here, since the smoke's preload may share no module with the client's:
+ * a module both imported would be bundled as a chunk, which a sandboxed preload cannot `require`.
+ */
+export const SMOKE_STILLS_CHANNELS = {
+  save: "hyperion:stills:save",
+  list: "hyperion:stills:list",
+  read: "hyperion:stills:read",
+} as const;
+
 /** The exit codes of Design note 17. */
 export const SMOKE_EXIT = { pass: 0, failed: 1, setup: 2, watchdog: 3 } as const;
 
 /** How long a run of the page's checks may take before the watchdog ends it, ms: its hang detector. */
 export const SMOKE_WATCHDOG_BASE_MS = 180_000;
+
+/**
+ * The named part `reverse`'s watchdog in place of {@link SMOKE_WATCHDOG_BASE_MS}, ms (R10.T10.c):
+ * the free camera's reverse over the lit terrain and, since fix-seam-pinholes, the live pass over
+ * steep ground below the datum.
+ *
+ * @remarks
+ * fix-seam-pinholes measured the part at about 150 s alone on a pod and 215 s beside its other
+ * variant, as `just test-render` runs them (2026-12-02), past the base's 180 s at a scale of 1:
+ * four times the base, as a hang detector's margin, not a budget. `scripts/testRender.sh` holds
+ * the part's outer limit 120 s over it (`reverse_watchdog_s`, times the same scale);
+ * `result.test.ts` holds the two equal.
+ */
+export const REVERSE_WATCHDOG_MS = 720_000;
 
 /**
  * What part 1's watchdog gains when the captures are asked for, ms: twice the capture groups'
@@ -60,14 +86,15 @@ export const SMOKE_WATCHDOG_BASE_MS = 180_000;
  * 756.1 s. Twice 670.9 s is 1,341.8 s, 23 minutes rounded up. fix-view-light's two groups, measured
  * since on a lane's pod (SwiftShader, the default variant alone, its watchdog scale 2), the view's
  * light with the Sun in frame 53.4 s and the Sun's glare through the air 192.8 s (2026-11-02), add
- * twice their 246.2 s: 1,834.2 s, 31 minutes rounded up, until the development machine measures
- * them.
+ * twice their 246.2 s: 1,834.2 s. R11.T7.c's clouds' scenes, 267.7 s on a lane's pod (both
+ * variants side by side, its watchdog scale 2, 2026-11-19), add twice theirs: 2,369.6 s, 40
+ * minutes rounded up, until the development machine measures them.
  *
  * `scripts/testRender.sh` adds the same allowance to its outer limit, as `captures_allowance_s`
  * (each times the same scale, {@link SmokeWatchdogInputs.scale}), so that the outer limit stays
  * 120 s over the watchdog; `result.test.ts` holds the two equal.
  */
-export const CAPTURES_WATCHDOG_MS = 1_860_000;
+export const CAPTURES_WATCHDOG_MS = 2_400_000;
 
 /**
  * What part 1's watchdog gains when the run lifts timestamp quantization (`--smoke-gpu-timing=1`,
@@ -116,7 +143,7 @@ export const THICK_READ_WATCHDOG_MS = 720_000;
  * 9 to 17, with no check failing; at a scale of 2 the longest, part 7, took 255 s of its 360 s. A
  * scale is a hang detector's margin, not a budget: no check reads it. Four is a cap, so that a
  * hung part of `just test-render` still ends within 12 minutes (part 1 with the captures within
- * 104).
+ * 172).
  */
 export const SMOKE_WATCHDOG_SCALE_MAX = 4;
 
@@ -130,7 +157,12 @@ export const TRANSFER_WATCHDOG_MS = 660_000;
 
 /** What sets a run's watchdog: the main process's switches. */
 export interface SmokeWatchdogInputs {
-  /** `--smoke-part`'s value: `1` to `24`, or `all`. */
+  /**
+   * `--smoke-part`'s value: `1` to `34`, `twins` (plan R07, perf-bodies-pass), `scatter` (plan
+   * R11, R11.T6.b), `ladder` (plan R12, R12.T7.a), `casters` (plan R14, R14.T6.c), `reverse`
+   * (fix-black-edges-reverse) or `decoration` (plan R11, R11.T2.b), each of the base allowance, or
+   * `all`.
+   */
   readonly part: string;
   /** Whether `--smoke-captures` asks for the capture frames. */
   readonly captures: boolean;
@@ -152,9 +184,9 @@ export interface SmokeWatchdogInputs {
 }
 
 /**
- * A run's watchdog, ms: {@link SMOKE_WATCHDOG_BASE_MS}, plus {@link CAPTURES_WATCHDOG_MS} where the
- * captures are asked for and {@link GPU_TIMING_WATCHDOG_MS} where timestamp quantization is
- * lifted, with {@link THICK_READ_WATCHDOG_MS} where the thick read is forced too, each where the
+ * A run's watchdog, ms: {@link SMOKE_WATCHDOG_BASE_MS}, or {@link REVERSE_WATCHDOG_MS} for the part
+ * `reverse`, plus {@link CAPTURES_WATCHDOG_MS} where the captures are asked for and
+ * {@link GPU_TIMING_WATCHDOG_MS} where timestamp quantization is lifted, with {@link THICK_READ_WATCHDOG_MS} where the thick read is forced too, each where the
  * run takes part 1, whose groups they are (part 1 or all of them), each of these stretched by the
  * scale; plus the soak's and the child window's seconds, which are the clock's and
  * are not scaled; plus {@link TRANSFER_WATCHDOG_MS} for the transfer check, whose waits are its own
@@ -168,10 +200,9 @@ export function smokeWatchdogMs(inputs: SmokeWatchdogInputs): number {
   const thickMs = thickRead ? THICK_READ_WATCHDOG_MS : 0;
   const timingMs = gpuTiming && partOne ? GPU_TIMING_WATCHDOG_MS + thickMs : 0;
   const transferMs = transfer ? TRANSFER_WATCHDOG_MS : 0;
+  const baseMs = part === "reverse" ? REVERSE_WATCHDOG_MS : SMOKE_WATCHDOG_BASE_MS;
   return (
-    (SMOKE_WATCHDOG_BASE_MS + capturesMs + timingMs) * scale +
-    (soakSeconds + childSeconds) * 1000 +
-    transferMs
+    (baseMs + capturesMs + timingMs) * scale + (soakSeconds + childSeconds) * 1000 + transferMs
   );
 }
 

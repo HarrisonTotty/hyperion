@@ -42,7 +42,7 @@ import type { GraticulePatch } from "../terrainWire";
  *   scale : vec3f, v0 : f32,        // M's diagonal (a, a, c), metres; v₀
  *   m0 : vec3f, step : f32,         // m₀ = M⁻¹ d₀, per metre; the vertex step in s, 2^−(n + 6)
  *   nu0 : vec3f, h0M : f32,         // ν₀; h₀, the origin's height, metres
- *   skirtDepthM : f32,              // how far the skirts hang along ν, metres
+ *   skirtDepthM : f32,              // how far the skirts hang along ν, metres (a lit foot at least 1 m)
  *   straddles : u32,                // 1 for a level-0 patch, which straddles s = ½
  *   _pad : vec2u,
  *   blockErrors : array<vec4u, 24>, // each block's e₂, e₄ and e₈, metres, half floats in pairs,
@@ -55,6 +55,12 @@ import type { GraticulePatch } from "../terrainWire";
  * blocks' errors, which the vertex stage's stride morph reads (`terrainStrides.wgsl`).
  */
 export const SLOT_RECORD_BYTES = 496;
+
+/**
+ * The byte of a slot record's two pad words (`_pad`, words 26 and 27), which R11's decoration
+ * reads (plan R11, R11.T2.b; `TerrainResources.writeSlotPad`): {@link writeSlotRecord} writes 0.
+ */
+export const SLOT_PAD_OFFSET_BYTES = 104;
 
 /**
  * Bytes of one instance record, one per drawn patch a frame:
@@ -83,7 +89,8 @@ export const SLOT_RECORD_BYTES = 496;
  *   cells : vec4u,          // its class sets (lane fix-coast-class-map; {@link InstanceRecords.setCells}):
  *                           // x its ancestor of the field's cells' level, L − 6, or NO_PARENT_SLOT;
  *                           // y its place there ({@link cellAncestorPlace}); z the fade to it, an
- *                           // f32's bits; w its flags ({@link CLASS_MORPH})
+ *                           // f32's bits; w its flags ({@link CLASS_MORPH}) in its low half and
+ *                           // its classes' edges' weight in its high, a u16 unorm
  *   edgeBands : array<vec4u, 12>, // its edges' shared bands (`strideEdges.ts`), half floats of
  *                           // kilometres rounded up in pairs, half `edgeBandIndex(e, t, l)`,
  *                           // negative for none (words 20 to 67)
@@ -476,6 +483,21 @@ function viewOf(views: Map<number, Uint8Array>, buffer: ArrayBuffer, bytes: numb
 }
 
 /**
+ * A record's class sets' flags word `word` (`cells.w`) with the classes' edges' weight `weight`, 0
+ * to 1, in its high half as a u16 unorm, its flags kept (lane fix-jagged-biome-edges, part 2;
+ * {@link InstanceRecords.setEdgeWeight}'s): for a record of the instance's terms another pass
+ * carries, as the decorative scatter's patch records do (plan R11, R11.T6.a).
+ *
+ * @throws RangeError for a weight out of 0 to 1, which the u16 would wrap.
+ */
+export function withEdgeWeight(word: number, weight: number): number {
+  if (!(weight >= 0 && weight <= 1)) {
+    throw new RangeError(`class edge weight ${weight} is not 0 to 1`);
+  }
+  return ((word & 0xffff) | (Math.round(weight * 0xffff) << 16)) >>> 0;
+}
+
+/**
  * One frame's instance records, in a buffer made once at the cache's slot count and refilled each
  * frame.
  */
@@ -699,7 +721,23 @@ export class InstanceRecords {
     this.#u32[base + 16] = ancestorSlot;
     this.#u32[base + 17] = place;
     this.#f32[base + 18] = fade;
-    this.#u32[base + 19] = flags;
+    this.#u32[base + 19] = (flags | ((this.#u32[base + 19] ?? 0) & 0xffff_0000)) >>> 0;
+  }
+
+  /**
+   * Sets the last record's classes' edges' weight, 0 to 1 (lane fix-jagged-biome-edges, part 2;
+   * `handover.ts`' `terrainEdgeWeight`; `terrainLit.wgsl`'s `class_sets`): the high half of
+   * `cells.w` as a u16 unorm, its flags kept. A record takes 0 until this is called: its own and
+   * its parent's class sets' edges held out, every texel shaded as before.
+   *
+   * @throws RangeError with no record this frame, or for a weight out of 0 to 1.
+   */
+  setEdgeWeight(weight: number): void {
+    if (this.#count === 0) {
+      throw new RangeError("no record to set the classes' edges' weight of");
+    }
+    const base = (this.#count - 1) * F32_WORDS_PER_INSTANCE;
+    this.#u32[base + 19] = withEdgeWeight(this.#u32[base + 19] ?? 0, weight);
   }
 
   /**

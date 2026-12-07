@@ -10,6 +10,7 @@ import type {
 } from "@hyperion/protocol";
 
 import type { Vec3 } from "../../geometry/vec3";
+import type { RingShape } from "../rings/ringProfile";
 import type { KeplerOrbit } from "../../lib/orbit";
 import type { SystemPlace } from "../../lib/scene/model";
 import type { WireAppearance } from "../appearance/fromWire";
@@ -216,17 +217,21 @@ export function bodyKindSymbol(kind: ViewBodyKind): BodyMarkSymbol {
 /**
  * A body's ring: an annulus in its own plane, the one its normal gives: its planet's local
  * Laplace plane, the equatorial plane well inside the planet's Laplace radius (plan 14,
- * P14.T56.a), or the planet's orbital plane from a server that sends no ring normal.
+ * P14.T56.a), or the planet's orbital plane from a server that sends no ring normal. Its kind,
+ * material, optical depth and gaps (plan 14's `RingDto`) are what its photometry and shadows read
+ * (plan R11, R11.T9; `rings/ringProfile.ts`' {@link RingShape}).
  */
-export interface ViewRing {
+export interface ViewRing extends RingShape {
   /** The ringed body. */
   readonly body: BodyIdHex;
-  /** The inner edge's radius, m. */
-  readonly innerRadiusM: number;
-  /** The outer edge's radius, m. */
-  readonly outerRadiusM: number;
   /** The ring plane's unit normal, along the galactic axes. */
   readonly normal: Vec3;
+  /**
+   * The ringed body's GM, m³ s⁻², from its mass (plan R11, R11.T9.d), by which a ring's particles
+   * close to turn and shear at the Keplerian rate; absent where its mass is not known, when they do
+   * neither.
+   */
+  readonly gravitationalParameterM3S2?: number;
 }
 
 /** An orbit the view draws on request: a body's Kepler orbit about its parent. */
@@ -247,6 +252,15 @@ export interface CraftPose {
   readonly attitude: Quaternion;
 }
 
+/**
+ * A pose of a craft's predicted path: a {@link CraftPose} and, where its plan says, the time it is
+ * at (plan R11, R11.T4.d: the rocks' sweep turns it by its body's rotation then).
+ */
+export interface PathPose extends CraftPose {
+  /** The time it is at; absent where the path does not say, as a kept scene's. */
+  readonly time?: UniverseTime;
+}
+
 /** A craft of the scene with its hull and, where it has one, its predicted path. */
 export interface ViewCraft {
   /** The craft. */
@@ -258,7 +272,7 @@ export interface ViewCraft {
   /** Its pose now. */
   readonly pose: CraftPose;
   /** Its predicted path (R03's `predictedPath`), drawn dashed, or `null`. */
-  readonly predictedPath: ReadonlyArray<CraftPose> | null;
+  readonly predictedPath: ReadonlyArray<PathPose> | null;
   /** Its velocity against its frame's reference, m/s along the galactic axes, or `null`. */
   readonly velocityMPerS: Vec3 | null;
 }

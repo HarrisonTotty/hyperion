@@ -25,9 +25,11 @@ import { IDENTITY_QUATERNION } from "../camera/quaternion";
 import { IDENTITY_ROTATION } from "../coords/rotation";
 import { kernelBindings } from "../engine/webgpu/compute";
 import { packFrame } from "../engine/webgpu/uniforms";
-import type { DrawItem, TextureHandle } from "../engine/types";
+import type { ComputeHandle, DrawItem, TextureHandle } from "../engine/types";
 import type { PlacedLight } from "../lighting/hostLights";
 import { PLANETSHINE_SOURCES_HIGH } from "../lighting/planetshine";
+import { SETTINGS } from "../quality/qualitySetting";
+import { handoverTauPx, limbDistanceM, pixelAngleRad } from "../terrain/handover";
 import { AU_M } from "../scenes/kept";
 import type { ScreenRect } from "../wireframe/submit";
 import { WIREFRAME_MATERIALS } from "../wireframe/submit";
@@ -39,7 +41,13 @@ import {
   DISC_ROWS,
   discCellJobs,
   drawnThroughCells,
+  FIRST_EDGE_KEY_ROW,
+  isLeanRecord,
   faceBandSpans,
+  isUnkeyedRecord,
+  isUnmaturedRecord,
+  type LeanCuts,
+  leanCutsOf,
   LIMB_SPAN_ROWS,
   type LimbSpans,
   limbSpans,
@@ -61,6 +69,8 @@ import {
   DISC_CELLS_PASS,
   type DiscCellFrame,
   discCellFrameBlock,
+  type LeanBase,
+  leanCellKernel,
   type LitBodyInput,
   LitBodyRenderer,
   planLitBodies,
@@ -69,6 +79,7 @@ import {
   SMOOTH_MESH_MATERIAL,
 } from "./draw";
 import { sphereFootprint } from "./regime";
+import { MATURITY_NODES } from "../terrain/maturityNodes";
 
 const VIEWPORT: Viewport = { widthPx: 320, heightPx: 180 };
 const CAMERA: ProjectionCamera = { orientation: IDENTITY_QUATERNION, fovXRad: Math.PI / 3 };
@@ -735,6 +746,7 @@ describe("the cell pass for every record (R07.T8.e)", () => {
         groups,
         emissive: false,
         air: false,
+        cuts: null,
       };
       first += count;
       firstGroup += groups;
@@ -1194,7 +1206,18 @@ describe("a large disc's limb through the cell pass (R07.T8.f)", () => {
       true,
       count,
       expected,
-      [{ first: 0, count, record: 0, firstGroup: 0, groups, emissive: false, air: false }],
+      [
+        {
+          first: 0,
+          count,
+          record: 0,
+          firstGroup: 0,
+          groups,
+          emissive: false,
+          air: false,
+          cuts: null,
+        },
+      ],
       LIMB_SPAN_ROWS * spans.rows,
     ]);
   });
@@ -1558,5 +1581,307 @@ describe("the cell pass's workgroups (R07.T8.g)", () => {
       cells.sets.map((set) => [set.first, set.first + set.count]),
       groups.length,
     ]);
+  });
+});
+
+describe("the lit bodies' renderer's classes' edges (lane fix-jagged-biome-edges)", () => {
+  /** The first class's edge key the renderer packs for a keyed map, its geometry's lever at `classEdges`. */
+  async function packedKey(classEdges: "shaped" | "off" | "drawn"): Promise<number | undefined> {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges });
+    const { bodies, hosts } = bodiesOf([13]);
+    const [body] = bodies;
+    if (body === undefined) {
+      throw new Error("no body");
+    }
+    const drawn: LitBodyInput = {
+      ...body,
+      surface: { ...classMapOf(`${body.id} class map`), edgeKeys: [0x51f00d] },
+      rotation: IDENTITY_ROTATION,
+    };
+    renderer.draws(planLitBodies([drawn], hosts, OPTIONS, new Map([[drawn.id, "disc"]])));
+    renderer.dispose();
+    return new Float32Array(lastWrite(engine, "bodies:discs").data.buffer)[FIRST_EDGE_KEY_ROW * 4];
+  }
+
+  it("packs each class's edge key with its edges shaped, the settings' own", async () => {
+    expect(await packedKey("shaped")).toBe(0x51f00d);
+  });
+
+  it("packs each class's edge key where the geometry shapes the edges but in the disc cells pass (perf-bodies-pass-3)", async () => {
+    expect(await packedKey("drawn")).toBe(0x51f00d);
+  });
+
+  it("shades a keyed record's cells by the kernel's lean form of the edges' cut where the geometry shapes the edges but in the disc cells pass, and by its own cuts' where it shapes them (perf-bodies-pass-3)", async () => {
+    const engine = await countingRenderEngine();
+    const kernel = engine.createCompute(BODY_DISC_CELLS_KERNEL);
+    const { bodies, hosts } = bodiesOf([13]);
+    const [body] = bodies;
+    if (body === undefined) {
+      throw new Error("no body");
+    }
+    const law = PROVISIONAL_PHOTOMETRY.law;
+    const keyed: LitBodyInput = {
+      ...body,
+      surface: {
+        kind: "class-map",
+        weights: texture(`${body.id} keyed class map`),
+        texels: packClassMap(1, 2, () => [0.5, 0.5]),
+        laws: [law, law],
+        elsewhere: law,
+        normals: null,
+        edgeKeys: [0x51f00d, 0x2c0ffe],
+      },
+      rotation: IDENTITY_ROTATION,
+    };
+    const cutsAsked = (classEdges: "shaped" | "drawn"): ReadonlyArray<string> => {
+      const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+      renderer.setGeometry({ ...SETTINGS.high.geometry, classEdges });
+      const asked: string[] = [];
+      const plan = planLitBodies([keyed], hosts, OPTIONS, new Map([[keyed.id, "disc"]]));
+      renderer.dispatchCells(plan, kernel, FRAME, null, null, null, (base, cuts) => {
+        asked.push(`${base}:${String(cuts)}`);
+        return null;
+      });
+      renderer.dispose();
+      return asked;
+    };
+    // Alone and keyed, with no maturity: the loops' and the maturity's cuts, and the edges' too
+    // where the pass leaves them unshaped.
+    expect([cutsAsked("shaped"), cutsAsked("drawn")]).toEqual([["plain:5"], ["plain:7"]]);
+  });
+
+  it("packs no class's edge key where the geometry turns the classes' edges off", async () => {
+    expect(await packedKey("off")).toBe(0);
+  });
+
+  /** A keyed class map's disc 13 px across, its relief putting it at `ratio` of its hand-over range. */
+  function mappedAt(ratio: number): DiscRecord | undefined {
+    const { bodies, hosts } = bodiesOf([13]);
+    const [body] = bodies;
+    if (body === undefined) {
+      throw new Error("no body");
+    }
+    const limbM = limbDistanceM(norm(body.centreM), body.figure.equatorialRadiusM);
+    const reliefM =
+      (limbM * handoverTauPx("photorealistic", "high") * pixelAngleRad(CAMERA, VIEWPORT)) / ratio;
+    const drawn: LitBodyInput = {
+      ...body,
+      surface: { ...classMapOf(`${body.id} class map`), edgeKeys: [0x51f00d] },
+      rotation: IDENTITY_ROTATION,
+      handoverReliefM: reliefM,
+    };
+    return planLitBodies([drawn], hosts, OPTIONS, new Map([[drawn.id, "disc"]])).discs[0];
+  }
+
+  it("holds a class map's edges out just past its hand-back (part 2)", () => {
+    expect(mappedAt(1.15)?.edgeWeight).toBe(0);
+  });
+
+  it("holds a class map's edges out by its header's relief alone before it may hand over (part 2)", () => {
+    const record = mappedAt(1.15);
+    const { bodies, hosts } = bodiesOf([13]);
+    const [body] = bodies;
+    if (body === undefined || record === undefined) {
+      throw new Error("no body");
+    }
+    const limbM = limbDistanceM(norm(body.centreM), body.figure.equatorialRadiusM);
+    const drawn: LitBodyInput = {
+      ...body,
+      surface: { ...classMapOf(`${body.id} class map`), edgeKeys: [0x51f00d] },
+      rotation: IDENTITY_ROTATION,
+      classEdgeReliefM:
+        (limbM * handoverTauPx("photorealistic", "high") * pixelAngleRad(CAMERA, VIEWPORT)) / 1.15,
+    };
+    const plan = planLitBodies([drawn], hosts, OPTIONS, new Map([[drawn.id, "disc"]]));
+    expect(plan.discs[0]?.edgeWeight).toBe(0);
+  });
+
+  it("draws a class map's edges shaped whole far from its hand-over (part 2)", () => {
+    expect(mappedAt(3)?.edgeWeight).toBe(1);
+  });
+
+  it("packs the share of its edges' shaping held out in row 46's w (part 2)", () => {
+    const record = mappedAt(1.15);
+    if (record === undefined) {
+      throw new Error("no disc");
+    }
+    const packed = packDiscRecords([record, { ...record, edgeWeight: 0.25 }], null);
+    expect([packed[46 * 4 + 3], packed[(DISC_ROWS + 46) * 4 + 3]]).toEqual([1, 0.75]);
+  });
+});
+
+/** A record with no planetshine source and no occluder, as a lone body's: lean (perf-bodies-pass-2). */
+function alone(record: DiscRecord): DiscRecord {
+  return { ...record, secondaries: [], occluders: [] };
+}
+
+/** A record given one planetshine source, so that it is not lean (perf-bodies-pass-2). */
+function planetshineLit(record: DiscRecord): DiscRecord {
+  return {
+    ...record,
+    secondaries: [
+      { direction: vec3(1, 0, 0), distance: 60, radius: 0.27, illuminance: [1e-3, 1e-3, 1e-3] },
+    ],
+  };
+}
+
+/** A record's cuts where the view shapes its edges. */
+function shapedCutsOf(record: DiscRecord): LeanCuts | null {
+  return leanCutsOf(record, true);
+}
+
+describe("the cell pass's lean form (perf-bodies-pass-2)", () => {
+  it("holds a record lean that has no planetshine source, no occluder and no ring's shadow", () => {
+    const [one] = recordsOf(planOf([13]), 1);
+    if (one === undefined) {
+      throw new Error("no record");
+    }
+    const record = alone(one);
+    expect(isLeanRecord(record)).toBe(true);
+    expect(isLeanRecord(planetshineLit(record))).toBe(false);
+    expect(isLeanRecord({ ...record, occluders: [{ centre: vec3(0, 0, 40), radius: 0.5 }] })).toBe(
+      false,
+    );
+    const band = { outerOverA: 2, tau: 1 };
+    const ring = { normal: vec3(0, 0, 1), innerOverA: 1.2, bands: [band] };
+    expect(isLeanRecord({ ...record, ring })).toBe(false);
+    expect(isLeanRecord({ ...record, ring: { ...ring, bands: [] } })).toBe(true);
+  });
+
+  it("cuts a record's edges' shaping where fewer than two of its classes carry a key, its shaping is held out or the view shapes none, and its maturity where its map carries none (perf-bodies-pass-3)", () => {
+    const [one] = recordsOf(planOf([13]), 1);
+    if (one === undefined) {
+      throw new Error("no record");
+    }
+    const record = alone(one);
+    const law = PROVISIONAL_PHOTOMETRY.law;
+    const mapOf = (edgeKeys: ReadonlyArray<number> | undefined, matured: boolean): DiscRecord => ({
+      ...record,
+      surface: {
+        kind: "class-map",
+        weights: { kind: "texture", name: "test class map" },
+        texels: packClassMap(
+          1,
+          2,
+          () => [0.5, 0.5],
+          matured
+            ? {
+                codeOf: () => 9_000,
+                nodes: new Float32Array(3 * MATURITY_NODES * 2),
+                drawn: [true, true],
+              }
+            : undefined,
+        ),
+        laws: [law, law],
+        elsewhere: law,
+        normals: null,
+        rotation: IDENTITY_ROTATION,
+        ...(edgeKeys === undefined ? {} : { edgeKeys }),
+      },
+    });
+    const keyed = mapOf([0x51f00d, 0x2c0ffe], false);
+    expect([
+      isUnkeyedRecord(record),
+      isUnmaturedRecord(record),
+      isUnkeyedRecord(mapOf(undefined, false)),
+      isUnkeyedRecord(mapOf([0x51f00d, 0], false)),
+      // A third key past its two classes, which no point reads.
+      isUnkeyedRecord(mapOf([0x51f00d, 0, 0x2c0ffe], false)),
+      isUnkeyedRecord(keyed),
+      isUnkeyedRecord({ ...keyed, edgeWeight: 0 }),
+      isUnkeyedRecord({ ...keyed, edgeWeight: 0.25 }),
+      isUnmaturedRecord(keyed),
+      isUnmaturedRecord(mapOf(undefined, true)),
+    ]).toEqual([true, true, true, true, true, false, true, false, true, false]);
+    // Its cuts' bits: the loops' 1, the edges' 2, the maturity's 4; the edges' wherever the view
+    // shapes none.
+    expect([
+      leanCutsOf(record, true),
+      leanCutsOf(keyed, true),
+      leanCutsOf(keyed, false),
+      leanCutsOf(mapOf([0x51f00d, 0x2c0ffe], true), true),
+      leanCutsOf(planetshineLit(mapOf([0x51f00d, 0x2c0ffe], true)), true),
+      leanCutsOf(planetshineLit(keyed), true),
+    ]).toEqual([7, 5, 7, 1, null, 4]);
+  });
+
+  it("sets records of each lean kernel's cuts apart from the rest of their textures only where that kernel is there (perf-bodies-pass-2 and -3)", () => {
+    const [small, large] = recordsOf(planOf([3.5, 13]), 2);
+    if (small === undefined || large === undefined) {
+      throw new Error("no records");
+    }
+    const records = [alone(small), planetshineLit(large)];
+    const sets = (
+      cutsOf: (record: DiscRecord) => LeanCuts | null,
+    ): Array<readonly [number, LeanCuts | null]> =>
+      discCellJobs(records, undefined, null, false, false, false, new Set(), cutsOf).sets.map(
+        (set) => [set.record, set.cuts],
+      );
+    // Uniform, so unkeyed and unmatured: lone, all three cuts; lit by planetshine, its loops kept.
+    expect(records.map(shapedCutsOf)).toEqual([7, 6]);
+    expect(sets(() => null)).toEqual([[0, null]]);
+    expect(sets(shapedCutsOf)).toEqual([
+      [0, 7],
+      [1, 6],
+    ]);
+    // Only the lone record's kernel there: the other shaded by the full kernel.
+    expect(sets((record) => (shapedCutsOf(record) === 7 ? 7 : null))).toEqual([
+      [0, 7],
+      [1, null],
+    ]);
+    // The same jobs a pixel either way: each pixel's sums are its own.
+    const without = discCellJobs(records);
+    const withLean = discCellJobs(
+      records,
+      undefined,
+      null,
+      false,
+      false,
+      false,
+      new Set(),
+      shapedCutsOf,
+    );
+    expect([withLean.count, withLean.ranges.map((range) => range?.kind)]).toEqual([
+      without.count,
+      without.ranges.map((range) => range?.kind),
+    ]);
+  });
+
+  it("shades a lean record's cells by the kernel's lean form where it is given, the rest by the plain kernel", async () => {
+    const engine = await countingRenderEngine();
+    const renderer = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite);
+    const kernel = engine.createCompute(BODY_DISC_CELLS_KERNEL);
+    // The lone uniform record's: all three cuts (perf-bodies-pass-3).
+    const leanest = leanCellKernel("per-cell", "plain", 7);
+    const lean = engine.createCompute(leanest);
+    const plan = planOf([3.5, 13]);
+    const [small, large] = recordsOf(plan, 2);
+    if (small === undefined || large === undefined) {
+      throw new Error("no records");
+    }
+    const mixed = { ...plan, discs: [alone(small), planetshineLit(large)] };
+    const asked: string[] = [];
+    const leans = (base: LeanBase, cuts: LeanCuts): ComputeHandle | null => {
+      asked.push(`${base}:${String(cuts)}`);
+      return base === "plain" && cuts === 7 ? lean : null;
+    };
+    expect(renderer.dispatchCells(mixed, kernel, FRAME, null, null, null, leans)).toBe(true);
+    expect(renderer.dispatchCells(planOf([13]), kernel, FRAME)).toBe(true);
+    const full = new LitBodyRenderer(engine, WIREFRAME_MATERIALS.starSprite, { leanForms: false });
+    expect(full.dispatchCells(planOf([13]), kernel, FRAME, null, null, null, leans)).toBe(true);
+    expect([leanest.name, asked]).toEqual([
+      "BODY DISC CELLS, lean, unkeyed, unmatured",
+      ["plain:7", "plain:6"],
+    ]);
+    expect(engine.dispatched.map((each) => each.kernel)).toEqual([
+      leanest.name,
+      BODY_DISC_CELLS_KERNEL.name,
+      BODY_DISC_CELLS_KERNEL.name,
+      BODY_DISC_CELLS_KERNEL.name,
+    ]);
+    renderer.dispose();
+    full.dispose();
   });
 });

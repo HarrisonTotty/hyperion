@@ -46,17 +46,23 @@ use crate::galaxy::params::GalaxyParams;
 use crate::galaxy::placement::SystemRecord;
 use crate::galaxy::rules::GalaxyRules;
 use crate::planetary::chem::condense::NotFormed;
+use crate::planetary::chem::escape::EscapeOutcome;
 use crate::planetary::chem::partition::{CondensateEntry, CondensatePhase};
+use crate::planetary::chem::quench::QuenchedSystem;
+use crate::planetary::chem::secondary::{AirElements, BuildAirElementsError, WoitkeType};
 use crate::planetary::derive::atmosphere::SNOWBALL_ICE_COVER;
 use crate::planetary::derive::atmosphere::{
-    AIRLESS_PRESSURE, Gas, SurfaceState, WATER_MELTING_POINT,
+    AIRLESS_PRESSURE, DECK_BASE_PRESSURE, Gas, RunawayDeck, SurfaceState, WATER_MELTING_POINT,
+    reducing,
 };
+use crate::planetary::derive::atmosphere::{Outgassed, VentRoute, carbon_view};
 use crate::planetary::hooks::aerosols::{AerosolDeck, AerosolMode};
 use crate::planetary::hooks::figures::Subsurface;
 use crate::planetary::hooks::surface::Forcing;
 use crate::planetary::record::{Modelled, RecordSection, SectionState};
 use crate::planetary::testing::in_shares;
 use crate::planetary::testing::{SampleFilter, sample_records};
+use crate::substance::Element;
 use crate::substance::{self, CondensedOptics, SubstanceId, by_key};
 use crate::time::{ClockWindow, Span, UniverseTime};
 use crate::units::{Kelvin, KilogramsPerCubicMetre, Pascals};
@@ -156,7 +162,8 @@ const UNREACHED: &[(&str, &str)] = &[
     ),
     (
         "ca_al_residue",
-        "a lava world's evaporated lag: no rule makes one before P14.T55.b's silicate vapour",
+        "a lava world's evaporated lag: no rule makes one, P14.T55.b's vapour keeping its \
+         melt's composition (its fractional vaporisation not modelled)",
     ),
     (
         "iron_nickel",
@@ -2143,4 +2150,1131 @@ fn composition_census_under_every_28_hold_publishes_no_hot_small_body_past_its_e
             "#{rank} {id} went once its host evolved, not on its main sequence\n{report}"
         );
     }
+}
+
+/// The census's count of P14.T55.b's silicate vapour over the record.
+#[derive(Debug, Default)]
+struct VapourCount {
+    /// The `Ok` surfaces walked.
+    surfaces: usize,
+    /// The surfaces holding a vapour, by their state's label and their class of escape.
+    by_state: BTreeMap<(String, &'static str), usize>,
+    /// The faults: a vapour's figure wrong (`silicate_vapour_tests::vapour_fault`), a vapour over
+    /// no melt, a melt with none, or a vapour not modelled, each with its body's line.
+    faults: Vec<String>,
+    /// The volcanic lids' active lava: each one's share, its eruption temperature and its body's
+    /// radius, m.
+    lava: Vec<(f64, f64, f64)>,
+    /// Each vapour's melt temperature, K, pressure, Pa, and λ.
+    vapours: Vec<(f64, f64, f64)>,
+}
+
+impl VapourCount {
+    /// Counts the record of `case`, of the system of rank `rank`.
+    fn add(&mut self, rank: usize, case: &AuditCase<'_>) {
+        use super::silicate_vapour_tests::{holds_melt, vapour_fault};
+        let Some(surface) = case.surface() else {
+            return;
+        };
+        let Section::Ok(bulk) = case.record.bulk() else {
+            return;
+        };
+        self.surfaces += 1;
+        let line = format!("#{rank} {} {}", case.record.identity().id(), case.kind);
+        if let Some(lava) = surface.crust().ok().and_then(|crust| crust.active_lava()) {
+            self.lava.push((
+                lava.share(),
+                lava.eruption_temperature().value(),
+                Metres::from(bulk.radius()).value(),
+            ));
+        }
+        match surface.silicate_vapour() {
+            Modelled::Ok(Some(vapour)) => {
+                if !holds_melt(surface) {
+                    self.faults.push(format!("{line}: a vapour over no melt"));
+                }
+                if let Some(fault) = vapour_fault(vapour, surface, bulk) {
+                    self.faults.push(format!("{line}: {fault}"));
+                }
+                let escape = match vapour.escape() {
+                    crate::planetary::chem::silicate_vapour::VapourEscape::Bound => "bound",
+                    crate::planetary::chem::silicate_vapour::VapourEscape::Outflow => "outflow",
+                };
+                *self
+                    .by_state
+                    .entry((format!("{:?}", surface.state()), escape))
+                    .or_default() += 1;
+                self.vapours.push((
+                    vapour.melt_temperature().value(),
+                    vapour.pressure().value(),
+                    vapour.jeans_parameter(),
+                ));
+            }
+            Modelled::Ok(None) => {
+                if holds_melt(surface) {
+                    self.faults.push(format!("{line}: a melt with no vapour"));
+                }
+            }
+            Modelled::NotModelled => self.faults.push(format!("{line}: not modelled")),
+        }
+    }
+
+    /// Adds `share`'s counts.
+    fn merge(&mut self, share: Self) {
+        self.surfaces += share.surfaces;
+        for (key, n) in share.by_state {
+            *self.by_state.entry(key).or_default() += n;
+        }
+        self.faults.extend(share.faults);
+        self.lava.extend(share.lava);
+        self.vapours.extend(share.vapours);
+    }
+}
+
+/// The least and the greatest of `values`, by `total_cmp`; NaN for none.
+fn span(values: impl Iterator<Item = f64>) -> (f64, f64) {
+    values.fold((f64::NAN, f64::NAN), |(lo, hi), x| {
+        (
+            if lo.is_nan() || x.total_cmp(&lo).is_lt() {
+                x
+            } else {
+                lo
+            },
+            if hi.is_nan() || x.total_cmp(&hi).is_gt() {
+                x
+            } else {
+                hi
+            },
+        )
+    })
+}
+
+/// P14.T55.b's census (the brief's, by name): over the ordinary census's systems, every surface
+/// holding melt (the state `MagmaOcean` or a crust's melt area above 0) holds
+/// its melt's vapour, with no figure that is not finite and positive and no other fault
+/// (`silicate_vapour_tests::vapour_fault`), and no surface holding no melt holds one. It prints the
+/// vapours by state and class of escape, their temperatures', pressures' and λ's spans, and the
+/// volcanic lids' active lava, Io-sized ones (radius above 1,000 km) apart.
+#[test]
+#[ignore = "slow: 10⁵ bodies of 6,800 systems, on sixteen threads"]
+fn composition_census_holds_a_finite_vapour_over_every_melt_and_none_elsewhere() {
+    let start = Instant::now();
+    let mut count = VapourCount::default();
+    let shares = tallies_under_every_28_hold(
+        ORDINARY_SYSTEMS,
+        |tally: &mut VapourCount, rank, ctx, system| {
+            audit_walk_system("census", ctx, system, &mut |case| tally.add(rank, case));
+        },
+    );
+    for share in shares {
+        count.merge(share);
+    }
+    let line = "a string takes a line";
+    let mut report = format!("P14.T55.b's census: {} surfaces\n", count.surfaces);
+    for ((state, escape), n) in &count.by_state {
+        writeln!(report, "  {state} {escape}: {n}").expect(line);
+    }
+    let (t, p, lambda) = (
+        span(count.vapours.iter().map(|v| v.0)),
+        span(count.vapours.iter().map(|v| v.1)),
+        span(count.vapours.iter().map(|v| v.2)),
+    );
+    writeln!(
+        report,
+        "  vapours {}: T {:.1}–{:.1} K, p {:.3e}–{:.3e} Pa, λ {:.3e}–{:.3e}",
+        count.vapours.len(),
+        t.0,
+        t.1,
+        p.0,
+        p.1,
+        lambda.0,
+        lambda.1
+    )
+    .expect(line);
+    let io_sized: Vec<_> = count.lava.iter().filter(|l| l.2 > 1e6).collect();
+    let (all, io) = (
+        span(count.lava.iter().map(|l| l.0)),
+        span(io_sized.iter().map(|l| l.0)),
+    );
+    writeln!(
+        report,
+        "  active lava on {} lids, share {:.3e}–{:.3e}; {} Io-sized, {:.3e}–{:.3e}",
+        count.lava.len(),
+        all.0,
+        all.1,
+        io_sized.len(),
+        io.0,
+        io.1
+    )
+    .expect(line);
+    for fault in count.faults.iter().take(20) {
+        writeln!(report, "  fault: {fault}").expect(line);
+    }
+    eprintln!("{report}({:.1} s)", start.elapsed().as_secs_f64());
+    assert!(count.surfaces > 50_000, "{} surfaces", count.surfaces);
+    assert!(
+        !count.vapours.is_empty(),
+        "no melt holds a vapour\n{report}"
+    );
+    assert!(
+        count.faults.is_empty(),
+        "{} faults\n{report}",
+        count.faults.len()
+    );
+}
+
+/// What one body of the census publishes of its runaway's deck (P14.T53.b part 1 (b)'s
+/// follow-up, the deck base; [`composition_census_keeps_venus_s_deck_only_in_an_oxidised_air_at_its_base`]).
+#[derive(Debug, Clone, Copy)]
+struct DeckBody {
+    /// Its state and its published state.
+    states: (SurfaceState, SurfaceState),
+    /// Whether it keeps Venus's deck.
+    deck: RunawayDeck,
+    /// Its mean surface temperature, its surface pressure (none for none) and its Bond albedo.
+    t_s: Kelvin,
+    p_s: Option<Pascals>,
+    albedo: f64,
+    /// Whether its air is reducing for its sulphur (the deck base's test), and its largest gas by
+    /// number.
+    reducing: bool,
+    lead: Option<Gas>,
+}
+
+impl DeckBody {
+    fn of(case: &AuditCase<'_>) -> Self {
+        let air = case.derived.atmosphere();
+        let partials = air.partial_pressures();
+        let moles = |gas: Gas| partials.of(gas).value() / gas.molar_mass_g_per_mol();
+        let lead = Gas::ALL
+            .iter()
+            .copied()
+            .filter(|&gas| moles(gas) > 0.0)
+            .fold(None, |best: Option<Gas>, gas| match best {
+                Some(top) if moles(top) >= moles(gas) => best,
+                Some(_) | None => Some(gas),
+            });
+        Self {
+            states: (air.state(), air.published_state()),
+            deck: air.runaway_deck(),
+            t_s: air.surface_temperature(),
+            p_s: air.surface_pressure(),
+            albedo: air.albedo().value(),
+            reducing: reducing(partials),
+            lead,
+        }
+    }
+
+    /// Whether it is a runaway under Venus's deck.
+    fn decked(&self) -> bool {
+        self.states.0 == SurfaceState::RunawayGreenhouse && self.deck == RunawayDeck::Kept
+    }
+
+    /// Whether its air is thinner than the deck's base.
+    fn thin(&self) -> bool {
+        self.p_s.is_some_and(|p| p < DECK_BASE_PRESSURE)
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "{:?} (published {:?}) {:?}, T_s {:.1} K, p_s {:.4e} bar, A {:.3}, lead {:?}{}",
+            self.states.0,
+            self.states.1,
+            self.deck,
+            self.t_s.value(),
+            self.p_s.map_or(f64::NAN, Pascals::value) / 1e5,
+            self.albedo,
+            self.lead,
+            if self.reducing { ", reducing" } else { "" }
+        )
+    }
+}
+
+/// Every body of the census, by "#{rank} {id} {kind}".
+type DeckBodies = BTreeMap<String, DeckBody>;
+
+/// The census's [`DeckBody`]s, with its [`Census`].
+fn deck_census() -> (Census, DeckBodies) {
+    let galaxy = Galaxy::from_params(SEED, GalaxyParams::milky_way_like())
+        .expect("the Milky Way's parameters build a galaxy");
+    let records = sample_records(&galaxy, ORDINARY_SYSTEMS, SampleFilter::ALL)
+        .expect("the solar circle holds the census's systems");
+    let shares = records.len().div_ceil(SYSTEMS_PER_SHARE);
+    let mut census = Census::default();
+    let mut all = DeckBodies::new();
+    for (share, bodies) in in_shares(shares, ORDINARY_THREADS, |k| {
+        let first = k * SYSTEMS_PER_SHARE;
+        let end = records.len().min(first + SYSTEMS_PER_SHARE);
+        let mut census = Census::default();
+        let mut bodies = DeckBodies::new();
+        for (rank, record) in (first..).zip(&records[first..end]) {
+            let ctx = SystemContext::from_record(&galaxy, record);
+            let class = HostClass::of(&ctx);
+            let system = generate(SEED, &ctx);
+            census.systems += 1;
+            census.classes.entry(class).or_default().0 += 1;
+            audit_walk_system("census", &ctx, &system, &mut |case| {
+                census.add(class, rank, (&ctx, &system), case);
+                bodies.insert(named(rank, case), DeckBody::of(case));
+            });
+        }
+        (census, bodies)
+    }) {
+        census.merge(share);
+        all.extend(bodies);
+    }
+    (census, all)
+}
+
+/// The census's runaways by their deck, and the deckless ones in an air thinner than the deck's
+/// base or a reducing one, which the deck base solves without it whatever arm (b)'s own tests
+/// find, by their published states, each listed, with how many of them have a deckless `T_s` at or
+/// above the acid's cycling temperature (a partial deck, not modelled).
+fn deck_report(bodies: &DeckBodies) -> String {
+    use crate::planetary::derive::atmosphere::ACID_CYCLING_TEMPERATURE;
+    let runaway = |b: &&DeckBody| b.states.0 == SurfaceState::RunawayGreenhouse;
+    let decked = bodies
+        .values()
+        .filter(runaway)
+        .filter(|b| b.decked())
+        .count();
+    let based: Vec<(&String, &DeckBody)> = bodies
+        .iter()
+        .filter(|(_, b)| {
+            b.states.0 == SurfaceState::RunawayGreenhouse
+                && b.deck == RunawayDeck::Deckless
+                && (b.thin() || b.reducing)
+        })
+        .collect();
+    let deckless = bodies
+        .values()
+        .filter(runaway)
+        .filter(|b| b.deck == RunawayDeck::Deckless)
+        .count();
+    let partial = based
+        .iter()
+        .filter(|(_, b)| b.t_s >= ACID_CYCLING_TEMPERATURE)
+        .count();
+    let mut states = BTreeMap::<String, usize>::new();
+    for (_, b) in &based {
+        *states.entry(format!("{:?}", b.states.1)).or_default() += 1;
+    }
+    let line = "a string takes a line";
+    let mut report = String::new();
+    writeln!(
+        report,
+        "the deck base over {} bodies: {decked} runaways under Venus's deck, {deckless} without \
+         it; {} deckless in an air under {:.0} Pa or a reducing one, {partial} of them at or above \
+         {} K; published states {states:?}:",
+        bodies.len(),
+        based.len(),
+        DECK_BASE_PRESSURE.value(),
+        ACID_CYCLING_TEMPERATURE.value()
+    )
+    .expect(line);
+    for (label, b) in &based {
+        let why = match (b.thin(), b.reducing) {
+            (true, true) => "thin, reducing",
+            (true, false) => "thin",
+            (false, _) => "reducing",
+        };
+        writeln!(report, "  DECKLESS {label} ({why}): {}", b.line()).expect(line);
+    }
+    report
+}
+
+/// P14.T53.b part 1 (b)'s follow-up, the deck base (decision-absurd-states-24 R3.2; lane
+/// fix-thin-air-venus-deck), over the ordinary census's systems: no runaway keeps Venus's deck in
+/// an air thinner than the deck's base ([`DECK_BASE_PRESSURE`]) or a reducing one, and the
+/// census's own checks hold (every registry row reached or listed, none of 25's and 26's fixed
+/// findings, no envelope changing section inside the clock window). The deckless runaways in such
+/// an air are listed ([`deck_report`]), with how many of them have a deckless `T_s` at or above
+/// the acid's cycling temperature (a partial deck, not modelled).
+#[test]
+#[ignore = "slow: 10⁵ bodies of 6,800 systems, on sixteen threads"]
+fn composition_census_keeps_venus_s_deck_only_in_an_oxidised_air_at_its_base() {
+    let start = Instant::now();
+    let (census, bodies) = deck_census();
+    assert!(census.bodies >= ORDINARY_BODIES, "{} bodies", census.bodies);
+    let report = deck_report(&bodies);
+    eprintln!("{report}({:.1} s)", start.elapsed().as_secs_f64());
+    let left: Vec<String> = bodies
+        .iter()
+        .filter(|(_, b)| b.decked() && (b.thin() || b.reducing))
+        .map(|(label, b)| format!("{label}: {}", b.line()))
+        .collect();
+    assert_eq!(
+        left,
+        Vec::<String>::new(),
+        "a runaway under Venus's deck in an air thinner than its base or a reducing one"
+    );
+    census.assert_reached();
+    census.assert_fixed_under_26();
+    census.assert_no_envelope_changes();
+}
+
+/// The reason the census gives for Woitke et al.'s (2021) types, which it classifies and does
+/// not reach (P14.T55.a.c; P14.T33.c's listed reason, reworded from 36).
+const WOITKE_TYPES_CLASSIFIED: &str = "the published air is the vent's quenched gas; the \
+     low-temperature equilibrium is a reference (research-leans-58 ruling 1)";
+
+/// What one body of the census publishes of its carriers (P14.T55.a.c;
+/// [`composition_census_speciates_every_secondary_air`]).
+#[derive(Debug, Clone)]
+struct CarrierBody {
+    /// Its state and its published state.
+    states: (SurfaceState, SurfaceState),
+    /// Its mean surface temperature and its surface pressure (none for none).
+    t_s: Kelvin,
+    p_s: Option<Pascals>,
+    /// Its partial pressures, Pa, in [`Gas::ALL`]'s order.
+    partials: [f64; 9],
+    /// Its carbon as carbon dioxide's term reads it ([`carbon_view`]), Pa: its CO₂, and its vent's
+    /// CH₄ as CO₂ mole for mole.
+    carbon_pa: f64,
+    /// The share of its carbon its solve left airborne (the escape record's), 1 with none.
+    airborne_carbon: f64,
+    /// Its kept carbon's column weight as CO₂, Pa: its carbon's outcome less what escaped, at its
+    /// bulk's surface gravity over 4πR²; none with no escape recorded or no bulk.
+    kept_carbon_pa: Option<f64>,
+    /// Why its carriers are, or are not, its vent's.
+    vent: Option<VentRoute>,
+    /// Its air's Woitke type by its element budget (`chem::secondary`), none with no air.
+    woitke: Option<WoitkeType>,
+    /// The largest miss of its carbon's, oxygen's and (where it formed with no envelope) its
+    /// hydrogen's outcome against its inventory, relative to the largest of them; 0 with no escape
+    /// recorded.
+    balance: f64,
+    /// Its record's hazes (the census's table column).
+    haze: String,
+}
+
+impl CarrierBody {
+    fn of(case: &AuditCase<'_>) -> Self {
+        let air = case.derived.atmosphere();
+        let partials = air.partial_pressures();
+        let moles = |gas: Gas| partials.of(gas).value() / gas.molar_mass_g_per_mol();
+        let [h2, _, h2o, ch4, nh3, n2, o2, co2, _] = Gas::ALL.map(moles);
+        let woitke = AirElements::new([
+            (Element::H, 2.0 * h2 + 2.0 * h2o + 4.0 * ch4 + 3.0 * nh3),
+            (Element::C, ch4 + co2),
+            (Element::N, 2.0 * n2 + nh3),
+            (Element::O, h2o + 2.0 * o2 + 2.0 * co2),
+        ])
+        .map_or_else(
+            |error| match error {
+                BuildAirElementsError::Empty => None,
+                BuildAirElementsError::NotCarried(_)
+                | BuildAirElementsError::Repeated(_)
+                | BuildAirElementsError::Moles { .. } => {
+                    panic!("an air's budget is of H, C, N and O once each, finite: {error}")
+                }
+            },
+            |budget| Some(budget.woitke_type()),
+        );
+        let kept_carbon_pa = air.escape().and_then(|escape| {
+            let carbon = escape.element(Element::C)?;
+            let bulk = case.record.bulk().ok()?;
+            let r = Metres::from(bulk.radius()).value();
+            let weight = bulk.surface_gravity().value() / (4.0 * core::f64::consts::PI * r * r);
+            let kept = carbon.inventory().value() - carbon.escaped().value();
+            Some(
+                kept * Gas::CarbonDioxide.molar_mass_g_per_mol()
+                    / Element::C.standard_atomic_weight_g_per_mol()
+                    * weight,
+            )
+        });
+        Self {
+            states: (air.state(), air.published_state()),
+            t_s: air.surface_temperature(),
+            p_s: air.surface_pressure(),
+            partials: Gas::ALL.map(|gas| partials.of(gas).value()),
+            carbon_pa: carbon_view(partials).of(Gas::CarbonDioxide).value(),
+            airborne_carbon: air
+                .escape()
+                .map_or(1.0, EscapeOutcome::airborne_carbon_share),
+            kept_carbon_pa,
+            vent: air.vent(),
+            woitke,
+            balance: balance_miss(case.derived),
+            haze: air_columns(case.record)[2].clone(),
+        }
+    }
+
+    /// Whether every figure is finite: its temperature, pressure and partial pressures.
+    fn finite(&self) -> bool {
+        self.t_s.value().is_finite()
+            && self.p_s.is_none_or(|p| p.value().is_finite())
+            && self.partials.iter().all(|p| p.is_finite())
+    }
+
+    /// The vent's record, where it took the route.
+    fn outgassed(&self) -> Option<Outgassed> {
+        match self.vent {
+            Some(VentRoute::Vented(out)) => Some(out),
+            Some(
+                VentRoute::MethaneArm
+                | VentRoute::Hot
+                | VentRoute::IceShell
+                | VentRoute::NoCarbon
+                | VentRoute::Refused(_),
+            )
+            | None => None,
+        }
+    }
+
+    /// The route's name in the counts.
+    fn route(&self) -> String {
+        match self.vent {
+            Some(VentRoute::Refused(error)) => format!("refused: {error}"),
+            Some(VentRoute::Vented(_)) => "vented".to_owned(),
+            Some(route) => format!("{route:?}"),
+            None => "none".to_owned(),
+        }
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "{:?} (published {:?}), T_s {:.2} K, p_s {:.4e} bar, CO2 {:.3e} CH4 {:.3e} H2O {:.3e} \
+             H2 {:.3e} Pa, {}",
+            self.states.0,
+            self.states.1,
+            self.t_s.value(),
+            self.p_s.map_or(f64::NAN, Pascals::value) / 1e5,
+            self.partials[7],
+            self.partials[3],
+            self.partials[2],
+            self.partials[0],
+            self.route(),
+        )
+    }
+}
+
+/// The largest miss of the carbon's, oxygen's and, where the body formed with no envelope, the
+/// hydrogen's outcome of `derived` against what its carriers and envelope hold, relative to the
+/// largest element's inventory: 0 where no escape is recorded.
+fn balance_miss(derived: &DerivedBody) -> f64 {
+    let Some(escape) = derived.atmosphere().escape() else {
+        return 0.0;
+    };
+    let share = |gas: Gas, element: Element| {
+        let count = gas
+            .substance()
+            .substance()
+            .elements()
+            .iter()
+            .find(|(e, _)| *e == element)
+            .map_or(0, |&(_, n)| n);
+        f64::from(count) * element.standard_atomic_weight_g_per_mol() / gas.molar_mass_g_per_mol()
+    };
+    let inventory = derived.inventory();
+    let (water, co2) = (
+        inventory.water().value(),
+        inventory.carbon_dioxide().value(),
+    );
+    let carbon = co2 * share(Gas::CarbonDioxide, Element::C);
+    let oxygen =
+        water * share(Gas::Water, Element::O) + co2 * share(Gas::CarbonDioxide, Element::O);
+    let hydrogen = water * share(Gas::Water, Element::H);
+    let formed_bare = derived.fractions().envelope() <= 0.0
+        && crate::units::Kilograms::from(derived.envelope_lost()).value() <= 0.0;
+    let largest = oxygen.max(carbon).max(hydrogen);
+    let mut miss = 0.0_f64;
+    for (element, expected) in [
+        (Element::C, Some(carbon)),
+        (Element::O, Some(oxygen)),
+        (Element::H, formed_bare.then_some(hydrogen)),
+    ] {
+        let (Some(expected), Some(outcome)) = (expected, escape.element(element)) else {
+            continue;
+        };
+        if largest > 0.0 {
+            miss = miss.max((outcome.inventory().value() - expected).abs() / largest);
+        }
+    }
+    miss
+}
+
+/// Every body of the carriers' census, by "#{rank} {id} {kind}".
+type CarrierBodies = BTreeMap<String, CarrierBody>;
+
+/// The census's [`CarrierBody`]s and its [`Census`], each share's generation on its own thread.
+fn carrier_census() -> (Census, CarrierBodies) {
+    let galaxy = Galaxy::from_params(SEED, GalaxyParams::milky_way_like())
+        .expect("the Milky Way's parameters build a galaxy");
+    let records = sample_records(&galaxy, ORDINARY_SYSTEMS, SampleFilter::ALL)
+        .expect("the solar circle holds the census's systems");
+    let shares = records.len().div_ceil(SYSTEMS_PER_SHARE);
+    let mut census = Census::default();
+    let mut all = CarrierBodies::new();
+    for (share, bodies) in in_shares(shares, ORDINARY_THREADS, |k| {
+        let first = k * SYSTEMS_PER_SHARE;
+        let end = records.len().min(first + SYSTEMS_PER_SHARE);
+        let mut census = Census::default();
+        let mut bodies = CarrierBodies::new();
+        for (rank, record) in (first..).zip(&records[first..end]) {
+            let ctx = SystemContext::from_record(&galaxy, record);
+            let class = HostClass::of(&ctx);
+            let system = generate(SEED, &ctx);
+            census.systems += 1;
+            census.classes.entry(class).or_default().0 += 1;
+            audit_walk_system("census", &ctx, &system, &mut |case| {
+                census.add(class, rank, (&ctx, &system), case);
+                bodies.insert(named(rank, case), CarrierBody::of(case));
+            });
+        }
+        (census, bodies)
+    }) {
+        census.merge(share);
+        all.extend(bodies);
+    }
+    (census, all)
+}
+
+/// The carriers' census: the counts by route, the vented airs' shift, dry CO, graphite and
+/// methane, and their Woitke types.
+struct Carriers<'a> {
+    bodies: &'a CarrierBodies,
+}
+
+impl<'a> Carriers<'a> {
+    /// The vented bodies, each with its record.
+    fn vented(&self) -> impl Iterator<Item = (&'a String, &'a CarrierBody, Outgassed)> + '_ {
+        self.bodies
+            .iter()
+            .filter_map(|(label, body)| body.outgassed().map(|out| (label, body, out)))
+    }
+
+    /// The counts by route and the airs' Woitke types, into `report`.
+    fn route_lines(&self, report: &mut String) {
+        let line = "a string takes a line";
+        let mut routes = BTreeMap::<String, usize>::new();
+        for body in self.bodies.values() {
+            *routes.entry(body.route()).or_default() += 1;
+        }
+        let mut types = BTreeMap::<String, usize>::new();
+        for body in self
+            .bodies
+            .values()
+            .filter(|body| body.p_s.is_some_and(|p| p.value() > 0.0))
+        {
+            *types.entry(format!("{:?}", body.woitke)).or_default() += 1;
+        }
+        writeln!(
+            report,
+            "the carriers over {} bodies: routes {routes:?}",
+            self.bodies.len()
+        )
+        .expect(line);
+        writeln!(
+            report,
+            "Woitke's types, classified not reached ({WOITKE_TYPES_CLASSIFIED}): airs {types:?}"
+        )
+        .expect(line);
+    }
+
+    fn report(&self) -> String {
+        let line = "a string takes a line";
+        let mut report = String::new();
+        self.route_lines(&mut report);
+        let (mut shifted, mut debit, mut dried) = (0_usize, 0.0_f64, Vec::new());
+        let (mut dry, mut dry_mass) = (0_usize, 0.0_f64);
+        let (mut capped, mut crust) = (0_usize, 0.0_f64);
+        let (mut kept_hydrogen, mut methane_airs) = (0_usize, Vec::new());
+        for (label, body, out) in self.vented() {
+            if out.shifted.value() > 0.0 {
+                shifted += 1;
+            }
+            if out.dried {
+                dried.push(label);
+            }
+            debit += out.water_debit.value();
+            if out.dry_monoxide.value() > 0.0 {
+                dry += 1;
+                dry_mass += out.dry_monoxide.value();
+            }
+            if out.graphite.value() > 0.0 {
+                capped += 1;
+                crust += out.graphite.value();
+            }
+            if out.hydrogen_kept.value() > 0.0 {
+                kept_hydrogen += 1;
+            }
+            if out.methane_share > 0.0 {
+                methane_airs.push((label, out.methane_share, body));
+            }
+        }
+        writeln!(
+            report,
+            "{} airs the shift dried, their water all taken: {dried:?}",
+            dried.len()
+        )
+        .expect(line);
+        methane_airs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let over = |x: f64| methane_airs.iter().filter(|(_, s, _)| *s > x).count();
+        let bulk = |body: &CarrierBody| {
+            !matches!(body.states.0, SurfaceState::Airless | SurfaceState::Tenuous)
+        };
+        let bulk_over = |x: f64| {
+            methane_airs
+                .iter()
+                .filter(|(_, s, body)| *s > x && bulk(body))
+                .count()
+        };
+        writeln!(
+            report,
+            "vented: {shifted} airs shifted, the vented airs' water debit {debit:.4e} kg in all; {dry} dry CO \
+             airs on the CO2 stand-in, {dry_mass:.4e} kg as CO2; {capped} graphite-capped, \
+             {crust:.4e} kg of carbon left in their crusts; {kept_hydrogen} keep some H2; {} \
+             vent-CH4 airs held on the carbon, the vent's CH4 over 1% of their gas's carbon in {}, \
+             over 10% in {}, over 50% in {}; of bulk airs (not airless or tenuous) {}, {} and {}",
+            methane_airs.len(),
+            over(0.01),
+            over(0.1),
+            over(0.5),
+            bulk_over(0.01),
+            bulk_over(0.1),
+            bulk_over(0.5),
+        )
+        .expect(line);
+        let listed = methane_airs
+            .iter()
+            .filter(|(_, s, body)| *s > 0.01 && bulk(body))
+            .chain(
+                methane_airs
+                    .iter()
+                    .filter(|(_, s, body)| *s > 0.01 && !bulk(body))
+                    .take(10),
+            );
+        for (label, share, body) in listed {
+            writeln!(
+                report,
+                "  CH4 {share:.4} {label}: {}, haze {}",
+                body.line(),
+                body.haze
+            )
+            .expect(line);
+        }
+        report
+    }
+}
+
+/// Whether `state` is a hot one: a runaway by rule 6, a surface its greenhouse holds molten or a
+/// steam envelope.
+fn hot_state(state: SurfaceState) -> bool {
+    match state {
+        SurfaceState::RunawayGreenhouse
+        | SurfaceState::MagmaOcean
+        | SurfaceState::SteamEnvelope => true,
+        SurfaceState::GasEnvelope
+        | SurfaceState::Airless
+        | SurfaceState::Temperate
+        | SurfaceState::Desert
+        | SurfaceState::Snowball
+        | SurfaceState::Tenuous => false,
+    }
+}
+
+/// The rounding allowed a published figure against a bound it is computed to meet (ruling B's
+/// bounds 2 and 3), relative.
+const BOUND_ROUNDING: f64 = 1e-9;
+
+/// The most vented airs the census may publish above CO₂'s saturation below its critical point
+/// (ruling B's bound 2): 826, the census's at 35 under the hold, each one's held twin above it
+/// too, so the partition's finding, not the route's (train 36): more fails the census.
+const SATURATED_AT_35: usize = 826;
+
+/// The age at which the census reads the CH₄–CO quench, yr (research-leans-60's 10⁶ yr).
+const QUENCH_AGE_YEARS: f64 = 1e6;
+
+/// Whether `value` is at most `bound`: false where either is not a number.
+fn at_most(value: f64, bound: f64) -> bool {
+    value <= bound
+}
+
+/// The largest of the values seen, and its label.
+#[derive(Debug, Clone, Copy)]
+struct Largest<'a>(f64, Option<&'a str>);
+
+impl<'a> Largest<'a> {
+    const NONE: Self = Self(f64::NEG_INFINITY, None);
+
+    fn see(&mut self, value: f64, label: &'a str) {
+        if value > self.0 {
+            *self = Self(value, Some(label));
+        }
+    }
+
+    fn named(self) -> String {
+        self.1.map_or_else(
+            || "none".to_owned(),
+            |label| format!("{:.6e}, {label}", self.0),
+        )
+    }
+}
+
+/// research-leans-60's checks of the shift and the carbon over the vented airs
+/// ([`Carriers::shift_lines`]): the breaches of its asserted bounds, each by name, and what it
+/// lists.
+struct ShiftChecks<'a> {
+    breaches: Vec<String>,
+    thermostat: usize,
+    /// The airs with stored carbon's vent CO, and that CO, kg as CO₂.
+    stored_airs: usize,
+    stored_kg: f64,
+    debit_fraction: Largest<'a>,
+    kept_ratio: Largest<'a>,
+    pressure: Largest<'a>,
+    /// The vented airs above CO₂'s saturation below its critical point: the partition's findings.
+    saturated: Vec<&'a str>,
+    quenched: Vec<String>,
+    /// The frozen thermostat airs.
+    frozen: Vec<Frozen<'a>>,
+}
+
+impl<'a> ShiftChecks<'a> {
+    fn new() -> Self {
+        Self {
+            breaches: Vec::new(),
+            thermostat: 0,
+            stored_airs: 0,
+            stored_kg: 0.0,
+            debit_fraction: Largest::NONE,
+            kept_ratio: Largest::NONE,
+            pressure: Largest::NONE,
+            saturated: Vec::new(),
+            quenched: Vec::new(),
+            frozen: Vec::new(),
+        }
+    }
+
+    /// The vented air `body` of `label`, its record `out`.
+    fn see(&mut self, label: &'a str, body: &CarrierBody, out: &Outgassed) {
+        if hot_state(body.states.1) {
+            self.breaches
+                .push(format!("{label}: vented, published hot: {}", body.line()));
+        }
+        if out.stored_monoxide.value() > 0.0 {
+            self.stored_airs += 1;
+            self.stored_kg += out.stored_monoxide.value();
+        }
+        if out.dried && !at_most(1.0, out.airborne_share) {
+            self.breaches.push(format!(
+                "{label}: dried at share {:e}: {}",
+                out.airborne_share,
+                body.line()
+            ));
+        }
+        if out.airborne_share < 1.0 {
+            self.thermostat(label, body, out);
+        }
+        self.carbon(label, body);
+        self.pressure.see(body.partials[7], label);
+        let quench = crate::units::Seconds::new(
+            QUENCH_AGE_YEARS * crate::units::consts::SECONDS_PER_JULIAN_YEAR,
+        );
+        if let Some(p) = body.p_s.filter(|p| p.value() > 0.0)
+            && QuenchedSystem::CarbonMonoxide.chemical_time(body.t_s, p, 1.0) <= quench
+        {
+            self.quenched.push(format!("{label}: {}", body.line()));
+        }
+    }
+
+    /// The thermostat's checks of a thermostat-held vented air (route share < 1): its water debit
+    /// at most share × CO + 2 CH₄ by moles, and whether its solve left it frozen.
+    fn thermostat(&mut self, label: &'a str, body: &CarrierBody, out: &Outgassed) {
+        self.thermostat += 1;
+        let water = Gas::Water.molar_mass_g_per_mol();
+        let (kept, debit) = (out.water.value() / water, out.water_debit.value() / water);
+        let monoxide = out.monoxide_moles();
+        let bound = out.airborne_share * monoxide
+            + 2.0 * out.methane.value() / Gas::Methane.molar_mass_g_per_mol();
+        if !at_most(debit - bound, 1e-12 * kept) {
+            self.breaches.push(format!(
+                "{label}: thermostat-held, a debit of {debit:e} mol over {bound:e}"
+            ));
+        }
+        self.debit_fraction.see(debit / kept, label);
+        if body.airborne_carbon > out.airborne_share {
+            self.frozen.push(Frozen {
+                unshifted_kg: monoxide
+                    * (body.airborne_carbon - out.airborne_share)
+                    * Gas::CarbonDioxide.molar_mass_g_per_mol()
+                    * 1e-3,
+                label,
+                share: body.airborne_carbon,
+            });
+        }
+    }
+
+    /// Ruling B's bounds on a vented air's carbon: its carbon at most its kept carbon's column
+    /// weight (bound 3, asserted); and its CO₂, below CO₂'s critical point, above its saturation
+    /// pressure at its mean surface temperature (the registry's diagram, Span and Wagner 1996, JPCRD
+    /// 25, 1509), read as the codebase's partial pressures are, a column weight: bound 2's, listed
+    /// as the partition's findings.
+    fn carbon(&mut self, label: &'a str, body: &CarrierBody) {
+        let diagram = by_key("CO2")
+            .and_then(|id| id.substance().phase_diagram())
+            .expect("the registry's CO2 holds a phase diagram");
+        let critical = diagram.critical_temperature().value();
+        if body.t_s.value() < critical
+            && !at_most(
+                body.partials[7],
+                diagram.saturation_pressure(body.t_s).value() * (1.0 + BOUND_ROUNDING),
+            )
+        {
+            self.saturated.push(label);
+        }
+        if let Some(kept) = body.kept_carbon_pa {
+            self.kept_ratio.see(body.carbon_pa / kept, label);
+            if !at_most(body.carbon_pa, kept * (1.0 + BOUND_ROUNDING)) {
+                self.breaches.push(format!(
+                    "{label}: carbon {:e} Pa over its kept carbon's {kept:e}",
+                    body.carbon_pa
+                ));
+            }
+        } else {
+            self.breaches
+                .push(format!("{label}: no kept carbon recorded"));
+        }
+    }
+
+    /// What it lists, into `report`, with the largest vented `p_CO₂` from `carriers`.
+    fn write(&mut self, carriers: &Carriers<'_>, report: &mut String) {
+        let line = "a string takes a line";
+        self.frozen.sort_by(|a, b| {
+            b.unshifted_kg
+                .total_cmp(&a.unshifted_kg)
+                .then_with(|| a.label.cmp(b.label))
+        });
+        writeln!(
+            report,
+            "research-leans-60: {} thermostat-held vented airs (route share < 1); the largest debit \
+             fraction of the kept water {}; the largest carbon over the kept carbon's column weight \
+             {}",
+            self.thermostat,
+            self.debit_fraction.named(),
+            self.kept_ratio.named(),
+        )
+        .expect(line);
+        if let Some(label) = self.pressure.1 {
+            writeln!(
+                report,
+                "  the largest vented p_CO2 {label}: {}",
+                carriers.bodies[label].line()
+            )
+            .expect(line);
+        }
+        let frozen_kg: f64 = self.frozen.iter().map(|frozen| frozen.unshifted_kg).sum();
+        writeln!(
+            report,
+            "the stored carbon's vent CO (carbonate as drawn, no debit): {} airs, {:.4e} kg as \
+             CO2; {} frozen thermostat airs (the solve's airborne share above the route's), their \
+             unshifted airborne CO {frozen_kg:.4e} kg as CO2, the largest: {:#?}",
+            self.stored_airs,
+            self.stored_kg,
+            self.frozen.len(),
+            self.frozen
+                .iter()
+                .take(10)
+                .map(|frozen| {
+                    format!(
+                        "{}: {:.4e} kg at share {:.4e}",
+                        frozen.label, frozen.unshifted_kg, frozen.share
+                    )
+                })
+                .collect::<Vec<_>>()
+        )
+        .expect(line);
+        writeln!(
+            report,
+            "{} vented airs above CO2's saturation (the partition's findings): {:?}",
+            self.saturated.len(),
+            self.saturated
+        )
+        .expect(line);
+        writeln!(
+            report,
+            "{} vented airs at or above the CH4-CO quench at {QUENCH_AGE_YEARS:e} yr (ZM14 eq. 14, \
+             m = 1; findings): {:#?}",
+            self.quenched.len(),
+            self.quenched
+        )
+        .expect(line);
+    }
+}
+
+/// A frozen thermostat air: its solve leaves more of its carbon airborne than its route's share.
+struct Frozen<'a> {
+    /// Its airborne CO above the route's share, unshifted on the stand-in, kg as CO₂.
+    unshifted_kg: f64,
+    label: &'a str,
+    /// The share of its carbon its solve leaves airborne, 0 to 1.
+    share: f64,
+}
+
+impl Carriers<'_> {
+    /// research-leans-60's checks of the shift and the carbon over the vented airs, into
+    /// `report`: the breaches of its asserted bounds, each by name (none expected). Asserted: no
+    /// vented air publishes a hot state (ruling C); every dried air is on share 1, and a
+    /// thermostat-held air's water debit at most share × CO + 2 CH₄ by moles (within 10⁻¹² of its
+    /// kept water, the debit being the kept water less the water left); and ruling B's bound 3, the
+    /// carbon at most the kept carbon's column weight. Listed: bound 2's breaches (CO₂ above its
+    /// saturation, whose count it returns beside the breaches), the largest debit fraction, carbon
+    /// ratio and `p_CO₂`, the airs at or above the quench, the stored carbon's CO and the frozen
+    /// thermostat airs.
+    fn shift_lines(&self, report: &mut String) -> (Vec<String>, usize) {
+        let mut checks = ShiftChecks::new();
+        for (label, body, out) in self.vented() {
+            checks.see(label, body, &out);
+        }
+        checks.write(self, report);
+        (checks.breaches, checks.saturated.len())
+    }
+}
+
+/// P14.T55.a.c over the ordinary census's systems (research-leans-58), every body's carriers by
+/// their route, with:
+///
+/// - **Woitke's types classified, not reached**: each air's type by its element budget
+///   (`chem::secondary`), [`WOITKE_TYPES_CLASSIFIED`];
+/// - **finiteness and balance**: every partial pressure finite, and each element's outcome summing
+///   to its inventory within 10⁻⁹, the crust's graphite and the water debit counted;
+/// - **the counts, by name**: the shifted airs and their water debit, the dry CO airs on the
+///   stand-in, the graphite-capped bodies and their crusts' carbon, the vent-CH₄ airs held on the
+///   carbon with their CH₄ shares; the stored carbon's vent CO (carbonate as drawn, with no debit)
+///   and the frozen thermostat airs, whose solve leaves more of the carbon airborne than the
+///   route's share, with their airborne CO left unshifted (research-leans-60);
+/// - **the shift's bounds** (research-leans-60, [`Carriers::shift_lines`]): no vented air
+///   publishes a hot state, #1840 and #3346 by name publishing Temperate; no thermostat-held air
+///   is dried, its water debit at most share × CO + 2 CH₄; every dried air is on share 1; ruling
+///   B's bound 3 on the carbon, the kept carbon's column weight; the vented airs with CO₂ above
+///   its saturation below its critical point (bound 2) listed, at most the 826 the census held at
+///   35 ([`SATURATED_AT_35`]); and the airs at or above the CH₄–CO quench listed;
+/// - **the census's own checks** (every registry row reached or listed, none of 25's and 26's
+///   fixed findings, no envelope changing section inside the clock window);
+/// - **the anchors** (the table's): Earth, Venus and Mars carry their carbon as CO₂, Earth's
+///   shift is its thermostat's share of its CO and its hydrogen is lost, and Titan is on
+///   P14.T24.f's methane arm, its methane within its bounds.
+///
+/// Its bounds against each body's held twin, version 35's carriers under every other 36 hold, are
+/// retired with the hold (train 36, whose records hold their last results, at 35 under the hold):
+/// every body that moved shared its system with a vented body, a methane-arm body published the
+/// same to the bit, a thermostat-held air kept its twin's published state, a dried air its twin's
+/// class, a vented air above CO₂'s saturation had a twin above it too, and no vented air flipped
+/// into a hot state (none was published hot), all held; a thermostat-held air's CO₂ within 1.01
+/// of its twin's (ruling B's bound 1) held but at #5161, 1.0349 times (a finding).
+#[test]
+#[ignore = "slow: 10⁵ bodies of 6,800 systems with the vent's carriers, on sixteen threads"]
+fn composition_census_speciates_every_secondary_air() {
+    let start = Instant::now();
+    let (census, bodies) = carrier_census();
+    assert!(census.bodies >= ORDINARY_BODIES, "{} bodies", census.bodies);
+    let carriers = Carriers { bodies: &bodies };
+    let mut report = carriers.report();
+    let (breaches, saturated) = carriers.shift_lines(&mut report);
+    eprintln!("{report}({:.1} s)", start.elapsed().as_secs_f64());
+    assert!(
+        saturated <= SATURATED_AT_35,
+        "{saturated} vented airs above CO2's saturation, against {SATURATED_AT_35} at 35"
+    );
+    assert_eq!(
+        breaches,
+        Vec::<String>::new(),
+        "research-leans-60's bounds on the shift and the carbon"
+    );
+    // The two runaways the whole-inventory shift made (research-leans-60 ruling A), Temperate as
+    // their held twins were at 35.
+    for label in [
+        "#1840 41ffacadffc00000.0200 planets",
+        "#3346 21ff76587fe80002.0200 planets",
+    ] {
+        let body = &bodies[label];
+        assert!(
+            matches!(body.vent, Some(VentRoute::Vented(_))),
+            "{label}: {}",
+            body.line()
+        );
+        assert_eq!(
+            body.states.1,
+            SurfaceState::Temperate,
+            "{label}: {}",
+            body.line()
+        );
+    }
+    let unfinished: Vec<String> = bodies
+        .iter()
+        .filter(|(_, b)| !b.finite())
+        .map(|(label, b)| format!("{label}: {}", b.line()))
+        .collect();
+    assert_eq!(
+        unfinished,
+        Vec::<String>::new(),
+        "a figure that is not finite"
+    );
+    let unbalanced: Vec<String> = bodies
+        .iter()
+        .filter(|(_, b)| b.outgassed().is_some() && (b.balance.is_nan() || b.balance > 1e-9))
+        .map(|(label, b)| format!("{label}: {:.3e}, {}", b.balance, b.line()))
+        .collect();
+    assert_eq!(
+        unbalanced,
+        Vec::<String>::new(),
+        "an element's outcome off its inventory"
+    );
+    census.assert_reached();
+    census.assert_fixed_under_26();
+    census.assert_no_envelope_changes();
+    assert_the_carriers_anchors();
+}
+
+/// The carriers' anchors on the Solar System's table (P14.T55.a.c's census): Earth, Venus and Mars
+/// carry their carbon as CO₂, 99% of it by moles; Earth's shift is its thermostat's share of its
+/// vent's CO (research-leans-60 ruling A), and it keeps no H₂ (its measured state's 288 ± 2 K is
+/// `earth_s_carbon_is_unchanged_its_co_shifted_by_its_water_and_its_hydrogen_lost`'s); Titan is on
+/// P14.T24.f's methane arm, its CH₄ 4.09% by number to 10%
+/// (`titan_carries_methane_at_its_measured_share`). Earth's surface within 0.01 K of its held
+/// twin's and Titan's air its held twin's to the bit, as they were at 35, are retired with the
+/// hold (train 36).
+fn assert_the_carriers_anchors() {
+    use crate::planetary::derive::atmosphere::tests::table;
+    use crate::planetary::derive::solar::found;
+    let table = table();
+    let moles = |body: &DerivedBody, gas: Gas| {
+        body.atmosphere().partial_pressures().of(gas).value() / gas.molar_mass_g_per_mol()
+    };
+    for name in ["Earth", "Venus", "Mars"] {
+        let body = found(&table, name);
+        let (co2, ch4) = (moles(body, Gas::CarbonDioxide), moles(body, Gas::Methane));
+        eprintln!("{name}: CO2 {co2:.4e}, CH4 {ch4:.4e} by weight over molar mass");
+        assert!(
+            co2 > 0.0 && co2 >= 0.99 * (co2 + ch4),
+            "{name}: {co2} against {ch4}"
+        );
+        if let Some(VentRoute::Vented(out)) = body.atmosphere().vent() {
+            assert_eq!(out.dry_monoxide.value(), 0.0, "{name}: dry CO {out:?}");
+        }
+    }
+    let earth = found(&table, "Earth");
+    let Some(VentRoute::Vented(out)) = earth.atmosphere().vent() else {
+        panic!("Earth vents: {:?}", earth.atmosphere().vent());
+    };
+    let monoxide = out.monoxide_moles();
+    let shifted = out.shifted.value() / Gas::CarbonDioxide.molar_mass_g_per_mol();
+    assert!(
+        out.airborne_share < 1.0
+            && (shifted - out.airborne_share * monoxide).abs() <= 1e-12 * shifted,
+        "Earth's shift: {out:?}"
+    );
+    assert_eq!(
+        earth.atmosphere().partial_pressures().of(Gas::Hydrogen),
+        Pascals::ZERO
+    );
+    let titan = found(&table, "Titan");
+    assert_eq!(titan.atmosphere().vent(), Some(VentRoute::MethaneArm));
+    let total = Gas::ALL
+        .iter()
+        .fold(0.0, |sum, &gas| sum + moles(titan, gas));
+    let x = moles(titan, Gas::Methane) / total;
+    assert!(((x - 0.0409) / 0.0409).abs() < 0.10, "Titan's CH4 at {x}");
 }

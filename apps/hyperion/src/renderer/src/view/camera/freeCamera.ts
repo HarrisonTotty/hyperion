@@ -1,12 +1,18 @@
-import { METRES_PER_LIGHT_YEAR } from "@hyperion/protocol";
+import { type BodyIdHex, METRES_PER_LIGHT_YEAR } from "@hyperion/protocol";
 
-import { add, norm, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
+import { add, dot, norm, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import { clampToTidalRadius } from "./frames";
-import { isTurn, type ViewTurn } from "./look";
+import { isTurn, NO_LOOK_OFFSET, type ViewTurn } from "./look";
 import type { CameraPose } from "./pose";
-import { multiply, quaternionFromAxisAngle, rotate } from "./quaternion";
+import { conjugate, multiply, quaternionFromAxisAngle, rotate } from "./quaternion";
 import { type FrameChange, rebase } from "./rebase";
-import { type CameraScene, type CameraState, rebaseState, sceneFrameFor } from "./state";
+import {
+  type CameraScene,
+  type CameraState,
+  rebaseState,
+  type RenderStyle,
+  sceneFrameFor,
+} from "./state";
 
 /**
  * The operator's commands to a free camera at one moment, each component in [−1, 1] along the
@@ -128,6 +134,146 @@ export function turnFreeCamera(state: CameraState, turn: ViewTurn): CameraState 
   return { ...state, pose: { ...state.pose, orientation } };
 }
 
+/**
+ * A free camera set at `pose` in `style` and at rest (plan R12, R12.T4.c): a perf run's scripted
+ * camera, whose pose its script gives at every frame, so that it neither coasts, eases nor keeps a
+ * look offset; its target, role, field of view and rate step stand.
+ *
+ * @remarks
+ * The script is a display control, not a flight (`view/perf/scripts.ts`): the pose is set, not
+ * integrated, and nothing clamps it to the scene's tidal radius or moves it to another frame.
+ */
+export function scriptedFreeCamera(
+  state: CameraState,
+  pose: CameraPose,
+  style: RenderStyle,
+): CameraState {
+  return {
+    ...state,
+    preset: "free",
+    style,
+    pose,
+    free: {
+      ...state.free,
+      velocityMPerS: vec3(0, 0, 0),
+      angularRateRadPerS: vec3(0, 0, 0),
+      pendingS: 0,
+    },
+    offset: NO_LOOK_OFFSET,
+    move: null,
+  };
+}
+
+/**
+ * The free camera's least height above the drawn surface under it, m: 1.7, about a standing
+ * observer's eye (fix-black-edges-reverse, the lane's lean).
+ *
+ * @remarks
+ * Without it the eye passed below the ground freely (`clampPose` held it within the tidal radius
+ * alone), and frames drawn from inside a body are wrong. At about a standing eye the camera can
+ * stand at the surface and look up at the clouds, and it stays well clear of the near plane
+ * (`NEAR_PLANE_M`, 0.1 m): at the widest field of view, 120° across a 16:9 view, the near plane's
+ * corners stand 0.1 × √(1 + tan² 60° + (tan 60° × 9 ÷ 16)²) ≈ 0.22 m from the eye, so the ground
+ * under the camera is not cut: the clearance is along the line from the centre, so that over a
+ * slope β the ground stands 1.7 cos β from the eye, above 0.22 m on slopes under about 82°. The
+ * `ORBIT` camera's floor, 10 m (`ORBIT_FLOOR_M`), is the guided
+ * look at the ground; this one is the free flight's own. A choice, not a measured figure: the
+ * lane's UX call, made without the web (the pod reached none), which a later call may move.
+ */
+export const FREE_CLEARANCE_M = 1.7;
+
+/**
+ * The surface a free camera is held above along its path (fix-black-edges-reverse): a body's drawn
+ * surface, its terrain's resident ground, a sea's surface where the ground lies under it, or the
+ * datum where none is drawn, {@link FREE_CLEARANCE_M} over it, in the body's frame.
+ */
+export interface FreeFloor {
+  /** The body whose frame the floor holds in; a camera in any other frame is not held. */
+  readonly body: BodyIdHex;
+  /**
+   * The farthest the floor stands from the centre anywhere, m: a path that stays beyond it reads no
+   * ground ({@link FreeFloor.floorRadiusM}), which a fast flight far from the ground would read at
+   * every tick otherwise.
+   */
+  readonly ceilingRadiusM: number;
+  /**
+   * The floor's distance from the centre along the line through `positionM`, m, the clearance
+   * included; `positionM` is m from the body's centre along the body frame's axes.
+   */
+  floorRadiusM(positionM: Vec3): number;
+}
+
+/** A path's lift onto a floor: where it stands, and the outward line it was lifted along. */
+interface FloorLift {
+  readonly positionM: Vec3;
+  readonly up: Vec3;
+}
+
+/** `positionM` moved out along its line from the centre to the floor there. */
+function liftedTo(positionM: Vec3, floor: FreeFloor, towards: Vec3): FloorLift {
+  const distanceM = norm(positionM);
+  // At the very centre the line is the one the path came along.
+  const line = distanceM > 0 ? positionM : towards;
+  const lineM = norm(line);
+  const up = lineM > 0 ? scale(line, 1 / lineM) : vec3(0, 0, 1);
+  return { positionM: scale(up, floor.floorRadiusM(line)), up };
+}
+
+/**
+ * The free camera's tick from `fromM` to `toM` held above `floor`: `null` where it stays above the
+ * floor all along; else where it is lifted to, along the line from the centre, at the end or at
+ * the point the path first went under the floor, where it passed through the floor between ticks
+ * (a fast flight's tick can be longer than a body is wide).
+ */
+function heldAbove(fromM: Vec3, toM: Vec3, floor: FreeFloor): FloorLift | null {
+  const pathM = sub(toM, fromM);
+  const lengthSquared = dot(pathM, pathM);
+  const nearestShare =
+    lengthSquared > 0 ? Math.min(Math.max(-dot(fromM, pathM) / lengthSquared, 0), 1) : 1;
+  const nearestM = add(fromM, scale(pathM, nearestShare));
+  if (norm(nearestM) >= floor.ceilingRadiusM) {
+    return null;
+  }
+  if (nearestShare > 0 && nearestShare < 1) {
+    const nearFloorM = floor.floorRadiusM(nearestM);
+    if (norm(nearestM) < nearFloorM) {
+      // The path's first meeting with the sphere of the floor's radius at its nearest approach:
+      // its start, lifted, where it starts on or within that sphere, as a camera on the floor does.
+      const b = dot(fromM, pathM);
+      const c = dot(fromM, fromM) - nearFloorM * nearFloorM;
+      const root = Math.sqrt(Math.max(b * b - lengthSquared * c, 0));
+      const share = Math.min(Math.max((-b - root) / lengthSquared, 0), nearestShare);
+      return liftedTo(add(fromM, scale(pathM, share)), floor, pathM);
+    }
+  }
+  if (norm(toM) < floor.floorRadiusM(toM)) {
+    return liftedTo(toM, floor, pathM);
+  }
+  return null;
+}
+
+/**
+ * `velocity`, in camera axes, less its share into the floor along `up`: the camera slides along
+ * the surface it was lifted onto rather than pressing into it.
+ */
+function slid(velocity: Vec3, orientation: CameraPose["orientation"], up: Vec3): Vec3 {
+  const world = rotate(orientation, velocity);
+  const into = dot(world, up);
+  return into < 0 ? rotate(conjugate(orientation), sub(world, scale(up, into))) : velocity;
+}
+
+/** `pose` lifted onto `floor` where it stands in the floor's body's frame under it, else itself. */
+function poseAboveFloor(pose: CameraPose, floor: FreeFloor | undefined): CameraPose {
+  if (floor === undefined || pose.frame.kind !== "body" || pose.frame.body !== floor.body) {
+    return pose;
+  }
+  const { positionM } = pose;
+  if (norm(positionM) >= floor.ceilingRadiusM || norm(positionM) >= floor.floorRadiusM(positionM)) {
+    return pose;
+  }
+  return { ...pose, positionM: liftedTo(positionM, floor, positionM).positionM };
+}
+
 /** One free camera tick's result. */
 export interface FreeStep {
   /** The camera after the step. */
@@ -171,6 +317,11 @@ function clampPose(pose: CameraPose, scene: CameraScene): CameraPose {
  * `free` is returned unchanged.
  *
  * @param dtS - The frame's duration, s, not negative; at most {@link MAX_FREE_STEP_S} is integrated.
+ * @param floor - The surface the camera is held above while it is in its body's frame
+ *   ({@link FreeFloor}): at every tick, where a tick ends under it or passes through it, the camera
+ *   is lifted along its line from the centre and slides on with its rate into the floor taken
+ *   away; at rest, a camera that stands under it (ground drawn since) is lifted at once. `undefined`
+ *   holds it above nothing.
  */
 export function stepFreeCamera(
   state: CameraState,
@@ -178,6 +329,7 @@ export function stepFreeCamera(
   dtS: number,
   reducedMotion: boolean,
   scene: CameraScene,
+  floor?: FreeFloor,
 ): FreeStep {
   if (state.preset !== "free") {
     return { state, change: null };
@@ -194,6 +346,8 @@ export function stepFreeCamera(
   let velocity = state.free.velocityMPerS;
   let angular = state.free.angularRateRadPerS;
   let { positionM, orientation } = state.pose;
+  const frame = state.pose.frame;
+  const held = floor !== undefined && frame.kind === "body" && frame.body === floor.body;
   for (let tick = 0; tick < ticks; tick += 1) {
     velocity = approach(velocity, commandedV, factor);
     angular = approach(angular, commandedW, factor);
@@ -202,7 +356,14 @@ export function stepFreeCamera(
       orientation = multiply(orientation, quaternionFromAxisAngle(angular, angleRad));
     }
     if (norm(velocity) > 0) {
-      positionM = add(positionM, scale(rotate(orientation, velocity), FREE_CAMERA_TICK_S));
+      const nextM = add(positionM, scale(rotate(orientation, velocity), FREE_CAMERA_TICK_S));
+      const lift = held ? heldAbove(positionM, nextM, floor) : null;
+      if (lift === null) {
+        positionM = nextM;
+      } else {
+        positionM = lift.positionM;
+        velocity = slid(velocity, orientation, lift.up);
+      }
     }
   }
   if (norm(commandedV) === 0 && norm(velocity) < FREE_REST_FRACTION * rateMPerS) {
@@ -212,13 +373,17 @@ export function stepFreeCamera(
     angular = vec3(0, 0, 0);
   }
   if (positionM === state.pose.positionM && orientation === state.pose.orientation) {
-    // At rest: nothing moved, so there is nothing to clamp and no frame to re-select.
+    // At rest: nothing moved, so there is nothing to clamp and no frame to re-select, but ground
+    // drawn since may stand over the camera, which is lifted out of it in its own frame.
     const free = { ...state.free, velocityMPerS: velocity, angularRateRadPerS: angular, pendingS };
-    return { state: { ...state, free }, change: null };
+    return { state: { ...state, free, pose: poseAboveFloor(state.pose, floor) }, change: null };
   }
-  const moved = clampPose({ frame: state.pose.frame, positionM, orientation }, scene);
-  const frame = moved.frame.kind === "craft" ? moved.frame : sceneFrameFor(moved, scene);
-  const { pose, change } = rebase(moved, frame, scene.origins);
+  const moved = clampPose({ frame, positionM, orientation }, scene);
+  const selected = moved.frame.kind === "craft" ? moved.frame : sceneFrameFor(moved, scene);
+  const rebased = rebase(moved, selected, scene.origins);
+  // Held once more as it stands, for a camera that only turned this frame under ground drawn since.
+  const pose = poseAboveFloor(rebased.pose, floor);
+  const { change } = rebased;
   const stepped: CameraState = {
     ...state,
     free: { ...state.free, velocityMPerS: velocity, angularRateRadPerS: angular, pendingS },

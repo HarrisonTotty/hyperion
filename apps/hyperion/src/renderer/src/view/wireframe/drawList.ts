@@ -1,3 +1,5 @@
+import type { BodyIdHex } from "@hyperion/protocol";
+
 import { norm, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import {
   CASING_PX,
@@ -38,7 +40,7 @@ import {
   isSymbolSized,
   ringEllipse,
 } from "./bodies";
-import { behindLimb, sphereInFrustum } from "./cull";
+import { behindLimb, frustumOf } from "./cull";
 import type { Polyline } from "./curve";
 import { hullBoundingRadiusM, hullEdges, hullFaces, hullOnView } from "./hulls";
 import type { MeshOccluder } from "./meshOccluders";
@@ -239,12 +241,19 @@ export interface LineBatch {
   readonly body?: string;
   /**
    * Whether the photorealistic overlay keeps the batch with the view's `GRID` at `OFF`, the picture
-   * otherwise bare (the owner's request and its UX ruling, 2026-11-05): a craft's hull edges and a
-   * ring's two edges, which stand for what the image does not draw yet (Design note 17), and a
-   * survey edge, which tells unsurveyed ground from surveyed; absent for every other batch, which
-   * `GRID OFF` leaves out.
+   * otherwise bare (the owner's request and its UX ruling, 2026-11-05): a craft's hull edges, which
+   * stand for what the image does not draw yet (Design note 17), and a survey edge, which tells
+   * unsurveyed ground from surveyed; absent for every other batch, which `GRID OFF` leaves out but
+   * for a ring's two edges where the image does not draw the ring ({@link LineBatch.ringOf}).
    */
   readonly keptAtGridOff?: true;
+  /**
+   * The ringed body whose ring's two edges the batch is (plan R11, R11.T9.c): kept at `GRID OFF`,
+   * as the stand-in for the ring, on a frame whose image does not draw that ring (its planet drawn
+   * as a point, or its slabs not yet made), and left out on one that does; absent for every other
+   * batch, its ticks among them.
+   */
+  readonly ringOf?: BodyIdHex;
   /**
    * The centre, from the camera, `f32` m along the camera frame's axes, of the body whose ground
    * the batch is drawn on (plan R10, R10.T16.c): the survey edge's, each of whose fragments is
@@ -715,6 +724,9 @@ export function buildWireframeDrawList(
     orientation: camera.pose.orientation,
     fovXRad: camera.fovXRad,
   };
+  // The frustum's planes taken once for every sphere the list tests (lane perf-long-tasks-4): taken
+  // a body, they held a terrain frame some 37 ms on a pod. The same sums, so the same answers.
+  const inFrustum = frustumOf(projection, viewport);
   const fromCamera = (p: ViewPosition): Vec3 => relativeToCamera(p, camera.pose, origins);
   const bodyCentre = (body: ViewBody): Vec3 =>
     fromCamera({ kind: "body", body: body.id, m: vec3(0, 0, 0) });
@@ -772,7 +784,7 @@ export function buildWireframeDrawList(
 
   for (const body of scene.bodies) {
     const centreM = bodyCentre(body);
-    if (!sphereInFrustum(centreM, body.radiusM, projection, viewport)) {
+    if (!inFrustum(centreM, body.radiusM)) {
       continue;
     }
     // Its datum on its figure's spheroid (R02.T19); with no rotation, a flattened body's drawn
@@ -861,17 +873,18 @@ export function buildWireframeDrawList(
 
   for (const ring of scene.rings) {
     const centreM = fromCamera({ kind: "body", body: ring.body, m: vec3(0, 0, 0) });
-    if (!sphereInFrustum(centreM, ring.outerRadiusM, projection, viewport)) {
+    if (!inFrustum(centreM, ring.outerRadiusM)) {
       continue;
     }
     const selected = sameTarget(options.selection, { kind: "body", body: ring.body });
     const token = selected ? "text" : "textMuted";
     const widthPx = drawnPx(selected ? STROKE_PX.selected : STROKE_PX.thin);
     const { edges, ticks } = ringEllipse({ ...ring, centreM }, projection, viewport);
-    // Its two edges stand for it over the image until R11 draws it, whatever the view's `GRID`.
+    // Its two edges: over the image at `GRID OFF` only where the image does not draw the ring
+    // (plan R11, R11.T9.c), whose stand-in they are then.
     lines.push({
       ...batch(`ring:${ring.body}`, "view", packPolylines(edges), token, widthPx),
-      keptAtGridOff: true,
+      ringOf: ring.body,
     });
     // Its ticks a batch of their own, which the overlay's `GRID` at `OFF` leaves out (R08.T17).
     if (ticks.length > 0) {
@@ -885,7 +898,7 @@ export function buildWireframeDrawList(
         ? fromCamera({ kind: "system", system: scene.system, m: vec3(0, 0, 0) })
         : fromCamera({ kind: "body", body: orbit.parent, m: vec3(0, 0, 0) });
     const extentM = orbit.orbit.semiMajorAxisM * (1 + orbit.orbit.eccentricity);
-    if (!sphereInFrustum(parentM, extentM, projection, viewport)) {
+    if (!inFrustum(parentM, extentM)) {
       continue;
     }
     const selected = sameTarget(options.selection, { kind: "body", body: orbit.body });
@@ -910,7 +923,7 @@ export function buildWireframeDrawList(
       continue;
     }
     const originM = fromCamera(craft.pose.position);
-    if (!sphereInFrustum(originM, craft.hull.lengthM, projection, viewport)) {
+    if (!inFrustum(originM, craft.hull.lengthM)) {
       continue;
     }
     const originF32 = originMinusCamera(

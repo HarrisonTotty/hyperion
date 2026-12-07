@@ -32,7 +32,10 @@
 //!   ([`settling_size_at`]); its τ(550) P14.T49.e's ([`Mode::new`], [`AerosolMode::of_settling`]),
 //!   cut on a hot dayside as P14.T52.h cuts it.
 //! - **The hazes**: P14.T52.b's rules on that gas, as P14.T52.d reads them: the S₈ haze, soot
-//!   (by [`soot_weight`]), the ice giants' haze on a CH₄ deck and the chromophore on an NH₃ deck
+//!   (by [`soot_weight`](crate::planetary::hooks::envelope_atmosphere::soot_weight), with
+//!   the bright haze and its coagulated mode in the share its taper drops, [`haze_shares`], the
+//!   column then read to each bin's own floor, `ColumnFloor::EachBin`), the ice giants' haze on a
+//!   CH₄ deck and the chromophore on an NH₃ deck
 //!   with no CH₄ deck above it, and that cloud's NH₃-ice haze ([`ammonia_haze`], part 6), as the
 //!   record draws them from 27, each by the rules in force (the chromophore's column by its haze's
 //!   gas from 31, `photochem::CHROMOPHORE_MIXING_RATIO`).
@@ -45,12 +48,14 @@ use crate::planetary::chem::condense::{
 };
 use crate::planetary::chem::envelope_abundances::{EnvelopeAbundances, EnvelopeInputs};
 use crate::planetary::chem::photochem::{
-    UpperAtmosphere, ammonia_haze, chromophore, ice_giant_haze, soot, sulphur_haze,
+    HazeRule, UpperAtmosphere, ammonia_haze, bright_haze, chromophore, coagulated_haze,
+    ice_giant_haze, soot, sulphur_haze,
 };
 use crate::planetary::chem::quench::MixingColumn;
 use crate::planetary::chem::{AbundanceDraws, HostAbundances};
 use crate::planetary::derive::atmosphere::{AtmosphereInputs, Gas as Species};
 use crate::planetary::derive::composition::{MassFractions, SnowLineSide};
+use crate::planetary::derive::irradiation::{BondAlbedo, equilibrium_temperature};
 use crate::planetary::derive::photometry::area_mix::HostShade;
 use crate::planetary::derive::radius::CoreComposition;
 use crate::planetary::hooks::aerosols::{
@@ -58,8 +63,8 @@ use crate::planetary::hooks::aerosols::{
     SEDIMENTATION_SPEED_AT_UNIT_SUPPLY, SEDIMENTATION_SUPPLY_EXPONENT,
 };
 use crate::planetary::hooks::envelope_atmosphere::{
-    DAYSIDE_LEVEL, DaysideDecksRules, DeckKind, HOT_DAYSIDE_TEMPERATURE, haze_mode_at,
-    methane_layer_mode, soot_weight,
+    DAYSIDE_LEVEL, DaysideDecksRules, DeckKind, HOT_DAYSIDE_TEMPERATURE, haze_mode_at, haze_shares,
+    methane_layer_mode,
 };
 use crate::planetary::hooks::envelope_internal_temperature;
 use crate::planetary::hooks::structure::envelope::{
@@ -77,8 +82,34 @@ use crate::units::{
 };
 
 use super::{
-    Absorbers, COLUMN_TOP_PA, ColumnMode, EnvelopeColumn, assemble, column_bond, particle_table,
+    Absorbers, COLUMN_TOP_PA, ColumnFloor, ColumnMode, EnvelopeColumn, OPTICS_BANDS, assemble,
+    band_weighted, bin_albedos, log_bracket, narrow_table_for, particle_optics_at, particle_table,
+    table_for,
 };
+
+/// How the closed form reads a column: the τ(550) of the bright haze ([`bright_haze`]) and of its
+/// coagulated mode ([`coagulated_haze`]) at their whole share.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ClosedReading {
+    /// The bright haze's τ(550) where it takes the whole of the soot's column.
+    pub(crate) bright_haze_optical_depth: f64,
+    /// Its coagulated mode's τ(550) at the same share.
+    pub(crate) coagulated_haze_optical_depth: f64,
+}
+
+impl ClosedReading {
+    /// The record's: the bright haze's
+    /// [`BRIGHT_HAZE_OPTICAL_DEPTH`](crate::planetary::chem::photochem::BRIGHT_HAZE_OPTICAL_DEPTH)
+    /// and the fitted
+    /// [`COAGULATED_HAZE_OPTICAL_DEPTH`](crate::tables::warm_haze::COAGULATED_HAZE_OPTICAL_DEPTH).
+    #[must_use]
+    pub(crate) fn in_force() -> Self {
+        Self {
+            bright_haze_optical_depth: crate::planetary::chem::photochem::BRIGHT_HAZE_OPTICAL_DEPTH,
+            coagulated_haze_optical_depth: crate::tables::warm_haze::COAGULATED_HAZE_OPTICAL_DEPTH,
+        }
+    }
+}
 
 /// The rows whose decks the closed form draws, in their condensation order on a solar gas
 /// (Lodders and Fegley 2006's sequence, as P14.T52.d's module documentation quotes it): the
@@ -601,8 +632,29 @@ impl Gas {
 /// The column of the gas envelope `inputs` describes (the [module](self)'s closed form); `None`
 /// where a piece refuses its inputs (no internal heat, no join, abundances refused), for the class
 /// table to stand.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn snapshot_column(inputs: &AtmosphereInputs) -> Option<EnvelopeColumn> {
+    snapshot_column_under(ClosedReading::in_force(), inputs)
+}
+
+/// [`snapshot_column`] read as `reading` says.
+#[cfg(test)]
+#[must_use]
+pub(crate) fn snapshot_column_under(
+    reading: ClosedReading,
+    inputs: &AtmosphereInputs,
+) -> Option<EnvelopeColumn> {
+    closed_column(reading, inputs).map(|(column, _)| column)
+}
+
+/// [`snapshot_column_under`]'s column, and the bright haze's share of its photochemical hazes'
+/// scattering in each of the optics' bins ([`bright_share`]).
+#[must_use]
+fn closed_column(
+    reading: ClosedReading,
+    inputs: &AtmosphereInputs,
+) -> Option<(EnvelopeColumn, [f64; OPTICS_BANDS])> {
     let (mass, radius) = (inputs.mass.value(), inputs.radius.value());
     let gravity = GRAVITATIONAL_CONSTANT * mass / (radius * radius);
     let equilibrium = inputs.equilibrium.value();
@@ -670,11 +722,38 @@ pub(crate) fn snapshot_column(inputs: &AtmosphereInputs) -> Option<EnvelopeColum
     let (modes, decks) = decks(&shape, &mut gas, (g, inputs.equilibrium), &rows);
     let mut column_modes = Vec::with_capacity(modes.len() + 4);
     column_modes.extend(modes.iter().filter_map(column_mode));
-    for mode in hazes(&shape, &gas, &decks, (g, inputs.equilibrium)) {
-        if let Some(mode) = column_mode(&mode) {
+    let zero_albedo = equilibrium_temperature(inputs.flux, BondAlbedo::from_fraction(0.0));
+    let haze_modes = hazes(
+        &shape,
+        &gas,
+        &decks,
+        (g, inputs.equilibrium, zero_albedo),
+        reading,
+    );
+    let bright = bright_share(&haze_modes);
+    for (_, mode) in &haze_modes {
+        if let Some(mode) = column_mode(mode) {
             column_modes.push(mode);
         }
     }
+    let floor = ColumnFloor::of(haze_modes.iter().map(|(rule, _)| *rule));
+    Some((
+        closed_assembly(floor, gravity, &gas, &shape, &column_modes),
+        bright,
+    ))
+}
+
+/// The column of `modes` on the profile `shape` of the gas `gas` under `gravity` (m s⁻²) to the
+/// floor `floor` ([`assemble`]): its Rayleigh scattering its deep gas's, and each layer's absorbers
+/// held to their saturation on the profile.
+#[must_use]
+fn closed_assembly(
+    floor: ColumnFloor,
+    gravity: f64,
+    gas: &Gas,
+    shape: &Profile,
+    modes: &[ColumnMode],
+) -> EnvelopeColumn {
     let scattering = Absorbers {
         hydrogen: gas.hydrogen,
         helium: gas.helium,
@@ -683,10 +762,11 @@ pub(crate) fn snapshot_column(inputs: &AtmosphereInputs) -> Option<EnvelopeColum
         ..Absorbers::default()
     };
     let metallicity = gas.metallicity_dex;
-    Some(assemble(
+    assemble(
+        floor,
         (gravity, gas.molar_mass),
         &scattering,
-        &column_modes,
+        modes,
         |p| shape.at(p),
         |p, t| Absorbers {
             hydrogen: gas.hydrogen,
@@ -697,7 +777,51 @@ pub(crate) fn snapshot_column(inputs: &AtmosphereInputs) -> Option<EnvelopeColum
             sodium: gas.sodium.at(p, t, metallicity),
             potassium: gas.potassium.at(p, t, metallicity),
         },
-    ))
+    )
+}
+
+/// The bright haze's share of the photochemical hazes' scattering in each of the optics' bins,
+/// τ ω of its modes over that of its and the soot's (`hazes`, each by its rule; the two at the top
+/// of the soot's column): 0 in every bin with no bright haze. Its coagulated mode
+/// ([`coagulated_haze`]), under both, is not counted: the visible light is the slab's and the
+/// soot's (research-leans-52). The photometry weighs a provisional envelope's phase integral by
+/// it (`photometry`'s "The colour of a provisional envelope").
+#[must_use]
+pub(super) fn bright_share(hazes: &[(HazeRule, AerosolMode)]) -> [f64; OPTICS_BANDS] {
+    let mut sums = [[0.0; 2]; OPTICS_BANDS];
+    for (rule, mode) in hazes {
+        let which = match rule {
+            HazeRule::Bright => 1,
+            HazeRule::Soot => 0,
+            HazeRule::Sulphur
+            | HazeRule::IceGiant
+            | HazeRule::Chromophore
+            | HazeRule::Ammonia
+            | HazeRule::Coagulated => continue,
+        };
+        let Some(ColumnMode {
+            tau,
+            optics: Some((table, radius)),
+            coverage,
+            ..
+        }) = column_mode(mode)
+        else {
+            continue;
+        };
+        let at = log_bracket(table.radii(), radius);
+        for (bin, sum) in sums.iter_mut().enumerate() {
+            let [extinction, omega, _] = particle_optics_at(table, at, bin);
+            sum[which] += tau * coverage * extinction * omega;
+        }
+    }
+    sums.map(|[soot, bright]| {
+        let total = soot + bright;
+        if bright > 0.0 && total > 0.0 {
+            bright / total
+        } else {
+            0.0
+        }
+    })
 }
 
 /// The grey profile's temperature at 1 bar, K, before any join: the first speciation's.
@@ -711,25 +835,70 @@ fn profile_free_one_bar(
 }
 
 /// The Bond albedo of the gas envelope `inputs` describes under the light `shade`, its own
-/// column's ([`snapshot_column`], [`column_bond`]); `None` where the closed form gives no column,
-/// or where its column returns no light at all (labelled): an opaque top layer the Eddington
-/// closure holds at R = 0, ω′(4 − 3g′) < 1, as a soot-shrouded sub-Neptune's (τ 17, ω about 0.25),
-/// where the photometry needs a p above 0 and a semi-infinite layer reflects a few per cent.
+/// column's ([`snapshot_column`], [`super::column_bond`]); `None` where the closed form gives no column,
+/// or where its column returns no light at all (labelled), where the photometry needs a p above 0.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn snapshot_bond(inputs: &AtmosphereInputs, shade: &HostShade) -> Option<f64> {
-    let bond = column_bond(&snapshot_column(inputs)?, shade);
-    (bond.is_finite() && bond > 0.0 && bond <= 1.0).then_some(bond)
+    snapshot_light(inputs, shade).map(|(bond, _)| bond)
 }
 
-/// A mode as the column's assembly reads it: `None` for one with no τ(550).
+/// [`snapshot_bond`] with the spherical albedo by bin it weighs ([`bin_albedos`]).
+#[cfg(test)]
+#[must_use]
+pub(crate) fn snapshot_light(
+    inputs: &AtmosphereInputs,
+    shade: &HostShade,
+) -> Option<(f64, [f64; OPTICS_BANDS])> {
+    snapshot_light_under(ClosedReading::in_force(), inputs, shade)
+        .map(|light| (light.bond, light.bins))
+}
+
+/// A column's light as the closed form gives it ([`snapshot_light_under`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ClosedLight {
+    /// Its Bond albedo under the hosts' light.
+    pub(crate) bond: f64,
+    /// Its spherical albedo in each of the optics' bins.
+    pub(crate) bins: [f64; OPTICS_BANDS],
+    /// The bright haze's share of its photochemical hazes' scattering in each bin
+    /// ([`bright_share`]).
+    pub(crate) bright_share: [f64; OPTICS_BANDS],
+}
+
+/// [`snapshot_light`] read as `reading` says, with the bright haze's share of the hazes'
+/// scattering.
+#[must_use]
+pub(crate) fn snapshot_light_under(
+    reading: ClosedReading,
+    inputs: &AtmosphereInputs,
+    shade: &HostShade,
+) -> Option<ClosedLight> {
+    let (column, bright_share) = closed_column(reading, inputs)?;
+    let bins = bin_albedos(&column);
+    let bond = band_weighted(&bins, shade.bands());
+    (bond.is_finite() && bond > 0.0 && bond <= 1.0).then_some(ClosedLight {
+        bond,
+        bins,
+        bright_share,
+    })
+}
+
+/// A mode as the column's assembly reads it: `None` for one with no τ(550); its optics its narrow
+/// table where it has one ([`narrow_table_for`]), else its wide one.
+#[must_use]
 pub(crate) fn column_mode(mode: &AerosolMode) -> Option<ColumnMode> {
     let tau = mode.optical_depth().ok()?.value();
     let profile = mode.profile();
     let key = mode.material().substance().key();
-    let optics = particle_table(key.as_str(), mode.phase()).and_then(|table| match mode.size() {
-        Ok(ParticleSize::Distribution(d)) => Some((table, d.effective_radius().value())),
+    let optics = match mode.size() {
+        Ok(ParticleSize::Distribution(d)) => narrow_table_for(key.as_str(), &d)
+            .or_else(|| {
+                particle_table(key.as_str(), mode.phase()).map(|table| table_for(table, &d))
+            })
+            .map(|table| (table, d.effective_radius().value())),
         Ok(ParticleSize::Aggregate(_)) | Err(_) => None,
-    });
+    };
     Some(ColumnMode {
         tau,
         base: profile.base().value(),
@@ -957,13 +1126,17 @@ fn decks(
 }
 
 /// The hazes P14.T52.b's rules give on `shape` in the gas `gas` the decks `decks` leave, under
-/// gravity `gravity` at `T_eq` `equilibrium`, as P14.T52.d reads them on a starlit envelope.
+/// gravity `gravity` at `T_eq` `equilibrium` and zero-albedo `T_eq` `zero_albedo`, as P14.T52.d
+/// reads them on a starlit envelope, read as `reading` says (the bright haze and its coagulated
+/// mode in the share of the soot's column its taper drops, `envelope_atmosphere::haze_shares`),
+/// each with its rule.
 fn hazes(
     shape: &Profile,
     gas: &Gas,
     decks: &[(SubstanceId, f64)],
-    (gravity, equilibrium): (MetresPerSecondSquared, Kelvin),
-) -> Vec<AerosolMode> {
+    (gravity, equilibrium, zero_albedo): (MetresPerSecondSquared, Kelvin, Kelvin),
+    reading: ClosedReading,
+) -> Vec<(HazeRule, AerosolMode)> {
     let air = UpperAtmosphere {
         equilibrium_temperature: equilibrium,
         stratosphere_temperature: shape.skin(),
@@ -981,11 +1154,27 @@ fn hazes(
     if let Ok(Some(haze)) = sulphur_haze(&air, gas.sulphide) {
         hazes.push((haze, 1.0));
     }
-    let weight = soot_weight(equilibrium);
+    let (weight, bright) = haze_shares(zero_albedo);
+    let methane_aloft = gas.methane.at(upper, t_upper, gas.metallicity_dex);
     if weight > 0.0
-        && let Ok(Some(haze)) = soot(&air, gas.methane.at(upper, t_upper, gas.metallicity_dex))
+        && let Ok(Some(haze)) = soot(&air, methane_aloft)
     {
         hazes.push((haze, weight));
+    }
+    // A refused optical depth draws no bright haze or coagulated mode, as a refused rule draws
+    // none here: the record's are `photochem::BRIGHT_HAZE_OPTICAL_DEPTH` and the fitted table's,
+    // and `warm_haze::WarmFixture::light` refuses a coagulated one that is not finite and positive
+    // before it reads a column. The coagulated mode refuses what the slab's rule refuses, and its
+    // own optical depth.
+    if bright > 0.0
+        && let Ok(Some(haze)) = bright_haze(&air, methane_aloft, reading.bright_haze_optical_depth)
+    {
+        hazes.push((haze, bright));
+        if let Ok(Some(haze)) =
+            coagulated_haze(&air, methane_aloft, reading.coagulated_haze_optical_depth)
+        {
+            hazes.push((haze, bright));
+        }
     }
     let methane = base(Species::Methane);
     if let Some(methane) = methane
@@ -1008,7 +1197,9 @@ fn hazes(
     hazes
         .iter()
         .filter_map(|(haze, weight)| {
-            haze_mode_at(haze, *weight, |p| Kelvin::new(shape.at(p.value()))).ok()
+            haze_mode_at(haze, *weight, |p| Kelvin::new(shape.at(p.value())))
+                .ok()
+                .map(|mode| (haze.rule(), mode))
         })
         .collect()
 }

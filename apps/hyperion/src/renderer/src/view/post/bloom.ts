@@ -331,17 +331,79 @@ export const FIT_RADII_PX: ReadonlyArray<number> = [
 /** Half the side of the window, in texels of level m, over which level m's response is formed. */
 const RESPONSE_HALF_TEXELS = 5;
 
+/**
+ * {@link computedLevelResponseEE}'s values for levels 0 to 6, the settings' own (high's 0 to 6,
+ * low's 1 to 5; {@link BLOOM_LEVELS}), each the shortest decimal that reads back as its `f64`.
+ *
+ * @remarks
+ * A view's first bloom kernel formed all seven on the page's thread, some 260 to 300 ms on the pod,
+ * the most of them level 6's 640² impulse taken down and up (lane perf-long-tasks-2: within the
+ * first frame's 1.25 to 1.32 s task at high). They are pure numbers of the chain's filters, so they
+ * are pinned here; the bloom's tests form each level afresh and compare every value exactly.
+ */
+export const LEVEL_RESPONSES_EE: ReadonlyArray<ReadonlyArray<number>> = [
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  [
+    0.0323486328125, 0.1505126953125, 0.2584228515625, 0.346923828125, 0.622344970703125,
+    0.817657470703125, 0.989532470703125, 0.999969482421875, 1, 1, 1, 1, 1, 1, 1, 1,
+  ],
+  [
+    0.006721414625644684, 0.03308143466711044, 0.05892622470855713, 0.08376851677894592,
+    0.1779102310538292, 0.28295549750328064, 0.5396042577922344, 0.7463510558009148,
+    0.9599447883665562, 0.9981265999376774, 0.9999999953433871, 1, 1, 1, 1, 1,
+  ],
+  [
+    0.0016066845200839452, 0.008003164439287502, 0.014369530603289604, 0.020676148793427274,
+    0.04557776319234108, 0.07588233557180502, 0.16687025224973695, 0.27344910983083537,
+    0.5141006066551199, 0.733381408461355, 0.9548982352007442, 0.9973614746431849,
+    0.999999969739747, 1, 1, 1,
+  ],
+  [
+    0.0003972384009998109, 0.0019843408864304024, 0.00356959443888627, 0.005151157785888927,
+    0.01145717002569624, 0.019287883232692593, 0.043956728673236356, 0.07545174425402545,
+    0.16149072667075226, 0.273497132416552, 0.5158232883808067, 0.7314958943763665,
+    0.9538838503612181, 0.9971355877452791, 0.9999999611637331, 0.9999999999999999,
+  ],
+  [
+    0.00009903504402549584, 0.0004950601490647868, 0.0008909702169148659, 0.001286650330739686,
+    0.0028681068765973126, 0.00484168440327401, 0.01113255958222921, 0.01933290017368313,
+    0.04279394517104043, 0.0760809095750815, 0.16350697511169818, 0.2743709456651369,
+    0.5168321202256062, 0.7309135629289787, 0.9537643322859963, 0.9970794464024507,
+  ],
+  [
+    0.000024741634563750147, 0.0001237009906241083, 0.00022265316501801635, 0.00032159097796211793,
+    0.0007172632547158349, 0.0012116508218457762, 0.0027921516282966826, 0.004863012309988632,
+    0.010855639843444176, 0.019538472955931988, 0.04345339522848647, 0.07651214747693795,
+    0.1642588169785648, 0.27451583836190574, 0.5173802689795126, 0.7307954301656302,
+  ],
+];
+
 const responseCache = new Map<number, ReadonlyArray<number>>();
+
+/**
+ * The encircled energy at {@link FIT_RADII_PX} of mip level `level`'s unit impulse response at
+ * level 0: {@link LEVEL_RESPONSES_EE}'s row where it has one, else
+ * {@link computedLevelResponseEE}'s, formed once.
+ */
+export function levelResponseEE(level: number): ReadonlyArray<number> {
+  const pinned = LEVEL_RESPONSES_EE[level];
+  if (pinned !== undefined) {
+    return pinned;
+  }
+  const known = responseCache.get(level);
+  if (known !== undefined) {
+    return known;
+  }
+  const ee = computedLevelResponseEE(level);
+  responseCache.set(level, ee);
+  return ee;
+}
 
 /**
  * The encircled energy at {@link FIT_RADII_PX} of mip level `level`'s unit impulse response at
  * level 0: a unit impulse taken down `level` times and tent-upsampled back, exactly.
  */
-export function levelResponseEE(level: number): ReadonlyArray<number> {
-  const known = responseCache.get(level);
-  if (known !== undefined) {
-    return known;
-  }
+export function computedLevelResponseEE(level: number): ReadonlyArray<number> {
   const side = 2 * RESPONSE_HALF_TEXELS * 2 ** level;
   const centre = side / 2;
   let image = bloomImage(side, side);
@@ -355,13 +417,14 @@ export function levelResponseEE(level: number): ReadonlyArray<number> {
     const [w, h] = sizes[m] ?? [0, 0];
     image = bloomUpTent(image, w, h);
   }
-  const ee = encircledEnergy(image, centre, centre, FIT_RADII_PX);
-  responseCache.set(level, ee);
-  return ee;
+  return encircledEnergy(image, centre, centre, FIT_RADII_PX);
 }
 
 /** The side, sub-samples, of the grid integrating the spread function over pixels near the centre. */
 const PIXEL_SUBSAMPLES = 32;
+
+/** The distance from the centre, px, within which a pixel's share is sub-sampled. */
+const SUBSAMPLED_WITHIN_PX = 3;
 
 /**
  * ∫ PSF dA over the disc of radius ½ px about the source, px² × sr⁻¹, by Simpson's rule in ln r:
@@ -386,15 +449,33 @@ function centreDiscEnergy(psf: (dPx: number) => number): number {
  * The encircled energy at {@link FIT_RADII_PX} of a view's spread function as its pixels hold it:
  * each pixel's share integrated over its square (sub-sampled within 3 px of the centre; the centre
  * pixel's inscribed disc taken in closed form by radial quadrature), small-angle.
+ *
+ * @remarks
+ * Each spread value is formed once for the four mirror images that take it, and summed where and
+ * in the order each was (lane perf-long-tasks-3: at high its 81,000 evaluations, and a closure a
+ * radius at each pixel, held the renderer's first frame 20 to 90 ms on a pod), so the sums are the
+ * same to the bit: `Math.hypot` and so the spread are even in each coordinate, and a grid
+ * coordinate's mirror image is its negation exactly (each a small dyadic fraction).
  */
 export function spreadPixelEE(role: ViewRole, radPerPx: number, eye: EyeObserver): number[] {
   const spread = glareSpreadFunction(role, eye);
   const psf = (dPx: number): number => spread(dPx * radPerPx);
   const area = radPerPx * radPerPx;
   const disc = centreDiscEnergy(psf) * area;
-  const maxR = FIT_RADII_PX[FIT_RADII_PX.length - 1] ?? 0;
+  const radii = FIT_RADII_PX;
+  const maxR = radii[radii.length - 1] ?? 0;
   const reach = Math.ceil(maxR);
-  const sums = FIT_RADII_PX.map(() => 0);
+  const sums = radii.map(() => 0);
+  const n = PIXEL_SUBSAMPLES;
+  // The sub-sampled pixels lie within `near` pixels of the centre on each axis, their sub-samples
+  // on a grid of `subsamples` a side, whose index i and its mirror image subsamples − 1 − i fold
+  // onto one; the far pixels' values fold onto |i| and |j|. NaN: not yet formed.
+  const near = Math.ceil(SUBSAMPLED_WITHIN_PX) - 1;
+  const subsamples = (2 * near + 1) * n;
+  const folded = subsamples / 2;
+  const nearValues = new Float64Array(folded * folded).fill(Number.NaN);
+  const farSide = reach + 1;
+  const farValues = new Float64Array(farSide * farSide).fill(Number.NaN);
   for (let j = -reach; j <= reach; j += 1) {
     for (let i = -reach; i <= reach; i += 1) {
       const d = Math.hypot(i, j);
@@ -402,17 +483,25 @@ export function spreadPixelEE(role: ViewRole, radPerPx: number, eye: EyeObserver
         continue;
       }
       let energy = 0;
-      if (d < 3) {
-        const n = PIXEL_SUBSAMPLES;
+      if (d < SUBSAMPLED_WITHIN_PX) {
         for (let b = 0; b < n; b += 1) {
+          const y = j - 0.5 + (b + 0.5) / n;
+          const rowIndex = (j + near) * n + b;
+          const row = Math.min(rowIndex, subsamples - 1 - rowIndex);
           for (let a = 0; a < n; a += 1) {
             const x = i - 0.5 + (a + 0.5) / n;
-            const y = j - 0.5 + (b + 0.5) / n;
             const r = Math.hypot(x, y);
             if (i === 0 && j === 0 && r < 0.5) {
               continue;
             }
-            energy += psf(r);
+            const columnIndex = (i + near) * n + a;
+            const at = row * folded + Math.min(columnIndex, subsamples - 1 - columnIndex);
+            let value = nearValues[at] ?? Number.NaN;
+            if (Number.isNaN(value)) {
+              value = psf(r);
+              nearValues[at] = value;
+            }
+            energy += value;
           }
         }
         energy *= area / (n * n);
@@ -420,13 +509,19 @@ export function spreadPixelEE(role: ViewRole, radPerPx: number, eye: EyeObserver
           energy += disc;
         }
       } else {
-        energy = psf(d) * area;
+        const at = Math.abs(j) * farSide + Math.abs(i);
+        let value = farValues[at] ?? Number.NaN;
+        if (Number.isNaN(value)) {
+          value = psf(d);
+          farValues[at] = value;
+        }
+        energy = value * area;
       }
-      FIT_RADII_PX.forEach((r, k) => {
-        if (d <= r) {
+      for (let k = 0; k < radii.length; k += 1) {
+        if (d <= (radii[k] ?? 0)) {
           sums[k] = (sums[k] ?? 0) + energy;
         }
-      });
+      }
     }
   }
   return sums;

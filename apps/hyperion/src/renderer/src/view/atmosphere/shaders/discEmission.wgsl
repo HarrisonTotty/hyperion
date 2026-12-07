@@ -16,7 +16,12 @@ const EMISSION_ROWS : u32 = 3u;
 // sample (`surface`, `laws` of them) split into the ground's and the `Melt` classes', each through
 // `thermal_luminance` with its laws' A summed by their shares, the melt's at no less than its least
 // temperature; times the exposure scale.
-fn disc_emission(body : Body, normal : vec3f, surface : SurfaceAt, laws : u32) -> vec3f {
+fn disc_emission(
+  body : Body,
+  normal : vec3f,
+  surface : ptr<function, SurfaceAt>,
+  laws : u32,
+) -> vec3f {
   let first = u32(disc_row(SECONDARY_COUNT_ROW).y);
   if (first == 0u) {
     return vec3f(0.0);
@@ -36,15 +41,20 @@ fn disc_emission(body : Body, normal : vec3f, surface : SurfaceAt, laws : u32) -
   var melt_a = vec3f(0.0);
   var melt = 0.0;
   for (var m = 0u; m < laws; m = m + 1u) {
-    let share = surface.shares[m];
+    let share = (*surface).shares[m];
     if (!(share > 0.0)) {
       continue;
     }
+    // The law's own A, or the point's under the record's maturity (`SurfaceAt`).
+    var albedo = surface_law(m).a;
+    if (!UNMATURED_FORM && (*surface).matured) {
+      albedo = (*surface).albedo[m];
+    }
     if (m > 0u && ((melt_mask >> (m - 1u)) & 1u) == 1u) {
-      melt_a = melt_a + share * surface.albedo[m];
+      melt_a = melt_a + share * albedo;
       melt = melt + share;
     } else {
-      ground_a = ground_a + share * surface.albedo[m];
+      ground_a = ground_a + share * albedo;
       ground = ground + share;
     }
   }

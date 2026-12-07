@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   InspectionGpuAttachment,
   InspectionLongTasks,
+  InspectionTimingCompositeCensus,
   InspectionTimingMarchCensus,
+  InspectionTimingPass,
   InspectionTimingRecord,
   InspectionTimingWindow,
 } from "../preload/api";
@@ -186,8 +188,24 @@ describe("the frame profile's trace (the owner's report)", () => {
 });
 
 /**
+ * The composite's census of a frame of 4,000 pixels (perf-composite-close): 1,000 kept at once,
+ * 1,000 sky (800 of them behind read at the march's resolution), 2,000 surface, 80 edges searched.
+ */
+const COMPOSITE_CENSUS: InspectionTimingCompositeCensus = {
+  pixels: 4_000,
+  outside: 1_000,
+  sky: 1_000,
+  skyFromMarch: 800,
+  skyPerPixel: 200,
+  surface: 2_000,
+  aerial: 0,
+  edges: 80,
+  discs: 0,
+};
+
+/**
  * A march's census (R08.T8.d): 1,000 texels, 900 of them its centre ray alone, 60 with 2 nodes and
- * 40 with 10, 30 of those at w_L 1; 4 of 20 tiles hold a node ray.
+ * 40 with 10, 30 of those at w_L 1; 4 of 20 tiles hold a node ray; and the composite's beside it.
  */
 const CENSUS: InspectionTimingMarchCensus = {
   kernel: "atmosphere ray march",
@@ -198,6 +216,8 @@ const CENSUS: InspectionTimingMarchCensus = {
   limbTiles: 4,
   rays: 1_150,
   laneRays: 2_300,
+  composite: COMPOSITE_CENSUS,
+  air: null,
 };
 
 /** A kind of attachment two passes of 100 × 50 px took, as the counter tallies it. */
@@ -239,10 +259,11 @@ const RECORD: InspectionTimingRecord = {
       submitMs: [8, 9],
       gpuMs: [900, 1_100],
       passes: [
-        { label: "tonemap", ms: [100, 100], kernels: [], workgroups: [] },
+        { label: "tonemap", ms: [100, 100], ownMs: [100, 100], kernels: [], workgroups: [] },
         {
           label: "atmosphere view",
           ms: [600, 800],
+          ownMs: [600, 800],
           kernels: ["atmosphere ray march (footprint)"],
           workgroups: [1_000, 1_000],
         },
@@ -358,6 +379,11 @@ function results(
   );
 }
 
+/** A render pass's times in two frames alike: its span's and its own, ms. */
+function twoFramePass(label: string, ms: number, ownMs: number): InspectionTimingPass {
+  return { label, ms: [ms, ms], ownMs: [ownMs, ownMs], kernels: [], workgroups: [] };
+}
+
 /** What {@link results} builds its file from. */
 function inputOf(
   compositeProbe: InspectionTimingResults["run"]["compositeProbe"] = null,
@@ -399,6 +425,7 @@ function inputOf(
     marchProbe,
     atmosphereLevers,
     litProbe,
+    instanceProbe: null,
     record,
     pageProfile: profile,
     traces: new Map([
@@ -472,7 +499,9 @@ describe("the frame profile's timing file (the owner's report)", () => {
       name: "orbit",
       // A resolve that reported after the frames' GPU times were read: 3 pass times against 2.
       passes: window.passes.map((pass) =>
-        pass.label === "tonemap" ? { ...pass, ms: [...pass.ms, 100] } : pass,
+        pass.label === "tonemap"
+          ? { ...pass, ms: [...pass.ms, 100], ownMs: [...pass.ownMs, 100] }
+          : pass,
       ),
     };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -505,8 +534,29 @@ describe("the frame profile's timing file (the owner's report)", () => {
         { ...CENSUS, laneRays: 1_000 },
         { ...CENSUS, rays: 0.5 },
         { ...CENSUS, kernel: "" },
+        { ...CENSUS, composite: { ...COMPOSITE_CENSUS, skyPerPixel: 201 } },
+        { ...CENSUS, composite: { ...COMPOSITE_CENSUS, surface: 2_001 } },
+        { ...CENSUS, composite: { ...COMPOSITE_CENSUS, discs: 1_001 } },
+        { ...CENSUS, composite: "composite" },
+        { ...CENSUS, air: { samples: 0, scale: 0.5 } },
+        { ...CENSUS, air: { samples: 36.5, scale: 0.5 } },
+        { ...CENSUS, air: { samples: 36, scale: 1.5 } },
+        { ...CENSUS, air: "middle" },
       ].map((census) => takenWindow(withCensus(census))),
-    ).toEqual([null, null, null, null, null]);
+    ).toEqual([null, null, null, null, null, null, null, null, null, null, null, null, null]);
+    // A census of a record before its air's (lane perf-air-mac) holds none.
+    const { air: __, ...beforeAir } = CENSUS;
+    expect(
+      readInspectionTimingRecord(withCensus({ ...beforeAir }))?.windows[0]?.marchCensus?.air,
+    ).toBeNull();
+    const middle = { ...CENSUS, air: { samples: 36, scale: 0.5 } };
+    expect(readInspectionTimingRecord(withCensus(middle))?.windows[0]?.marchCensus).toEqual(middle);
+    // A census of a record before the composite's (perf-composite-close) holds none.
+    const { composite: _, ...before } = CENSUS;
+    expect(
+      readInspectionTimingRecord(withCensus(before))?.windows[0]?.marchCensus?.composite,
+    ).toBeNull();
+    expect(readInspectionTimingRecord(withCensus(CENSUS))?.windows[0]?.marchCensus).toEqual(CENSUS);
     expect(takenWindow({ ...RECORD, windows: [{ ...window, marchCensus: undefined }] })).toBeNull();
   });
 
@@ -554,6 +604,49 @@ describe("the frame profile's timing file (the owner's report)", () => {
       ["tonemap", 100, 0.1],
     ]);
     expect(window?.trace.value?.threads[0]?.thread).toBe("CrRendererMain");
+  });
+
+  it("gives each pass its own time beside its span, and its share of the GPU and the terrain's from its own, where Metal's spans overlap (lane fix-mac-gpu-time)", () => {
+    const [close] = RECORD.windows;
+    if (close === undefined) {
+      throw new Error("the record has a window");
+    }
+    // The composite's span holds the march encoded before it, and the shadows' theirs on the lit
+    // pass: 7.8 and 1.5 ms of span, 0.4 and 0.6 ms their own, in frames of 17 ms.
+    const overlapped: InspectionTimingRecord = {
+      ...RECORD,
+      windows: [
+        {
+          ...close,
+          gpuMs: [17, 17],
+          passes: [
+            twoFramePass("atmosphere view", 7.4, 7.4),
+            twoFramePass("atmosphere composite", 7.8, 0.4),
+            twoFramePass("bodies", 8.6, 8.6),
+            twoFramePass("terrain shadows", 1.5, 0.6),
+          ],
+        },
+      ],
+    };
+    const overlappedResults = results(null, null, null, null, overlapped);
+    const [window] = overlappedResults.windows;
+    expect([
+      window?.passes.map((each) => [each.label, each.medianMs, each.ownMedianMs, each.shareOfGpu]),
+      window?.terrainShareOfGpu,
+    ]).toEqual([
+      [
+        ["bodies", 8.6, 8.6, 8.6 / 17],
+        ["atmosphere view", 7.4, 7.4, 7.4 / 17],
+        ["terrain shadows", 1.5, 0.6, 0.6 / 17],
+        ["atmosphere composite", 7.8, 0.4, 0.4 / 17],
+      ],
+      (8.6 + 0.6) / 17,
+    ]);
+    const markdown = inspectionTimingMarkdown(overlappedResults);
+    expect([
+      markdown.includes("| atmosphere composite | 7.80 | 0.40 | 7.80 | 7.80 | 0.40 | 2.4% |"),
+      markdown.includes("`symbology`) take 54.1% of the GPU's time"),
+    ]).toEqual([true, true]);
   });
 
   it("times the ray march a workgroup, and a texel a step at the window's samples (main's ask)", () => {
@@ -1055,7 +1148,9 @@ describe("the frame profile's timing file (the owner's report)", () => {
   it("writes the summary's tables: the frame, the passes, the threads and their functions", () => {
     const markdown = inspectionTimingMarkdown(results());
     expect(markdown).toContain("## close: 2 draws in 2.0 s, 1.00 a second");
-    expect(markdown).toContain("| atmosphere view | 600.00 | 800.00 | 700.00 | 70.0% |");
+    expect(markdown).toContain(
+      "| atmosphere view | 600.00 | 600.00 | 800.00 | 700.00 | 700.00 | 70.0% |",
+    );
     expect(markdown).toContain(
       "| Renderer / CrRendererMain | 1500 | 750.0 | 75.0% | 96.0 | 40 | 1400 |",
     );
@@ -1139,6 +1234,38 @@ describe("the frame profile's timing file (the owner's report)", () => {
     );
   });
 
+  it("writes the air each window's census's march was drawn at, named where it is a step's (lane perf-air-mac)", () => {
+    const [window] = RECORD.windows;
+    if (window === undefined) {
+      throw new Error("the record holds a window");
+    }
+    const withAir = (air: InspectionTimingMarchCensus["air"]): InspectionTimingRecord => ({
+      ...RECORD,
+      windows: [{ ...window, marchCensus: { ...CENSUS, air } }],
+    });
+    const line = (air: InspectionTimingMarchCensus["air"]): string | undefined =>
+      inspectionTimingMarkdown(results(null, null, null, null, withAir(air)))
+        .split("\n")
+        .find((each) => each.startsWith("The march's air"));
+    expect([
+      line({ samples: 36, scale: 1 }),
+      line({ samples: 36, scale: 0.5 }),
+      line({ samples: 16, scale: 0.5 }),
+      line(null),
+    ]).toEqual([
+      "The march's air, the frame after the window: 36 samples a ray at most, at 1 of the output's resolution: high's own air.",
+      "The march's air, the frame after the window: 36 samples a ray at most, at 0.5 of the output's resolution: the frame-rate floor's middle step.",
+      "The march's air, the frame after the window: 16 samples a ray at most, at 0.5 of the output's resolution: the low setting's air.",
+      undefined,
+    ]);
+  });
+
+  it("writes each window's composite census: its pixels by the terms formed for each (perf-composite-close)", () => {
+    expect(inspectionTimingMarkdown(results())).toContain(
+      "The composite's pixels, the same frame: 4000 in the output; 1000 (25.0%) outside the march's area from above the top, kept at once; sky 1000 (25.0%), of which behind read at the march's resolution 800 (20.0%), per pixel 200 (5.0%) and within a drawn disc 0 (0.0%); surfaces 2000 (50.0%), of which through the aerial volume 0 (0.0%); a drawn edge searched 80 (2.0%).",
+    );
+  });
+
   it("names its files for the day, the machine and the setting, numbering a second run", async () => {
     const written = new Map<string, string>();
     const files = {
@@ -1157,9 +1284,36 @@ describe("the frame profile's timing file (the owner's report)", () => {
     ]);
     expect(JSON.parse(written.get(first.json) ?? "{}")).toMatchObject({
       schema: "hyperion.views-check.inspection-timing",
-      version: 10,
-      run: { compositeProbe: null, marchProbe: null, atmosphereLevers: null, litProbe: null },
+      version: 13,
+      run: {
+        compositeProbe: null,
+        marchProbe: null,
+        atmosphereLevers: null,
+        litProbe: null,
+        instanceProbe: null,
+      },
     });
+  });
+
+  it("names and states a run drawn with the instance probe's test particles (R14.T5.d)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const probed = buildInspectionTimingResults({ ...inputOf(), instanceProbe: 1_000_000 });
+    const paths = await writeInspectionTimingResults("/timing", probed, files);
+    expect([paths.json, probed.run.instanceProbe]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-instances-1000000.json",
+      1_000_000,
+    ]);
+    expect(written.get(paths.markdown)).toContain(
+      "; instance probe 1000000 test particles, not the picture a player sees",
+    );
   });
 
   it("names and states a run drawn under a composite probe (the owner's priority)", async () => {
@@ -1222,6 +1376,32 @@ describe("the frame profile's timing file (the owner's report)", () => {
     ]);
   });
 
+  it("names and states a run whose floor steps its air by the middle step, or a probe holds it (lane perf-air-mac)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const middle = results(null, null, { floorAir: "middle" });
+    const held = results(null, null, { floorAir: "held-own", limbRays: "packed" });
+    expect([
+      (await writeInspectionTimingResults("/timing", middle, files)).json,
+      (await writeInspectionTimingResults("/timing", held, files)).json,
+      inspectionTimingMarkdown(held)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith("; atmosphere levers floor air held-own, limb rays packed over the setting's"),
+    ]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-floor-air-middle.json",
+      "/timing/2026-11-01-pod-low-inspection-timing-floor-air-held-own-limb-packed.json",
+      true,
+    ]);
+  });
+
   it("names and states a run drawn with its surface lobes or decked ground over its setting's (R08)", async () => {
     const written = new Map<string, string>();
     const files = {
@@ -1248,6 +1428,62 @@ describe("the frame profile's timing file (the owner's report)", () => {
     ]).toEqual([
       "/timing/2026-11-01-pod-low-inspection-timing-lobes-extinguished.json",
       "/timing/2026-11-01-pod-low-inspection-timing-ground-uniform.json",
+      true,
+      true,
+    ]);
+  });
+
+  it("names and states a run drawn with its sea's levers over the floor's step (R11.T8.c)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const off = results(null, null, { oceanRefraction: "off", oceanWhitecaps: "off" });
+    expect([
+      (await writeInspectionTimingResults("/timing", off, files)).json,
+      inspectionTimingMarkdown(off)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith("; atmosphere levers sea refraction off, sea whitecaps off over the setting's"),
+    ]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-refraction-off-whitecaps-off.json",
+      true,
+    ]);
+  });
+
+  it("names and states a run drawn with the cloud volume's levers over its setting's (R11.T7.c, perf-clouds-mac)", async () => {
+    const written = new Map<string, string>();
+    const files = {
+      mkdir: () => Promise.resolve(),
+      exists: (path: string) => Promise.resolve(written.has(path)),
+      writeFile: (path: string, text: string) => {
+        written.set(path, text);
+        return Promise.resolve();
+      },
+    };
+    const coarse = results(null, null, { cloudVolume: "lowest", cloudVolumeStepped: "coarse" });
+    const near = results(null, null, { cloudMarchReach: "near" });
+    expect([
+      (await writeInspectionTimingResults("/timing", coarse, files)).json,
+      (await writeInspectionTimingResults("/timing", near, files)).json,
+      inspectionTimingMarkdown(coarse)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith(
+          "; atmosphere levers cloud volume lowest, cloud volume stepped coarse over the setting's",
+        ),
+      inspectionTimingMarkdown(near)
+        .split("\n")
+        .find((line) => line.startsWith("- **Launch:**"))
+        ?.endsWith("; atmosphere levers cloud march reach near over the setting's"),
+    ]).toEqual([
+      "/timing/2026-11-01-pod-low-inspection-timing-clouds-lowest-clouds-stepped-coarse.json",
+      "/timing/2026-11-01-pod-low-inspection-timing-clouds-reach-near.json",
       true,
       true,
     ]);

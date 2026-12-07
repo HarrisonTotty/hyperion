@@ -115,7 +115,8 @@ const NO_SUN = vec3(0, 0, 1);
  * distance, radius, illuminance and annuli and each occluder's radius as they stand; its uniform
  * law, `elsewhere` (the record's surface's first law, `discSurfaceLaws`: its uniform law, or its
  * class map's unsurveyed ground's), whose A the terrain scales for the figure as the disc does;
- * the frame's pre-exposure; the record's atmosphere tables, where it has them (R08.T10.b); and its
+ * the frame's pre-exposure; the record's atmosphere tables, where it has them (R08.T10.b); its
+ * clouds, where the frame gives them (plan R11, R11.T7.b), whose rows are body-fixed already; and its
  * ground's emission, where it carries one (R08.T18.a), its star turned body-fixed as the lights
  * are. The sun is the brightest light's, the record's first (`lightsAt` puts the brightest first).
  *
@@ -155,6 +156,7 @@ export function terrainLightingOf(
       elsewhere,
       exposureScale,
       ...(record.atmosphere === undefined ? {} : { atmosphere: record.atmosphere }),
+      ...(record.clouds === undefined ? {} : { clouds: record.clouds }),
       ...(emission === undefined
         ? {}
         : { emission: { ...emission, star: rotateToBodyFixed(rotation, emission.star) } }),
@@ -249,28 +251,44 @@ export interface RangedVisibility {
 /**
  * A frame's terrain by the visibility buffer from each body's in the frame's order (plan R14,
  * R14.T2.d; `TerrainViewFrame.visibility`), with each body's first index of the view's index space:
- * each body's range just after the one before (`visibleConsumerRanges`), its raster's IDs and its
- * resolve moved to it, so that its resolve shades its own pixels alone, the first body's draws
- * themselves; `null` for no body, or where the ranges together pass the space
- * (`MAX_LIST_ENTRIES`), when the frame draws forward.
+ * each body's terrain's range just after the one before, and its rocks' just after its terrain's
+ * (R14.T5.e; `visibleConsumerRanges`), each raster's IDs and each resolve moved to its range, so
+ * that each resolve shades its own pixels alone, the first body's terrain's draws themselves; `null`
+ * for no body, or where the ranges together pass the space (`MAX_LIST_ENTRIES`), when the frame
+ * draws forward.
  */
 export function rangedVisibility(bodies: ReadonlyArray<BodyVisibility>): RangedVisibility | null {
-  const total = bodies.reduce((sum, { by }) => sum + by.entries, 0);
+  const total = bodies.reduce((sum, { by }) => sum + by.entries + (by.meshes?.entries ?? 0), 0);
   if (bodies.length === 0 || total > MAX_LIST_ENTRIES) {
     return null;
   }
-  const ranges = visibleConsumerRanges(bodies.map(({ by }) => by.entries));
+  const ranges = visibleConsumerRanges(
+    bodies.flatMap(({ by }) => [
+      { consumer: "terrain" as const, entries: by.entries },
+      ...(by.meshes === undefined
+        ? []
+        : [{ consumer: "rocks" as const, entries: by.meshes.entries }]),
+    ]),
+  );
   const raster: DrawItem[] = [];
   const resolve: DrawItem[] = [];
   const forward: DrawItem[] = [];
   const firsts = new Map<BodyIdHex, number>();
-  bodies.forEach(({ body, by }, n) => {
+  let n = 0;
+  for (const { body, by } of bodies) {
     const first = ranges[n]?.first ?? 0;
+    n += 1;
     firsts.set(body, first);
     raster.push(...by.raster.map((draw) => withVisibleFirst(draw, first)));
     resolve.push(...by.resolve.map((draw) => withResolveFirst(draw, first)));
+    if (by.meshes !== undefined) {
+      const rocksFirst = ranges[n]?.first ?? first + by.entries;
+      n += 1;
+      raster.push(...by.meshes.raster.map((draw) => withVisibleFirst(draw, rocksFirst)));
+      resolve.push(...by.meshes.resolve.map((draw) => withResolveFirst(draw, rocksFirst)));
+    }
     forward.push(...by.forward);
-  });
+  }
   return { frame: { raster, resolve, forward }, firsts };
 }
 
@@ -408,6 +426,17 @@ export interface LiveFrameTerrainInput {
   readonly occluderSlopePx: number;
   /** The frame's monotonic time, ms. */
   readonly nowMs: number;
+  /**
+   * The tile of a still the frame draws (plan R11, R11.T10.e.2; `TerrainViewFrameInput.tile`), its
+   * clusters culled by the tile's frustum; absent, the view's whole.
+   */
+  readonly tile?: TerrainViewFrameInput["tile"];
+  /**
+   * Whether the view's frame-rate floor has stepped it down (`BudgetedScale.airStepped`), which
+   * sheds all its decoration, the decorative scatter with the rest (plan R11, R11.T6.a;
+   * `decorationAllowed`); `false` where absent.
+   */
+  readonly floorStepped?: boolean | undefined;
 }
 
 /** No body's first index: a frame drawn forward. */
@@ -516,7 +545,7 @@ export class LiveFrameTerrain implements FrameTerrain {
     bodies: ReadonlyArray<LitBodyInput>,
     occlusion?: FrameOcclusion,
   ): ReadonlyArray<DrawItem> {
-    const { view, camera, presentedPx, selectionPx, exposureScale, occluderSlopePx, nowMs } =
+    const { view, camera, presentedPx, selectionPx, exposureScale, occluderSlopePx, nowMs, tile } =
       this.#input;
     const byId = new Map(bodies.map((body) => [body.id, body]));
     const draws: DrawItem[] = [];
@@ -572,7 +601,9 @@ export class LiveFrameTerrain implements FrameTerrain {
         exposureScale,
         takesCascades: index === cascades,
         nowMs,
+        decoration: this.#input.floorStepped !== true,
         ...(occlusion === undefined ? {} : { occlusion }),
+        ...(tile === undefined ? {} : { tile }),
       });
       if (frame === null) {
         continue;

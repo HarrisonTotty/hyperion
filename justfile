@@ -31,11 +31,13 @@ install:
 # `cp --reflink=always`, which btrfs and XFS support; on macOS with clonefile(2), which APFS
 # supports, called through Python's ctypes (the Command Line Tools ship Python 3), since macOS's
 # `cp -c` makes a full copy where it cannot clone. Dependencies from the registry are then fresh;
-# the workspace's own crates are rebuilt, since their paths differ. It refuses when `target/`
+# the workspace's own crates are rebuilt, since this worktree's checkout of their sources is newer
+# than the source's build of them (cargo's hashes do not depend on the worktree's path, so their
+# build steps' directories are the source's; cargo 1.99 and 1.100 alike). It refuses when `target/`
 # exists, and when the filesystem cannot clone it says so and copies nothing, since a plain copy
-# would be tens of gigabytes. It holds each of the source's cargo build-directory locks while
-# copying, so that no build of the source is caught half-written; a build there waits for the copy,
-# and the copy for a build. On Linux, when the source's `target/` is the root of a btrfs subvolume
+# would be tens of gigabytes. It holds every one of the source's cargo locks while copying, so that
+# no build of the source is caught half-written; a build there waits for the copy, and the copy for
+# a build. On Linux, when the source's `target/` is the root of a btrfs subvolume
 # (`just target-subvolume`), it takes a snapshot of it instead, still under those locks: seconds
 # rather than minutes, so the source's builds barely wait (a 33 GB, 115k-file tree that took 31.6 s
 # to clone took 1.5 s to snapshot; perf-build.md Q3), and the snapshot shares the source's metadata
@@ -81,20 +83,41 @@ seed-target source:
         echo "a plain copy would take as much space again: build from scratch with \`just ci\` instead" >&2
         exit 1
     fi
+    # Cargo's locks, in each profile's directory at any depth (`target/debug`, and
+    # `target/cross/<triple>/debug` four levels down): `.cargo-build-lock` and, where the build
+    # made final artefacts, `.cargo-artifact-lock`, which a build holds exclusively, and
+    # `.cargo-lock`, which it holds shared, so that holding it exclusively keeps a build out too
+    # (cargo 1.99 and 1.100 alike, 2026-11-17). The build steps' directories and rustdoc's output
+    # hold none, and are not searched.
     locks=()
     while IFS= read -r -d '' lock; do
         locks+=("$lock")
-    done < <(find "$src" -maxdepth 3 -name .cargo-lock -print0)
-    # Each lock on a descriptor of its own, numbered from 20, since bash 3.2 cannot allocate one
-    # (`exec {fd}<`).
-    fd=20
-    for lock in ${locks[@]+"${locks[@]}"}; do
-        eval "exec $fd<\"\$lock\""
-        if ! flock -n "$fd"; then
-            echo "waiting for a build in the source to finish ($lock)..." >&2
-            flock "$fd"
-        fi
-        fd=$((fd + 1))
+    done < <(find "$src" \( -name build -o -name deps -o -name .fingerprint -o -name incremental \
+        -o -name doc \) -prune -o \( -name .cargo-build-lock -o -name .cargo-lock \
+        -o -name .cargo-artifact-lock \) -print0)
+    # All of them or none: where a build holds one, those taken are let go and the copy waits for
+    # that one alone, then starts again, so that it never holds a lock while it waits for another,
+    # and cannot deadlock against a build that holds some and waits for the rest, whatever order
+    # cargo takes them in. Each on a descriptor of its own, numbered from 20, since bash 3.2 cannot
+    # allocate one (`exec {fd}<`).
+    while true; do
+        fd=20
+        busy=""
+        for lock in ${locks[@]+"${locks[@]}"}; do
+            eval "exec $fd<\"\$lock\""
+            if ! flock -n "$fd"; then
+                busy="$lock"
+                break
+            fi
+            fd=$((fd + 1))
+        done
+        if [[ -z "$busy" ]]; then break; fi
+        while [[ "$fd" -ge 20 ]]; do
+            eval "exec $fd<&-"
+            fd=$((fd - 1))
+        done
+        echo "waiting for a build in the source to finish ($busy)..." >&2
+        (eval "exec 9<\"\$busy\"" && flock 9)
     done
     start=$SECONDS
     # `stat -f -c` and `stat -c` are GNU's, so on Linux alone.
@@ -116,10 +139,10 @@ seed-target source:
 # A worktree's `target/` becomes the root of a btrfs subvolume of its own, so that `just
 # seed-target` from this worktree takes a snapshot instead of cloning the tree file by file (Linux,
 # on btrfs; nothing to do elsewhere). It clones the tree into a new subvolume, as a seed does, then
-# swaps the two and deletes the old tree, holding the cargo build-directory locks of `target/`
-# throughout. A build that starts meanwhile waits on the old tree's lock, and builds into the new
-# tree, unlocked, once it ends: run it when this worktree is idle. Once per worktree; a seed taken
-# from a converted one is a subvolume already.
+# swaps the two and deletes the old tree, holding every cargo lock of `target/` throughout. A
+# build that starts meanwhile waits on the old tree's lock, and builds into the new tree, unlocked,
+# once it ends: run it when this worktree is idle. Once per worktree; a seed taken from a converted
+# one is a subvolume already.
 # Make this worktree's `target/` a btrfs subvolume, the source of instant seeds (Linux, btrfs).
 target-subvolume:
     #!/usr/bin/env bash
@@ -149,19 +172,31 @@ target-subvolume:
         echo "$target is a subvolume already" >&2
         exit 0
     fi
+    # As in seed-target: every cargo lock of `target/`, all of them or none.
     locks=()
     while IFS= read -r -d '' lock; do
         locks+=("$lock")
-    done < <(find "$target" -maxdepth 3 -name .cargo-lock -print0)
-    # As in seed-target: each lock on a descriptor of its own, numbered from 20.
-    fd=20
-    for lock in ${locks[@]+"${locks[@]}"}; do
-        eval "exec $fd<\"\$lock\""
-        if ! flock -n "$fd"; then
-            echo "waiting for a build in this worktree to finish ($lock)..." >&2
-            flock "$fd"
-        fi
-        fd=$((fd + 1))
+    done < <(find "$target" \( -name build -o -name deps -o -name .fingerprint -o -name incremental \
+        -o -name doc \) -prune -o \( -name .cargo-build-lock -o -name .cargo-lock \
+        -o -name .cargo-artifact-lock \) -print0)
+    while true; do
+        fd=20
+        busy=""
+        for lock in ${locks[@]+"${locks[@]}"}; do
+            eval "exec $fd<\"\$lock\""
+            if ! flock -n "$fd"; then
+                busy="$lock"
+                break
+            fi
+            fd=$((fd + 1))
+        done
+        if [[ -z "$busy" ]]; then break; fi
+        while [[ "$fd" -ge 20 ]]; do
+            eval "exec $fd<&-"
+            fd=$((fd - 1))
+        done
+        echo "waiting for a build in this worktree to finish ($busy)..." >&2
+        (eval "exec 9<\"\$busy\"" && flock 9)
     done
     # Until the swap, a failure leaves `target/` as it was; after it, only the old tree is left.
     trap '[[ -e "$target" ]] || mv "$old" "$target"; rm -rf "$new"' EXIT
@@ -277,6 +312,51 @@ views-check *args: gen-surface
 child-window-check *args: gen-surface
     pnpm --filter hyperion build
     bash apps/hyperion/scripts/childWindowCheck.sh "$@"
+
+# R12's perf mode (R12.T4.b; Design notes 7, 13 and 14): builds the client and the release server,
+# then runs one scene of `@hyperion/perf`'s catalogue `<reps>` times on this machine after its
+# warm-up, the preconditions checked first, the local server restarted with a fresh data directory
+# before each repetition, and appends the run's record to `target/perf-run/runs.v1.jsonl`, which
+# `just perf-record` adds to the store. The commit, the tree's state and hyperion-base's
+# `GENERATOR_VERSION` go to the client in the environment (`apps/hyperion/scripts/perfRun.sh`).
+# Options: `--setting high|low`, `--perf-control`, `--force`, `--perf-out <file>`, `--hidden`,
+# `--software` (SwiftShader in a pod: its figures are never a GPU's). By hand, on a quiet machine;
+# not part of `ci`.
+# Run a perf scene, e.g. `just perf-run cockpit-descent 5 --setting low`.
+[positional-arguments]
+perf-run scene reps *args: gen-surface
+    pnpm --filter hyperion build
+    cargo build --release --quiet -p hyperion-server
+    bash apps/hyperion/scripts/perfRun.sh "$@"
+
+# R12's consolidated record (R12.T1.b): validates a perf run's record (one record as JSON, or JSON
+# lines as `--perf-out` appends them), or folds one of R05's descent-spike results files, appends
+# it to `docs/measurements/rendering/runs.v1.jsonl` under the first free ID and regenerates
+# `budget.md`'s generated sections. `<file>` is relative to the repository's root. Options:
+# `--store <path>`, `--budget <path>`. Run under Node's type stripping; not part of `ci`, whose
+# sync test checks that `budget.md` agrees with the store.
+# Add a record to the store, e.g. `just perf-record docs/measurements/descent-spike/<file>.json`.
+[positional-arguments]
+perf-record file *args:
+    node packages/perf/src/cli/record.ts "$@"
+
+# Regenerates `docs/measurements/rendering/budget.md`'s generated sections from `runs.v1.jsonl`
+# (R12.T1.b), leaving its prose as it is; `--check` writes nothing and fails if they are stale.
+# Regenerate the measured budget's tables, e.g. `just perf-table` or `just perf-table --check`.
+[positional-arguments]
+perf-table *args:
+    node packages/perf/src/cli/table.ts "$@"
+
+# States a record of `runs.v1.jsonl` against the last comparable one (R12.T6, Design note 7): same
+# scene and version, machine, power profile and setting, or a refusal naming the field that
+# differs. Per metric (GPU busy and main-thread time a frame, the missed-frame fraction) it prints
+# both medians and ranges, the effect and the verdict, `SAME`, `BETTER` or `REGRESSION`, then the
+# percentiles for reading. Options: `--against <id>`, `--store <path>`. A regression is a finding:
+# it exits 0 on any verdict and 1 only on a refusal or a record it cannot find.
+# Compare a record with the last comparable run, e.g. `just perf-compare 2026-11-13-uhd620-cockpit-descent-2`.
+[positional-arguments]
+perf-compare id *args:
+    node packages/perf/src/cli/compare.ts "$@"
 
 # Build the client and run the headless smoke harness on SwiftShader, once per capability path
 # (R01.T9, Design note 17): every catalogued shader offline, then the engine's checks on read-back

@@ -108,7 +108,15 @@
 //!   `4 (9 b + a)`, both empty when skipped; `horizonComplete`
 //!   ([`HorizonMap::is_complete`](crate::bake::HorizonMap::is_complete)); and
 //!   `horizonRefusedCells()`, a `Uint32Array` of the cell indices its far field was refused for,
-//!   rising ([`HorizonMap::refused_cells`](crate::bake::HorizonMap::refused_cells)).
+//!   rising ([`HorizonMap::refused_cells`](crate::bake::HorizonMap::refused_cells)). A finest
+//!   patch's bake carries its authoritative rocks (plan R11, T4.a; [`RockBakeHook`]): `rocks()`, a
+//!   `Float64Array` of `rockWords()` (20) a rock, rock r at `20 r`, its base centre, body-fixed
+//!   metres, its frame's a, b and c axes, its semi-axes a, b and c, metres, its superquadric
+//!   exponent, the ground's height at its axis, metres above the datum, and its axis's unit
+//!   direction ([`rock_words`]), in the layer's order; `undefined` at any other level. A rock the field cannot make yet is left out,
+//!   and the bake is then not `complete`.
+//!
+//!   [`RockBakeHook`]: crate::scatter::RockBakeHook
 //! - `refineNormals(system, body, seed, face, level, i, j, normals)` makes the normals a `Drafted`
 //!   bake of the patch at `normals`, a `NormalScale`, left between its vertices
 //!   ([`WorkerFields::refine_normals`]) and returns a `RefinedNormals`: `normals()`, a
@@ -123,6 +131,13 @@
 //!   whose `kind` is a `LineOfSightKind` (`Ground`, `NoGround`, `NotSurveyed`), with the range's
 //!   getters on `Ground`. Where no field is held, or the march reads past the cells held, it is
 //!   `NotSurveyed`.
+//! - `rocksNear(system, body, seed, x, y, z, radiusM)` returns the authoritative rocks within
+//!   `radiusM` (0 to 1,000 m) of the body-fixed point (x, y, z), metres, as a bake's `rocks()` lays
+//!   them out ([`WorkerFields::rocks_near`], plan R11, T3.c), and
+//!   `surfaceHeightWithRocksM(system, body, seed, x, y, z)` the ground with its rocks there, metres
+//!   above the datum ([`WorkerFields::surface_height_with_rocks`]); each `undefined` where no field
+//!   is held or a read reaches past the cells held, never "no rocks there". The point must lie
+//!   between 1 m and 10¹² m from the centre.
 //! - `material(system, body, seed, face, u, v)` returns a `GroundAnswer`, the class's code, its
 //!   entry and, where the palette names the entry, its properties, or `undefined` where the cell
 //!   is not surveyed or no field is held.
@@ -189,26 +204,60 @@
 //!   cell c's at `2 c`, the octahedral pair of its unit normal, body-fixed, as a bake's `normals()`
 //!   holds them; and `complete`, `false` where some cell's height read a cell the field does not
 //!   hold yet.
+//! - `oceanMap(system, body)` returns an `OceanMapAnswer`, the body's sea for R11's ocean
+//!   ([`WorkerFields::ocean_map`], plan R11, T8.b), or `undefined` where no field of the body is
+//!   held: its `level`, the field's; `seaLevelM`, the header's sea level above the datum, metres;
+//!   `months` (1 or 12) and `seasonEccentricity`, which `monthBlend` takes; `cells()`, a
+//!   `Uint32Array` of the cell index at `level` of each surveyed cell answered, rising;
+//!   `depthM()` and `levelM()`, `Float32Array`s of each cell's water depth (its water surface less
+//!   its ground, above 0 exactly where it is under water) and its water surface less the sea level,
+//!   metres; `ice()`, a `Uint8Array` of each cell's ice code (255ths of it under ice); `winds()`,
+//!   a `Uint8Array` of 24 a cell, cell c's month k at `24 c + 2 k`: the 10 m wind's azimuth code
+//!   (256ths of a turn clockwise from local north, towards which the air moves) then its speed
+//!   code; `windSpeedsMps()`, a `Float64Array` of 256, speed code c's speed at c, m/s
+//!   ([`Wind::speed`]), which decodes them; and `complete`, `false` where some surveyed cell's
+//!   climate is not held yet.
+//! - `patchWinds(system, body, face, level, i, j)` returns a `Uint8Array` of 24, the twelve monthly
+//!   10 m winds of the field's cell that holds the patch's centre vertex, in `winds()`' codes for
+//!   one cell ([`WorkerFields::patch_winds`], plan R11, R11.T2.b), which R11's ripples are oriented
+//!   by; empty where the field holds no climate record over that cell, and `undefined` where no
+//!   field of the body is held. `windSpeedsMps()` on the fields themselves is the speed codes'
+//!   table, as an ocean map's.
+//! - `craterDensities(system, body, diametersM)` takes a `Float64Array` of diameters, metres, and
+//!   returns a `Float64Array` of N(>D), the cumulative crater density per square kilometre, at
+//!   each, in their order ([`WorkerFields::crater_densities`], plan R11, R11.T2.b), from the field
+//!   header's crater contract, which the client's page does not hold: R11's decoration's scar
+//!   shares take them; `undefined` where no field of the body is held. It throws for a diameter
+//!   that is not finite and positive.
+//!
+//! `monthBlend(months, seasonEccentricity, meanAnomalyRad)` returns a `MonthBlendAnswer`, R09's
+//! blend of the two nearest months (`from`, `to`, `weight`; [`month_blend_of`]), and throws for a
+//! year of other than 1 or 12 months, an eccentricity outside [0, 1) or a mean anomaly that is not
+//! finite.
 
 use hyperion_base::rng::DetailSeed;
-use hyperion_base::units::{Kelvin, Metres, Pascals, Radians};
+use hyperion_base::units::{Kelvin, Metres, Pascals, PerSquareKilometre, Radians};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::bake::{HorizonLayer, NormalsLayer, TerrainBakeOptions, TerrainLayers, WeightsLayer};
 use crate::cube::{Face, FaceUv, PatchKey};
-use crate::field::{BodyRef, FieldView, cell_index};
+use crate::field::{BodyRef, FieldView, Wind, cell_index, month_blend_of};
 use crate::geometry::{BAND_LIMIT_M, FINEST_SPACING_M};
 use crate::material::{MATURITY_NODES, MAX_CLASSES, Material, MaterialClass, MaterialProperties};
 use crate::noise::LatticeCache;
 use crate::patch::{BakeOptions, NormalScale, PatchBake, VertexPath};
 use crate::reading::{LineOfSight, SlantRange, SurveyedReading};
+use crate::scatter::{
+    AUTHORITATIVE_ROCK_DIAMETER, ExtraLayer, ROCK_WORDS, Rock, RockAbundance, rock_words,
+};
 use crate::synth::BandLevel;
 use crate::test_planet::{Ridges, TEST_PLANET};
 use crate::worker::{
     BodyBake, CLASS_MAP_LEVEL, ClassMap, DrawnPhotometry, FineLattice, FineTexel, GroundAtSight,
     GroundProperties, GroundReadout, GroundReadoutQuery, LEVEL_TABLE_ROWS, NormalMap,
-    QueryBodyError, RefinedTexel, SeasonAnomaly, SigmaSurvey, SlopeBaseline, SurveyChange,
+    OCEAN_MAP_MONTHS, OceanMap, QueryBodyError, RefinedTexel, ResolveAbundanceError,
+    ResolveCraterDensityError, SeasonAnomaly, SigmaSurvey, SlopeBaseline, SurveyChange,
     SurveyedMaterial, WorkerFields,
 };
 
@@ -246,6 +295,38 @@ pub fn finest_spacing_m() -> f64 {
     FINEST_SPACING_M
 }
 
+/// The diameter from which every rock is authoritative, metres
+/// ([`AUTHORITATIVE_ROCK_DIAMETER`]): R11's decorative scatter owns only the narrower ones (plan
+/// R11, R11.T6.a).
+#[wasm_bindgen(js_name = authoritativeRockDiameterM)]
+#[must_use]
+pub fn authoritative_rock_diameter_m() -> f64 {
+    AUTHORITATIVE_ROCK_DIAMETER.value()
+}
+
+/// The number of rocks per square metre with diameters from `low_m` up to `high_m` at the rock
+/// abundance `k` ([`RockAbundance::number_between_per_m2`], k clamped by [`RockAbundance::new`]),
+/// for the client's decorative scatter's continuity test against the authoritative rocks' law
+/// (plan R11, R11.T6.b).
+///
+/// # Errors
+///
+/// A `JsError` for a k that is a NaN, or diameters that are not positive and finite or are
+/// reversed.
+#[wasm_bindgen(js_name = rockNumberBetweenPerM2)]
+pub fn rock_number_between_per_m2(k: f64, low_m: f64, high_m: f64) -> Result<f64, JsError> {
+    if k.is_nan() {
+        return Err(JsError::new("a rock abundance must not be a NaN"));
+    }
+    let positive = |d: f64| d.is_finite() && d > 0.0;
+    if !positive(low_m) || !positive(high_m) || high_m < low_m {
+        return Err(JsError::new(&format!(
+            "a diameter range from {low_m} m to {high_m} m is not one"
+        )));
+    }
+    Ok(RockAbundance::new(k).number_between_per_m2(Metres::new(low_m), Metres::new(high_m)))
+}
+
 /// The test planet's version, `TEST_PLANET_VERSION` (see the module documentation).
 #[wasm_bindgen(js_name = testPlanetVersion)]
 #[must_use]
@@ -259,6 +340,74 @@ pub fn test_planet_version() -> u32 {
 #[must_use]
 pub fn maturity_node_count() -> u32 {
     u32::try_from(MATURITY_NODES).expect("K is a small count")
+}
+
+/// The words a rock is handed over in ([`ROCK_WORDS`]; see the module documentation's
+/// `rocks()`), which the client's rock layer pins.
+#[wasm_bindgen(js_name = rockWords)]
+#[must_use]
+pub fn rock_word_count() -> u32 {
+    u32::try_from(ROCK_WORDS).expect("a rock's words are a small count")
+}
+
+/// R09's blend of the two months nearest a time ([`month_blend_of`]; see the module
+/// documentation), for the client's TypeScript twin's test (plan R11, R11.T8.b).
+///
+/// # Errors
+///
+/// A `JsError` for a year of other than 1 or 12 months, an eccentricity outside [0, 1), or a mean
+/// anomaly that is not finite.
+#[wasm_bindgen(js_name = monthBlend)]
+pub fn month_blend(
+    months: u8,
+    season_eccentricity: f64,
+    mean_anomaly_rad: f64,
+) -> Result<MonthBlendAnswer, JsError> {
+    month_blend_of(months, season_eccentricity, Radians::new(mean_anomaly_rad))
+        .map(|blend| MonthBlendAnswer {
+            from: blend.from(),
+            to: blend.to(),
+            weight: blend.weight(),
+        })
+        .ok_or_else(|| {
+            JsError::new(&format!(
+                "no blend of a year of {months} months at eccentricity {season_eccentricity} and \
+                 mean anomaly {mean_anomaly_rad}"
+            ))
+        })
+}
+
+/// A time's place between the two nearest months ([`month_blend_of`]'s `MonthBlend`).
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MonthBlendAnswer {
+    from: u8,
+    to: u8,
+    weight: f64,
+}
+
+#[wasm_bindgen]
+impl MonthBlendAnswer {
+    /// The earlier month, from 0.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn from(&self) -> u8 {
+        self.from
+    }
+
+    /// The later month, from 0.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn to(&self) -> u8 {
+        self.to
+    }
+
+    /// The later month's weight, 0 to 1.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn weight(&self) -> f64 {
+        self.weight
+    }
 }
 
 /// The vertex path, as the client names it.
@@ -570,6 +719,29 @@ const MIN_SIGHT_ORIGIN_M: f64 = 1.0;
 /// datum foot would overflow (about 10¹⁵⁴ m).
 const MAX_SIGHT_M: f64 = 1e12;
 
+/// The widest search [`JsSurfaceFields::rocks_near`] takes, metres: 1 km, some hundreds of finest
+/// patches, past any could-touch region R11 sweeps (plan R11, Design note 7).
+const MAX_ROCK_SEARCH_M: f64 = 1000.0;
+
+/// The body-fixed point (`x`, `y`, `z`), metres, once checked to lie between
+/// [`MIN_SIGHT_ORIGIN_M`] and [`MAX_SIGHT_M`] from the centre.
+///
+/// # Errors
+///
+/// A `JsError` naming the point otherwise.
+fn point_of(at: [f64; 3]) -> Result<[f64; 3], JsError> {
+    let distance_m = norm(at);
+    if (MIN_SIGHT_ORIGIN_M..=MAX_SIGHT_M).contains(&distance_m) {
+        Ok(at)
+    } else {
+        let [x, y, z] = at;
+        Err(JsError::new(&format!(
+            "point ({x}, {y}, {z}) m is not between {MIN_SIGHT_ORIGIN_M} m and {MAX_SIGHT_M} m \
+             from the centre"
+        )))
+    }
+}
+
 /// The Euclidean length of `v`, as [`crate::cube::unit_dir`] takes it: infinite or zero where the
 /// squares overflow or underflow.
 #[must_use]
@@ -864,6 +1036,26 @@ impl BakedTerrain {
     pub fn horizon_refused_cells(&self) -> Vec<u32> {
         self.layers.horizon().refused_cells().to_vec()
     }
+
+    /// A finest patch's rocks, [`ROCK_WORDS`] a rock ([`rock_words`]), or none where the bake has
+    /// no rock layer (a patch at another level).
+    #[must_use]
+    pub fn rocks(&self) -> Option<Vec<f64>> {
+        // Its one variant: a layer of another kind would be passed over here.
+        self.layers
+            .extra()
+            .iter()
+            .map(|layer| match layer {
+                ExtraLayer::Rocks(rocks) => rocks_to_words(rocks),
+            })
+            .next()
+    }
+}
+
+/// `rocks`, [`ROCK_WORDS`] a rock, in their order.
+#[must_use]
+fn rocks_to_words(rocks: &[Rock]) -> Vec<f64> {
+    rocks.iter().flat_map(rock_words).collect()
 }
 
 impl From<BodyBake> for BakedTerrain {
@@ -1587,6 +1779,70 @@ impl JsSurfaceFields {
         ))
     }
 
+    /// The authoritative rocks within `radius_m` of the body-fixed point (`x`, `y`, `z`), metres,
+    /// [`ROCK_WORDS`] a rock (see the module documentation; [`WorkerFields::rocks_near`]).
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` if the point is not between [`MIN_SIGHT_ORIGIN_M`] and [`MAX_SIGHT_M`] from the
+    /// centre, the radius is not between 0 and [`MAX_ROCK_SEARCH_M`], or the body's index is above
+    /// 65,535.
+    #[wasm_bindgen(js_name = rocksNear)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a flat call is the binding's cheapest shape; the TypeScript side wraps it"
+    )]
+    pub fn rocks_near(
+        &mut self,
+        system: u64,
+        body: u32,
+        seed: u64,
+        x: f64,
+        y: f64,
+        z: f64,
+        radius_m: f64,
+    ) -> Result<Option<Vec<f64>>, JsError> {
+        let at = point_of([x, y, z])?;
+        if !(0.0..=MAX_ROCK_SEARCH_M).contains(&radius_m) {
+            return Err(JsError::new(&format!(
+                "search radius {radius_m} m is not between 0 and {MAX_ROCK_SEARCH_M} m"
+            )));
+        }
+        let answer = self.fields.rocks_near(
+            body_ref(system, body)?,
+            DetailSeed::new(seed),
+            &at,
+            Metres::new(radius_m),
+        );
+        Ok(unless_unsurveyed(answer).map(|rocks| rocks_to_words(&rocks)))
+    }
+
+    /// The authoritative ground with its rocks at the body-fixed point (`x`, `y`, `z`), metres
+    /// above the datum (see the module documentation; [`WorkerFields::surface_height_with_rocks`]).
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` if the point is not between [`MIN_SIGHT_ORIGIN_M`] and [`MAX_SIGHT_M`] from the
+    /// centre, or the body's index is above 65,535.
+    #[wasm_bindgen(js_name = surfaceHeightWithRocksM)]
+    pub fn surface_height_with_rocks_m(
+        &mut self,
+        system: u64,
+        body: u32,
+        seed: u64,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> Result<Option<f64>, JsError> {
+        let at = point_of([x, y, z])?;
+        let answer = self.fields.surface_height_with_rocks(
+            body_ref(system, body)?,
+            DetailSeed::new(seed),
+            &at,
+        );
+        Ok(unless_unsurveyed(answer).map(Metres::value))
+    }
+
     /// The material at (`face`, `u`, `v`) on the body (see the module documentation).
     ///
     /// # Errors
@@ -1667,6 +1923,73 @@ impl JsSurfaceFields {
         Ok(GroundReadoutAnswer::from(
             unless_unsurveyed(answer).unwrap_or(GroundReadout::NotSurveyed),
         ))
+    }
+
+    /// The rock abundance k of each slot of a bake's `palette` on the body at the centre of the
+    /// patch (`face`, `level`, `i`, `j`), narrowed to `f32` (plan R11, R11.T6.a;
+    /// `WorkerFields::rock_abundance`): 0 for an empty slot, a slot of no named substance, and every
+    /// slot where the field does not hold the centre's coarse cell, whose ground draws no pebbles;
+    /// `undefined` where no field of the body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` naming the problem if the body index is above 65,535, the key names no patch,
+    /// the palette is not 8 × 2 bytes, or a slot's class code names no class, its entry is one no
+    /// palette holds, or past the body's palette.
+    #[wasm_bindgen(js_name = rockAbundances)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the patch key's four parts, as every keyed export takes them"
+    )]
+    pub fn rock_abundances(
+        &self,
+        system: u64,
+        body: u32,
+        palette: &[u8],
+        face: u32,
+        level: u32,
+        i: u32,
+        j: u32,
+    ) -> Result<Option<Vec<f32>>, JsError> {
+        let body = body_ref(system, body)?;
+        let key = patch_key(face, level, i, j)?;
+        if palette.len() != 2 * MAX_CLASSES {
+            return Err(JsError::new(&format!(
+                "a palette of {} bytes, not {MAX_CLASSES} slots of 2",
+                palette.len()
+            )));
+        }
+        // Checked first, so that a palette of empty slots alone answers `undefined` too.
+        if self.fields.field(body).is_none() {
+            return Ok(None);
+        }
+        let mut out = vec![0.0_f32; MAX_CLASSES];
+        for (k, &[class, entry]) in out.iter_mut().zip(palette.as_chunks::<2>().0) {
+            if entry == NONE_BYTE {
+                continue;
+            }
+            let class = MaterialClass::try_from(class)
+                .map_err(|_| JsError::new(&format!("class code {class} names no class")))?;
+            let material = Material::new(class, entry)
+                .ok_or_else(|| JsError::new(&format!("entry {entry} is one no palette holds")))?;
+            match self.fields.rock_abundance(body, material, key) {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the shader reads f32; an abundance in [0, 0.40] narrows far inside \
+                              its range"
+                )]
+                Ok(abundance) => *k = abundance.k() as f32,
+                // The centre's coarse cell not held: its ground is not surveyed and draws none.
+                Err(ResolveAbundanceError::NotSurveyed(_)) => {}
+                Err(
+                    e @ (ResolveAbundanceError::NotStarted(_)
+                    | ResolveAbundanceError::Properties(_)),
+                ) => {
+                    return Err(JsError::new(&e.to_string()));
+                }
+            }
+        }
+        Ok(Some(out))
     }
 
     /// The photometry of each slot of a bake's `palette` on the body (see the module
@@ -1808,6 +2131,105 @@ impl JsSurfaceFields {
             .normal_map(body_ref(system, body)?, DetailSeed::new(seed));
         Ok(unless_unsurveyed(answer).map(|map| NormalMapAnswer { map }))
     }
+
+    /// The body's sea for R11's ocean (see the module documentation), or `undefined` where no
+    /// field of the body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` if the body's index is above 65,535.
+    #[wasm_bindgen(js_name = oceanMap)]
+    pub fn ocean_map(&self, system: u64, body: u32) -> Result<Option<OceanMapAnswer>, JsError> {
+        let answer = self.fields.ocean_map(body_ref(system, body)?);
+        Ok(unless_unsurveyed(answer).map(|map| OceanMapAnswer { map }))
+    }
+
+    /// The twelve monthly 10 m winds over the patch (`face`, `level`, `i`, `j`) of the body, those
+    /// of the field's cell that holds the patch's centre (plan R11, R11.T2.b;
+    /// [`WorkerFields::patch_winds`]), which R11's ripples are oriented by: 24 bytes in an ocean
+    /// map's `winds()` codes, month k's azimuth code at 2k and its speed code at 2k + 1; empty
+    /// where the field holds no climate record over that cell; `undefined` where no field of the
+    /// body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` naming the problem if the body index is above 65,535 or the key names no patch.
+    #[wasm_bindgen(js_name = patchWinds)]
+    pub fn patch_winds(
+        &self,
+        system: u64,
+        body: u32,
+        face: u32,
+        level: u32,
+        i: u32,
+        j: u32,
+    ) -> Result<Option<Vec<u8>>, JsError> {
+        let body = body_ref(system, body)?;
+        let key = patch_key(face, level, i, j)?;
+        let answer = self.fields.patch_winds(body, key);
+        Ok(unless_unsurveyed(answer)
+            .map(|winds| winds.map_or_else(Vec::new, |months| wind_bytes(&months).collect())))
+    }
+
+    /// N(>D), the cumulative crater density of the body per square kilometre, at each of
+    /// `diameters_m`, metres, in their order (plan R11, R11.T2.b;
+    /// [`WorkerFields::crater_densities`]): R11's decoration's scar shares
+    /// (`decorationLattice.ts`' `scarShares`) take N(>D) at four diameters below the band limit,
+    /// and the header the client's page holds carries no crater parameters; `undefined` where no
+    /// field of the body is held.
+    ///
+    /// # Errors
+    ///
+    /// A `JsError` naming the problem if the body index is above 65,535 or a diameter is not
+    /// finite and positive, whether or not a field of the body is held.
+    #[wasm_bindgen(js_name = craterDensities)]
+    pub fn crater_densities(
+        &self,
+        system: u64,
+        body: u32,
+        diameters_m: &[f64],
+    ) -> Result<Option<Vec<f64>>, JsError> {
+        let body = body_ref(system, body)?;
+        let diameters: Vec<Metres> = diameters_m.iter().copied().map(Metres::new).collect();
+        match self.fields.crater_densities(body, &diameters) {
+            Ok(densities) => Ok(Some(
+                densities
+                    .into_iter()
+                    .map(PerSquareKilometre::value)
+                    .collect(),
+            )),
+            Err(ResolveCraterDensityError::NotStarted(_)) => Ok(None),
+            Err(e @ ResolveCraterDensityError::Diameter(_)) => Err(JsError::new(&e.to_string())),
+        }
+    }
+
+    /// The speed of each of [`Wind`]'s 256 speed codes, m/s, code c's at c ([`Wind::speed`]), as
+    /// an ocean map's `windSpeedsMps()`: the table the page's thread, which runs no WebAssembly,
+    /// decodes `patchWinds`' speed codes by (plan R11, R11.T2.b).
+    #[wasm_bindgen(js_name = windSpeedsMps)]
+    #[must_use]
+    #[expect(
+        clippy::unused_self,
+        reason = "a method of the fields, so that the worker, whose module interface names the \
+                  fields' methods, reads the table beside the queries it answers"
+    )]
+    pub fn wind_speeds_mps(&self) -> Vec<f64> {
+        wind_speed_table()
+    }
+}
+
+/// A climate record's twelve winds as the client reads them, 24 bytes: month k's azimuth code at
+/// 2k, then its speed code at 2k + 1 (a cell's of [`OceanMapAnswer::winds`]).
+fn wind_bytes(months: &[Wind; OCEAN_MAP_MONTHS]) -> impl Iterator<Item = u8> + '_ {
+    months.iter().flat_map(|w| [w.azimuth, w.speed])
+}
+
+/// The speed of each of [`Wind`]'s 256 speed codes, m/s, code c's at c ([`Wind::speed`]).
+#[must_use]
+fn wind_speed_table() -> Vec<f64> {
+    (0..=u8::MAX)
+        .map(|speed| Wind { azimuth: 0, speed }.speed().value())
+        .collect()
 }
 
 /// A material's photometry as the `photometry` and `classMap` exports give it: `A_N` in B, V and
@@ -2080,6 +2502,99 @@ impl NormalMapAnswer {
     }
 
     /// Whether every surveyed cell was answered ([`NormalMap::is_complete`]).
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn complete(&self) -> bool {
+        self.map.is_complete()
+    }
+}
+
+/// A body's sea for R11's ocean ([`OceanMap`]; see the module documentation).
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct OceanMapAnswer {
+    map: OceanMap,
+}
+
+#[wasm_bindgen]
+impl OceanMapAnswer {
+    /// The level of the field the map was made from, 5 to 8, whose cells it holds.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn level(&self) -> u8 {
+        self.map.level()
+    }
+
+    /// The sea level above the datum, metres.
+    #[wasm_bindgen(getter, js_name = seaLevelM)]
+    #[must_use]
+    pub fn sea_level_m(&self) -> f64 {
+        self.map.sea_level().value()
+    }
+
+    /// The months of the body's year, 1 or 12.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn months(&self) -> u8 {
+        self.map.months()
+    }
+
+    /// The seasonal orbit's eccentricity.
+    #[wasm_bindgen(getter, js_name = seasonEccentricity)]
+    #[must_use]
+    pub fn season_eccentricity(&self) -> f64 {
+        self.map.season_eccentricity()
+    }
+
+    /// The cell index ([`cell_index`]) at the map's level of each surveyed cell answered, rising.
+    #[must_use]
+    pub fn cells(&self) -> Vec<u32> {
+        self.map.cells().to_vec()
+    }
+
+    /// Each cell's water depth, metres, in [`cells`](Self::cells)' order ([`OceanMap::depth_m`]).
+    #[wasm_bindgen(js_name = depthM)]
+    #[must_use]
+    pub fn depth_m(&self) -> Vec<f32> {
+        self.map.depth_m().to_vec()
+    }
+
+    /// Each cell's water surface less the sea level, metres ([`OceanMap::level_m`]).
+    #[wasm_bindgen(js_name = levelM)]
+    #[must_use]
+    pub fn level_m(&self) -> Vec<f32> {
+        self.map.level_m().to_vec()
+    }
+
+    /// Each cell's ice code ([`OceanMap::ice`]).
+    #[must_use]
+    pub fn ice(&self) -> Vec<u8> {
+        self.map.ice().to_vec()
+    }
+
+    /// Each cell's twelve winds, 24 bytes a cell: month k's azimuth code then its speed code.
+    #[must_use]
+    pub fn winds(&self) -> Vec<u8> {
+        let winds = self.map.winds();
+        let mut bytes = Vec::with_capacity(2 * OCEAN_MAP_MONTHS * winds.len());
+        bytes.extend(winds.iter().flat_map(wind_bytes));
+        bytes
+    }
+
+    /// The speed of each of [`Wind`]'s 256 speed codes, m/s, code c's at c ([`Wind::speed`]): the
+    /// table the client decodes [`winds`](Self::winds)' speeds by.
+    #[wasm_bindgen(js_name = windSpeedsMps)]
+    #[must_use]
+    #[expect(
+        clippy::unused_self,
+        reason = "a method of the answer, so that the worker, whose module interface names the \
+                  answer's getters, reads the table beside the winds it decodes"
+    )]
+    pub fn wind_speeds_mps(&self) -> Vec<f64> {
+        wind_speed_table()
+    }
+
+    /// Whether every surveyed cell was answered ([`OceanMap::is_complete`]).
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn complete(&self) -> bool {

@@ -27,9 +27,18 @@
  * same steps' TypeScript references (`splatCpu.ts`, `mips.ts`, `pack.ts`), one face at a time; the
  * sums are the same in another order.
  *
+ * A bake is made in steps ({@link startSkyBake}; lane perf-long-tasks-3): its stars laid out a
+ * range at a time, then its uploads and scratch made in a frame, then a tile's splat and levels or
+ * a face's last levels a step, so that a view's bake runs in short tasks between its frames
+ * (`cache.ts`) rather than as one long frame. Its commands are the same and come in the same order
+ * on resources of its own, so the cube is the one {@link bakeSkyCube}, which runs every step at
+ * once, makes, to the bit.
+ *
  * The cube counts under `MemoryCategory` `sky-cube`; every transient, the scratch face's levels (or
  * a tile's and the face's upper levels), the solid angles, the points and the staging, under
- * `sky-scratch`, released when the bake ends (T13.h's `releaseBuffer` and `releaseTexture`).
+ * `sky-scratch`, released when the bake ends (T13.h's `releaseBuffer` and `releaseTexture`). A
+ * view's bakes read the solid angles the device's cube cache holds from bake to bake instead,
+ * under `sky-scratch` too ({@link HeldSolidAngles}; lane perf-long-tasks-4).
  */
 
 import { BUFFER_USAGE, TEXTURE_USAGE } from "../engine/gpuFlags";
@@ -131,7 +140,7 @@ export interface BakedCube {
   readonly path: "gpu" | "cpu";
 }
 
-/** What a bake is given. */
+/** What a bake is given: its stars as arrays, the harness's and the tests' form. */
 export interface BakeInput {
   /** The baked stars' directions, three floats a star, galactic axes. */
   readonly directions: Float32Array;
@@ -146,6 +155,89 @@ export interface BakeInput {
    * absent. The harness's check sets it, to compare a tiled bake with an untiled one.
    */
   readonly tilePx?: number;
+}
+
+/**
+ * The stars a bake splats, laid out a range at a time into the splat's points (lane
+ * perf-long-tasks-3): a view's are read from its sky as the bake goes, with no arrays of their own.
+ */
+export interface BakeStars {
+  /** How many stars are baked. */
+  readonly count: number;
+  /**
+   * Lays stars [from, to) out in `points`, each through {@link writeBakePoint} at its index.
+   *
+   * @param points - The splat's points, {@link BAKE_POINTS_HEADER} floats of header first.
+   */
+  writeInto(points: Float32Array, from: number, to: number): void;
+}
+
+/** What a bake is given, its stars laid out as it goes ({@link startSkyBake}). */
+export interface SkyBakeSource extends Omit<BakeInput, "directions" | "illuminanceLx"> {
+  readonly stars: BakeStars;
+}
+
+/** The floats before the first star of the splat's points: (face, size, tile side, tile). */
+export const BAKE_POINTS_HEADER = 4;
+
+/**
+ * Writes one star into the splat's points as `splat.wgsl` reads it: its direction, 0, its
+ * illuminance per channel, lx, and 1, each stored as `f32`.
+ *
+ * @param star - Its index among the baked stars.
+ */
+export function writeBakePoint(
+  points: Float32Array,
+  star: number,
+  x: number,
+  y: number,
+  z: number,
+  redLx: number,
+  greenLx: number,
+  blueLx: number,
+): void {
+  const at = BAKE_POINTS_HEADER + star * SPLAT_POINT_FLOATS;
+  points[at] = x;
+  points[at + 1] = y;
+  points[at + 2] = z;
+  points[at + 3] = 0;
+  points[at + 4] = redLx;
+  points[at + 5] = greenLx;
+  points[at + 6] = blueLx;
+  points[at + 7] = 1;
+}
+
+/**
+ * A bake's source over stars given as arrays.
+ *
+ * @throws Error for directions and illuminances of different counts.
+ */
+export function bakeSourceOf(input: BakeInput): SkyBakeSource {
+  const { directions, illuminanceLx, ...rest } = input;
+  if (directions.length !== illuminanceLx.length || directions.length % 3 !== 0) {
+    throw new Error("a bake's directions and illuminances are not the same whole stars");
+  }
+  return {
+    ...rest,
+    stars: {
+      count: directions.length / 3,
+      writeInto: (points, from, to) => {
+        for (let star = from; star < to; star += 1) {
+          const at = star * 3;
+          writeBakePoint(
+            points,
+            star,
+            directions[at] ?? 0,
+            directions[at + 1] ?? 0,
+            directions[at + 2] ?? 0,
+            illuminanceLx[at] ?? 0,
+            illuminanceLx[at + 1] ?? 0,
+            illuminanceLx[at + 2] ?? 0,
+          );
+        }
+      },
+    },
+  };
 }
 
 /**
@@ -189,22 +281,75 @@ export function bakeTiling(faceSizePx: number, maxTilePx: number = BAKE_TILE_PX)
   return { tilePx, tilesPerSide: faceSizePx / tilePx, upperLevel };
 }
 
+/** The stars a bake's step lays out (lane perf-long-tasks-3): 16,384, about 5 ms on a pod. */
+export const BAKE_STARS_A_STEP = 16_384;
+
 /**
- * The splat's points with the header `splat.wgsl` reads: (face, size, tile side, tile), the face
- * and tile written before each draw, then the stars.
+ * The page's one array of splat points, kept from bake to bake (lane perf-long-tasks-3): a
+ * re-bake's 300,000 stars took a new 9.6 MB array each time, beside the garbage it set off.
  */
-function headedPoints(input: BakeInput): Float32Array {
-  const count = input.directions.length / 3;
-  const points = new Float32Array(4 + count * SPLAT_POINT_FLOATS);
-  points[1] = input.faceSizePx;
-  for (let star = 0; star < count; star += 1) {
-    const at = 4 + star * SPLAT_POINT_FLOATS;
-    points.set(input.directions.subarray(star * 3, star * 3 + 3), at);
-    points.set(input.illuminanceLx.subarray(star * 3, star * 3 + 3), at + 4);
-    points[at + 7] = 1;
+let pointsScratch: Float32Array | null = null;
+/** Whether a bake holds {@link pointsScratch}, from its stars' layout to their upload. */
+let pointsScratchTaken = false;
+
+/**
+ * The splat's points for `count` stars, {@link BAKE_POINTS_HEADER} floats of header first: the
+ * page's kept array where it is free and large enough, else a new one, kept where none is held.
+ * Every float of the header and of each star is written before it is read; what lies past them is
+ * never read.
+ */
+function takePoints(count: number): Float32Array {
+  const floats = BAKE_POINTS_HEADER + count * SPLAT_POINT_FLOATS;
+  if (!pointsScratchTaken && pointsScratch !== null && pointsScratch.length >= floats) {
+    pointsScratchTaken = true;
+    return pointsScratch.subarray(0, floats);
+  }
+  const points = new Float32Array(floats);
+  if (!pointsScratchTaken) {
+    pointsScratch = points;
+    pointsScratchTaken = true;
   }
   return points;
 }
+
+/** Gives the page's kept array back once a bake's points are uploaded. */
+function givePoints(points: Float32Array): void {
+  if (pointsScratch !== null && points.buffer === pointsScratch.buffer) {
+    pointsScratchTaken = false;
+  }
+}
+
+/**
+ * Lays a bake's stars out in the splat's points, a step of {@link BAKE_STARS_A_STEP} at a time,
+ * after the header `splat.wgsl` reads: (face, size, tile side, tile), the face and tile written
+ * before each draw.
+ */
+function* layOutPoints(
+  source: SkyBakeSource,
+  points: Float32Array,
+): Generator<BakeStepPlace, void, void> {
+  points.fill(0, 0, BAKE_POINTS_HEADER);
+  points[1] = source.faceSizePx;
+  const { count } = source.stars;
+  for (let from = 0; from < count; from += BAKE_STARS_A_STEP) {
+    source.stars.writeInto(points, from, Math.min(count, from + BAKE_STARS_A_STEP));
+    yield "task";
+  }
+}
+
+/**
+ * Where a bake's next step runs: in a task of its own, or in a frame, as its uploads do.
+ *
+ * @remarks
+ * A frame's step is the bake's uploads, 9.6 MB of points and 18.9 MB of solid angles at high, made
+ * where the bake at once made them (lane perf-long-tasks-3): in parts, in tasks between the frames,
+ * each waited on room in the page's command buffer to the GPU process, which a slow one
+ * (SwiftShader's, drawing a frame of some 10 s at high on a pod) frees only as it reads, and one
+ * part's write held the page 15 to 43 s there; in a frame they took 13 to 23 ms. Over held solid
+ * angles ({@link HeldSolidAngles}) a bake writes its points alone there, and the held buffer's
+ * first upload has a frame's step of its own before it (lane perf-long-tasks-4).
+ */
+export type BakeStepPlace = "task" | "frame";
 
 /** The `f32` bits of a value, as the peak buffer holds them. */
 function f32Bits(value: number): Uint32Array {
@@ -232,10 +377,198 @@ const SOLID_ANGLES_F32 = new Map<number, Float32Array>();
 function texelSolidAnglesF32(sizePx: number): Float32Array {
   let angles = SOLID_ANGLES_F32.get(sizePx);
   if (angles === undefined) {
+    // A worker still forming them is stopped: its table would be this one, dropped.
+    WARMING.get(sizePx)?.terminate();
+    WARMING.delete(sizePx);
     angles = texelSolidAnglesLowerF32(sizePx);
     SOLID_ANGLES_F32.set(sizePx, angles);
   }
   return angles;
+}
+
+/**
+ * A worker that forms one face size's solid angles: `solidAngles.worker.ts`, or a test's. It posts
+ * back the `Float32Array` {@link texelSolidAnglesLowerF32} makes, its buffer transferred.
+ */
+export interface SolidAnglesWorker {
+  addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
+  addEventListener(type: "error" | "messageerror", listener: (event: Event) => void): void;
+  postMessage(sizePx: number, transfer: Transferable[]): void;
+  terminate(): void;
+}
+
+/** Starts the solid angles' module worker, or gives `null` where the page has no `Worker`. */
+function startSolidAnglesWorker(): SolidAnglesWorker | null {
+  return typeof Worker === "undefined"
+    ? null
+    : new Worker(new URL("./solidAngles.worker.ts", import.meta.url), {
+        type: "module",
+        name: "sky solid angles",
+      });
+}
+
+/**
+ * The workers forming a face size's solid angles, by size: each ends as it answers, fails, or a
+ * bake forms the size's table first. They belong to the page, as the tables they fill do.
+ */
+const WARMING = new Map<number, SolidAnglesWorker>();
+
+/**
+ * Has a worker form a face size's solid angles ahead of its first bake (lane perf-long-tasks-2):
+ * at high, the 3,072² face's triangle, 4.7 million arctangents, held the page's thread some 250 to
+ * 400 ms on the pod within the first sky's frame. A view calls it from its first frame on; it does
+ * nothing once the size is formed or forming.
+ *
+ * @remarks
+ * The worker runs the same function on the same engine's `Math` (V8's `atan2` and the IEEE `sqrt`),
+ * so its table is the one the page would form, to the bit. A bake that comes first forms its own,
+ * as before, and stops the worker; a reply of the wrong length is dropped, and a worker that fails
+ * to load or never answers leaves the bake to form it and stop it.
+ *
+ * @param start - Starts the worker; the module worker's by default.
+ */
+export function warmTexelSolidAngles(
+  sizePx: number,
+  start: () => SolidAnglesWorker | null = startSolidAnglesWorker,
+): void {
+  if (SOLID_ANGLES_F32.has(sizePx) || WARMING.has(sizePx)) {
+    return;
+  }
+  const worker = start();
+  if (worker === null) {
+    return;
+  }
+  WARMING.set(sizePx, worker);
+  const settle = (angles: Float32Array | null): void => {
+    if (WARMING.get(sizePx) === worker) {
+      WARMING.delete(sizePx);
+    }
+    worker.terminate();
+    if (angles !== null && !SOLID_ANGLES_F32.has(sizePx)) {
+      SOLID_ANGLES_F32.set(sizePx, angles);
+    }
+  };
+  worker.addEventListener("message", (event) => {
+    const angles = event.data;
+    settle(
+      angles instanceof Float32Array && angles.length === (sizePx * (sizePx + 1)) / 2
+        ? angles
+        : null,
+    );
+  });
+  worker.addEventListener("error", () => {
+    settle(null);
+  });
+  worker.addEventListener("messageerror", () => {
+    settle(null);
+  });
+  worker.postMessage(sizePx, []);
+}
+
+/** Whether a face size's solid angles are formed, for the tests. */
+export function hasTexelSolidAngles(sizePx: number): boolean {
+  return SOLID_ANGLES_F32.has(sizePx);
+}
+
+/** One face size's held solid angles: the buffer, and how many bakes read it. */
+interface HeldAngles {
+  readonly buffer: BufferHandle;
+  users: number;
+}
+
+/**
+ * The solid angles' buffers a device's bakes share, by face size (lane perf-long-tasks-4): a
+ * re-bake at high wrote its 18.9 MB of them anew in its frame's step, beside its 9.6 MB of points,
+ * and that step held its frame 34 to 180 ms on a pod. The device's cube cache holds one
+ * (`cache.ts`), and each bake it starts reads the buffer of its face size, made and written by the
+ * first; the table is the one each bake wrote, so every cube is the one it was, to the bit.
+ *
+ * @remarks
+ * A bake takes its size's buffer in a frame's step and gives it back as it ends, however it ends.
+ * The last face size taken keeps its buffer once its bakes end, under `sky-scratch`, until a bake
+ * of another size takes one and no bake reads it; so a view's re-bakes write none, and a change of
+ * setting holds the two only while a bake of the old size runs. A lost device took them all: the
+ * cache {@link HeldSolidAngles.forget | forgets} them, and the next bake writes its size's anew.
+ */
+export class HeldSolidAngles {
+  readonly #engine: RenderEngine;
+  readonly #bySize = new Map<number, HeldAngles>();
+  /** The face size taken last, whose buffer is kept once no bake reads it. */
+  #latest: number | null = null;
+
+  constructor(engine: RenderEngine) {
+    this.#engine = engine;
+  }
+
+  /** Whether a face size's buffer is held, so that a bake of it writes none. */
+  holds(sizePx: number): boolean {
+    return this.#bySize.has(sizePx);
+  }
+
+  /**
+   * A face size's buffer, made and written where it is not held, for one bake to read until it
+   * gives it back ({@link HeldSolidAngles.give}); a buffer of another size that no bake reads is
+   * released.
+   *
+   * @throws Whatever making or writing the buffer throws, having released what it made.
+   */
+  take(sizePx: number): BufferHandle {
+    let held = this.#bySize.get(sizePx);
+    if (held === undefined) {
+      const angles = texelSolidAnglesF32(sizePx);
+      const buffer = this.#engine.createBuffer({
+        name: `sky bake ${String(sizePx)}² solid angles`,
+        bytes: angles.byteLength,
+        usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+        category: "sky-scratch",
+      });
+      try {
+        this.#engine.writeBuffer(buffer, 0, angles);
+      } catch (error: unknown) {
+        this.#engine.releaseBuffer(buffer);
+        throw error;
+      }
+      held = { buffer, users: 0 };
+      this.#bySize.set(sizePx, held);
+    }
+    held.users += 1;
+    this.#latest = sizePx;
+    this.#releaseUnread();
+    return held.buffer;
+  }
+
+  /** Gives a taken buffer back; nothing for one a restore has forgotten. */
+  give(buffer: BufferHandle): void {
+    for (const held of this.#bySize.values()) {
+      if (held.buffer === buffer) {
+        held.users -= 1;
+        this.#releaseUnread();
+        return;
+      }
+    }
+  }
+
+  /** Forgets every buffer, which the lost device took with it (`RenderEngine.onRestored`). */
+  forget(): void {
+    this.#bySize.clear();
+    this.#latest = null;
+  }
+
+  /** Releases every buffer no bake reads, for an owner done with them (the harness's check). */
+  release(): void {
+    this.#latest = null;
+    this.#releaseUnread();
+  }
+
+  /** Releases each buffer of a size but the latest that no bake reads. */
+  #releaseUnread(): void {
+    for (const [sizePx, held] of this.#bySize) {
+      if (sizePx !== this.#latest && held.users <= 0) {
+        this.#bySize.delete(sizePx);
+        this.#engine.releaseBuffer(held.buffer);
+      }
+    }
+  }
 }
 
 /** Workgroups of 8 × 8 over a square of `size`. */
@@ -254,19 +587,120 @@ function placed(size: Uint32Array, origin: readonly [number, number, number, num
 }
 
 /**
- * Bakes the stars into a cube (Design note 21).
+ * A bake under way, made a step at a time ({@link startSkyBake}).
+ *
+ * @remarks
+ * A step is the stars' layout of {@link BAKE_STARS_A_STEP}; then, over held solid angles that hold
+ * none of its size, a frame's, their upload; then a frame's, the kernels', the uploads' and the
+ * scratch's making, the solid angles formed there where the worker has not answered; then a
+ * tile's splat and peak, a tile's splat and levels, or a face's last levels. The CPU bake, the
+ * fallback, lays its stars out and packs its levels in tasks, then makes and writes its cube in a
+ * frame's step.
+ */
+export interface SkyBakeJob {
+  /**
+   * Runs the bake's next steps, at least one, until `now()` reaches `untilMs`; none, or no more,
+   * once its next step is a frame's where `inFrame` is false ({@link BakeStepPlace}).
+   *
+   * @param inFrame - Whether the caller is a frame's, which may run a frame's step.
+   * @returns The cube once its last step is run, and `null` until then; what it made is then the
+   *   caller's, to release with {@link releaseBakedCube}.
+   * @throws Whatever a step throws (a lost device, a refused allocation), having released what
+   *   the bake made; the job is then over.
+   */
+  step(untilMs: number, now: () => number, inFrame: boolean): BakedCube | null;
+  /** Whether its next step is a frame's, which a task's call does not run. */
+  readonly awaitsFrame: boolean;
+  /** Stops an unfinished bake and releases what it made; nothing once it has finished or failed. */
+  cancel(): void;
+}
+
+/**
+ * Starts a bake that runs as its steps are asked for (Design note 21; lane perf-long-tasks-3).
+ *
+ * @param solidAngles - The device's held solid angles, which a GPU bake reads in place of a buffer
+ *   of its own (lane perf-long-tasks-4); where they hold none of its size, the bake writes them in
+ *   a frame's step of their own, before its other uploads. Absent, the bake makes and releases its
+ *   own, as before.
+ * @throws Error for a face size with no mip chain to one texel.
+ */
+export function startSkyBake(
+  engine: RenderEngine,
+  source: SkyBakeSource,
+  solidAngles?: HeldSolidAngles,
+): SkyBakeJob {
+  mipSizes(source.faceSizePx);
+  const steps = engine.capabilities.float32Blendable
+    ? bakeOnGpu(engine, source, solidAngles)
+    : bakeOnCpu(engine, source);
+  let over = false;
+  // Where the next step runs, as the last step said.
+  let place: BakeStepPlace = "task";
+  return {
+    get awaitsFrame(): boolean {
+      return !over && place === "frame";
+    },
+    step: (untilMs, now, inFrame) => {
+      if (over) {
+        throw new Error(`the bake of ${source.name} is over`);
+      }
+      // A step that throws ends the job, its `finally` having released what it made.
+      let stepped = false;
+      try {
+        for (;;) {
+          if (place === "frame" && !inFrame) {
+            stepped = true;
+            return null;
+          }
+          const next = steps.next();
+          if (next.done === true) {
+            over = true;
+            if (next.value === null) {
+              throw new Error(`the bake of ${source.name} ended without its cube`);
+            }
+            return next.value;
+          }
+          place = next.value;
+          if (now() >= untilMs) {
+            stepped = true;
+            return null;
+          }
+        }
+      } finally {
+        if (!stepped) {
+          over = true;
+        }
+      }
+    },
+    cancel: () => {
+      if (!over) {
+        over = true;
+        // The generator's `finally` releases what the bake made.
+        steps.return(null);
+      }
+    },
+  };
+}
+
+/** The clock {@link bakeSkyCube} never reads: it runs every step at once. */
+const NO_CLOCK = (): number => 0;
+
+/**
+ * Bakes the stars into a cube (Design note 21), every step at once.
  *
  * @throws Error for a face size with no mip chain to one texel, or directions and illuminances of
  *   different counts.
  */
 export function bakeSkyCube(engine: RenderEngine, input: BakeInput): BakedCube {
-  if (input.directions.length !== input.illuminanceLx.length || input.directions.length % 3 !== 0) {
-    throw new Error("a bake's directions and illuminances are not the same whole stars");
+  const baked = startSkyBake(engine, bakeSourceOf(input)).step(
+    Number.POSITIVE_INFINITY,
+    NO_CLOCK,
+    true,
+  );
+  if (baked === null) {
+    throw new Error(`the bake of ${input.name} stopped before its end`);
   }
-  mipSizes(input.faceSizePx);
-  return engine.capabilities.float32Blendable
-    ? bakeOnGpu(engine, input)
-    : bakeSkyCubeOnCpu(engine, input);
+  return baked;
 }
 
 /** A storage binding of one level of a bake texture. */
@@ -275,19 +709,17 @@ interface LevelOf {
   readonly level: number;
 }
 
-function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
-  const size = input.faceSizePx;
+/** The GPU bake, a step at a time; its `finally` releases its transients, and all on a failure. */
+function* bakeOnGpu(
+  engine: RenderEngine,
+  source: SkyBakeSource,
+  solidAngles: HeldSolidAngles | undefined,
+): Generator<BakeStepPlace, BakedCube | null, void> {
+  const size = source.faceSizePx;
   const sizes = mipSizes(size);
-  const { tilePx, tilesPerSide, upperLevel } = bakeTiling(size, input.tilePx);
+  const { tilePx, tilesPerSide, upperLevel } = bakeTiling(size, source.tilePx);
   const upperSize = sizes[upperLevel] ?? 1;
-  const kernels: BakeKernels = {
-    clear: engine.createCompute(BAKE_CLEAR_KERNEL),
-    peak: engine.createCompute(BAKE_PEAK_KERNEL),
-    mip: engine.createCompute(BAKE_MIP_KERNEL),
-    pack: engine.createCompute(BAKE_PACK_KERNEL),
-  };
-  const headed = headedPoints(input);
-  const count = input.directions.length / 3;
+  const count = source.stars.count;
   // Everything made is released on the way out; the cube and its peak only on a failure.
   const transients: Array<BufferHandle | TextureHandle> = [];
   const made = <T extends BufferHandle | TextureHandle>(handle: T): T => {
@@ -297,34 +729,48 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
   let splat: PointSplatHandle | null = null;
   let result: BakedCube | null = null;
   const kept: Array<BufferHandle | TextureHandle> = [];
+  let headed: Float32Array | null = takePoints(count);
+  // The device's held solid angles this bake reads, taken until its end (perf-long-tasks-4).
+  let taken: BufferHandle | null = null;
   try {
+    yield* layOutPoints(source, headed);
+    if (solidAngles !== undefined) {
+      if (!solidAngles.holds(size)) {
+        // The held solid angles' first upload, in a frame's step of its own (`BakeStepPlace`).
+        yield "frame";
+      }
+      // Taken at once where held, so that no bake of another size releases them meanwhile.
+      taken = solidAngles.take(size);
+    }
+    // The uploads and the scratch, in a frame (`BakeStepPlace`).
+    yield "frame";
+    const kernels: BakeKernels = {
+      clear: engine.createCompute(BAKE_CLEAR_KERNEL),
+      peak: engine.createCompute(BAKE_PEAK_KERNEL),
+      mip: engine.createCompute(BAKE_MIP_KERNEL),
+      pack: engine.createCompute(BAKE_PACK_KERNEL),
+    };
     splat = engine.createPointSplat(BAKE_SPLAT);
     const points = made(
       engine.createBuffer({
-        name: `${input.name} points`,
+        name: `${source.name} points`,
         bytes: Math.max(16, headed.byteLength),
         usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
         category: "sky-scratch",
       }),
     );
     engine.writeBuffer(points, 0, headed);
-    const solidAngles = texelSolidAnglesF32(size);
-    const omega = made(
-      engine.createBuffer({
-        name: `${input.name} solid angles`,
-        bytes: solidAngles.byteLength,
-        usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
-        category: "sky-scratch",
-      }),
-    );
-    engine.writeBuffer(omega, 0, solidAngles);
+    // Written into the queue's own copy: the page's array is free for the next bake.
+    givePoints(headed);
+    headed = null;
+    const omega = taken ?? ownSolidAngles(engine, size, source.name, made);
     const usage =
       TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.COPY_SRC;
     // The face's levels from the upper level down, each flux and solid angle summed from its
     // children; on a face of one tile, level 0 is the splat's target (flux and a count).
     const upper = made(
       engine.createTexture({
-        name: `${input.name} face levels`,
+        name: `${source.name} face levels`,
         size: [upperSize, upperSize],
         dimension: "2d",
         format: "rgba32float",
@@ -339,7 +785,7 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
         ? upper
         : made(
             engine.createTexture({
-              name: `${input.name} tile levels`,
+              name: `${source.name} tile levels`,
               size: [tilePx, tilePx],
               dimension: "2d",
               format: "rgba32float",
@@ -350,7 +796,7 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
           );
     const staging = made(
       engine.createBuffer({
-        name: `${input.name} staging`,
+        name: `${source.name} staging`,
         bytes:
           Math.max(paddedRowTexels(tilePx) * tilePx, paddedRowTexels(upperSize) * upperSize) * 4,
         usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_SRC,
@@ -358,15 +804,13 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
       }),
     );
     const peak = engine.createBuffer({
-      name: `${input.name} peak`,
+      name: `${source.name} peak`,
       bytes: 4,
       usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC,
       category: "sky-cube",
     });
     kept.push(peak);
     engine.writeBuffer(peak, 0, f32Bits(0));
-    const cube = engine.createPackedCube(size, sizes.length, "sky-cube", input.name);
-    kept.push(cube);
     const activeSplat = splat;
     const tileCount = tilesPerSide * tilesPerSide;
     // A tile's origin on the face at a level below the upper level, texels; tiles row after row.
@@ -422,10 +866,33 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
         BAKE_PASS,
       );
     };
+    yield "task";
+    for (let face = 0; face < CUBE_FACE_COUNT; face += 1) {
+      for (let tile = 0; tile < tileCount; tile += 1) {
+        splatTile(face, tile);
+        const [x, y] = originOf(tile, 0);
+        engine.dispatch(
+          kernels.peak,
+          {
+            uniforms: { params: params(tilePx, x, y) },
+            buffers: { omega, peak },
+            sampled: {},
+            storage: { splat: { texture: tiles, level: 0 } },
+          },
+          groups(tilePx),
+          BAKE_PASS,
+        );
+        yield "task";
+      }
+    }
+    // The cube is made once the peak is found: a re-bake's stand-in, the cube it replaces, is then
+    // held beside it the shortest while (`cache.ts`).
+    const cube = engine.createPackedCube(size, sizes.length, "sky-cube", source.name);
+    kept.push(cube);
     // Packs the face's `level`, or a tile's `side`² of it at `origin`, and copies it to the cube.
     const pack = (
       face: number,
-      source: LevelOf,
+      from: LevelOf,
       level: number,
       side: number,
       origin: readonly [number, number] | null,
@@ -446,7 +913,7 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
           },
           buffers: { peak, omega, packed: staging },
           sampled: {},
-          storage: { level: source },
+          storage: { level: from },
         },
         groups(side),
         BAKE_PASS,
@@ -462,23 +929,6 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
         });
       }
     };
-    for (let face = 0; face < CUBE_FACE_COUNT; face += 1) {
-      for (let tile = 0; tile < tileCount; tile += 1) {
-        splatTile(face, tile);
-        const [x, y] = originOf(tile, 0);
-        engine.dispatch(
-          kernels.peak,
-          {
-            uniforms: { params: params(tilePx, x, y) },
-            buffers: { omega, peak },
-            sampled: {},
-            storage: { splat: { texture: tiles, level: 0 } },
-          },
-          groups(tilePx),
-          BAKE_PASS,
-        );
-      }
-    }
     for (let face = 0; face < CUBE_FACE_COUNT; face += 1) {
       for (let tile = 0; tile < tileCount; tile += 1) {
         splatTile(face, tile);
@@ -507,6 +957,7 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
             originOf(tile, upperLevel),
           );
         }
+        yield "task";
       }
       for (let level = upperLevel; level < sizes.length; level += 1) {
         const side = sizes[level] ?? 1;
@@ -522,10 +973,17 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
         }
         pack(face, { texture: upper, level: level - upperLevel }, level, side, null);
       }
+      yield "task";
     }
     result = { cube, peak, faceSizePx: size, path: "gpu" };
     return result;
   } finally {
+    if (headed !== null) {
+      givePoints(headed);
+    }
+    if (taken !== null) {
+      solidAngles?.give(taken);
+    }
     splat?.dispose();
     for (const handle of transients) {
       release(engine, handle);
@@ -538,6 +996,26 @@ function bakeOnGpu(engine: RenderEngine, input: BakeInput): BakedCube {
   }
 }
 
+/** A bake's own solid angles' buffer, made and written, among its transients (`made`). */
+function ownSolidAngles(
+  engine: RenderEngine,
+  sizePx: number,
+  name: string,
+  made: (handle: BufferHandle) => BufferHandle,
+): BufferHandle {
+  const angles = texelSolidAnglesF32(sizePx);
+  const omega = made(
+    engine.createBuffer({
+      name: `${name} solid angles`,
+      bytes: angles.byteLength,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+      category: "sky-scratch",
+    }),
+  );
+  engine.writeBuffer(omega, 0, angles);
+  return omega;
+}
+
 /** Releases a buffer or a texture by its kind. */
 function release(engine: RenderEngine, handle: BufferHandle | TextureHandle): void {
   if (handle.kind === "buffer") {
@@ -547,9 +1025,25 @@ function release(engine: RenderEngine, handle: BufferHandle | TextureHandle): vo
   }
 }
 
-/** The stars of one face, in the splat's layout without the header. */
-function pointsOf(input: BakeInput): Float32Array {
-  return headedPoints(input).subarray(4);
+/**
+ * The CPU bake, as steps: its stars laid out, its levels splatted, summed and packed in a task,
+ * and its cube made and written in a frame.
+ */
+function* bakeOnCpu(
+  engine: RenderEngine,
+  source: SkyBakeSource,
+): Generator<BakeStepPlace, BakedCube | null, void> {
+  const points = takePoints(source.stars.count);
+  let packed: PackedCpuLevels;
+  try {
+    yield* layOutPoints(source, points);
+    packed = packedLevelsOnCpu(points.subarray(BAKE_POINTS_HEADER), source.faceSizePx);
+  } finally {
+    givePoints(points);
+  }
+  // Its levels are written whole, as the GPU bake's uploads are: in a frame.
+  yield "frame";
+  return writtenCubeOnCpu(engine, packed, source);
 }
 
 /**
@@ -557,17 +1051,33 @@ function pointsOf(input: BakeInput): Float32Array {
  * the GPU bake.
  */
 export function bakeSkyCubeOnCpu(engine: RenderEngine, input: BakeInput): BakedCube {
-  const size = input.faceSizePx;
+  const source = bakeSourceOf(input);
+  const points = new Float32Array(BAKE_POINTS_HEADER + source.stars.count * SPLAT_POINT_FLOATS);
+  source.stars.writeInto(points, 0, source.stars.count);
+  return writtenCubeOnCpu(
+    engine,
+    packedLevelsOnCpu(points.subarray(BAKE_POINTS_HEADER), source.faceSizePx),
+    source,
+  );
+}
+
+/** A CPU bake's packed levels, each the six faces' in turn, and the power of two they took. */
+interface PackedCpuLevels {
+  readonly levels: ReadonlyArray<Uint32Array>;
+  readonly exponent: number;
+}
+
+/** The CPU bake's levels of stars in the splat's layout, without its header. */
+function packedLevelsOnCpu(points: Float32Array, size: number): PackedCpuLevels {
   const sizes = mipSizes(size);
   const omegas = texelSolidAnglesSr(size);
   // The six faces at once: the fallback serves the low setting's 1,024² faces (some 100 MB here)
   // on adapters without float32-blendable; the high setting's devices have it.
-  const faces = splatCpu(pointsOf(input), size);
+  const faces = splatCpu(points, size);
   for (const face of faces) {
     divideBySolidAngle(face, size, omegas);
   }
   const exponent = peakScaleExponent(faces);
-  const cube = engine.createPackedCube(size, sizes.length, "sky-cube", input.name);
   const levels: Uint32Array[] = sizes.map(
     (levelSize) => new Uint32Array(levelSize * levelSize * 6),
   );
@@ -578,18 +1088,42 @@ export function bakeSkyCubeOnCpu(engine: RenderEngine, input: BakeInput): BakedC
       levels[index]?.set(packRgb9e5Texels(level), faceIndex * levelSize * levelSize);
     });
   });
-  levels.forEach((packed, level) => {
-    engine.writePackedCubeLevel(cube, level, packed);
-  });
-  const peak = engine.createBuffer({
-    name: `${input.name} peak`,
-    bytes: 4,
-    usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC,
-    category: "sky-cube",
-  });
-  // A peak whose `scaleExponent` is the exponent applied: 2^(15 − k).
-  engine.writeBuffer(peak, 0, f32Bits(2 ** (15 - exponent)));
-  return { cube, peak, faceSizePx: size, path: "cpu" };
+  return { levels, exponent };
+}
+
+/** The CPU bake's cube, made and written from its packed levels, and its peak. */
+function writtenCubeOnCpu(
+  engine: RenderEngine,
+  packed: PackedCpuLevels,
+  source: Pick<SkyBakeSource, "faceSizePx" | "name">,
+): BakedCube {
+  const size = source.faceSizePx;
+  const cube = engine.createPackedCube(size, packed.levels.length, "sky-cube", source.name);
+  let peak: BufferHandle | null = null;
+  let made = false;
+  try {
+    packed.levels.forEach((level, index) => {
+      engine.writePackedCubeLevel(cube, index, level);
+    });
+    peak = engine.createBuffer({
+      name: `${source.name} peak`,
+      bytes: 4,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC,
+      category: "sky-cube",
+    });
+    // A peak whose `scaleExponent` is the exponent applied: 2^(15 − k).
+    engine.writeBuffer(peak, 0, f32Bits(2 ** (15 - packed.exponent)));
+    made = true;
+    return { cube, peak, faceSizePx: size, path: "cpu" };
+  } finally {
+    // What a bake that fails partway made is released with it, as the GPU bake's is.
+    if (!made) {
+      engine.releaseTexture(cube);
+      if (peak !== null) {
+        engine.releaseBuffer(peak);
+      }
+    }
+  }
 }
 
 /** Releases a baked cube and its peak (T14's view release). */

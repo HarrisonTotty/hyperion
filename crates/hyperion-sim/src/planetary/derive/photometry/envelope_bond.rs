@@ -1,7 +1,7 @@
 //! A gas envelope's own Bond albedo (plan 14, P14.T24.h.b part 5; decision-deep-decks-split §6.6):
 //! the light its column returns from above its floor, the level where τ(550) from the top reaches
 //! 10, in place of T51.b's class table ([`giant_bond`](super::area_mix::giant_bond)), on the
-//! snapshot path ([`gas_envelope_bond`]).
+//! snapshot path ([`gas_envelope_light`]).
 //!
 //! With it come part 6, the cold giants' clouds the albedo reads, on the record and in the closed
 //! form alike: the chromophore (at the disc's typical column to 30, from 31 mixed in its haze's
@@ -28,9 +28,9 @@
 //!
 //! In each of the optics' twelve bins ([`SPECTRAL_BIN_EDGES_NM`]) the column is a stack of
 //! homogeneous layers over a black floor, each layer's diffuse reflectance and transmission by
-//! the δ-Eddington two-stream ([`layer_two_stream`]) and the layers joined by the adding rule from
-//! the floor up, at each of eight g-points of the bin's correlated-k gas absorption (the gases'
-//! k-distributions taken as perfectly correlated, a stated approximation); the bin's spherical
+//! a δ-scaled two-stream ([`layer_two_stream`]; the δ-PIFM closure, "The column read whole"
+//! below) and the layers joined by the adding rule from the floor up, at
+//! each of eight g-points of the bin's correlated-k gas absorption (the gases' k-distributions taken as perfectly correlated, a stated approximation); the bin's spherical
 //! albedo is their weighted sum, and the Bond albedo the bins weighted by the hosts' light
 //! ([`band_weighted`]). Each layer holds:
 //!
@@ -61,10 +61,41 @@
 //! # What is not modelled
 //!
 //! - **Below the floor** nothing is read: a conservative deck read whole would give the albedo of
-//!   a semi-infinite cloud (decision-deep-decks-split §6.6), so the floor is black.
+//!   a semi-infinite cloud (decision-deep-decks-split §6.6), so the floor is black (in a column
+//!   with the bright haze, each bin's own floor; "The column read whole").
 //! - **Thermal emission** in the last bins, and the alkali lines' cores (within 25 cm⁻¹).
 //! - **The host's \[Fe/H\] and C/O on the snapshot path**: the closed form takes a protosolar host
 //!   ([`column`](mod@column)).
+//!
+//! # The column read whole
+//!
+//! The column starts at its highest mode's top where that lies above [`COLUMN_TOP_PA`], so that a
+//! haze above it (Gao et al.'s soot, which forms at 0.1 Pa) is read, and every layer takes the
+//! δ-PIFM closure (Zdunkowski, Welch and Korb 1980), whose γ₂ is never negative and which is the
+//! δ-Eddington's at ω = 1. Against an exact doubling of a Henyey–Greenstein layer lit diffusely
+//! (the lane's check, 48 streams a hemisphere, re-derived by its science check) it runs 0.5–9% low
+//! over ω 0.1–1 and τ 0.3–17, where the δ-Eddington runs 0.005–0.06 low and below 0 for ω under
+//! about 0.3, so that a dark layer, ω′(4 − 3g′) < 1, would reflect nothing under it (its γ₂ < 0,
+//! held at R = 0). A gamma soot mode, as the record draws Gao et al.'s, reads its own narrow Mie table
+//! ([`narrow_table_for`]). A gas envelope above
+//! `HOT_GIANT_TEMPERATURE`, which has no analogue, then takes its p from its column's own albedo
+//! by band (`photometry`'s module documentation).
+//!
+//! By research-leans-50's ruling (the lane `fix-dark-sub-neptune-2`) the soot's column is shared by the zero-albedo `T_eq` with a bright organic haze, Khare et al.'s tholin
+//! (`envelope_atmosphere::haze_shares`, `photochem::bright_haze`), on the record and in the closed
+//! form alike; the tholin reads a narrow table of its own and has no wide one; and the closed form
+//! gives the bright haze's share of its hazes' light by bin
+//! ([`column::ClosedLight::bright_share`]), by which the photometry weighs a provisional
+//! envelope's q (`photometry::BRIGHT_HAZE_PHASE_INTEGRAL`).
+//!
+//! By research-leans-52's ruling (2026-11-13, the lane `fix-dark-sub-neptune-3`) the bright haze
+//! has a coagulated mode beneath its slab (`photochem::coagulated_haze`), and a column
+//! that holds the bright haze is read in each bin down to where that bin's own τ, its Rayleigh and
+//! its particles', reaches 10 ([`ColumnFloor::EachBin`]), not τ(550): its infrared, where the
+//! 0.1 µm slab is thin, is read in the coagulated mode below. The crossing layer is cut there, a
+//! homogeneous layer's share. Every other column keeps the floor at τ(550) 10, so the giants'
+//! columns stay as they were (a lean, landed as ruled: the per-bin floor would move Saturn's B/V
+//! and R/V by 0.02 and Uranus's Bond albedo by 0.004).
 //!
 //! # Determinism
 //!
@@ -72,14 +103,17 @@
 //! [`math`]'s.
 
 use crate::math;
+use crate::planetary::chem::photochem::HazeRule;
 use crate::planetary::derive::atmosphere::Gas;
 use crate::planetary::derive::photometry::area_mix::{HostShade, OPTICS_BANDS, band_weighted};
+use crate::planetary::derive::photometry::{Bands, BrightShare, DiscColour};
 use crate::substance::optics::SPECTRAL_BIN_EDGES_NM;
 use crate::substance::rayleigh::gas_cross_section;
 use crate::substance::{CondensedPhase, Element, MOLAR_GAS_CONSTANT};
 use crate::units::consts::BOLTZMANN_CONSTANT;
 
 pub(crate) mod column;
+pub(crate) mod narrow;
 pub(crate) mod opacity;
 #[cfg(test)]
 mod tests;
@@ -130,8 +164,38 @@ pub(crate) struct ColumnLayer {
     pub(crate) particles: [[f64; 3]; OPTICS_BANDS],
 }
 
+/// Where a column's floor lies ([`assemble`], [`bin_albedos`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ColumnFloor {
+    /// R08's: where τ(550) from the top, the gas's Rayleigh and every mode's, reaches
+    /// [`FLOOR_OPTICAL_DEPTH`], in every bin alike.
+    Visual,
+    /// In each bin where that bin's own τ from the top, its Rayleigh and its particles'
+    /// extinction, reaches [`FLOOR_OPTICAL_DEPTH`], the layer it crosses cut there (a
+    /// homogeneous layer's share, exact for one): a column that holds the bright haze's
+    /// (research-leans-52's ruling, 2026-11-13; the [module documentation](self), "The column read
+    /// whole").
+    EachBin,
+}
+
+impl ColumnFloor {
+    /// The floor of a column whose photochemical hazes are those of the rules `hazes`:
+    /// [`ColumnFloor::EachBin`] with the bright haze ([`HazeRule::Bright`]),
+    /// [`ColumnFloor::Visual`] otherwise, so that the giants' columns stay as they were (a lean,
+    /// 2026-11-13, landed as ruled).
+    #[must_use]
+    pub(crate) fn of(hazes: impl IntoIterator<Item = HazeRule>) -> Self {
+        if hazes.into_iter().any(|rule| rule == HazeRule::Bright) {
+            Self::EachBin
+        } else {
+            Self::Visual
+        }
+    }
+}
+
 /// An envelope's column above its floor: its gravity, its gas's mean molar mass and its Rayleigh
-/// cross section at 550 nm (per molecule of the mixture), and its layers from the top down.
+/// cross section at 550 nm (per molecule of the mixture), its layers from the top down, and where
+/// its floor lies in each bin.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct EnvelopeColumn {
     /// The gravity, m s⁻².
@@ -142,6 +206,8 @@ pub(crate) struct EnvelopeColumn {
     pub(crate) rayleigh_550_m2: f64,
     /// The layers, top first.
     pub(crate) layers: Vec<ColumnLayer>,
+    /// Its floor: at its last layer's bottom in every bin, or cut in each bin.
+    pub(crate) floor: ColumnFloor,
 }
 
 /// The mean over bin `bin` of (550 ÷ λ)^4.08, uniform in wavelength: the bin's Rayleigh optical
@@ -308,19 +374,26 @@ impl LayerGas {
 }
 
 /// The diffuse reflectance and transmission of a homogeneous layer of optical depth `tau`,
-/// single-scattering albedo `omega` and asymmetry `g`, over black and lit diffusely: the δ-Eddington
-/// two-stream of `area_mix`'s haze layer (Joseph, Wiscombe and Weinman 1976; Meador and Weaver
-/// 1980), its deep limit R = γ₂ ÷ (k + γ₁), T = 0 where k τ′ passes 300 (e^−600 of the light),
-/// which the hyperbolic functions would overflow. A dark, forward layer, ω′(4 − 3g′) < 1, whose R
-/// would be negative takes R = 0, as `area_mix`'s does (a lower bound: such a layer reflects some).
+/// single-scattering albedo `omega` and asymmetry `g`, over black and lit diffusely, by the δ-PIFM
+/// closure, δ-scaled (Joseph, Wiscombe and Weinman 1976), its deep limit R = γ₂ ÷ (k + γ₁), T = 0
+/// where k τ′ passes 300 (e^−600 of the light), which the hyperbolic functions would overflow.
+///
+/// The δ-PIFM is the practical improved flux method of Zdunkowski, Welch and Korb 1980 (Beitr.
+/// Phys. Atmos. 53, 147–166), γ₁ = (8 − ω′(5 + 3g′)) ÷ 4, γ₂ = 3ω′(1 − g′) ÷ 4, as ECMWF's ecRad
+/// writes them (`radiation_two_stream.F90`, citing that paper; Hogan and Bozzo 2018, J. Adv.
+/// Model. Earth Syst. 10, 1990), read by the lane's science check (Räisänen 2002, Q. J. R.
+/// Meteorol. Soc. 128, 2397, Table 1, recalled): never negative, the δ-Eddington's at ω′ = 1, and
+/// within 10% of an exact diffuse reflectance where the δ-Eddington of `area_mix`'s haze layer
+/// (Meador and Weaver 1980, Table 1) is not (the [module documentation](self), "The column read
+/// whole").
 #[must_use]
 pub(crate) fn layer_two_stream(tau: f64, omega: f64, g: f64) -> (f64, f64) {
     let f = g * g;
     let scaled_tau = (1.0 - omega * f) * tau;
     let scaled_omega = (1.0 - f) * omega / (1.0 - omega * f);
     let scaled_g = g / (1.0 + g);
-    let gamma_1 = (7.0 - scaled_omega * (4.0 + 3.0 * scaled_g)) / 4.0;
-    let gamma_2 = -(1.0 - scaled_omega * (4.0 - 3.0 * scaled_g)) / 4.0;
+    let gamma_1 = (8.0 - scaled_omega * (5.0 + 3.0 * scaled_g)) / 4.0;
+    let gamma_2 = 3.0 * scaled_omega * (1.0 - scaled_g) / 4.0;
     let square = gamma_1 * gamma_1 - gamma_2 * gamma_2;
     if square <= 1e-24 {
         let reflected = gamma_1 * scaled_tau / (1.0 + gamma_1 * scaled_tau);
@@ -342,7 +415,7 @@ pub(crate) fn layer_two_stream(tau: f64, omega: f64, g: f64) -> (f64, f64) {
 }
 
 /// The spherical albedo of `column` over a black floor in each of the optics' bins (the
-/// [module](self)'s engine).
+/// [module](self)'s engine), each layer by the δ-PIFM ([`layer_two_stream`]).
 #[must_use]
 pub(crate) fn bin_albedos(column: &EnvelopeColumn) -> [f64; OPTICS_BANDS] {
     let masses = absorber_masses();
@@ -365,6 +438,13 @@ pub(crate) fn bin_albedos(column: &EnvelopeColumn) -> [f64; OPTICS_BANDS] {
             let [ext, sca, g_sca] = layer.particles[bin];
             scattering[i] = [rayleigh + ext, rayleigh + sca, g_sca];
         }
+        // The bin's own floor (ColumnFloor::EachBin): the layer in which its Rayleigh and
+        // particles' τ from the top reaches FLOOR_OPTICAL_DEPTH, and the share of that layer above
+        // it; the whole column under ColumnFloor::Visual or where the bin's τ never reaches it.
+        let (floor_layer, floor_share) = match column.floor {
+            ColumnFloor::Visual => (count, 1.0),
+            ColumnFloor::EachBin => bin_floor(&scattering),
+        };
         let mut albedo = 0.0;
         for (g, weight) in opacity::G_WEIGHTS.iter().enumerate() {
             // The deepest layer the light returns from: where the absorption from the top passes
@@ -378,10 +458,23 @@ pub(crate) fn bin_albedos(column: &EnvelopeColumn) -> [f64; OPTICS_BANDS] {
                     break;
                 }
             }
+            // The bin's floor where it lies at or above that layer, its crossing layer cut.
+            let share = if floor_layer < deepest {
+                deepest = floor_layer + 1;
+                floor_share
+            } else {
+                1.0
+            };
             let mut below = 0.0;
             for i in (0..deepest).rev() {
                 let [ext, sca, g_sca] = scattering[i];
-                let tau = ext + absorption[i][g];
+                let gas = absorption[i][g];
+                let (ext, sca, g_sca, gas) = if i == floor_layer {
+                    (ext * share, sca * share, g_sca * share, gas * share)
+                } else {
+                    (ext, sca, g_sca, gas)
+                };
+                let tau = ext + gas;
                 if tau <= 0.0 {
                     continue;
                 }
@@ -396,7 +489,25 @@ pub(crate) fn bin_albedos(column: &EnvelopeColumn) -> [f64; OPTICS_BANDS] {
     })
 }
 
-/// The Bond albedo of `column` under the light `shade`: [`bin_albedos`] weighted by it.
+/// The layer of a column whose scattering by layer is `scattering` (its extinction first, the
+/// bin's Rayleigh and particles') in which the extinction from the top reaches
+/// [`FLOOR_OPTICAL_DEPTH`], and the share of that layer above the level where it does: its
+/// layers' count and 1 where it never does.
+#[must_use]
+fn bin_floor(scattering: &[[f64; 3]]) -> (usize, f64) {
+    let mut above = 0.0;
+    for (i, [ext, _, _]) in scattering.iter().enumerate() {
+        if above + ext >= FLOOR_OPTICAL_DEPTH {
+            return (i, (FLOOR_OPTICAL_DEPTH - above) / ext);
+        }
+        above += ext;
+    }
+    (scattering.len(), 1.0)
+}
+
+/// The Bond albedo of `column` under the light `shade`: [`bin_albedos`] weighted by it (the tests'
+/// reading of a column; the passes weigh [`column::snapshot_light`]'s bins).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn column_bond(column: &EnvelopeColumn, shade: &HostShade) -> f64 {
     band_weighted(&bin_albedos(column), shade.bands())
@@ -414,15 +525,89 @@ pub(crate) fn particle_table(key: &str, phase: CondensedPhase) -> Option<usize> 
     opacity::PARTICLE_KEYS.iter().position(|k| *k == key)
 }
 
-/// The extinction over its 550 nm value, ω and g of material `table` ([`particle_table`]) at an
-/// effective radius bracketed in the table's radii ([`log_bracket`]) as `(i, f)` in bin `bin`:
-/// linear in ln r between them, held at the ends.
+/// A particle table the column reads (its Mie spheres' extinction over its 550 nm value, ω and g
+/// by effective radius and bin): one of [`opacity::PARTICLES`]', over the decks' `σ_g` 2
+/// log-normal, or one of [`narrow::NARROW_PARTICLES`]', over a gamma of `v_eff` 0.05
+/// ([`table_for`]); each its index there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParticleTable {
+    /// One of [`opacity::PARTICLES`]' ([`particle_table`]).
+    Wide(usize),
+    /// One of [`narrow::NARROW_PARTICLES`]'.
+    Narrow(usize),
+}
+
+impl ParticleTable {
+    /// Its effective radii, m: [`opacity::RADII_M`] or [`narrow::NARROW_RADII_M`].
+    #[must_use]
+    fn radii(self) -> &'static [f64] {
+        match self {
+            Self::Wide(_) => &opacity::RADII_M,
+            Self::Narrow(_) => &narrow::NARROW_RADII_M,
+        }
+    }
+
+    /// Its rows, by effective radius and bin.
+    #[must_use]
+    fn rows(self) -> &'static [[[f64; 3]; OPTICS_BANDS]] {
+        match self {
+            Self::Wide(table) => &opacity::PARTICLES[table],
+            Self::Narrow(table) => &narrow::NARROW_PARTICLES[table],
+        }
+    }
+}
+
+/// The table a mode of material `table` ([`particle_table`]) whose sizes are `distribution` reads:
+/// for a gamma distribution of `v_eff` [`narrow::NARROW_EFFECTIVE_VARIANCE`] of a material with a
+/// narrow table ([`narrow::NARROW_KEYS`]) that one, else the table itself, at the decks' `σ_g` 2
+/// log-normal.
+///
+/// The narrow tables are soot's and the bright haze's tholin (`reduce_narrow.py`; the lanes'
+/// leans, 2026-11-10): the record draws Gao et al.'s soot as a gamma of `v_eff` 0.05, whose ω at
+/// 50 nm is 0.16, 0.10 and 0.07 in B, V and R against the wide table's 0.22, 0.18 and 0.14, and
+/// the tholin has no wide table. The cold giants' hazes, gammas too, keep the wide table, with
+/// which their optical depths were fitted on the giants' measured albedos and colours (a finding).
 #[must_use]
-fn particle_optics_at(table: usize, (i, f): (usize, f64), bin: usize) -> [f64; 3] {
-    let (a, b) = (
-        opacity::PARTICLES[table][i][bin],
-        opacity::PARTICLES[table][i + 1][bin],
-    );
+pub(crate) fn table_for(
+    table: usize,
+    distribution: &crate::substance::SizeDistribution,
+) -> ParticleTable {
+    let key = opacity::PARTICLE_KEYS.get(table).copied().unwrap_or("");
+    narrow_table_for(key, distribution).unwrap_or(ParticleTable::Wide(table))
+}
+
+/// The narrow table a mode of the material keyed `key` whose sizes are `distribution` reads: for a
+/// gamma distribution of `v_eff` [`narrow::NARROW_EFFECTIVE_VARIANCE`] of a material with one
+/// ([`narrow::NARROW_KEYS`]); `None` otherwise. The bright haze's tholin ([`bright_haze`]) has a
+/// narrow table and no wide one.
+///
+/// [`bright_haze`]: crate::planetary::chem::photochem::bright_haze
+#[must_use]
+pub(crate) fn narrow_table_for(
+    key: &str,
+    distribution: &crate::substance::SizeDistribution,
+) -> Option<ParticleTable> {
+    use crate::substance::SizeDistributionKind;
+    match distribution.kind() {
+        SizeDistributionKind::Gamma => {
+            let width = distribution.effective_variance() - narrow::NARROW_EFFECTIVE_VARIANCE;
+            narrow::NARROW_KEYS
+                .iter()
+                .position(|k| *k == key)
+                .filter(|_| width.abs() < 1e-9)
+                .map(ParticleTable::Narrow)
+        }
+        SizeDistributionKind::LogNormal => None,
+    }
+}
+
+/// The extinction over its 550 nm value, ω and g of the particle table `table` ([`table_for`]) at
+/// an effective radius bracketed in its radii ([`log_bracket`]) as `(i, f)` in bin `bin`: linear
+/// in ln r between them, held at the ends.
+#[must_use]
+fn particle_optics_at(table: ParticleTable, (i, f): (usize, f64), bin: usize) -> [f64; 3] {
+    let rows = table.rows();
+    let (a, b) = (rows[i][bin], rows[i + 1][bin]);
     core::array::from_fn(|k| a[k] * (1.0 - f) + b[k] * f)
 }
 
@@ -445,6 +630,19 @@ const FLOOR_BISECTIONS: u32 = 40;
 /// on the table's giants and the hot fixture, the lane's check).
 const LAYER_STEP_LN_P: f64 = 2.0;
 
+/// The top of a column of `modes`, Pa ([`assemble`]): the highest top of a mode with a τ where that
+/// lies above [`COLUMN_TOP_PA`], else [`COLUMN_TOP_PA`].
+#[must_use]
+fn column_top(modes: &[ColumnMode]) -> f64 {
+    // Positive tops alone, so that no signed zero or NaN reaches the fold's `min` (portable across
+    // targets) or the floor search's ln.
+    modes
+        .iter()
+        .filter(|mode| mode.coverage > 0.0 && mode.tau > 0.0 && mode.top > 0.0)
+        .map(|mode| mode.top)
+        .fold(COLUMN_TOP_PA, f64::min)
+}
+
 /// One mode of a column as its assembly reads it: its τ(550) laid by its profile, (p ÷
 /// `p_b`)^f between its base and top, at its coverage, and its particle table and effective radius
 /// (`None`: counted in the floor's τ, but no optics).
@@ -460,8 +658,8 @@ pub(crate) struct ColumnMode {
     pub(crate) exponent: f64,
     /// The share of the sky it covers.
     pub(crate) coverage: f64,
-    /// Its particle table ([`particle_table`]) and effective radius, m.
-    pub(crate) optics: Option<(usize, f64)>,
+    /// Its particle table ([`table_for`]) and effective radius, m.
+    pub(crate) optics: Option<(ParticleTable, f64)>,
 }
 
 impl ColumnMode {
@@ -481,15 +679,91 @@ impl ColumnMode {
     }
 }
 
+/// The level of a column's floor `floor` from its top `top` (Pa), its Rayleigh τ(550) per Pa
+/// `rayleigh_per_pa` and its modes `modes` with their tables' brackets `brackets` ([`assemble`]):
+/// by [`FLOOR_BISECTIONS`] bisections in ln p from the top to [`FLOOR_SEARCH_BOTTOM_PA`], the last
+/// level where τ(550) from p = 0 ([`ColumnFloor::Visual`]) or the least of the bins' τ from the top
+/// ([`ColumnFloor::EachBin`]) lies under [`FLOOR_OPTICAL_DEPTH`].
+#[must_use]
+fn floor_level(
+    floor: ColumnFloor,
+    (top, rayleigh_per_pa): (f64, f64),
+    modes: &[ColumnMode],
+    brackets: &[Option<(ParticleTable, (usize, f64))>],
+) -> f64 {
+    let total = |p: f64| {
+        let mut tau = rayleigh_per_pa * p;
+        for mode in modes {
+            tau += mode.tau_above(p);
+        }
+        tau
+    };
+    // Under ColumnFloor::EachBin each mode's extinction in each bin over its 550 nm one (0 for a
+    // mode with no optics, which the engine does not read) and its τ above the top, for the least
+    // of the bins' τ above p as the engine reads them from the top; nothing under Visual.
+    let by_bin: Vec<([f64; OPTICS_BANDS], f64)> = match floor {
+        ColumnFloor::Visual => Vec::new(),
+        ColumnFloor::EachBin => brackets
+            .iter()
+            .zip(modes)
+            .map(|(bracket, mode)| {
+                let extinction = core::array::from_fn(|bin| {
+                    bracket.map_or(0.0, |(table, at)| particle_optics_at(table, at, bin)[0])
+                });
+                (extinction, mode.tau_above(top))
+            })
+            .collect(),
+    };
+    let least = |p: f64| {
+        let below: Vec<f64> = modes
+            .iter()
+            .zip(&by_bin)
+            .map(|(mode, (_, at_top))| mode.tau_above(p) - at_top)
+            .collect();
+        let mut least = f64::INFINITY;
+        for bin in 0..OPTICS_BANDS {
+            let mut tau = rayleigh_per_pa * rayleigh_bin_factor(bin) * (p - top);
+            for (delta, (extinction, _)) in below.iter().zip(&by_bin) {
+                tau += delta * extinction[bin];
+            }
+            if tau < least {
+                least = tau;
+            }
+        }
+        least
+    };
+    let (mut low, mut high) = (math::ln(top), math::ln(FLOOR_SEARCH_BOTTOM_PA));
+    for _ in 0..FLOOR_BISECTIONS {
+        let middle = f64::midpoint(low, high);
+        let tau = match floor {
+            ColumnFloor::Visual => total(math::exp(middle)),
+            ColumnFloor::EachBin => least(math::exp(middle)),
+        };
+        if tau < FLOOR_OPTICAL_DEPTH {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    math::exp(low)
+}
+
 /// The column of `modes` in a gas of mean molar mass `molar_mass` (g mol⁻¹) whose Rayleigh
 /// scattering is that of `scattering` ([`rayleigh_of`]) under `gravity` (m s⁻²), its temperature
-/// by pressure `temperature_at` and its absorbers by pressure and temperature `gas_at`: the floor
-/// where τ(550) from the top, the gas's Rayleigh and each mode's, reaches
-/// [`FLOOR_OPTICAL_DEPTH`] (by [`FLOOR_BISECTIONS`] bisections in ln p over 1 Pa–10⁹ Pa), and
-/// the layers from [`COLUMN_TOP_PA`] down to it split at each mode's base, at e^−1 and e^−3 of
-/// its column above it and at its top, none wider than [`LAYER_STEP_LN_P`].
+/// by pressure `temperature_at` and its absorbers by pressure and temperature `gas_at`, to the
+/// floor `floor`, and the layers from the top down to it split at each mode's base, at e^−1 and
+/// e^−3 of its column above it and at its top, none wider than [`LAYER_STEP_LN_P`]. The top is the
+/// highest top of a mode with a τ where that lies above [`COLUMN_TOP_PA`], so that a haze there is
+/// read, else [`COLUMN_TOP_PA`].
+///
+/// Under [`ColumnFloor::Visual`] the floor lies where τ(550) from the top, the gas's Rayleigh and
+/// each mode's, reaches [`FLOOR_OPTICAL_DEPTH`] (by [`FLOOR_BISECTIONS`] bisections in ln p from
+/// the top to 10⁹ Pa); under [`ColumnFloor::EachBin`] the column reaches down to where every bin's
+/// own τ from the top, its Rayleigh and its particles' extinction, reaches [`FLOOR_OPTICAL_DEPTH`]
+/// (by the same bisection, to 10⁹ Pa at most), and [`bin_albedos`] cuts each bin at its own.
 #[must_use]
 pub(crate) fn assemble(
+    floor: ColumnFloor,
     (gravity, molar_mass): (f64, f64),
     scattering: &Absorbers,
     modes: &[ColumnMode],
@@ -499,24 +773,16 @@ pub(crate) fn assemble(
     let rayleigh = rayleigh_of(scattering);
     let molecule = molar_mass / 1_000.0 * BOLTZMANN_CONSTANT / MOLAR_GAS_CONSTANT;
     let rayleigh_per_pa = rayleigh / (molecule * gravity);
-    let total = |p: f64| {
-        let mut tau = rayleigh_per_pa * p;
-        for mode in modes {
-            tau += mode.tau_above(p);
-        }
-        tau
-    };
-    let (mut low, mut high) = (math::ln(COLUMN_TOP_PA), math::ln(FLOOR_SEARCH_BOTTOM_PA));
-    for _ in 0..FLOOR_BISECTIONS {
-        let middle = f64::midpoint(low, high);
-        if total(math::exp(middle)) < FLOOR_OPTICAL_DEPTH {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    let floor = math::exp(low);
-    let mut points = vec![COLUMN_TOP_PA, floor];
+    let top = column_top(modes);
+    let brackets: Vec<Option<(ParticleTable, (usize, f64))>> = modes
+        .iter()
+        .map(|mode| {
+            mode.optics
+                .map(|(table, radius)| (table, log_bracket(table.radii(), radius)))
+        })
+        .collect();
+    let bottom = floor_level(floor, (top, rayleigh_per_pa), modes, &brackets);
+    let mut points = vec![top, bottom];
     for mode in modes.iter().filter(|m| m.coverage > 0.0) {
         let f = mode.exponent + 1.0;
         for p in [
@@ -525,7 +791,7 @@ pub(crate) fn assemble(
             mode.base * math::exp(-3.0 / f),
             mode.top,
         ] {
-            if COLUMN_TOP_PA < p && p < floor {
+            if top < p && p < bottom {
                 points.push(p);
             }
         }
@@ -543,13 +809,6 @@ pub(crate) fn assemble(
         }
         levels.push(p);
     }
-    let brackets: Vec<Option<(usize, (usize, f64))>> = modes
-        .iter()
-        .map(|mode| {
-            mode.optics
-                .map(|(table, radius)| (table, log_bracket(&opacity::RADII_M, radius)))
-        })
-        .collect();
     let mut above: Vec<f64> = modes.iter().map(|mode| mode.tau_above(levels[0])).collect();
     let layers = levels
         .windows(2)
@@ -591,20 +850,46 @@ pub(crate) fn assemble(
         molar_mass_g_per_mol: molar_mass,
         rayleigh_550_m2: rayleigh,
         layers,
+        floor,
     }
 }
 
-/// A gas envelope's Bond albedo under the light `shade` in the pass `inputs` describe: its own
-/// column's ([`column::snapshot_bond`]), T51.b's class table's ([`giant_bond`]) where the closed
-/// form gives no column (no internal heat to join an adiabat, an envelope not hydrogen-dominated,
+/// A gas envelope's Bond albedo under the light `shade` in the pass `inputs` describe, its colour
+/// and its bright haze's share of its hazes' light: its own column's
+/// ([`column::snapshot_light_under`]), T51.b's class table's ([`giant_bond`]) where the closed form
+/// gives no column (no internal heat to join an adiabat, an envelope not hydrogen-dominated,
 /// abundances refused) or its column no light (labelled).
+///
+/// The colour is its column's spherical albedo in the B, V and R bins
+/// ([`ColourBand`](super::area_mix::ColourBand)); `None` for the class table, and where those
+/// albedos are not a colour ([`DiscColour::new`]). The share is the bright haze's of its
+/// photochemical hazes' scattering in the same bins where its column holds a bright haze, `None`
+/// otherwise; the photometry weighs its phase integral by it.
 ///
 /// [`giant_bond`]: super::area_mix::giant_bond
 #[must_use]
-pub(crate) fn gas_envelope_bond(
+pub(crate) fn gas_envelope_light(
     shade: &HostShade,
     inputs: &crate::planetary::derive::atmosphere::AtmosphereInputs,
-) -> f64 {
-    let table = || super::area_mix::giant_bond(shade, inputs.heated, inputs.class);
-    column::snapshot_bond(inputs, shade).unwrap_or_else(table)
+) -> (f64, Option<DiscColour>, Option<BrightShare>) {
+    use super::area_mix::ColourBand;
+    match column::snapshot_light_under(column::ClosedReading::in_force(), inputs, shade) {
+        Some(light) => {
+            let in_bands = |bins: &[f64; OPTICS_BANDS]| Bands {
+                b: bins[ColourBand::B.bin()],
+                v: bins[ColourBand::V.bin()],
+                r: bins[ColourBand::R.bin()],
+            };
+            (
+                light.bond,
+                DiscColour::new(in_bands(&light.bins)),
+                BrightShare::new(in_bands(&light.bright_share)),
+            )
+        }
+        None => (
+            super::area_mix::giant_bond(shade, inputs.heated, inputs.class),
+            None,
+            None,
+        ),
+    }
 }

@@ -1,16 +1,26 @@
 import { CommanderError } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PERF_SCENE_IDS } from "@hyperion/perf";
+
 import {
   type ClientArgs,
   DEFAULT_ADDRESS,
+  DEFAULT_PERF_REPETITIONS,
   DEFAULT_PORT,
+  ENV_PERF_CONTROL,
+  ENV_PERF_FORCE,
+  ENV_PERF_OUT,
+  ENV_PERF_REPS,
+  ENV_PERF_RUN,
   ENV_SERVER_ADDR,
   ENV_SERVER_PORT,
+  PERF_ENV,
   parseClientArgs,
   serverUrlOf,
   userArgs,
 } from "./cli";
+import { leverNamed } from "./macProfile";
 import { DEFAULT_SPIKE_SEED } from "../preload/spikeLaunch";
 
 const VERSION = "1.2.3";
@@ -55,6 +65,9 @@ describe("the client's command line", () => {
     // A variable set where the tests run must not change their outcome.
     vi.stubEnv(ENV_SERVER_ADDR, undefined);
     vi.stubEnv(ENV_SERVER_PORT, undefined);
+    for (const name of PERF_ENV) {
+      vi.stubEnv(name, undefined);
+    }
   });
 
   afterEach(() => {
@@ -774,7 +787,17 @@ describe("the several-views check's options", () => {
     });
   });
 
-  it.each(["sky-off", "transmittance-off", "per-pixel", "surface-grey"] as const)(
+  it.each([
+    "sky-off",
+    "transmittance-off",
+    "per-pixel",
+    "surface-grey",
+    "edge-off",
+    "limb-off",
+    "aerial-off",
+    "discs-off",
+    "scene-only",
+  ] as const)(
     "takes --composite-probe %s, the frame profile's probe of the composite (the owner's priority)",
     (probe) => {
       expect(
@@ -947,12 +970,156 @@ describe("the several-views check's options", () => {
     ]);
   });
 
+  it("takes --cloud-volume, the frame profile's cloud volume's levers over the floor's step (R11.T7.c)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect([
+      parse([...profile, "--cloud-volume", "stepped"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--cloud-volume", "full", "--limb-rays", "packed"]).viewsCheck
+        ?.atmosphereLevers,
+    ]).toEqual([{ cloudVolume: "stepped" }, { limbRays: "packed", cloudVolume: "full" }]);
+  });
+
+  it("takes --floor-air, how the frame profile's floor steps its air, or a probe that holds it (lane perf-air-mac)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect(
+      [
+        ["middle"],
+        ["low"],
+        ["held-own"],
+        ["held-middle", "--limb-rays", "packed"],
+        ["held-low"],
+      ].map((rest) => parse([...profile, "--floor-air", ...rest]).viewsCheck?.atmosphereLevers),
+    ).toEqual([
+      { floorAir: "middle" },
+      { floorAir: "low" },
+      { floorAir: "held-own" },
+      { limbRays: "packed", floorAir: "held-middle" },
+      { floorAir: "held-low" },
+    ]);
+    const low = refusal([...profile, "--setting", "low", "--floor-air", "held-middle"]);
+    expect([
+      low.exitCode,
+      low.message,
+      parse([...profile, "--setting", "low", "--floor-air", "low"]).viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      1,
+      "error: --floor-air steps or holds the high setting's air alone: the low setting has no frame-rate floor",
+      { floorAir: "low" },
+    ]);
+  });
+
+  it("takes --ocean, the frame profile's sea over the floor's step, either lever or both (R11.T8.c)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect([
+      parse([...profile, "--ocean", "refraction=off,whitecaps=off"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--ocean", "whitecaps=on"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--ocean", "whitecaps=off,refraction=on", "--cloud-volume", "full"])
+        .viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+      { oceanWhitecaps: "on" },
+      { cloudVolume: "full", oceanRefraction: "on", oceanWhitecaps: "off" },
+    ]);
+  });
+
+  it.each([
+    ["refraction", '"refraction" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=half", '"refraction=half" is not refraction=on|off or whitecaps=on|off'],
+    ["foam=off", '"foam=off" is not refraction=on|off or whitecaps=on|off'],
+    ["refraction=on,refraction=off", "refraction is given twice"],
+  ])("refuses --ocean %j, saying why (R11.T8.c)", (value, reason) => {
+    const error = refusal([
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+      "--ocean",
+      value,
+    ]);
+    expect([error.exitCode, error.message.includes(reason)]).toEqual([1, true]);
+  });
+
+  it("parses each side of the Mac pair ocean as the levers it names (R11.T8.c)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    const pair = leverNamed("ocean");
+    expect([
+      parse([...profile, ...(pair?.a ?? [])]).viewsCheck?.atmosphereLevers,
+      parse([...profile, ...(pair?.b ?? [])]).viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { oceanRefraction: "on", oceanWhitecaps: "on" },
+      { oceanRefraction: "off", oceanWhitecaps: "off" },
+    ]);
+  });
+
+  it("takes --cloud-volume-stepped and --cloud-march-reach, the cloud volume's floor form and its march's reach (perf-clouds-mac)", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect([
+      parse([...profile, "--cloud-volume", "lowest", "--cloud-volume-stepped", "coarse"]).viewsCheck
+        ?.atmosphereLevers,
+      parse([...profile, "--cloud-march-reach", "near"]).viewsCheck?.atmosphereLevers,
+      parse([...profile, "--cloud-volume-stepped", "levers", "--cloud-march-reach", "deck"])
+        .viewsCheck?.atmosphereLevers,
+    ]).toEqual([
+      { cloudVolume: "lowest", cloudVolumeStepped: "coarse" },
+      { cloudMarchReach: "near" },
+      { cloudVolumeStepped: "levers", cloudMarchReach: "deck" },
+    ]);
+  });
+
   it.each([
     ["--march-cover", "tiles"],
     ["--limb-rays", "packed"],
     ["--march-sources", "table"],
     ["--surface-lobes", "extinguished"],
     ["--decked-air-surface", "uniform"],
+    ["--cloud-volume", "lowest"],
+    ["--floor-air", "middle"],
+    ["--ocean", "refraction=off"],
+    ["--cloud-volume-stepped", "coarse"],
+    ["--cloud-march-reach", "near"],
   ] as const)(
     "refuses %s without the frame profile, or naming no value (R08.T8.d)",
     (flag, value) => {
@@ -1018,6 +1185,7 @@ describe("the several-views check's options", () => {
     "terrain-no-cascades",
     "terrain-no-horizon",
     "terrain-no-maturity",
+    "no-ring-shadow",
   ] as const)(
     "takes --lit-probe %s, the frame profile's probe of the lit passes (R08.T9.b)",
     (probe) => {
@@ -1054,6 +1222,41 @@ describe("the several-views check's options", () => {
     expect([error.exitCode, error.message]).toEqual([
       1,
       "error: --lit-probe is an option of --timing, which was not given",
+    ]);
+  });
+
+  it("takes --instance-probe, the frame profile's test particles (R14.T5.d), and refuses it without the profile or past its most", () => {
+    const profile = [
+      "--views-check",
+      "--inspection",
+      "--universe",
+      UNIVERSE,
+      "--body",
+      BODY,
+      "--timing",
+    ];
+    expect(parse([...profile, "--instance-probe", "1000000"]).viewsCheck).toEqual({
+      setting: "high",
+      smoke: false,
+      out: null,
+      run: "inspection",
+      fixture: "terrain-test",
+      served: { universe: UNIVERSE, body: BODY },
+      timing: true,
+      instanceProbe: 1_000_000,
+    });
+    const without = refusal([...profile.slice(0, -1), "--instance-probe", "1000"]);
+    expect([without.exitCode, without.message]).toEqual([
+      1,
+      "error: --instance-probe is an option of --timing, which was not given",
+    ]);
+    for (const count of ["0", "4194305", "1e6", "many"]) {
+      expect(refusal([...profile, "--instance-probe", count]).exitCode).toBe(1);
+    }
+    const low = refusal([...profile, "--setting", "low", "--instance-probe", "1000"]);
+    expect([low.exitCode, low.message]).toEqual([
+      1,
+      "error: --instance-probe draws on the high setting alone: the low setting makes no instance pipeline",
     ]);
   });
 
@@ -1357,5 +1560,131 @@ describe("the geometry override (plan R14, Design note 17)", () => {
       "commander.invalidArgument",
       true,
     ]);
+  });
+});
+
+describe("perf mode (plan R12, R12.T4.a)", () => {
+  beforeEach(() => {
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation(() => true);
+    }
+    for (const name of [ENV_SERVER_ADDR, ENV_SERVER_PORT, ...PERF_ENV]) {
+      vi.stubEnv(name, undefined);
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs a scene of the catalogue at its setting, five repetitions by default", () => {
+    expect(parse(["--perf-run", "cockpit-descent", "--setting", "low"])).toEqual({
+      address: DEFAULT_ADDRESS,
+      port: DEFAULT_PORT,
+      setting: "low",
+      framePacing: "display",
+      perf: {
+        scene: "cockpit-descent",
+        setting: "low",
+        out: null,
+        repetitions: DEFAULT_PERF_REPETITIONS,
+        control: false,
+        force: false,
+      },
+    });
+    expect(DEFAULT_PERF_REPETITIONS).toBe(5);
+  });
+
+  it.each(PERF_SCENE_IDS)("takes the catalogue's scene %s", (scene) => {
+    expect(parse([`--perf-run=${scene}`]).perf?.scene).toBe(scene);
+  });
+
+  it("takes its record's file, its repetitions, the control run and --force", () => {
+    expect(
+      parse([
+        "--perf-run",
+        "nuclear-disc-sky",
+        "--perf-out",
+        "target/perf-run/sky.jsonl",
+        "--perf-reps",
+        "10",
+        "--perf-control",
+        "--force",
+      ]).perf,
+    ).toEqual({
+      scene: "nuclear-disc-sky",
+      setting: "high",
+      out: "target/perf-run/sky.jsonl",
+      repetitions: 10,
+      control: true,
+      force: true,
+    });
+  });
+
+  it("reads every option from its variable, the command line winning", () => {
+    vi.stubEnv(ENV_PERF_RUN, "arrival-memory");
+    vi.stubEnv(ENV_PERF_OUT, "elsewhere.jsonl");
+    vi.stubEnv(ENV_PERF_REPS, "3");
+    vi.stubEnv(ENV_PERF_CONTROL, "1");
+    vi.stubEnv(ENV_PERF_FORCE, "1");
+    expect(parse([]).perf).toEqual({
+      scene: "arrival-memory",
+      setting: "high",
+      out: "elsewhere.jsonl",
+      repetitions: 3,
+      control: true,
+      force: true,
+    });
+    expect(parse(["--perf-run", "ringed-giant-approach", "--perf-reps", "2"]).perf).toMatchObject({
+      scene: "ringed-giant-approach",
+      repetitions: 2,
+    });
+  });
+
+  it("is absent from an ordinary launch", () => {
+    expect(parse([])).not.toHaveProperty("perf");
+  });
+
+  it.each([["cockpit"], ["main-screen-4k"], [""]])(
+    "refuses a scene %j not in the catalogue",
+    (scene) => {
+      const error = refusal(["--perf-run", scene]);
+      expect([error.exitCode, error.code]).toEqual([1, "commander.invalidArgument"]);
+      expect(error.message).toContain(PERF_SCENE_IDS.join(", "));
+    },
+  );
+
+  it.each([["0"], ["51"], ["five"], ["2.5"]])("refuses %j repetitions", (reps) => {
+    const error = refusal(["--perf-run", "cockpit-descent", "--perf-reps", reps]);
+    expect([error.exitCode, error.code]).toEqual([1, "commander.invalidArgument"]);
+  });
+
+  it.each([
+    [["--perf-out", "x.jsonl"], "--perf-out"],
+    [["--perf-reps", "5"], "--perf-reps"],
+    [["--perf-control"], "--perf-control"],
+    [["--force"], "--force"],
+  ])("refuses %j without --perf-run", (args, flag) => {
+    expect(refusal(args).message).toBe(
+      `error: ${flag} is an option of --perf-run, which was not given`,
+    );
+  });
+
+  it.each([[["--descent-spike"]], [["--views-check"]]])("refuses --perf-run beside %j", (args) => {
+    expect(refusal(["--perf-run", "cockpit-descent", ...args]).message).toBe(
+      "error: --perf-run, --descent-spike and --views-check are separate runs; give one",
+    );
+  });
+
+  it("refuses the control run beside the timing switch it omits", () => {
+    expect(
+      refusal(["--perf-run", "cockpit-descent", "--perf-control", "--hyperion-gpu-timing"]).message,
+    ).toBe("error: --perf-control is the run without --hyperion-gpu-timing; give one");
+  });
+
+  it("refuses the spike's own options with --perf-run, as on the consoles", () => {
+    expect(refusal(["--perf-run", "cockpit-descent", "--seed", "7"]).message).toBe(
+      "error: --seed is an option of --descent-spike, which was not given",
+    );
   });
 });

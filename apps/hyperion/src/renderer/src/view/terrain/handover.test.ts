@@ -46,7 +46,11 @@ import {
   CLASS_FADE_FAR,
   CLASS_FADE_NEAR,
   classCellFade,
+  classEdgeWeight,
   drawsCells,
+  EDGE_FADE_FAR,
+  EDGE_FADE_NEAR,
+  terrainEdgeWeight,
   handoverDetailShare,
   HANDOVER_FADE_SPAN,
   handoverRangeM,
@@ -201,6 +205,19 @@ describe("the hand-over's relief", () => {
     const source = storeReliefSource(store);
     expect(source.reliefM(BODY)).toBe(18_000);
     expect(source.reliefM("0200080020000000.0301")).toBeNull();
+  });
+
+  it("reads a body's edges' relief from its header alone, whatever its coverage (fix-jagged-biome-edges)", () => {
+    const store = {
+      header: (body: BodyIdHex) => (body === BODY ? header : null),
+      coverage: () => null,
+    };
+    const source = storeReliefSource(store);
+    expect([
+      source.reliefM(BODY),
+      source.edgeReliefM?.(BODY),
+      source.edgeReliefM?.("0200080020000000.0301"),
+    ]).toEqual([null, 18_000, null]);
   });
 });
 
@@ -882,6 +899,41 @@ describe("the hand-over at the field's cells (lane fix-coast-class-map; HANDOVER
       drawsCells(drawSet, 2, second),
       drawsCells(drawSet, 2),
     ]).toEqual([true, false, false]);
+  });
+});
+
+describe("a disc's class edges near the hand-over (lane fix-jagged-biome-edges, part 2)", () => {
+  it("holds them out at both switches", () => {
+    expect([
+      classEdgeWeight(1 / 1.1),
+      classEdgeWeight(1 / 0.9),
+      classEdgeWeight(EDGE_FADE_NEAR),
+    ]).toEqual([0, 0, 0]);
+  });
+
+  it("draws them shaped whole from half as far again and for a body never handed over", () => {
+    expect([
+      classEdgeWeight(EDGE_FADE_FAR),
+      classEdgeWeight(10),
+      classEdgeWeight(Number.POSITIVE_INFINITY),
+    ]).toEqual([1, 1, 1]);
+  });
+
+  it("fades them in linearly between", () => {
+    expect(classEdgeWeight((EDGE_FADE_NEAR + EDGE_FADE_FAR) / 2)).toBeCloseTo(0.5, 12);
+  });
+
+  it("holds them out at a ratio that is not a number", () => {
+    expect(classEdgeWeight(Number.NaN)).toBe(0);
+  });
+
+  it("holds a terrain's own edges out within the switch's fade and draws them whole within its near end", () => {
+    expect([
+      terrainEdgeWeight(1 / 1.1),
+      terrainEdgeWeight(CLASS_FADE_FAR),
+      terrainEdgeWeight(CLASS_FADE_NEAR),
+      terrainEdgeWeight(0),
+    ]).toEqual([0, 0, 1, 1]);
   });
 });
 

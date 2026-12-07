@@ -8,13 +8,15 @@
  * lanes for a measurement, over R03's `FakeWebSocket` and scripted height workers.
  */
 
-import type { BodyIdHex, DetailSeedHex, UniverseIdHex } from "@hyperion/protocol";
+import type { BodyIdHex, DetailSeedHex, UniverseIdHex, UniverseTime } from "@hyperion/protocol";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PRIMARY_VIEW_ID } from "../../displays/view/viewNames";
-import { add, dot, norm, normalise, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
+import { add, cross, dot, norm, normalise, scale, sub, type Vec3, vec3 } from "../../geometry/vec3";
 import { type ServerLink, useServerLink } from "../../lib/serverLink";
+import type { SystemBodyRotation } from "../../lib/system/model";
+import { spinRateAt } from "../../lib/system/rotation";
 import {
   answerBlock,
   blockChange,
@@ -49,9 +51,16 @@ import {
 import type { Quaternion } from "../camera/pose";
 import { lookAlong } from "../camera/quaternion";
 import type { ViewPosition } from "../coords/position";
-import { IDENTITY_ROTATION } from "../coords/rotation";
+import {
+  IDENTITY_ROTATION,
+  type Rotation3,
+  rotateToBody,
+  rotateToBodyFixed,
+} from "../coords/rotation";
 import { TERRAIN_SETTINGS } from "../quality/qualitySetting";
-import type { RetardedCentre, ViewBody, ViewCraft, ViewScene } from "../scene/model";
+import { bodyRotationAt } from "../scene/fromServer";
+import type { PathPose, RetardedCentre, ViewBody, ViewCraft, ViewScene } from "../scene/model";
+import { TEST_HULL } from "../scene/hull";
 import { AU_M } from "../scenes/kept";
 import { blockBytes, type TerrainGolden } from "../scenes/terrainGolden";
 import { TERRAIN_TEST_SCRIPT, terrainScene, terrainTestGolden } from "../scenes/terrainScene";
@@ -60,6 +69,7 @@ import { vertexDir } from "./cube";
 import {
   craftContact,
   datumGroundUnder,
+  FORCED_REGION_RESIDENCY_S,
   finestPatchSizeM,
   type GroundContact,
   heldGroundUnder,
@@ -67,13 +77,25 @@ import {
 import { type PatchKey, patchKeyString } from "./patchKey";
 import { type BodyFigure, levelBoundM, planetGeometry, surfacePoint } from "./planet";
 import { ResidentHeights } from "./residentHeights";
+import { hullBoundingRadiusM } from "../wireframe/hulls";
 import {
   type HeightRangeLookup,
   type Selection,
   selectPatches,
   type ViewSelectionInput,
 } from "./select";
-import { craftVelocityAgainst, sceneContacts, TerrainSession } from "./session";
+import { finestPatchGridUnder } from "../surface/scatter/rockSelection";
+import { hullBox } from "../surface/scatter/scatterCull";
+import {
+  craftVelocityAgainst,
+  groundTurningMps,
+  sceneContacts,
+  sceneScatterBoxes,
+  sceneSweepContacts,
+  sceneSweeps,
+  type SweepPull,
+  TerrainSession,
+} from "./session";
 import {
   type BakedPatch,
   type BakeSettings,
@@ -86,6 +108,9 @@ const MOON: BodyIdHex = SESSION_MOON;
 const PLANET: BodyIdHex = SESSION_PLANET;
 const SEED: DetailSeedHex = "0123456789abcdef";
 const PRIMARY = PRIMARY_VIEW_ID;
+
+/** WGS 84's rotation rate, rad/s (NIMA TR8350.2, 3rd ed., 2000, Table 3.1). */
+const EARTH_SPIN_RAD_S = 7.292_115e-5;
 
 /** Resolves after `hops` turns of the microtask queue. */
 function microtasks(hops: number): Promise<void> {
@@ -331,6 +356,20 @@ describe("the scene's craft as a pass's contacts on the workers' ground (R10.T14
     expect(sceneContacts(withCraft(2_300, -5), moon, ground, 30)).toEqual([]);
   });
 
+  it("culls the scatter against a craft's hull box only while it comes within 0.2 m of the ground (R11.T6.a)", () => {
+    // Standing on the datum at the pole: its box, the hull's, reaches the ground.
+    const standing = sceneScatterBoxes(withCraft(0, 0), moon, ground);
+    expect(standing).toHaveLength(1);
+    expect(standing[0]?.halfExtentsM).toEqual(hullBox(TEST_HULL).halfExtentsM);
+    // 5 km up, and 5 km over the plateau's 1.5 km: no box.
+    expect(sceneScatterBoxes(withCraft(5_000, 0), moon, ground)).toEqual([]);
+    expect(sceneScatterBoxes(withCraft(6_500, 0), moon, plateau)).toEqual([]);
+    // On the plateau, its box's reach below its centre against the plateau's ground.
+    expect(sceneScatterBoxes(withCraft(1_500, 0), moon, plateau)).toHaveLength(1);
+    // A body whose rotation is not known places none.
+    expect(sceneScatterBoxes(withCraft(0, 0), { ...moon, rotation: null }, ground)).toEqual([]);
+  });
+
   /** The four field cells about the moon's north pole, the middle of face +z, in rising index. */
   const POLE_CELLS = [
     { i: 15, j: 15 },
@@ -379,6 +418,50 @@ describe("the scene's craft as a pass's contacts on the workers' ground (R10.T14
     const selected = h.session.pass(MOON)?.lastStep?.selection.patches.values() ?? [];
     return [...selected].filter((patch) => patch.forced).length;
   }
+
+  /**
+   * A session over the scene with the craft 2,300 m up at 5 m/s down, stepped until its pass of the
+   * moon is made, the block's level table room for the plateau's boxes, and no bake answered.
+   */
+  async function plateauSession(): Promise<Harness> {
+    const h = await harness();
+    h.session.noteView(PRIMARY, {
+      ...viewAt(5e6, "photorealistic", { scene: withCraft(2_300, -5) }),
+      regimes: new Map([[MOON, "terrain"]]),
+    });
+    h.session.step();
+    const { id } = latestFieldAsk(h.socket());
+    const bulk = sendBlocks(h);
+    const cover = fieldCover(...POLE_CELLS.map((cell) => [cell, cell + 1, 30] as const));
+    h.socket().serverResponds(id, readyField(figure, 1, cover, bulk));
+    await settle();
+    for (const worker of h.workers) {
+      answerBlock(worker, 0, {
+        ...blockChange(FIELD_LEVEL, runsOf(POLE_CELLS)),
+        levels: levelsReaching(5_000),
+      });
+    }
+    h.session.step();
+    await settle();
+    return h;
+  }
+
+  it("hands its pass the rocks' sweep's horizon, none while no craft descends (R11.T4.d)", async () => {
+    const h = await plateauSession();
+    const pass = h.session.pass(MOON);
+    if (pass === null) {
+      throw new Error("the session's pass of the moon");
+    }
+    const step = vi.spyOn(pass, "step");
+    // 2,300 m over the datum and 460 s out: not descending. Then 800 m over the plateau.
+    h.session.step();
+    answerPlateau(h);
+    h.session.step();
+    expect(step.mock.calls.map(([input]) => input.sweepHorizonS)).toEqual([
+      null,
+      FORCED_REGION_RESIDENCY_S,
+    ]);
+  });
 
   it("steps the session's pass with that craft as a contact on its resident bakes' ground", async () => {
     // The pass itself must judge the craft on the held ground: under the datum's rule it stays
@@ -1123,5 +1206,290 @@ describe("a craft held in another body's frame (R10.T14.c; decision-r10-t16-lean
       add(vMPerS, sub(retardedVelocityOf(held.p), retardedVelocityOf(held.m))),
       sub(vMPerS, retardedVelocityOf(system.m)),
     ]);
+  });
+});
+
+/** The widest of `contacts`' radii, m; 0 for none. */
+function widest(contacts: ReadonlyArray<GroundContact>): number {
+  return Math.max(0, ...contacts.map((contact) => contact.radiusM));
+}
+
+describe("the scene's descending craft as the rocks' sweep (R11.T4.d)", () => {
+  const moon = sceneMoon(SCENE);
+  const figure = moonLikeHeader(MOON);
+  const ground = datumGroundUnder({
+    equatorialRadiusM: figure.equatorial_radius_m,
+    polarRadiusM: figure.polar_radius_m,
+  });
+  const pole = vec3(0, 0, figure.polar_radius_m);
+  const FIGURE = {
+    equatorialRadiusM: figure.equatorial_radius_m,
+    polarRadiusM: figure.polar_radius_m,
+  };
+  /** The moon's finest patches, as a pass's planet holds them, for the chain's count. */
+  const GRID = finestPatchGridUnder(
+    planetGeometry({ ...FIGURE, pole: null }, goldenLevelTable("off")),
+  );
+  /** A record not yet answered: neither gravity nor spin. */
+  const UNKNOWN_PULL: SweepPull = { gravityMps2: null, spinRadPerS: null };
+  /** The Moon's gravity alone, its spin not known. */
+  const MOON_FALL: SweepPull = { gravityMps2: 1.62, spinRadPerS: null };
+
+  /** The scene with one craft in the moon's frame `heightM` above its north pole, at `v`. */
+  function withCraft(heightM: number, v: Vec3, path: ViewCraft["predictedPath"] = null): ViewScene {
+    return {
+      ...SCENE,
+      craft: [
+        aViewCraft({
+          pose: {
+            position: { kind: "body", body: MOON, m: add(pole, vec3(0, 0, heightM)) },
+            attitude: NO_TURN,
+          },
+          predictedPath: path,
+          velocityMPerS: v,
+        }),
+      ],
+    };
+  }
+
+  it("sweeps a descending craft with no plan along its pose's line, unwidened before its body's gravity is known", () => {
+    const swept = sceneSweeps(withCraft(300, vec3(40, 0, -20)), moon, ground, UNKNOWN_PULL);
+    expect(swept).toEqual([
+      {
+        radiusM: hullBoundingRadiusM(TEST_HULL),
+        // Its own contact at the ground beneath it, which the chain's count starts from.
+        ownGroundM: pole,
+        path: {
+          kind: "extrapolated",
+          positionM: add(pole, vec3(0, 0, 300)),
+          velocityMps: vec3(40, 0, -20),
+          gravityMps2: null,
+        },
+      },
+    ]);
+  });
+
+  it("widens that line by the body's gravity once its record gives it (R11.T4.d)", () => {
+    const swept = sceneSweeps(withCraft(300, vec3(40, 0, -20)), moon, ground, MOON_FALL);
+    expect(swept.map(({ path }) => path)).toEqual([
+      {
+        kind: "extrapolated",
+        positionM: add(pole, vec3(0, 0, 300)),
+        velocityMps: vec3(40, 0, -20),
+        gravityMps2: 1.62,
+      },
+    ]);
+  });
+
+  it("sweeps a craft with a plan along the plan's poses", () => {
+    const at = (x: number, z: number): ViewCraft["pose"] => ({
+      position: { kind: "body", body: MOON, m: add(pole, vec3(x, 0, z)) },
+      attitude: NO_TURN,
+    });
+    const swept = sceneSweeps(
+      withCraft(300, vec3(40, 0, -20), [at(0, 300), at(400, 50)]),
+      moon,
+      ground,
+      MOON_FALL,
+    );
+    expect(swept.map(({ path }) => path)).toEqual([
+      {
+        kind: "planned",
+        positionsM: [add(pole, vec3(0, 0, 300)), add(pole, vec3(400, 0, 50))],
+        timesS: null,
+      },
+    ]);
+  });
+
+  it("lays the pass's chain widened by the record's gravity, and further by its spin (R11.T4.d)", () => {
+    const on = {
+      figure: {
+        equatorialRadiusM: figure.equatorial_radius_m,
+        polarRadiusM: figure.polar_radius_m,
+      },
+      ground,
+      patchSizeM: 20,
+      patchGrid: GRID,
+      maxPatches: 2_000,
+    };
+    const scene = withCraft(300, vec3(40, 0, -20));
+    const line = sceneSweepContacts(scene, moon, on, UNKNOWN_PULL).contacts;
+    const fall = sceneSweepContacts(scene, moon, on, MOON_FALL).contacts;
+    // The Moon's 2.66 × 10⁻⁶ rad/s.
+    const spun = sceneSweepContacts(scene, moon, on, { gravityMps2: 1.62, spinRadPerS: 2.66e-6 });
+    expect(line.length).toBeGreaterThan(0);
+    expect(fall.length).toBeGreaterThan(line.length);
+    expect(widest(fall)).toBeGreaterThan(widest(line));
+    expect(widest(spun.contacts)).toBeGreaterThan(widest(fall));
+  });
+
+  it("covers the whole horizon within the cap, and gives none where no craft is swept (R11.T4.d)", () => {
+    const on = { figure: FIGURE, ground, patchSizeM: 20, patchGrid: GRID, maxPatches: 2_000 };
+    const descending = sceneSweepContacts(withCraft(300, vec3(40, 0, -20)), moon, on, MOON_FALL);
+    const climbing = sceneSweepContacts(withCraft(300, vec3(40, 0, 20)), moon, on, MOON_FALL);
+    expect([descending.horizonS, climbing]).toEqual([
+      FORCED_REGION_RESIDENCY_S,
+      { contacts: [], horizonS: null },
+    ]);
+  });
+
+  it("sweeps neither a climbing craft nor one at rest", () => {
+    expect(sceneSweeps(withCraft(300, vec3(40, 0, 20)), moon, ground, MOON_FALL)).toEqual([]);
+    expect(sceneSweeps(withCraft(0, vec3(0, 0, 0)), moon, ground, MOON_FALL)).toEqual([]);
+  });
+
+  it("carries a ground point into the non-rotating frame at ω × r by the rotation law, at t and t + 1 s", () => {
+    const spinAxis = normalise(vec3(0.3, -0.2, 0.93));
+    const node = normalise(cross(vec3(0, 0, 1), spinAxis));
+    const law: SystemBodyRotation = {
+      pole: spinAxis,
+      equatorNode: node,
+      equatorQuarter: cross(spinAxis, node),
+      obliquityRad: 0.4,
+      initialRateRadPerS: EARTH_SPIN_RAD_S,
+      lockedRateRadPerS: 1e-7,
+      ageAtEpochS: 1.4e17,
+      lock: { kind: "never" },
+      resonance: "synchronous",
+      clockPeriodS: 3.156e7,
+      clockMeanAnomalyAtEpochRad: 0,
+      subPrimaryAngleRad: 0,
+      phaseAtEpochRad: 1.1,
+      capturePhaseRad: 0,
+    };
+    const t: UniverseTime = { seconds: 1_000_000, nanos: 0 };
+    const at = (time: UniverseTime): Rotation3 => {
+      const rotation = bodyRotationAt({ state: "ok", value: law }, time);
+      if (rotation === null) {
+        throw new Error("the law turns the body");
+      }
+      return rotation;
+    };
+    const groundM = vec3(4.1e6, -3.2e6, 3.6e6);
+    const carriedMps = rotateToBodyFixed(
+      at(t),
+      sub(
+        rotateToBody(at({ seconds: t.seconds + 1, nanos: 0 }), groundM),
+        rotateToBody(at(t), groundM),
+      ),
+    );
+    const turning = groundTurningMps(spinRateAt(law, t), groundM);
+    expect(norm(turning)).toBeGreaterThan(300);
+    // To the step's second order, ω² ρ ÷ 2 over 1 s, ρ 5.2 × 10⁶ m from the axis: 0.014 m/s.
+    expect(norm(sub(carriedMps, turning))).toBeLessThan(0.02);
+  });
+
+  it("sweeps a craft at rest on the turning ground, given v = ω × r in the body's frame, no farther than its footprint", () => {
+    const a = figure.equatorial_radius_m;
+    const spin = EARTH_SPIN_RAD_S;
+    const groundM = vec3(a, 0, 0);
+    // 5 m up, sinking at 0.5 m/s, at rest on the turning ground.
+    const v = add(groundTurningMps(spin, vec3(a + 5, 0, 0)), vec3(-0.5, 0, 0));
+    const scene: ViewScene = {
+      ...SCENE,
+      craft: [
+        aViewCraft({
+          pose: { position: { kind: "body", body: MOON, m: vec3(a + 5, 0, 0) }, attitude: NO_TURN },
+          velocityMPerS: v,
+        }),
+      ],
+    };
+    const on = { figure: FIGURE, ground, patchSizeM: 20, patchGrid: GRID, maxPatches: 2_000 };
+    const turning = sceneSweepContacts(scene, moon, on, { gravityMps2: 1.62, spinRadPerS: spin });
+    expect(turning.contacts.length).toBeGreaterThan(0);
+    for (const contact of turning.contacts) {
+      expect(norm(sub(contact.positionM, groundM))).toBeLessThan(1e-3);
+    }
+    // Without the spin the sweep follows the ground's 127 m/s east, kilometres off.
+    const still = sceneSweepContacts(scene, moon, on, MOON_FALL);
+    expect(Math.max(...still.contacts.map((c) => norm(sub(c.positionM, groundM))))).toBeGreaterThan(
+      1_000,
+    );
+  });
+
+  it("sweeps a craft in the body's fixed frame as it did, its velocity already the turning ground's", () => {
+    const a = figure.equatorial_radius_m;
+    const scene: ViewScene = {
+      ...SCENE,
+      craft: [
+        aViewCraft({
+          pose: {
+            position: { kind: "body_fixed", body: MOON, m: vec3(a + 300, 0, 0) },
+            attitude: NO_TURN,
+          },
+          velocityMPerS: vec3(-20, 40, 0),
+        }),
+      ],
+    };
+    const spun = sceneSweeps(scene, moon, ground, {
+      gravityMps2: 1.62,
+      spinRadPerS: EARTH_SPIN_RAD_S,
+    });
+    expect(spun.length).toBe(1);
+    expect(spun).toEqual(sceneSweeps(scene, moon, ground, MOON_FALL));
+  });
+
+  /** A pose of a plan in the moon's frame at `m`, at `time` where given. */
+  function planPose(m: Vec3, time?: UniverseTime): PathPose {
+    return {
+      position: { kind: "body", body: MOON, m },
+      attitude: NO_TURN,
+      ...(time === undefined ? {} : { time }),
+    };
+  }
+
+  /** The scene with one craft 300 m over the moon's equator, descending along `path`. */
+  function planning(path: ReadonlyArray<PathPose>): ViewScene {
+    const a = figure.equatorial_radius_m;
+    return {
+      ...SCENE,
+      craft: [
+        aViewCraft({
+          pose: {
+            position: { kind: "body", body: MOON, m: vec3(a + 300, 0, 0) },
+            attitude: NO_TURN,
+          },
+          predictedPath: path,
+          velocityMPerS: vec3(-20, 40, 0),
+        }),
+      ],
+    };
+  }
+
+  it("turns each timed planned pose by the body's rotation at its time (R11.T4.d)", () => {
+    const a = figure.equatorial_radius_m;
+    const spin = EARTH_SPIN_RAD_S;
+    const later: UniverseTime = { ...SCENE.time, seconds: SCENE.time.seconds + 10 };
+    const [timed] = sceneSweeps(
+      planning([planPose(vec3(a + 300, 0, 0), SCENE.time), planPose(vec3(a + 50, 400, 0), later)]),
+      moon,
+      ground,
+      { gravityMps2: 1.62, spinRadPerS: spin },
+    );
+    if (timed?.path.kind !== "planned") {
+      throw new Error("a planned sweep");
+    }
+    const [first, second] = timed.path.positionsM;
+    const angle = 10 * spin;
+    expect(timed.path.timesS).toEqual([0, 10]);
+    expect(first).toEqual(vec3(a + 300, 0, 0));
+    // Body-fixed at its time: turned back by the 10 s the body turns through.
+    expect(second?.x).toBeCloseTo(Math.cos(angle) * (a + 50) + Math.sin(angle) * 400, 6);
+    expect(second?.y).toBeCloseTo(-Math.sin(angle) * (a + 50) + Math.cos(angle) * 400, 6);
+  });
+
+  it("leaves a plan with a pose without its time unturned and untimed (R11.T4.d)", () => {
+    const a = figure.equatorial_radius_m;
+    const [untimed] = sceneSweeps(
+      planning([planPose(vec3(a + 300, 0, 0), SCENE.time), planPose(vec3(a + 50, 400, 0))]),
+      moon,
+      ground,
+      { gravityMps2: 1.62, spinRadPerS: EARTH_SPIN_RAD_S },
+    );
+    expect(untimed?.path).toEqual({
+      kind: "planned",
+      positionsM: [vec3(a + 300, 0, 0), vec3(a + 50, 400, 0)],
+      timesS: null,
+    });
   });
 });

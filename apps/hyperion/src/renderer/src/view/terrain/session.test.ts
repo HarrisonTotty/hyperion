@@ -26,6 +26,7 @@ import {
 } from "../../test/coarseFieldFixtures";
 import { type CountingRenderEngine, countingRenderEngine } from "../../test/countingRenderEngine";
 import { FakeWebSocket } from "../../test/FakeWebSocket";
+import { oceanAnswerOf, waterWorldHeader } from "../../test/oceanFixtures";
 import { earthDetail } from "../../test/planetaryFixture";
 import { ScriptedHeightWorker } from "../../test/scriptedHeightWorker";
 import { ServerLinkHarness } from "../../test/ServerLinkHarness";
@@ -54,6 +55,7 @@ import {
 import { IDENTITY_ROTATION } from "../coords/rotation";
 import type { ClassMapDiscSurface } from "../appearance/bodyAppearance";
 import type { AllocationEvent } from "../engine/memory";
+import { oceanMaskOf } from "../ocean/oceanMask";
 import type { ViewBody, ViewScene } from "../scene/model";
 import { TERRAIN_COMPUTATION_FAILED, TERRAIN_NOT_AVAILABLE } from "./annunciation";
 import { CLASS_MAP_LEVEL, ClassMapStore } from "./classMap";
@@ -576,6 +578,19 @@ describe("the terrain session's detail seeds and class maps (R10.T16.a)", () => 
     expect([asked, h.session.detailSeed(MOON)]).toEqual([[[MOON, SEED]], SEED]);
   });
 
+  it("takes the record's bulk gravity and spin rate for the rocks' sweep, neither before it (plan R11, R11.T4.d)", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    const before = h.session.sweepPull(MOON);
+    h.socket().serverAnswers("body_detail", () => detailWithSeed(SEED));
+    await settle();
+    const after = h.session.sweepPull(MOON);
+    expect(before).toEqual({ gravityMps2: null, spinRadPerS: null });
+    // The fixture's Earth: 9.8 m/s² and a sidereal day's 7.292 × 10⁻⁵ rad/s.
+    expect(after.gravityMps2).toBeCloseTo(9.8, 1);
+    expect(after.spinRadPerS).toBeCloseTo(7.292e-5, 8);
+  });
+
   it("asks no class map of a body whose hooks are not modelled", async () => {
     const h = await harness();
     await holdMoon(h);
@@ -974,7 +989,15 @@ describe("the terrain session's pool, memory and teardown (R10.T16.a)", () => {
 
     it("releases the class maps before the masks", async () => {
       const { destroyed } = await disposedHolding();
-      expect(destroyed).toEqual([`class map ${MOON}`, `coverage mask ${MOON}`]);
+      // The decorative scatter's templates' mesh goes with the session's handles (R11.T6.a).
+      expect(destroyed.filter((name) => !name.startsWith("pebble templates"))).toEqual([
+        `class map ${MOON}`,
+        `coverage mask ${MOON}`,
+      ]);
+      expect(destroyed.filter((name) => name.startsWith("pebble templates"))).toEqual([
+        "pebble templates:position",
+        "pebble templates:indices",
+      ]);
     });
 
     it("releases the fields before the workers stop", async () => {
@@ -1292,5 +1315,236 @@ describe("the terrain session's fault for the terrain readout (R10.T12; decision
       fault: h.session.terrainFault,
       views: [...h.session.terrainFaults.keys()],
     }).toEqual({ fault: TERRAIN_COMPUTATION_FAILED, views: [] });
+  });
+});
+
+/** The Moon's field answered at revision 1 under a header that names a water sea, its main liquid. */
+async function answerWaterField(h: Harness): Promise<void> {
+  const { id } = latestFieldAsk(h.socket());
+  const bulk = sendBlocks(h);
+  const water = waterWorldHeader(MOON);
+  h.socket().serverResponds(
+    id,
+    readyField(
+      {
+        ...moonLikeHeader(MOON),
+        palette: water.palette,
+        main_liquid: water.main_liquid,
+        surface_pressure_pa: water.surface_pressure_pa,
+        reference_temperature_k: water.reference_temperature_k,
+      },
+      1,
+      fieldCover([0, 2, 30]),
+      bulk,
+    ),
+  );
+  await settle();
+}
+
+/** The ocean-map queries the workers hold unanswered, with the worker of each. */
+function oceanQueries(
+  h: Harness,
+): Array<{ readonly w: ScriptedHeightWorker; readonly id: number; readonly body: BodyIdHex }> {
+  return h.workers.flatMap((w) => w.pendingOceanMaps.map((q) => ({ w, id: q.id, body: q.body })));
+}
+
+/** How many times `body`'s ocean map was released. */
+function mapsReleased(h: Harness, body: BodyIdHex): number {
+  return h.allocations.filter((e) => e.kind === "destroyed" && e.name === `ocean map ${body}`)
+    .length;
+}
+
+describe("the terrain session's seas (plan R11, R11.T8.b)", () => {
+  it("asks for the ocean map of a body whose header names a main liquid, and of none whose header names none", async () => {
+    const dry = await harness();
+    await holdMoon(dry);
+    dry.session.step();
+    expect(oceanQueries(dry)).toEqual([]);
+    const wet = await harness();
+    wet.session.noteView(PRIMARY, viewAt(5e6));
+    wet.session.step();
+    await answerWaterField(wet);
+    wet.session.step();
+    wet.session.step();
+    expect(oceanQueries(wet).map((q) => q.body)).toEqual([MOON]);
+    dry.session.dispose();
+    wet.session.dispose();
+  });
+
+  it("gives the views its sea once the map is answered and taken in its steps: the header's liquid, air and sea level", async () => {
+    const h = await harness();
+    h.session.noteView(PRIMARY, viewAt(5e6));
+    h.session.step();
+    await answerWaterField(h);
+    h.session.step();
+    const [query] = oceanQueries(h);
+    const map = oceanAnswerOf([{ face: 0, i: 0, j: 0, depthM: 3000, levelM: 0, ice: 0 }]);
+    query?.w.reply({
+      kind: "ocean-map",
+      id: query.id,
+      body: MOON,
+      sea: { map, mask: oceanMaskOf(map) },
+    });
+    await settle();
+    expect(h.session.oceans.oceanOf(MOON)).toBeNull();
+    tickingPerformance();
+    for (let k = 0; k < 100 && h.session.oceans.oceanOf(MOON) === null; k += 1) {
+      h.session.step();
+    }
+    const sea = h.session.oceans.oceanOf(MOON);
+    expect(sea).toMatchObject({
+      body: MOON,
+      substance: "H2O",
+      seaLevelM: moonLikeHeader(MOON).sea_level_m,
+      equatorialRadiusM: moonLikeHeader(MOON).equatorial_radius_m,
+      // No class map holds a Seabed yet: the bed is deep water.
+      bedAlbedo: null,
+    });
+    expect(sea?.air.densityKgM3).toBeCloseTo(1.225, 3);
+    // The same sea frame after frame.
+    expect(h.session.oceans.oceanOf(MOON)).toBe(sea);
+    // Its map under `ocean` in the session's memory report.
+    expect(h.session.memory().gpuBytes.get("ocean")).toBe(6 * 32 * 32 * 8);
+    h.session.dispose();
+  });
+
+  /** A session whose Moon's sea is answered and taken, as a frame would step it. */
+  async function heldSea(): Promise<Harness> {
+    const h = await harness();
+    h.session.noteView(PRIMARY, viewAt(5e6));
+    h.session.step();
+    await answerWaterField(h);
+    h.session.step();
+    const [query] = oceanQueries(h);
+    const map = oceanAnswerOf([{ face: 0, i: 0, j: 0, depthM: 3000, levelM: 0, ice: 0 }]);
+    query?.w.reply({
+      kind: "ocean-map",
+      id: query.id,
+      body: MOON,
+      sea: { map, mask: oceanMaskOf(map) },
+    });
+    await settle();
+    tickingPerformance();
+    for (let k = 0; k < 100 && h.session.oceans.oceanOf(MOON) === null; k += 1) {
+      h.session.step();
+    }
+    if (h.session.oceans.oceanOf(MOON) === null) {
+      throw new Error("the Moon's sea was not taken");
+    }
+    return h;
+  }
+
+  it("releases its sea's map with a body no longer wanted", async () => {
+    const h = await heldSea();
+    h.session.noteView(PRIMARY, viewAt(7e7));
+    h.session.step();
+    expect([mapsReleased(h, MOON), h.session.oceans.oceanOf(MOON)]).toEqual([1, null]);
+    h.session.dispose();
+  });
+
+  it("releases its sea's map once the body's header names no main liquid", async () => {
+    const h = await heldSea();
+    // The field answered afresh under a dry header.
+    h.session.resync();
+    h.session.step();
+    await answerField(h, 2);
+    h.session.step();
+    expect([mapsReleased(h, MOON), h.session.oceans.oceanOf(MOON)]).toEqual([1, null]);
+    h.session.dispose();
+  });
+
+  it("releases every sea's map at its teardown", async () => {
+    const h = await heldSea();
+    h.session.dispose();
+    expect([mapsReleased(h, MOON), h.session.oceans.oceanOf(MOON)]).toEqual([1, null]);
+  });
+});
+
+/** The field messages each worker has had. */
+function fieldMessagesOf(h: Harness): number[] {
+  return h.workers.map((worker) => worker.fieldMessages.length);
+}
+
+describe("a still's hold on the survey (R11.T10.e)", () => {
+  /** The moon's delta at revision 2: one block, and cells 0 to 4 covered. */
+  async function delta(h: Harness): Promise<void> {
+    h.session.noteSurfaceRevisions([{ body: MOON, revision: 2 }]);
+    const { id } = latestFieldAsk(h.socket());
+    const bulk = sendBlocks(h, [fieldBlock(50, 2)]);
+    h.socket().serverResponds(
+      id,
+      readyField(moonLikeHeader(MOON), 2, fieldCover([0, 5, 30]), bulk),
+    );
+    await settle();
+  }
+
+  it("keeps a held body's later blocks from the workers and its coverage from its mask until the release", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    const release = h.session.holdSurvey([MOON]);
+    const before = fieldMessagesOf(h);
+    await delta(h);
+    const held = fieldMessagesOf(h);
+    const heldMask = maskWritten(h, MOON);
+    release();
+    const mask = maskWritten(h, MOON);
+    expect([
+      held,
+      [3, 4].map((cell) => heldMask?.[maskTexelOf(5, cell)] ?? 0),
+      fieldMessagesOf(h).map((count, n) => count - (before[n] ?? 0)),
+      [3, 4].map((cell) => mask?.[maskTexelOf(5, cell)]),
+    ]).toEqual([before, [0, 0], before.map(() => 1), [255, 255]]);
+  });
+
+  it("gives what it kept back once the last of two holds is released, and once only", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    const first = h.session.holdSurvey([MOON]);
+    const second = h.session.holdSurvey([MOON, MOON]);
+    const before = fieldMessagesOf(h);
+    await delta(h);
+    first();
+    first();
+    const afterFirst = fieldMessagesOf(h);
+    second();
+    second();
+    expect([afterFirst, fieldMessagesOf(h).map((count, n) => count - (before[n] ?? 0))]).toEqual([
+      before,
+      before.map(() => 1),
+    ]);
+  });
+
+  it("gives nothing it kept back of a field let go while held", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    const release = h.session.holdSurvey([MOON]);
+    await delta(h);
+    // Far off: the moon is not wanted, and the workers let its field go.
+    h.session.noteView(PRIMARY, viewAt(7e7));
+    h.session.step();
+    const afterRelease = fieldMessagesOf(h);
+    release();
+    expect(fieldMessagesOf(h)).toEqual(afterRelease);
+  });
+
+  it("holds nothing of a body it was not asked to hold", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    const release = h.session.holdSurvey([PLANET]);
+    const before = fieldMessagesOf(h);
+    await delta(h);
+    release();
+    expect(fieldMessagesOf(h).map((count, n) => count - (before[n] ?? 0))).toEqual(
+      before.map(() => 1),
+    );
+  });
+
+  it("says a view has not streamed over a body with no lit pass", async () => {
+    const h = await harness();
+    await holdMoon(h);
+    expect([h.session.streamedFor(PRIMARY, [MOON]), h.session.streamedFor(PRIMARY, [])]).toEqual([
+      false,
+      true,
+    ]);
   });
 });

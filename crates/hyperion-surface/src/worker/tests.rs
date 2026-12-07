@@ -4582,3 +4582,337 @@ fn worker_drawn_albedo_at_a_vertex_is_the_material_query_s() {
         );
     }
 }
+
+/// The ocean map over the Earth-like world's coast (plan R11, R11.T8.b): every surveyed cell once,
+/// rising, each with its record's depth, level against the sea and ice, and its climate's winds,
+/// the margin left out; under water exactly where its depth is above 0.
+#[test]
+fn worker_ocean_map_holds_each_surveyed_cell_s_water_ice_and_winds() {
+    let field = world(SyntheticWorld::EarthLike);
+    let (cells, _) = coast_cells();
+    let fields = worker_over(field, &cells);
+    let body = field.header().body();
+    let map = fields.ocean_map(body).unwrap();
+    let header = field.header();
+    assert_eq!(map.level(), header.level().get());
+    assert_eq!(
+        bits(map.sea_level().value()),
+        bits(header.sea_level().value())
+    );
+    assert_eq!(map.months(), header.months());
+    assert_eq!(
+        bits(map.season_eccentricity()),
+        bits(header.season_eccentricity())
+    );
+    assert!(map.is_complete());
+    assert_eq!(map.cells(), indices(&cells).as_slice());
+    let count = map.cells().len();
+    assert_eq!(
+        (
+            map.depth_m().len(),
+            map.level_m().len(),
+            map.ice().len(),
+            map.winds().len()
+        ),
+        (count, count, count, count)
+    );
+    let (mut wet, mut dry) = (0, 0);
+    for (k, &index) in map.cells().iter().enumerate() {
+        let cell = cell_at_index(map.level(), index).unwrap();
+        let record = field.cell(cell).unwrap();
+        let depth = (f64::from(record.water_surface_mm) - f64::from(record.elevation_mm)) / 1000.0;
+        assert_eq!(
+            bits_f32(map.depth_m()[k]),
+            bits_f32(nearest_f32(depth)),
+            "{cell:?}"
+        );
+        assert_eq!(map.depth_m()[k] > 0.0, record.is_under_water(), "{cell:?}");
+        let level = record.water_surface().value() - header.sea_level().value();
+        assert_eq!(
+            bits_f32(map.level_m()[k]),
+            bits_f32(nearest_f32(level)),
+            "{cell:?}"
+        );
+        assert_eq!(map.ice()[k], record.ice, "{cell:?}");
+        assert_eq!(
+            map.winds()[k],
+            field.climate(cell).unwrap().wind,
+            "{cell:?}"
+        );
+        if record.is_under_water() {
+            wet += 1;
+            // The sea's cells stand at its level, to the step of their millimetres.
+            assert!(
+                map.level_m()[k].abs() < 1e-3,
+                "{cell:?}: {}",
+                map.level_m()[k]
+            );
+        } else {
+            dry += 1;
+        }
+    }
+    assert!(
+        wet > 0 && dry > 0,
+        "the coast holds sea and land: {wet} wet, {dry} dry"
+    );
+    // The same map again, from the same worker and a fresh one.
+    assert_eq!(fields.ocean_map(body).unwrap(), map);
+    assert_eq!(worker_over(field, &cells).ocean_map(body).unwrap(), map);
+}
+
+/// No ocean map of a body whose field is not held.
+#[test]
+fn worker_ocean_map_of_a_body_not_held_is_not_started() {
+    let f = fixture();
+    assert_eq!(
+        WorkerFields::new().ocean_map(f.body),
+        Err(QueryBodyError::NotStarted(f.body))
+    );
+}
+
+/// The Moon-like world holds no water: every surveyed cell of its map is dry.
+#[test]
+fn worker_ocean_map_of_a_dry_world_holds_every_surveyed_cell_dry() {
+    let f = fixture();
+    let map = f.worker().ocean_map(f.body).unwrap();
+    let surveyed: BTreeSet<PatchKey> = f.first.union(&f.second).copied().collect();
+    assert_eq!(map.cells(), indices(&surveyed).as_slice());
+    assert!(
+        map.depth_m().iter().all(|&d| bits_f32(d) == bits_f32(0.0)),
+        "{:?}",
+        map.depth_m()
+    );
+}
+
+/// Each block carries the climate over its cells (`wire.rs`, item 4), so a map over any block's
+/// cells is complete: each cell a block brings surveyed is answered with its winds at once.
+#[test]
+fn worker_ocean_map_is_complete_after_every_block() {
+    let f = fixture();
+    let full = f.worker().ocean_map(f.body).unwrap();
+    assert!(full.is_complete());
+    for (k, block) in f.first_blocks.iter().enumerate().skip(1) {
+        let mut fields = WorkerFields::new();
+        fields
+            .init(f.body, &f.first_blocks[0], SigmaSurvey::Surveyed)
+            .unwrap();
+        fields.chunk(f.body, block).unwrap();
+        let partial = fields.ocean_map(f.body).unwrap();
+        assert!(partial.is_complete(), "block {k}");
+        let field = fields.field(f.body).unwrap();
+        let surveyed = (0..field.header().level().cell_count())
+            .filter(|&index| {
+                cell_at_index(partial.level(), index).is_some_and(|c| field.is_surveyed(c))
+            })
+            .count();
+        assert_eq!(partial.cells().len(), surveyed, "block {k}");
+    }
+}
+
+/// R11.T6.a: a material's rock abundance at a patch's centre is the authoritative rocks' own law
+/// there (`rock_site`'s k for the ground `material_at` classifies at the centre, the same law for
+/// every other form), none on a form that bears no rocks; a body not held is refused, and a patch
+/// whose centre's coarse cell is not held answers `NotSurveyed`.
+#[test]
+fn worker_rock_abundance_is_the_rocks_site_law_at_the_patch_centre() {
+    let f = fixture();
+    let fields = f.worker();
+    let field = fields.field(f.body).unwrap();
+    let level = field.header().level().get();
+    let first = *f.first.first().unwrap();
+    let key = PatchKey::containing(level + 6, first.vertex_dir(32, 32)).unwrap();
+    let centre = key.vertex_dir(32, 32);
+    let synth = Synthesiser::new(field, SEED);
+    let mut cache = SynthCache::new();
+    let ground = material_at(&synth, &mut cache, crate::cube::xyz_to_face_uv(centre)).unwrap();
+    let entry = ground
+        .entry()
+        .expect("the Moon-like ground names its substance");
+    let figure = field.header().figure();
+    let rocks = crate::scatter::rock_site(&synth, &mut cache, &figure.point(centre)).unwrap();
+    let drawn = fields
+        .rock_abundance(f.body, Material::new(ground.class(), entry).unwrap(), key)
+        .unwrap();
+    assert_eq!(bits(drawn.k()), bits(rock_abundance(&rocks).k()));
+    assert!(!drawn.is_none(), "the Moon-like ground bears rocks");
+    for class in [
+        MaterialClass::Bedrock,
+        MaterialClass::Regolith,
+        MaterialClass::Dust,
+        MaterialClass::Sand,
+        MaterialClass::Seabed,
+    ] {
+        let site = material_site(field, class, Some(entry), centre).unwrap();
+        let k = fields
+            .rock_abundance(f.body, Material::new(class, entry).unwrap(), key)
+            .unwrap();
+        assert_eq!(bits(k.k()), bits(rock_abundance(&site).k()), "{class:?}");
+        if matches!(class, MaterialClass::Sand | MaterialClass::Seabed) {
+            assert!(k.is_none(), "{class:?} bears no rocks");
+        }
+    }
+    let other = BodyRef::new(f.body.raw_system_id(), f.body.body_index() ^ 1);
+    let material = Material::new(MaterialClass::Bedrock, entry).unwrap();
+    assert_eq!(
+        fields.rock_abundance(other, material, key),
+        Err(ResolveAbundanceError::NotStarted(other))
+    );
+    // An entry past the body's palette, refused before the site is read.
+    let len = field.header().palette().len();
+    let entries = u8::try_from(len).unwrap();
+    let past = Material::new(MaterialClass::Bedrock, entries).unwrap();
+    assert_eq!(
+        fields.rock_abundance(f.body, past, key),
+        Err(ResolveAbundanceError::Properties(
+            ResolvePropertiesError::EntryNotInPalette {
+                entry: entries,
+                len
+            }
+        ))
+    );
+    // A patch far from the surveyed cells: its centre's coarse cell is not held.
+    let far = PatchKey::containing(level + 6, unit_dir([-1.0, -0.2, 0.3])).unwrap();
+    assert!(matches!(
+        fields.rock_abundance(f.body, material, far),
+        Err(ResolveAbundanceError::NotSurveyed(_))
+    ));
+}
+
+/// R11.T2.b: a patch's winds are the climate record's over the field's cell that holds its
+/// centre: the ocean map's winds of that cell for a surveyed one, at the cell's own level as at a
+/// finest patch within it, and a margin cell's own record's too. The Earth-like coast has wind, so
+/// that the comparison is not of calm alone.
+#[test]
+fn worker_patch_winds_are_the_climate_record_s_of_the_centre_s_cell() {
+    let field = world(SyntheticWorld::EarthLike);
+    let (cells, _) = coast_cells();
+    let fields = worker_over(field, &cells);
+    let body = field.header().body();
+    let map = fields.ocean_map(body).unwrap();
+    assert_ne!(map.cells().len(), 0);
+    for (k, &index) in map.cells().iter().enumerate() {
+        let cell = cell_at_index(map.level(), index).unwrap();
+        let finest = PatchKey::containing(map.level() + 6, cell.vertex_dir(32, 32)).unwrap();
+        for key in [cell, finest] {
+            assert_eq!(
+                fields.patch_winds(body, key),
+                Ok(Some(map.winds()[k])),
+                "{key:?}"
+            );
+        }
+    }
+    assert!(
+        map.winds().iter().flatten().any(|w| w.speed > 0),
+        "the coast has wind"
+    );
+    let held = fields.field(body).unwrap();
+    let level = held.header().level();
+    let mut margin = 0;
+    for index in 0..level.cell_count() {
+        let cell = cell_at_index(level.get(), index).unwrap();
+        if held.resolution(cell).is_none() || held.is_surveyed(cell) {
+            continue;
+        }
+        margin += 1;
+        assert_eq!(
+            fields.patch_winds(body, cell),
+            Ok(Some(field.climate(cell).unwrap().wind)),
+            "{cell:?}"
+        );
+    }
+    assert!(margin > 0, "the survey has a margin");
+}
+
+/// R11.T2.b: a patch whose centre's cell the field does not hold has no winds, and a body not held
+/// is refused.
+#[test]
+fn worker_patch_winds_are_none_off_the_survey_and_not_started_without_a_field() {
+    let f = fixture();
+    let fields = f.worker();
+    let level = fields.field(f.body).unwrap().header().level().get();
+    let far = PatchKey::containing(level + 6, unit_dir([-1.0, -0.2, 0.3])).unwrap();
+    assert_eq!(fields.patch_winds(f.body, far), Ok(None));
+    let first = *f.first.first().unwrap();
+    assert!(matches!(fields.patch_winds(f.body, first), Ok(Some(_))));
+    let other = BodyRef::new(f.body.raw_system_id(), f.body.body_index() ^ 1);
+    assert_eq!(
+        fields.patch_winds(other, first),
+        Err(QueryBodyError::NotStarted(other))
+    );
+    assert_eq!(
+        WorkerFields::new().patch_winds(f.body, first),
+        Err(QueryBodyError::NotStarted(f.body))
+    );
+}
+
+/// R11.T2.b: a body's crater densities are its header's contract's N(>D) at each diameter, in the
+/// caller's order, bit for bit, fewer at each wider diameter.
+#[test]
+fn worker_crater_densities_are_the_header_s_cumulative_density() {
+    let f = fixture();
+    let fields = f.worker();
+    let craters = fields.field(f.body).unwrap().header().craters();
+    let diameters = [0.25, 1.0, 4.0, 16.0, 1e3].map(Metres::new);
+    let densities = fields.crater_densities(f.body, &diameters).unwrap();
+    assert_eq!(densities.len(), diameters.len());
+    for (&d, n) in diameters.iter().zip(&densities) {
+        assert_eq!(
+            bits(n.value()),
+            bits(crate::craters::cumulative_density(craters, d).value()),
+            "{d:?}"
+        );
+    }
+    assert!(densities[0].value() > 0.0, "{densities:?}");
+    assert!(
+        densities.windows(2).all(|w| w[1].value() < w[0].value()),
+        "{densities:?}"
+    );
+    // The same diameters reversed answer the same densities reversed.
+    let mut reversed = diameters;
+    reversed.reverse();
+    let mut back = fields.crater_densities(f.body, &reversed).unwrap();
+    back.reverse();
+    assert_eq!(back, densities);
+    assert_eq!(fields.crater_densities(f.body, &[]), Ok(Vec::new()));
+}
+
+/// R11.T2.b: a diameter that is not finite and positive, in kilometres too, is refused before the
+/// field is looked for, the first such named; a body not held is refused with good diameters.
+#[test]
+fn worker_crater_densities_refuse_a_diameter_out_of_range_and_a_body_not_held() {
+    let f = fixture();
+    let fields = f.worker();
+    for bad in [
+        0.0,
+        -0.0,
+        -1.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        // Positive in metres, but 0 km.
+        1e-322,
+    ] {
+        let diameters = [Metres::new(1.0), Metres::new(bad), Metres::new(f64::NAN)];
+        let refused = fields.crater_densities(f.body, &diameters).unwrap_err();
+        let ResolveCraterDensityError::Diameter(d) = refused else {
+            panic!("{bad} m was refused as {refused:?}");
+        };
+        if bad.is_nan() {
+            assert!(d.value().is_nan(), "{d:?}");
+        } else {
+            assert_eq!(bits(d.value()), bits(bad), "{bad} m");
+        }
+        assert!(matches!(
+            WorkerFields::new().crater_densities(f.body, &diameters),
+            Err(ResolveCraterDensityError::Diameter(_))
+        ));
+    }
+    assert_eq!(
+        WorkerFields::new().crater_densities(f.body, &[Metres::new(1.0)]),
+        Err(ResolveCraterDensityError::NotStarted(f.body))
+    );
+    assert_eq!(
+        ResolveCraterDensityError::Diameter(Metres::new(0.0)).to_string(),
+        "a crater diameter must be finite and positive, got 0 m"
+    );
+}

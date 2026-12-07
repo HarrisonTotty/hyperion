@@ -84,8 +84,10 @@
 // two `vec4f` as `f32` words: A = c A_N per display channel (r, g, b), scaled for the figure as
 // law 0's is (R10.T10.e), and its L(0); its row of
 // `phase_factor_table`, −1 for a slot with no law (empty, or of an unnamed substance), whose
-// weight goes to law 0; then 1 where the slot is drawn from its maturity nodes, else 0, and two
-// words unread. Then, from word CLASS_MATURITY_WORD, each vertex's maturity codes, one word a
+// weight goes to law 0; then 1 where the slot is drawn from its maturity nodes, else 0; 1 where it
+// is of the `Melt` form, else 0; and its edge key (lane fix-jagged-biome-edges; `classEdge.ts`'
+// `edgeKey`), a 24-bit whole number, 0 for none. Then, from word CLASS_MATURITY_WORD, each vertex's
+// maturity codes, one word a
 // vertex, the unorm16 code at the patch's band level n in its low half and at its parent's, n − 1,
 // in its high half (`TerrainLayers.maturity`, R10.T1.c); and from word CLASS_NODE_WORD the
 // palette's albedo nodes (`terrainMaterial.ts`' `packClassNodes`), slot k's level ℓ (0 n, 1 n − 1)
@@ -161,13 +163,18 @@ const BODY_POLE : vec3f = vec3f(0.0, 0.0, 1.0);
 // both body-fixed.
 
 // R11's decoration (R11.T2.b): detail below the band limit, zero-mean about the class albedo, as a
-// factor per channel on the texel's reflectance and its shading normal; the texel's own here.
+// factor per channel on the texel's reflectance and its shading normal, of the texel `in` with its
+// class sets `sets` and its shading normal `normal`; the texel's own here. A material that draws
+// decoration takes `surface/decoration/terrainDecoration.wgsl`'s in its place
+// (`terrainDecoration.ts`' `decoratedMaterialSpec`), so that a pipeline of this one holds no
+// decoration code: the low setting's, the wireframe's, and the high setting's with
+// `GeometrySettings.decoration` off.
 struct TerrainDecoration {
   albedo : vec3f,
   normal : vec3f,
 }
 
-fn terrain_decoration(p : vec3f, normal : vec3f) -> TerrainDecoration {
+fn terrain_decoration(in : LitVertexOut, sets : ptr<function, ClassSets>, normal : vec3f) -> TerrainDecoration {
   return TerrainDecoration(vec3f(1.0), normal);
 }
 
@@ -364,12 +371,36 @@ fn terrain_law(slot : u32, m : u32) -> LunarLambert {
   return class_law(slot, m - 1u).law;
 }
 
+// Palette slot k's edge key of `slot` (word 7 of its law), 0 for none (lane fix-jagged-biome-edges).
+fn class_edge_key(slot : u32, k : u32) -> u32 {
+  return u32(bitcast<f32>(class_layers[slot * CLASS_LAYER_WORDS + CLASS_LAW_WORD + 8u * k + 7u]));
+}
+
+// A texel's laws' shares (`terrain_shares`) with what its classes' edges are shaped by (lane
+// fix-jagged-biome-edges; `bodyDisc.wgsl`'s `SurfaceSums`): the mean of its quad's vertices' purity
+// of their eight slots' weights by their bilinear weights, over those vertices holding a weight,
+// with those weights' sum, and the purity of their interpolated weights.
+struct TerrainShares {
+  shares : array<f32, TERRAIN_LAWS>,
+  purity : f32,
+  purity_norm : f32,
+  mix_purity : f32,
+}
+
+// The purity Σ (w ÷ Σ w)² of a vertex's eight weights, and their sum.
+fn vertex_purity(w : VertexWeights) -> vec2f {
+  let total = dot(w.low, vec4f(1.0)) + dot(w.high, vec4f(1.0));
+  let squares = dot(w.low, w.low) + dot(w.high, w.high);
+  return vec2f(select(0.0, squares / (total * total), total > 0.0), total);
+}
+
 // The share of each of a texel's laws at `patch_uv` of `slot` (`terrainShares`): each slot's weight
 // interpolated bilinearly between the quad's four vertices, the slots with a law kept, scaled down
 // to sum to 1 where they sum to more, and law 0 (`elsewhere`) what they leave: the share of an
 // unnamed substance's slot and of the vertices with no weights, outside the survey, as R07's disc
-// gives `elsewhere` what its class map leaves (`surface_at`).
-fn terrain_shares(slot : u32, patch_uv : vec2f) -> array<f32, TERRAIN_LAWS> {
+// gives `elsewhere` what its class map leaves (`surface_at`); with the purities its edges are
+// shaped by (`TerrainShares`).
+fn terrain_shares(slot : u32, patch_uv : vec2f) -> TerrainShares {
   let s = patch_uv * 64.0;
   let base = min(vec2u(floor(max(s, vec2f(0.0)))), vec2u(63u));
   let f = clamp(s - vec2f(base), vec2f(0.0), vec2f(1.0));
@@ -379,6 +410,21 @@ fn terrain_shares(slot : u32, patch_uv : vec2f) -> array<f32, TERRAIN_LAWS> {
   let w11 = vertex_weights(slot, base.x + 1u, base.y + 1u);
   let low = mix(mix(w00.low, w10.low, f.x), mix(w01.low, w11.low, f.x), f.y);
   let high = mix(mix(w00.high, w10.high, f.x), mix(w01.high, w11.high, f.x), f.y);
+  var out : TerrainShares;
+  let b = vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  let p00 = vertex_purity(w00);
+  let p10 = vertex_purity(w10);
+  let p01 = vertex_purity(w01);
+  let p11 = vertex_purity(w11);
+  let held = vec4f(
+    select(0.0, b.x, p00.y > 0.0),
+    select(0.0, b.y, p10.y > 0.0),
+    select(0.0, b.z, p01.y > 0.0),
+    select(0.0, b.w, p11.y > 0.0),
+  );
+  out.purity = dot(held, vec4f(p00.x, p10.x, p01.x, p11.x));
+  out.purity_norm = dot(held, vec4f(1.0));
+  out.mix_purity = vertex_purity(VertexWeights(low, high)).x;
   var shares : array<f32, TERRAIN_LAWS>;
   var total = 0.0;
   for (var k = 0u; k < TERRAIN_CLASSES; k = k + 1u) {
@@ -399,7 +445,68 @@ fn terrain_shares(slot : u32, patch_uv : vec2f) -> array<f32, TERRAIN_LAWS> {
     }
   }
   shares[0] = select(1.0 - total, 0.0, total >= 1.0);
-  return shares;
+  out.shares = shares;
+  return out;
+}
+
+// A class set's shares of `slot` with their classes' edges shaped (lane fix-jagged-biome-edges;
+// `bodyDisc.wgsl`'s `edge_shape_disc`, whose rule it is, operation for operation): where two or
+// more named slots of an edge key hold a share at the unit body-fixed direction `d`, each one's
+// share of their sum sharpened about the others' by its own noise, under the gate of `at`'s
+// purities scaled by `weight` (the hand-over's hold, part 2), at the footprint `footprint_rad`
+// against the lattice's spacing `lattice_rad`, both on the unit sphere; law 0 keeps its share, and
+// the keyed slots' sum is kept.
+fn edge_shape_terrain(
+  at : ptr<function, TerrainShares>,
+  slot : u32,
+  d : vec3f,
+  footprint_rad : f32,
+  lattice_rad : f32,
+  weight : f32,
+) {
+  if (!((*at).purity_norm > 0.0)) {
+    return;
+  }
+  var keyed = 0u;
+  var kept = 0.0;
+  for (var m = 1u; m < TERRAIN_LAWS; m = m + 1u) {
+    if ((*at).shares[m] > 0.0 && class_edge_key(slot, m - 1u) != 0u) {
+      keyed = keyed + 1u;
+      kept = kept + (*at).shares[m];
+    }
+  }
+  if (keyed < 2u) {
+    return;
+  }
+  let gate = edge_gate((*at).purity / (*at).purity_norm, (*at).mix_purity) * weight;
+  if (!(gate > 0.0)) {
+    return;
+  }
+  let plan = edge_plan(footprint_rad);
+  let q = edge_sharpness(lattice_rad / footprint_rad, plan);
+  var logits : array<f32, TERRAIN_LAWS>;
+  var largest = -3.4e38;
+  for (var m = 1u; m < TERRAIN_LAWS; m = m + 1u) {
+    let s = (*at).shares[m];
+    let key = class_edge_key(slot, m - 1u);
+    if (!(s > 0.0) || key == 0u) {
+      continue;
+    }
+    logits[m] = edge_logit(s / kept, gate, q, edge_noise(d, key, plan));
+    largest = max(largest, logits[m]);
+  }
+  var sum = 0.0;
+  for (var m = 1u; m < TERRAIN_LAWS; m = m + 1u) {
+    if ((*at).shares[m] > 0.0 && class_edge_key(slot, m - 1u) != 0u) {
+      logits[m] = exp(logits[m] - largest);
+      sum = sum + logits[m];
+    }
+  }
+  for (var m = 1u; m < TERRAIN_LAWS; m = m + 1u) {
+    if ((*at).shares[m] > 0.0 && class_edge_key(slot, m - 1u) != 0u) {
+      (*at).shares[m] = kept * logits[m] / sum;
+    }
+  }
 }
 
 // Whether palette slot k of `slot` is drawn from its maturity nodes (R10.T1.c; word 5 of its law,
@@ -564,15 +671,34 @@ struct ClassSets {
   weight : array<f32, MAX_CLASS_SETS>,
   slot : array<u32, MAX_CLASS_SETS>,
   uv : array<vec2f, MAX_CLASS_SETS>,
+  // Its patch's quad in cell coordinates (lane fix-jagged-biome-edges), 0 for none known.
+  lattice : array<f32, MAX_CLASS_SETS>,
   shares : array<array<f32, TERRAIN_LAWS>, MAX_CLASS_SETS>,
   albedos : array<array<vec3f, TERRAIN_LAWS>, MAX_CLASS_SETS>,
 }
 
 // The class sets of the texel `in`, with `reference` law 0 alone (`shade_terrain`'s): their slots,
 // places and weights, then each set's shares and A (`terrain_shares`, `terrain_albedos`), the own
-// set's at its morph factor and rebake, another's at its own field.
-fn class_sets(in : LitVertexOut, reference : bool) -> ClassSets {
+// set's at its morph factor and rebake, another's at its own field. The own and the parent set's
+// classes' edges are shaped on their patch's lattice (lane fix-jagged-biome-edges;
+// `edge_shape_terrain`), the own patch's quad `quad_st` in cell coordinates and its parent's twice
+// it; none where `quad_st` is 0, and never the ancestor's, the cells' set of the switch's fade.
+fn class_sets(in : LitVertexOut, reference : bool, quad_st : f32) -> ClassSets {
   var sets : ClassSets;
+  // The texel's body-fixed unit direction on R05's cube sphere, from its cell coordinates on its
+  // face (`disc_place`'s), and a pixel's footprint there on the unit sphere, rad, as R07's disc takes
+  // it (`bodyDisc.wgsl`'s `shade`): its angle at the camera times the texel's distance over a, over
+  // the datum's μ held at EDGE_GRAZING_MU. From the fragment stage's own bindings alone: the slot
+  // records are the vertex stage's.
+  let axes = horizon_face(in.horizonFace);
+  let edge_d =
+    normalize(axes.centre + stToUv(in.horizonSt.x) * axes.u + stToUv(in.horizonSt.y) * axes.v);
+  let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]);
+  let edge_mu = dot(normalize(in.datumNormal), -normalize(in.fromCameraBf));
+  let footprint = edge_footprint(length(in.fromCameraBf) * draw.cameraBodyFixedM.w, pixel_rad, edge_mu);
+  // The weight of its own and its parent's sets' shaped edges, the high half of its class sets'
+  // flags (`terrainEdgeWeight`): 0, held out, for an instance given no class sets.
+  let edge_weight = f32(in.cells.w >> 16u) / 65535.0;
   var c = 0.0;
   var mu = 0.0;
   var ancestor_uv = in.patchUv;
@@ -591,18 +717,23 @@ fn class_sets(in : LitVertexOut, reference : bool) -> ClassSets {
     sets.weight[sets.count] = own;
     sets.slot[sets.count] = in.slot;
     sets.uv[sets.count] = in.patchUv;
+    sets.lattice[sets.count] = quad_st;
     sets.count = sets.count + 1u;
   }
   if (mu > 0.0 && c < 1.0) {
     sets.weight[sets.count] = (1.0 - c) * mu;
     sets.slot[sets.count] = in.parent.x;
     sets.uv[sets.count] = parentPatchUv(in.parent.y, in.patchUv);
+    sets.lattice[sets.count] = 2.0 * quad_st;
     sets.count = sets.count + 1u;
   }
   if (c > 0.0) {
     sets.weight[sets.count] = c;
     sets.slot[sets.count] = in.cells.x;
     sets.uv[sets.count] = ancestor_uv;
+    // Unshaped: within the switch's fade the terrain draws the field's cells as R07's disc draws
+    // them there, its edges held out (lane fix-jagged-biome-edges, part 2; `classEdgeWeight`).
+    sets.lattice[sets.count] = 0.0;
     sets.count = sets.count + 1u;
   }
   for (var s = 0u; s < sets.count; s = s + 1u) {
@@ -610,7 +741,12 @@ fn class_sets(in : LitVertexOut, reference : bool) -> ClassSets {
     if (reference) {
       sets.shares[s][0] = 1.0;
     } else {
-      sets.shares[s] = terrain_shares(sets.slot[s], sets.uv[s]);
+      var at = terrain_shares(sets.slot[s], sets.uv[s]);
+      // Each set on its own patch's lattice, a cell coordinate's step about π ÷ 2 rad.
+      if (sets.lattice[s] > 0.0 && edge_weight > 0.0) {
+        edge_shape_terrain(&at, sets.slot[s], edge_d, footprint, edge_lattice_rad(sets.lattice[s]), edge_weight);
+      }
+      sets.shares[s] = at.shares;
     }
     // Each law's A at the texel, its maturity's where a slot is drawn from its nodes (R10.T1.c); a
     // reference fragment's law 0 alone, its slots' shares being 0.
@@ -711,36 +847,57 @@ fn own_shade_place(in : LitVertexOut) -> ShadePlace {
 // `at`; with `reference`, a skirt's or a fin's in the reference surface's appearance (R10.T10.c):
 // law 0 alone under `terrain_normal`, the datum's, seen from either side, with no decoration and no
 // horizon map. A skirt's lip (`skirt_lip`) is shaded as the grid, with `reference` false.
-// `cascade_lit` is the shadow cascades' lit fraction c′ of star 0's direct light (R10.T9.b), 1 for a
-// reference fragment and where no cascades were drawn.
+// `decorated` takes R11's decoration (`terrain_decoration`; R11.T2.b) where `reference` is false:
+// the terrain's own fragments; a rock and a pebble, shaded by their material alone (R11 Design note
+// 3), take none, by this identity path rather than the reference's. `cascade_lit` is the shadow
+// cascades' lit fraction c′ of star 0's direct light (R10.T9.b), 1 for a reference fragment and
+// where no cascades were drawn.
 fn shade_terrain(
   in : LitVertexOut,
   terrain_normal : vec3f,
   reference : bool,
+  decorated : bool,
   cascade_lit : f32,
   at : ShadePlace,
+  quad_st : f32,
 ) -> TerrainShaded {
   var out : TerrainShaded;
   out.radiance = vec3f(0.0);
   out.lit = false;
   // The texel from the body's centre ÷ a.
   let q = at.place;
-  var decoration = TerrainDecoration(vec3f(1.0), terrain_normal);
-  if (!reference) {
-    decoration = terrain_decoration(q, terrain_normal);
-  }
-  let normal = decoration.normal;
   let ray = normalize(in.fromCameraBf);
-  let facing = dot(normal, -ray);
-  let mu = select(facing, abs(facing), reference);
-  if (mu <= 0.0) {
+  let facing = dot(terrain_normal, -ray);
+  // A texel the eye sees on a shading normal that faces away from it takes μ at its grazing limit,
+  // 0, where it drew black (fix-black-edges-reverse, the owner's black at the terrain's edges as
+  // the camera backed away from the ground): a normal tile is finer than the mesh it shades, and a
+  // morph blends a patch's normal and its mesh towards its parent's apart, so that at a grazing look
+  // along a silhouette a texel the triangle shows can face away on its normal. Every texel whose
+  // normal faces the eye is as before, bit for bit, and the reference surface's skirts and fins take
+  // |μ| as before (μ below, after the decoration's normal).
+  if (reference && abs(facing) <= 0.0) {
     return out;
   }
   let counts = terrain_row(0u);
   let misc = terrain_row(2u);
   // No annuli under the lit probe's eclipse form (`surfaceLighting.wgsl`'s `LIT_PROBE`).
   let annulus_count = select(u32(counts.w), 0u, LIT_PROBE == 3u);
-  var sets = class_sets(in, reference);
+  var sets = class_sets(in, reference, quad_st);
+  // R11's decoration (R11.T2.b), its one call, over the texel's class sets; its own texel where it
+  // draws none, the plain module's and the reference's, whose μ is then the terrain normal's, bit
+  // for bit.
+  var decoration = TerrainDecoration(vec3f(1.0), terrain_normal);
+  if (decorated && !reference) {
+    decoration = terrain_decoration(in, &sets, terrain_normal);
+    // A decorated normal turned from the camera, at a grazing view, is shaded by the terrain's,
+    // so that its detail takes no texel the terrain's normal shows to the grazing limit.
+    if (!(dot(decoration.normal, -ray) > 0.0)) {
+      decoration.normal = terrain_normal;
+    }
+  }
+  let normal = decoration.normal;
+  let decorated_facing = dot(normal, -ray);
+  let mu = select(max(decorated_facing, 0.0), abs(decorated_facing), reference);
   // The texel's mean A, for R08's sky light on the Lambert share's flat term: each set's by its
   // weight.
   var mean_a = vec3f(0.0);

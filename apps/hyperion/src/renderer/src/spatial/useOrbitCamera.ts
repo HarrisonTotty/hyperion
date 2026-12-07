@@ -111,7 +111,8 @@ export interface OrbitCamera {
   readonly camera: OrbitCameraState;
   /**
    * Gathers a move, applied on the next frame together with any others that arrive before it: key
-   * repeats and pointer moves cost one render a frame. A move ends a transition under way.
+   * repeats and pointer moves cost one render a frame. A move ends a transition under way, and a
+   * fit asked for before its frame drops it.
    */
   readonly move: (move: CameraMove) => void;
   /**
@@ -159,7 +160,8 @@ function anglesAt(turn: Transition, elapsedMs: number): CameraAngles {
  *   with.
  * @param fitRequest - Changing it returns the camera to the fitted zoom, as `Z` does, keeping its
  *   angles: a display's zoom preset changes it with each press, so that the preset fits whatever
- *   the operator zoomed to before. Absent, as on the star chart, nothing is asked.
+ *   the operator zoomed to before, and drops the moves gathered and not yet applied. Absent, as
+ *   on the star chart, nothing is asked.
  */
 export function useOrbitCamera(fittedPxPerUnit: number | null, fitRequest?: number): OrbitCamera {
   const [camera, setCamera] = useState<OrbitCameraState>(INITIAL_CAMERA);
@@ -183,6 +185,16 @@ export function useOrbitCamera(fittedPxPerUnit: number | null, fitRequest?: numb
   useLayoutEffect(() => {
     anglesRef.current = camera.angles;
   }, [camera.angles]);
+  // A fit request drops the moves still gathered: the operator asked for the fit after them, and a
+  // zoom among them, taken about the old fit's scale, would otherwise land on the new fit when its
+  // frame comes. Cleared before the browser can run that frame, in the commit that draws the fit.
+  const fitRequestClearedRef = useRef(fitRequest);
+  useLayoutEffect(() => {
+    if (fitRequestClearedRef.current !== fitRequest) {
+      fitRequestClearedRef.current = fitRequest;
+      pendingRef.current = [];
+    }
+  }, [fitRequest]);
 
   useEffect(() => {
     const scheduler = createRedrawScheduler(

@@ -56,11 +56,14 @@ import type {
   BakedPatch,
   BakeSettings,
   ClassMapAnswer,
+  DecorationBodyAnswer,
   FieldBlockAnswer,
   FieldForm,
   GroundReadoutQuery,
+  HeightWorkerMessage,
   HeightWorkerReply,
   HeightWorkerRequest,
+  OceanMapReplied,
   SigmaSurveySetting,
   SurfaceGroundReadout,
   TerrainLayers,
@@ -82,6 +85,14 @@ export interface WorkerLike {
   removeEventListener(type: "error", listener: (event: Event) => void): void;
   postMessage(message: HeightWorkerRequest, transfer: Transferable[]): void;
   terminate(): void;
+}
+
+/** One height worker's memory as it reports it (plan R12, R12.T3.b). */
+export interface WorkerMemory {
+  /** Its copy of every body's coarse field, bytes. */
+  readonly fieldBytes: number;
+  /** Its WebAssembly memory's `buffer.byteLength`, at its largest. */
+  readonly wasmBytes: number;
 }
 
 /** The most requests a worker has in flight at once. */
@@ -315,13 +326,30 @@ interface InFlight {
   readonly blocksAtSend: number;
 }
 
-/** A query posted to a worker and not yet answered: a class map, or a view's terrain readout. */
+/**
+ * A query posted to a worker and not yet answered: a class map, an ocean map, what R11's decoration
+ * takes of a body, or a view's terrain readout.
+ */
 type PendingQuery =
   | {
       readonly kind: "class-map";
       readonly body: BodyIdHex;
       readonly detailSeed: DetailSeedHex;
       readonly resolve: (map: ClassMapAnswer | null) => void;
+      readonly reject: (error: Error) => void;
+    }
+  | {
+      readonly kind: "ocean-map";
+      readonly body: BodyIdHex;
+      readonly resolve: (map: OceanMapReplied | null) => void;
+      readonly reject: (error: Error) => void;
+    }
+  | {
+      readonly kind: "decoration-body";
+      readonly body: BodyIdHex;
+      /** The diameters N(>D) is asked at, m; cloned, never transferred, with each post. */
+      readonly diametersM: Float64Array;
+      readonly resolve: (answer: DecorationBodyAnswer | null) => void;
       readonly reject: (error: Error) => void;
     }
   | {
@@ -340,7 +368,7 @@ interface Slot {
    */
   readonly bakes: boolean;
   worker: WorkerLike;
-  readonly onMessage: (event: MessageEvent<HeightWorkerReply>) => void;
+  readonly onMessage: (event: MessageEvent<HeightWorkerMessage>) => void;
   readonly onError: () => void;
   readonly inFlight: Map<number, InFlight>;
   /** The class-map and readout queries posted to this worker and not yet answered, by message ID. */
@@ -349,6 +377,8 @@ interface Slot {
   readonly posted: Map<number, PostedBlock>;
   /** What the worker last said it holds of every body's field, bytes. */
   fieldBytes: number;
+  /** The largest byte length of its WebAssembly memory the worker has reported (R12.T3.b). */
+  wasmBytes: number;
   /** Failures in a row with no answer between. */
   failures: number;
   /** Given up after {@link MAX_CONSECUTIVE_WORKER_FAILURES}: no worker runs in this place. */
@@ -367,15 +397,21 @@ interface Candidate {
 }
 
 /**
- * Orders requests: forced first, then higher priority whatever the lane, then the sooner needed
- * (`PatchRequest.needS`, a pass's lookahead's, 0 where absent; R10.T14.b), then the older lane's,
- * then by key string. With one lane and no lookahead it is R05's order.
+ * Orders requests: forced first, then those a view that is not bulk wants before the bulk ones
+ * (`PatchRequest.bulk`, a still's own terrain view's; plan R11, R11.T10.e), then higher priority
+ * whatever the lane, then the sooner needed (`PatchRequest.needS`, a pass's lookahead's, 0 where
+ * absent; R10.T14.b), then the older lane's, then by key string. With one lane, no lookahead and
+ * no still it is R05's order.
  */
 function before(a: Candidate, b: Candidate): boolean {
   const ra = a.queued.request;
   const rb = b.queued.request;
   if (ra.forced !== rb.forced) {
     return ra.forced;
+  }
+  const bulkA = ra.bulk === true;
+  if (bulkA !== (rb.bulk === true)) {
+    return !bulkA;
   }
   if (ra.priority !== rb.priority) {
     return ra.priority > rb.priority;
@@ -585,6 +621,7 @@ export class HeightWorkerPool {
         queries: new Map(),
         posted: new Map(),
         fieldBytes: 0,
+        wasmBytes: 0,
         failures: 0,
         lost: false,
       };
@@ -647,6 +684,17 @@ export class HeightWorkerPool {
       bytes += slot.lost ? 0 : slot.fieldBytes;
     }
     return bytes;
+  }
+
+  /**
+   * Each running worker's memory as it last reported it, in the pool's order, a lost worker's
+   * place left out (R12 Design note 6's line for each height worker): its coarse-field copy and
+   * the byte length of its WebAssembly memory, 0 until its module has answered.
+   */
+  get workerMemory(): ReadonlyArray<WorkerMemory> {
+    return this.slots
+      .filter((slot) => !slot.lost)
+      .map((slot) => ({ fieldBytes: slot.fieldBytes, wasmBytes: slot.wasmBytes }));
   }
 
   /** The bodies whose fields the pool keeps, in the order they were started. */
@@ -956,6 +1004,55 @@ export class HeightWorkerPool {
     }
     return new Promise((resolve, reject) => {
       this.postQuery({ kind: "class-map", body, detailSeed, resolve, reject });
+    });
+  }
+
+  /**
+   * `body`'s sea for R11's ocean (plan R11, R11.T8.b), answered by one worker over the field it
+   * holds of the body, as {@link HeightWorkerPool.classMap} is: the least loaded running bake
+   * worker, posted after every block posted so far, and asked again of a failed worker's
+   * replacement.
+   *
+   * @returns The map with its mask, decided in the worker (perf-long-tasks-5), or `null` where the
+   *   pool keeps no field of `body`, no worker runs, the worker holds no payload field of it, or the
+   *   pool is terminated before the answer; rejected with the module's message where the module
+   *   refused the query or the worker could not decide its mask.
+   * @throws Error once the pool is terminated.
+   */
+  oceanMap(body: BodyIdHex): Promise<OceanMapReplied | null> {
+    this.assertLive();
+    if (!this.fields.has(body)) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve, reject) => {
+      this.postQuery({ kind: "ocean-map", body, resolve, reject });
+    });
+  }
+
+  /**
+   * What R11's decoration takes of `body` (plan R11, R11.T2.b): N(>D), km⁻², at each of
+   * `diametersM`, metres, from the field header's crater contract, and the module's wind speed
+   * table, answered by one worker over the field it holds of the body, as
+   * {@link HeightWorkerPool.oceanMap} is: the least loaded running bake worker, posted after every
+   * block posted so far, and asked again of a failed worker's replacement.
+   *
+   * @returns The answer, or `null` where the pool keeps no field of `body`, no worker runs, the
+   *   worker holds no payload field of it, or the pool is terminated before the answer; rejected
+   *   with the module's message where the module refused the query, as for a diameter that is not
+   *   finite and positive.
+   * @throws Error once the pool is terminated.
+   */
+  decorationBody(
+    body: BodyIdHex,
+    diametersM: ReadonlyArray<number>,
+  ): Promise<DecorationBodyAnswer | null> {
+    this.assertLive();
+    if (!this.fields.has(body)) {
+      return Promise.resolve(null);
+    }
+    const asked = Float64Array.from(diametersM);
+    return new Promise((resolve, reject) => {
+      this.postQuery({ kind: "decoration-body", body, diametersM: asked, resolve, reject });
     });
   }
 
@@ -1348,8 +1445,11 @@ export class HeightWorkerPool {
     }
   }
 
-  private receive(slot: Slot, reply: HeightWorkerReply): void {
+  private receive(slot: Slot, reply: HeightWorkerMessage): void {
     slot.failures = 0;
+    if (reply.wasmBytes !== undefined) {
+      slot.wasmBytes = Math.max(slot.wasmBytes, reply.wasmBytes);
+    }
     this.take(slot, reply);
     this.pump();
   }
@@ -1466,6 +1566,36 @@ export class HeightWorkerPool {
         }
         return;
       }
+      case "ocean-map": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "ocean-map") {
+          query.resolve(reply.sea);
+        }
+        return;
+      }
+      case "ocean-map-failed": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "ocean-map") {
+          query.reject(new Error(`the ocean map of ${reply.body} was refused: ${reply.message}`));
+        }
+        return;
+      }
+      case "decoration-body": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "decoration-body") {
+          query.resolve(reply.answer);
+        }
+        return;
+      }
+      case "decoration-body-failed": {
+        const query = this.answered(slot, reply);
+        if (query?.kind === "decoration-body") {
+          query.reject(
+            new Error(`the decoration body of ${reply.body} was refused: ${reply.message}`),
+          );
+        }
+        return;
+      }
       case "class-map-failed": {
         const query = this.answered(slot, reply);
         if (query?.kind === "class-map") {
@@ -1506,7 +1636,17 @@ export class HeightWorkerPool {
     slot: Slot,
     reply: Extract<
       HeightWorkerReply,
-      { kind: "class-map" | "class-map-failed" | "ground-readout" | "ground-readout-failed" }
+      {
+        kind:
+          | "class-map"
+          | "class-map-failed"
+          | "ocean-map"
+          | "ocean-map-failed"
+          | "decoration-body"
+          | "decoration-body-failed"
+          | "ground-readout"
+          | "ground-readout-failed";
+      }
     >,
   ): PendingQuery | undefined {
     const query = slot.queries.get(reply.id);
@@ -1542,6 +1682,7 @@ export class HeightWorkerPool {
     const queries = [...slot.queries.values()];
     slot.queries.clear();
     slot.fieldBytes = 0;
+    slot.wasmBytes = 0;
     slot.failures += 1;
     if (slot.failures >= MAX_CONSECUTIVE_WORKER_FAILURES) {
       slot.lost = true;
@@ -1562,9 +1703,10 @@ export class HeightWorkerPool {
   }
 
   /**
-   * Posts a class-map or readout query, or answers `null` with no worker running: a readout to the
-   * running readout worker where there is one (R10.T12.c), else, as a class map always, to the
-   * least loaded running bake worker; the readout worker where it alone runs.
+   * Posts a class-map, ocean-map, decoration-body or readout query, or answers `null` with no worker
+   * running: a readout to the running readout worker where there is one (R10.T12.c), else, as a
+   * class map, an ocean map and a decoration body always, to the least loaded running bake worker;
+   * the readout worker where it alone runs.
    */
   private postQuery(query: PendingQuery): void {
     const running = this.slots.filter((each) => !each.lost);
@@ -1584,14 +1726,24 @@ export class HeightWorkerPool {
     }
     const id = this.takeId();
     slot.queries.set(id, query);
-    const { body, detailSeed } = query;
+    const { body } = query;
     switch (query.kind) {
       case "class-map":
-        slot.worker.postMessage({ kind: "class-map", id, body, detailSeed }, []);
+        slot.worker.postMessage({ kind: "class-map", id, body, detailSeed: query.detailSeed }, []);
+        return;
+      case "ocean-map":
+        slot.worker.postMessage({ kind: "ocean-map", id, body }, []);
+        return;
+      case "decoration-body":
+        // Cloned, not transferred: a failed worker's query is posted again with the same diameters.
+        slot.worker.postMessage(
+          { kind: "decoration-body", id, body, diametersM: query.diametersM },
+          [],
+        );
         return;
       case "ground-readout":
         slot.worker.postMessage(
-          { ...query.query, kind: "ground-readout", id, body, detailSeed },
+          { ...query.query, kind: "ground-readout", id, body, detailSeed: query.detailSeed },
           [],
         );
         return;

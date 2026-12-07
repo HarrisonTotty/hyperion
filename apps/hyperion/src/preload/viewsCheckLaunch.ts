@@ -12,9 +12,11 @@
 import type {
   AtmosphereLeversOverride,
   CompositeProbeName,
+  FloorAirName,
   HandoverLookName,
   LitProbeName,
   MarchProbeName,
+  OceanLevers,
   ViewsCheckLaunch,
   ViewsCheckRunKind,
   ViewsCheckTerrainFixture,
@@ -26,6 +28,7 @@ export type {
   CompositeProbeName,
   LitProbeName,
   MarchProbeName,
+  OceanLevers,
   ViewsCheckLaunch,
   ViewsCheckRunKind,
   ViewsCheckTerrainFixture,
@@ -33,6 +36,12 @@ export type {
 
 /** The most draws `--randomize` may ask a planet viewer run for (`MAX_RANDOMIZE_DRAWS`). */
 export const MAX_RANDOMIZE_DRAWS = 32;
+
+/**
+ * The most test particles `--instance-probe` may ask an inspection profile for (plan R14, R14.T5.d):
+ * the instance path's lists hold a pass's four templates' entries within 2²⁴ (`clusters/buckets.ts`).
+ */
+export const MAX_INSTANCE_PROBE = 4_194_304;
 
 /** The switch carrying the options. */
 const VIEWS_CHECK_SWITCH = "--hyperion-views-check=";
@@ -64,12 +73,17 @@ const TERRAIN_FIXTURES: ReadonlyArray<ViewsCheckTerrainFixture> = [
 ];
 
 /** The composite's probes an inspection profile may draw under. */
-const COMPOSITE_PROBES: ReadonlyArray<CompositeProbeName> = [
+export const COMPOSITE_PROBE_NAMES = [
   "sky-off",
   "transmittance-off",
   "per-pixel",
   "surface-grey",
-];
+  "edge-off",
+  "limb-off",
+  "aerial-off",
+  "discs-off",
+  "scene-only",
+] as const satisfies ReadonlyArray<CompositeProbeName>;
 
 /** The march's probes an inspection profile may draw under (plan R08, R08.T8.d and R08.T8.e). */
 export const MARCH_PROBE_NAMES = [
@@ -79,10 +93,20 @@ export const MARCH_PROBE_NAMES = [
   "no-lobes",
 ] as const satisfies ReadonlyArray<MarchProbeName>;
 
+/** How a frame profile's floor may step its air (lane perf-air-mac). */
+export const FLOOR_AIR_NAMES = [
+  "low",
+  "middle",
+  "held-own",
+  "held-middle",
+  "held-low",
+] as const satisfies ReadonlyArray<FloorAirName>;
+
 /**
  * `value` as the atmosphere's levers over a setting's (plan R08, R08.T8.d, R08.T8.e's table and
- * fix-r08-decked-air-route's surface lobes and decked ground), or `null` if it is not an object of
- * at least one of them, each one of its names.
+ * fix-r08-decked-air-route's surface lobes and decked ground; lane perf-air-mac's floor air;
+ * plan R11's cloud volume and sea), or
+ * `null` if it is not an object of at least one of them, each one of its names.
  */
 export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride | null {
   if (!isRecord(value)) {
@@ -94,20 +118,39 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     marchSourceTransmittance: sources,
     surfaceLobes: lobes,
     deckedAirSurface: ground,
+    cloudVolume: volume,
+    floorAir: floor,
+    oceanRefraction: refraction,
+    oceanWhitecaps: whitecaps,
+    cloudVolumeStepped: stepped,
+    cloudMarchReach: reach,
     ...rest
   } = value;
+  const floorAir = FLOOR_AIR_NAMES.find((each) => each === floor);
   if (
     Object.keys(rest).length > 0 ||
+    (floor !== undefined && floorAir === undefined) ||
     (marchCover === undefined &&
       limbRays === undefined &&
       sources === undefined &&
       lobes === undefined &&
-      ground === undefined) ||
+      ground === undefined &&
+      volume === undefined &&
+      floor === undefined &&
+      refraction === undefined &&
+      whitecaps === undefined &&
+      stepped === undefined &&
+      reach === undefined) ||
     !(marchCover === undefined || marchCover === "area" || marchCover === "tiles") ||
     !(limbRays === undefined || limbRays === "per-texel" || limbRays === "packed") ||
     !(sources === undefined || sources === "table" || sources === "per-step") ||
     !(lobes === undefined || lobes === "transmitted" || lobes === "extinguished") ||
-    !(ground === undefined || ground === "departure" || ground === "uniform")
+    !(ground === undefined || ground === "departure" || ground === "uniform") ||
+    !(volume === undefined || volume === "full" || volume === "stepped" || volume === "lowest") ||
+    !(refraction === undefined || refraction === "on" || refraction === "off") ||
+    !(whitecaps === undefined || whitecaps === "on" || whitecaps === "off") ||
+    !(stepped === undefined || stepped === "levers" || stepped === "coarse") ||
+    !(reach === undefined || reach === "deck" || reach === "near")
   ) {
     return null;
   }
@@ -117,7 +160,62 @@ export function readAtmosphereLevers(value: unknown): AtmosphereLeversOverride |
     ...(sources === undefined ? {} : { marchSourceTransmittance: sources }),
     ...(lobes === undefined ? {} : { surfaceLobes: lobes }),
     ...(ground === undefined ? {} : { deckedAirSurface: ground }),
+    ...(volume === undefined ? {} : { cloudVolume: volume }),
+    ...(floorAir === undefined ? {} : { floorAir }),
+    ...(refraction === undefined ? {} : { oceanRefraction: refraction }),
+    ...(whitecaps === undefined ? {} : { oceanWhitecaps: whitecaps }),
+    ...(stepped === undefined ? {} : { cloudVolumeStepped: stepped }),
+    ...(reach === undefined ? {} : { cloudMarchReach: reach }),
   };
+}
+
+/** An `--ocean` value read: the levers it names, or why it is refused. */
+export type OceanLeversRead =
+  | { readonly kind: "levers"; readonly levers: OceanLevers }
+  | { readonly kind: "refused"; readonly reason: string };
+
+/**
+ * Reads an `--ocean` value, `refraction=on|off` and `whitecaps=on|off`, either or both and
+ * comma-separated (plan R11, R11.T8.c; the owner's Mac pair `ocean`): the levers it names, or
+ * refused for a pair that is not one of those or a lever given twice.
+ */
+export function parseOceanLevers(text: string): OceanLeversRead {
+  let refraction: "on" | "off" | undefined;
+  let whitecaps: "on" | "off" | undefined;
+  for (const pair of text.split(",")) {
+    const [name = "", value, ...rest] = pair.split("=");
+    const switched = value === "on" || value === "off" ? value : undefined;
+    if (
+      (name !== "refraction" && name !== "whitecaps") ||
+      switched === undefined ||
+      rest.length > 0
+    ) {
+      return { kind: "refused", reason: `"${pair}" is not refraction=on|off or whitecaps=on|off` };
+    }
+    if ((name === "refraction" ? refraction : whitecaps) !== undefined) {
+      return { kind: "refused", reason: `${name} is given twice` };
+    }
+    if (name === "refraction") {
+      refraction = switched;
+    } else {
+      whitecaps = switched;
+    }
+  }
+  return {
+    kind: "levers",
+    levers: {
+      ...(refraction === undefined ? {} : { oceanRefraction: refraction }),
+      ...(whitecaps === undefined ? {} : { oceanWhitecaps: whitecaps }),
+    },
+  };
+}
+
+/** The sea's levers in `--ocean`'s form, `refraction=…,whitecaps=…`, each one given; `""` for none. */
+export function oceanLeversText(levers: OceanLevers): string {
+  return [
+    ...(levers.oceanRefraction === undefined ? [] : [`refraction=${levers.oceanRefraction}`]),
+    ...(levers.oceanWhitecaps === undefined ? [] : [`whitecaps=${levers.oceanWhitecaps}`]),
+  ].join(",");
 }
 
 /** The lit passes' probes an inspection profile may draw under (R08.T9.b's measurement). */
@@ -130,6 +228,7 @@ export const LIT_PROBE_NAMES = [
   "terrain-no-cascades",
   "terrain-no-horizon",
   "terrain-no-maturity",
+  "no-ring-shadow",
 ] as const satisfies ReadonlyArray<LitProbeName>;
 
 /** The hand-over check's looks, in the order a run takes them, which `--look` may name one of. */
@@ -153,8 +252,10 @@ export const NAMED_HANDOVER_LOOK_NAMES = [
  * look (`look`) a hand-over check alone may name (R10.T15.b.2's runs), the GPU time by pass
  * (`passTimes`, `true`) a terrain run alone may record (R14's Mac measurements), the count of
  * WebGPU calls (`countGpuCalls`, `true`) an inspection profile alone may make (plan R14), and the
- * lit passes' probe (`litProbe`, R08.T9.b's measurement) an inspection's frame profile alone may
- * draw under, and the `RANDOMIZE` draws (`randomize`, 1 to {@link MAX_RANDOMIZE_DRAWS}) a planet
+ * lit passes' probe (`litProbe`, R08.T9.b's measurement) and the test particles
+ * (`instanceProbe`, 1 to {@link MAX_INSTANCE_PROBE}, at the high setting, since the low one makes no
+ * instance pipeline; R14.T5.d) an inspection's frame profile alone may draw under, and the
+ * `RANDOMIZE` draws (`randomize`, 1 to {@link MAX_RANDOMIZE_DRAWS}) a planet
  * viewer run alone may capture.
  */
 export function readViewsCheckLaunch(value: unknown): ViewsCheckLaunch | null {
@@ -173,8 +274,22 @@ export function readViewsCheckLaunch(value: unknown): ViewsCheckLaunch | null {
   if (value["litProbe"] !== undefined && (litProbe === undefined || base.timing !== true)) {
     return null;
   }
+  const { instanceProbe } = value;
+  if (
+    instanceProbe !== undefined &&
+    (typeof instanceProbe !== "number" ||
+      !Number.isInteger(instanceProbe) ||
+      instanceProbe < 1 ||
+      instanceProbe > MAX_INSTANCE_PROBE ||
+      base.timing !== true ||
+      base.setting === "low")
+  ) {
+    return null;
+  }
   const counted: ViewsCheckLaunch = countGpuCalls === true ? { ...base, countGpuCalls } : base;
-  const probed: ViewsCheckLaunch = litProbe === undefined ? counted : { ...counted, litProbe };
+  const lit: ViewsCheckLaunch = litProbe === undefined ? counted : { ...counted, litProbe };
+  const probed: ViewsCheckLaunch =
+    typeof instanceProbe === "number" ? { ...lit, instanceProbe } : lit;
   const timed: ViewsCheckLaunch = passTimes === true ? { ...probed, passTimes } : probed;
   const { randomize } = value;
   if (randomize !== undefined) {
@@ -215,7 +330,7 @@ function readLaunchBase(value: unknown): ViewsCheckLaunch | null {
   const levers = leversGiven === undefined ? null : readAtmosphereLevers(leversGiven);
   const run = RUN_KINDS.find((each) => each === value["run"]) ?? null;
   const fixture = TERRAIN_FIXTURES.find((each) => each === value["fixture"]) ?? null;
-  const probe = COMPOSITE_PROBES.find((each) => each === compositeProbe) ?? null;
+  const probe = COMPOSITE_PROBE_NAMES.find((each) => each === compositeProbe) ?? null;
   const march = MARCH_PROBE_NAMES.find((each) => each === marchProbe) ?? null;
   if (
     (compositeProbe !== undefined && probe === null) ||

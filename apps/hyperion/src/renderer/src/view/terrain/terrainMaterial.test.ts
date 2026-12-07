@@ -15,6 +15,15 @@ import {
 import { packPhaseFactorRows } from "../appearance/litBodyProbe";
 import { geometricAlbedo, lawFor, lawPhaseIntegral, withTemplateCurve } from "../appearance/phase";
 import { shapeGeometricAlbedo } from "../appearance/shapes";
+import {
+  edgeFootprintRad,
+  edgeKey,
+  edgeLatticeRad,
+  edgeSeedOf,
+  edgeShapedShares,
+} from "../bodies/classEdge";
+import { faceUvToXyz, stToUv } from "./cube";
+import { classEdgeWeight, terrainEdgeWeight } from "./handover";
 import { oblateAlbedoScale } from "../bodies/oblate";
 import { TERRAIN_DEPTH_FRACTION } from "../depth/groundPull";
 import { WGSL_CATALOGUE } from "../engine/catalogue";
@@ -41,6 +50,7 @@ import cascadeShadowWgsl from "./shadows/cascadeShadow.wgsl?raw";
 import { CASCADE_DEPTH_BIAS } from "./shadows/cascades";
 import horizonWgsl from "./shadows/horizon.wgsl?raw";
 import { LIT_VERTEX_CODE } from "./gpu/resources";
+import { PALETTE_NONE } from "./workers/messages";
 import { PATH_SOURCES } from "./gpu/material";
 import {
   MATURITY_NODES,
@@ -70,6 +80,7 @@ import {
   packClassLaws,
   packClassNodes,
   packTerrainLighting,
+  paletteEdgeKeys,
   paletteMeltSlots,
   SHADOW_CASCADES_TEXTURE,
   SHADOW_COMPARE_SAMPLER,
@@ -88,6 +99,9 @@ import {
   type TerrainLighting,
   TerrainPhaseRows,
   terrainDepthMaterialSpec,
+  terrainEdgeShapedShares,
+  terrainEdgeSite,
+  terrainQuadSt,
   terrainLitEmissiveMaterialSpec,
   terrainLitMaterialSpec,
   terrainReflectance,
@@ -297,7 +311,7 @@ describe("the lit terrain's material (R10.T10.b)", () => {
 
   it("states the hooks R11 fills, each with no effect", () => {
     for (const hook of [
-      "fn terrain_decoration(p : vec3f, normal : vec3f) -> TerrainDecoration",
+      "fn terrain_decoration(in : LitVertexOut, sets : ptr<function, ClassSets>, normal : vec3f) -> TerrainDecoration",
       "fn terrain_shadow_factor(p : vec3f) -> f32",
       "fn terrain_ring_shadow(p : vec3f, sun : vec3f) -> vec3f",
       "fn terrain_sky_factor(p : vec3f) -> vec3f",
@@ -440,7 +454,7 @@ describe("the lit terrain's shadow receiver (R10.T9.b)", () => {
     expect(derivatives).toBeGreaterThan(0);
     expect(derivatives).toBeLessThan(code.indexOf("discard"));
     expect(code).toContain("var cascade_lit = 1.0;");
-    expect(code).toContain("shade_terrain(in, normal, reference, cascade_lit, at)");
+    expect(code).toContain("shade_terrain(in, normal, reference, true, cascade_lit, at, quad_st)");
     expect(terrainLitWgsl).toContain("cascade_lit : f32,");
   });
 
@@ -740,6 +754,52 @@ describe("the class laws (decision-r10-limb; decision-r07-t8b)", () => {
       expect(packed[8 * k + 4]).toBe(-1);
     }
     expect(rows.laws).toHaveLength(3);
+  });
+
+  describe("its slots' edge keys (lane fix-jagged-biome-edges)", () => {
+    const photometry = photometryOf([
+      [0.1, 0.12, 0.14, 1, 1],
+      [0, 0, 0, 0, 0],
+      [0.9, 0.92, 0.94, 3, 0],
+    ]);
+    const palette = Uint8Array.from([
+      1,
+      0,
+      2,
+      PALETTE_NONE,
+      4,
+      1,
+      ...Array.from({ length: 2 * (TERRAIN_CLASSES - 3) }, () => PALETTE_NONE),
+    ]);
+    const seed = edgeSeedOf("00000000000004d2");
+
+    it("keys a slot by its form and entry as R07's class map keys a class", () => {
+      expect(paletteEdgeKeys(palette, seed).slice(0, 3)).toEqual([
+        edgeKey(seed, 1, 0),
+        edgeKey(seed, 2, PALETTE_NONE),
+        edgeKey(seed, 4, 1),
+      ]);
+    });
+
+    it("keys no empty slot", () => {
+      expect(paletteEdgeKeys(palette, seed).slice(3)).toEqual(
+        Array.from({ length: TERRAIN_CLASSES - 3 }, () => 0),
+      );
+    });
+
+    it("packs a named slot's key in its law's last word, and none for a slot of no law", () => {
+      const keys = paletteEdgeKeys(palette, seed);
+      const rows = new TerrainPhaseRows(classRowLaw(3, 0));
+      const packed = packClassLaws(photometry, rows, 1, false, [], keys);
+      expect([packed[7], packed[8 + 7], packed[16 + 7]]).toEqual([keys[0], 0, keys[2]]);
+    });
+
+    it("packs no key where none is given", () => {
+      const packed = packClassLaws(photometry, new TerrainPhaseRows(classRowLaw(3, 0)), 1);
+      expect(Array.from({ length: TERRAIN_CLASSES }, (_, k) => packed[8 * k + 7])).toEqual(
+        Array.from({ length: TERRAIN_CLASSES }, () => 0),
+      );
+    });
   });
 
   it("scales each class's A for an oblate figure as law 0's and R07's disc's laws are (R10.T10.e)", () => {
@@ -2043,5 +2103,230 @@ describe("the visibility buffer's resolve of terrain (plan R14, R14.T2.d)", () =
       source.split("lit_vertex(").length - 1,
       wgslFunction(source, "terrain_row"),
     ]).toEqual([false, true, 2, 2, "{ return textureLoad(resolve_frame, vec2u(i, 0u), 0); }"]);
+  });
+});
+
+/** Face 2's unit direction at (s, t). */
+function onFaceTwo(s: number, t: number): readonly [number, number, number] {
+  const [x, y, z] = faceUvToXyz(2, stToUv(s), stToUv(t));
+  const n = Math.hypot(x, y, z);
+  return [x / n, y / n, z / n];
+}
+
+describe("a coast's shaped edge at the hand-over (lane fix-jagged-biome-edges, part 2)", () => {
+  // One hand-over frame: the served wet world's 6,417 km figure seen from its hand-over range,
+  // 6,744 km to the limb, a pixel 1.4151 × 10⁻³ rad (the hand-over check's look at 90°, low). The
+  // terrain draws its patches of level 4 by their ancestors of the field's cells' level, 2, whose
+  // quads are the disc's refined cells: 64 texels a face, 4 cells a texel.
+  const RADIUS_M = 6.4169e6;
+  const LIMB_M = 6.744e6;
+  const PIXEL_RAD = 1.4151e-3;
+  const CELL_ST = 1 / (64 * 4);
+  const KEYS = [101, 202, 0, 0, 0, 0, 0, 0];
+  const NAMED = Array.from({ length: TERRAIN_CLASSES }, () => true);
+  const SEA = [1, 0, 0, 0, 0, 0, 0, 0];
+  const LAND = [0, 1, 0, 0, 0, 0, 0, 0];
+
+  // The camera over face 2's centre, at the hand-over range.
+  const cameraM = onFaceTwo(0.5, 0.5).map((c) => c * Math.hypot(LIMB_M, RADIUS_M));
+
+  /** The disc's and the terrain's sites at (s, t): the disc's from its hit, the terrain's texel's. */
+  const sitesAt = (s: number, t: number): ReturnType<typeof terrainEdgeSite>[] => {
+    const d = onFaceTwo(s, t);
+    const fromCameraM: readonly [number, number, number] = [
+      d[0] * RADIUS_M - (cameraM[0] ?? 0),
+      d[1] * RADIUS_M - (cameraM[1] ?? 0),
+      d[2] * RADIUS_M - (cameraM[2] ?? 0),
+    ];
+    const distanceM = Math.hypot(...fromCameraM);
+    const mu = -(d[0] * fromCameraM[0] + d[1] * fromCameraM[1] + d[2] * fromCameraM[2]) / distanceM;
+    const disc = {
+      direction: d,
+      footprintRad: edgeFootprintRad(distanceM / RADIUS_M, PIXEL_RAD, mu),
+      latticeRad: edgeLatticeRad(CELL_ST),
+    };
+    // The texel's patch of level 4 by its rates across a pixel, its ancestor two levels up.
+    const quadSt = terrainQuadSt(2.3e-4, 16 * 2.3e-4 * 0.96);
+    const terrain = terrainEdgeSite(
+      {
+        face: 2,
+        st: [s, t],
+        fromCameraM,
+        datumNormal: d,
+        radiusM: RADIUS_M,
+        pixelRad: PIXEL_RAD,
+        quadSt,
+      },
+      2,
+    );
+    return [disc, terrain];
+  };
+
+  it("takes the disc's footprint, lattice and direction at the sub-camera point and toward the limb", () => {
+    for (const [s, t] of [
+      [0.503, 0.497],
+      [0.86, 0.52],
+    ] as const) {
+      const [disc, terrain] = sitesAt(s, t);
+      expect([
+        terrain?.footprintRad ?? Number.NaN,
+        terrain?.latticeRad ?? Number.NaN,
+        ...(terrain?.direction ?? []),
+      ]).toEqual(
+        [disc?.footprintRad, disc?.latticeRad, ...(disc?.direction ?? [])].map((v) =>
+          expect.closeTo(v ?? Number.NaN, 12),
+        ),
+      );
+    }
+  });
+
+  it("draws a coast at the switch as the disc does, both unshaped within the switch's fade", () => {
+    // The disc's edges are held out at the hand-over's range ratio, 1 here; the terrain's cells'
+    // set, the one it draws within the fade, is never shaped.
+    const [disc] = sitesAt(0.86, 0.52);
+    if (disc === undefined) {
+      throw new Error("no site");
+    }
+    const weight = classEdgeWeight(1);
+    for (const fx of [0.2, 0.45, 0.5, 0.55, 0.8]) {
+      const fromDisc = edgeShapedShares([0, 1 - fx, fx], KEYS, { ...disc, meanPurity: 1, weight });
+      const bilinear = terrainShares(
+        [0, 1]
+          .map((k) => (1 - fx) * (SEA[k] ?? 0) + fx * (LAND[k] ?? 0))
+          .concat([0, 0, 0, 0, 0, 0]),
+        NAMED,
+      );
+      expect(fromDisc).toEqual(bilinear.slice(0, 3).map((v) => expect.closeTo(v, 12)));
+    }
+    expect(wgslFunction(terrainLitWgsl.replaceAll(/\/\/[^\n]*/gu, ""), "class_sets")).toContain(
+      "sets.uv[sets.count] = ancestor_uv; sets.lattice[sets.count] = 0.0;",
+    );
+  });
+
+  it("holds its own and its parent's sets' edges out at both switches, as the disc does", () => {
+    const [, terrain] = sitesAt(0.86, 0.52);
+    if (terrain === undefined) {
+      throw new Error("no site");
+    }
+    const corners = [SEA, LAND, SEA, LAND];
+    for (const ratio of [1 / 1.1, 1 / 0.9]) {
+      const weight = terrainEdgeWeight(ratio);
+      expect(
+        terrainEdgeShapedShares(corners, 0.45, 0.3, NAMED, KEYS, { ...terrain, weight }),
+      ).toEqual(
+        terrainShares([0.55, 0.45, 0, 0, 0, 0, 0, 0], NAMED).map((v) => expect.closeTo(v, 12)),
+      );
+    }
+    expect(wgslFunction(terrainLitWgsl.replaceAll(/\/\/[^\n]*/gu, ""), "class_sets")).toContain(
+      "let edge_weight = f32(in.cells.w >> 16u) / 65535.0;",
+    );
+  });
+
+  it("draws a coast's shaped shares as the disc does from the same cell's corners", () => {
+    // A coast between a column of sea cells and one of land, at fractions across the cell.
+    const [, terrain] = sitesAt(0.86, 0.52);
+    const [disc] = sitesAt(0.86, 0.52);
+    if (terrain === undefined || disc === undefined) {
+      throw new Error("no sites");
+    }
+    for (const fx of [0.2, 0.45, 0.5, 0.55, 0.8]) {
+      const fromDisc = edgeShapedShares([0, 1 - fx, fx], KEYS, { ...disc, meanPurity: 1 });
+      const fromTerrain = terrainEdgeShapedShares(
+        [SEA, LAND, SEA, LAND],
+        fx,
+        0.3,
+        NAMED,
+        KEYS,
+        terrain,
+      );
+      expect(fromTerrain.slice(0, 3)).toEqual(fromDisc.map((v) => expect.closeTo(v, 12)));
+    }
+  });
+});
+
+describe("a texel's classes' edges (lane fix-jagged-biome-edges)", () => {
+  const A = [1, 0, 0, 0, 0, 0, 0, 0];
+  const B = [0, 1, 0, 0, 0, 0, 0, 0];
+  const NAMED = Array.from({ length: TERRAIN_CLASSES }, () => true);
+  const KEYS = [101, 202, 0, 0, 0, 0, 0, 0];
+  const SITE = { direction: [0.6, 0.48, 0.64] as const, footprintRad: 2e-5, latticeRad: 4e-3 };
+
+  it("shapes its edge as R07's disc shapes one from the same four corners", () => {
+    // A boundary between two columns of one class each, as at the hand-over the disc's refined
+    // cell's corners and the terrain's patch of level L − 6 hold the same weights.
+    const [fx, fy] = [0.4, 0.3];
+    const s = 1 - fx;
+    const disc = edgeShapedShares([0, s, 1 - s, 0, 0, 0, 0, 0, 0], KEYS, {
+      ...SITE,
+      meanPurity: 1,
+    });
+    const terrain = terrainEdgeShapedShares([A, B, A, B], fx, fy, NAMED, KEYS, SITE);
+    terrain.forEach((share, m) => {
+      expect(share).toBeCloseTo(disc[m] ?? Number.NaN, 12);
+    });
+  });
+
+  it("leaves a quad whose vertices hold one mix as its weights leave it", () => {
+    const mix = [0.6, 0.4, 0, 0, 0, 0, 0, 0];
+    const expected = terrainShares(mix, NAMED);
+    terrainEdgeShapedShares([mix, mix, mix, mix], 0.3, 0.7, NAMED, KEYS, SITE).forEach(
+      (share, m) => {
+        expect(share).toBeCloseTo(expected[m] ?? Number.NaN, 12);
+      },
+    );
+  });
+
+  it("moves a boundary's share where the lattice spans many pixels", () => {
+    const moved = terrainEdgeShapedShares([A, B, A, B], 0.5, 0.5, NAMED, KEYS, SITE);
+    expect(moved[1]).not.toBeCloseTo(0.5, 3);
+  });
+
+  it("takes its patch's quad as the fragment does, its rates' ratio held to its power of 2", () => {
+    // A patch of level 4 spans 2⁻⁴ of a face: its place moves 16 times as fast as its cell
+    // coordinates, give or take the cube's stretch across it.
+    expect([terrainQuadSt(3.1e-4, 16 * 3.1e-4 * 1.07), terrainQuadSt(1, 0)]).toEqual([
+      2 ** -4 / 64,
+      0,
+    ]);
+  });
+
+  it("takes a pixel's footprint as the shader does, the disc's and the terrain's alike", () => {
+    expect(collapseWhitespace(wgslFunction(terrainLitWgsl, "class_sets"))).toContain(
+      "let footprint = edge_footprint(length(in.fromCameraBf) * draw.cameraBodyFixedM.w, pixel_rad, edge_mu);",
+    );
+    // The disc's, but in a form with its edges' shaping compiled out (perf-bodies-pass-3).
+    expect(collapseWhitespace(wgslFunction(bodyDiscWgsl, "shade"))).toContain(
+      "var footprint = 0.0; if (!UNKEYED_FORM) { let pixel_rad = edge_pixel_rad(frame.viewport.y, frame.clipProjection[1][1]); footprint = edge_footprint(length(q + body.centre / body.radius), pixel_rad, mu_datum); }",
+    );
+  });
+
+  it("is drawn by each set's shares in the lit shader", () => {
+    expect(collapseWhitespace(wgslFunction(terrainLitWgsl, "class_sets"))).toContain(
+      "edge_shape_terrain(&at, sets.slot[s], edge_d, footprint, edge_lattice_rad(sets.lattice[s]), edge_weight); } sets.shares[s] = at.shares;",
+    );
+  });
+
+  it("takes its patch's quad from the varyings' rates before the discard, in uniform control flow", () => {
+    const code = terrainLitShadeWgsl.replaceAll(/\/\/[^\n]*/gu, "");
+    const rates = code.indexOf("fwidth(in.horizonSt)");
+    expect(rates).toBeGreaterThan(0);
+    expect(rates).toBeLessThan(code.indexOf("discard"));
+    expect(code).toContain(
+      "let quad_st = select(0.0, exp2(round(log2(ratio))) / 64.0, ratio > 0.0);",
+    );
+  });
+
+  it("is shaped from the fragment stage's own bindings, no slot record among them", () => {
+    // The slot records are the vertex stage's alone: a fragment-stage read of them leaves the lit
+    // material's pipeline unmade (the lane's first build, on SwiftShader).
+    for (const spec of [...TERRAIN_LIT_MATERIALS, ...TERRAIN_LIT_INTERIOR_MATERIALS]) {
+      const read = bindingStages(spec.vertexWgsl);
+      const undeclared = (spec.storageBuffers ?? []).flatMap((buffer) =>
+        [...(read.get(buffer.binding) ?? [])]
+          .filter((stage) => !(buffer.stages ?? []).includes(stage))
+          .map((stage) => `${spec.name}: ${buffer.name} in ${stage}`),
+      );
+      expect(undeclared).toEqual([]);
+    }
   });
 });

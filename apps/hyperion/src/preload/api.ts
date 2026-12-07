@@ -1,3 +1,16 @@
+import type {
+  AdapterRecord,
+  ArrivalRecord,
+  JsonObject,
+  MemoryItem,
+  PassFigures,
+  PerfSceneId,
+  PerfTimer,
+  PerfViewRecord,
+  RowFigures,
+  StreamingFigures,
+} from "@hyperion/perf";
+
 /**
  * How this launch runs the GPU: Chromium's own path off Linux (no switches, never relaunched), the
  * forced Vulkan path on Linux, the declared safe mode, which has no WebGPU, or the check-only
@@ -125,6 +138,196 @@ export interface SpikeLaunch {
 }
 
 /**
+ * A perf run's options as the command line gave them (plan R12, R12.T4.a): the scene of
+ * `@hyperion/perf`'s catalogue it runs, the quality setting it runs at, where its record goes, how
+ * many repetitions it makes, whether it is the scene's control run, and whether a failed
+ * precondition is overridden.
+ */
+export interface PerfLaunch {
+  readonly scene: PerfSceneId;
+  /** `--setting`: the scene's views at that quality (Design note 9's columns). */
+  readonly setting: QualitySettingName;
+  /**
+   * The file the record is appended to as a JSON line (`--perf-out`), or `null` for
+   * `target/perf-run/runs.v1.jsonl` under the working directory; `just perf-record` adds it to the
+   * store.
+   */
+  readonly out: string | null;
+  /** `--perf-reps`: the repetitions after the warm-up, five by default (Design note 7). */
+  readonly repetitions: number;
+  /**
+   * `--perf-control`: the control run, which omits R01's timing switch, so that its timestamps
+   * stay quantized (Design note 4).
+   */
+  readonly control: boolean;
+  /** `--force`: run though a precondition fails, the record marked `forced` with its reasons. */
+  readonly force: boolean;
+}
+
+/**
+ * Where the main process's arrival placed the ship on the scene's server (`just place-ship`, at the
+ * scene's pins): the universe it made there, the system, and the body, or `null` beside the
+ * system's barycentre.
+ */
+export interface PerfArrival {
+  /** The universe's ID, 16 lowercase hexadecimal digits: a fresh server's is new each start. */
+  readonly universe: string;
+  readonly system: string;
+  readonly body: string | null;
+}
+
+/** What a perf run's renderer is told at its start (Design note 14): the scene and its launch. */
+export interface PerfConfig {
+  readonly launch: PerfLaunch;
+  /** Every switch in force, as Chromium's command line writes them (Design note 5). */
+  readonly switches: ReadonlyArray<string>;
+  /** Whether R01's timing toggle is on: off on a control run (Design note 4). */
+  readonly gpuTiming: boolean;
+  readonly launchMode: GraphicsLaunchMode;
+  /** Whether the window is hidden and drawn offscreen, its frames paced by Chromium's timer. */
+  readonly hidden: boolean;
+  /**
+   * The server's bridge WebSocket URL for the warm-up: the main process's local server, on the
+   * port its `listening` line gave, or a remote one's from `--address` and `--port`; each
+   * repetition's start gives the restarted server's.
+   */
+  readonly serverUrl: string;
+  /** The warm-up's arrival on that server. */
+  readonly arrival: PerfArrival;
+}
+
+/** A view of a perf run as its renderer laid it out (the record's `PerfViewRecord` less its scale). */
+export type PerfDescribedView = Omit<PerfViewRecord, "internalScale">;
+
+/**
+ * What the renderer tells the main process once the scene's views are made, before the warm-up:
+ * what the record says of the scene, the setting and the views, and what `describeMachine` needs of
+ * the renderer (Design note 5).
+ */
+export interface PerfRunDescription {
+  readonly scene: { readonly version: number; readonly seed: string; readonly world: string };
+  /** The setting's ladder values, keyed `<module>.<field>` (Design note 3). */
+  readonly settingValues: JsonObject;
+  readonly views: ReadonlyArray<PerfDescribedView>;
+  readonly pacing: "every-vsync" | "every-second-vsync";
+  /** The scene's span, s, or `null` where it is measured (`arrival-memory`'s). */
+  readonly repetitionSeconds: number | null;
+  readonly heightWorkers: number;
+  /** R01's `AdapterSummary`, its `GpuCapabilities` and `selectKernel`'s paths. */
+  readonly adapter: AdapterRecord | null;
+  readonly capabilities: Readonly<Record<string, boolean>> | null;
+  readonly kernelPaths: Readonly<Record<string, string>> | null;
+}
+
+/** The renderer's frames since its last warm-up sample (Design note 7). */
+export interface PerfWarmUpSample {
+  /** Frame intervals, ms, oldest first. */
+  readonly intervalsMs: ReadonlyArray<number>;
+}
+
+/** The main process's warm-up verdict for the last window (Design note 7). */
+export interface PerfWarmUpVerdict {
+  readonly kind: "warming" | "steady" | "not-steady";
+  /** Since the warm-up's first sample, s. */
+  readonly elapsedS: number;
+}
+
+/**
+ * What a repetition's start gives the renderer (Design note 13): the restarted server's URL and the
+ * arrival on it, made inside the span, at the script's time 0.
+ */
+export interface PerfRepetitionStart {
+  readonly serverUrl: string;
+  readonly arrival: PerfArrival;
+}
+
+/** A release of 16 MiB or more the renderer's tally saw, for the kernel's settle window. */
+export interface PerfTallyRelease {
+  /** When, ms since the epoch: the page's `performance.timeOrigin` plus its `performance.now()`. */
+  readonly atEpochMs: number;
+  readonly bytes: number;
+}
+
+/** One repetition's measurements in the renderer (Design note 14), which `endRepetition` hands over. */
+export interface PerfRepetitionResult {
+  /** The span flown, s: the scene's, or the arrival's as it ran. */
+  readonly spanS: number;
+  /** The page's `performance.timeOrigin`, ms since the epoch, for its frames' times. */
+  readonly timeOriginMs: number;
+  /** One entry a frame of the span, in order. */
+  readonly frames: {
+    /** `requestAnimationFrame` intervals, ms; the first frame's is the warm-up's last to it. */
+    readonly intervalsMs: ReadonlyArray<number>;
+    /** Each frame callback's start, the page's `performance.now()`, ms. */
+    readonly callbackStartsMs: ReadonlyArray<number>;
+    /** The main thread's time in each frame callback, ms. */
+    readonly callbackMs: ReadonlyArray<number>;
+    readonly scriptTimesS: ReadonlyArray<number>;
+  };
+  /** The script's segments, s from the span's start. */
+  readonly segments: ReadonlyArray<{
+    readonly name: string;
+    readonly startS: number;
+    readonly endS: number;
+  }>;
+  readonly passes: ReadonlyArray<PassFigures>;
+  readonly rows: ReadonlyArray<RowFigures>;
+  /**
+   * The mean over frames of each frame's timed passes' sum, ms, for the `compositing` row (the GPU
+   * process's busy time less it, Design note 6): of their own times, each resolve's union of its
+   * spans (lane fix-floor-calm); `null` where no pass was timed.
+   */
+  readonly timedPassesPerFrameMs: number | null;
+  readonly timer: PerfTimer;
+  readonly memory: {
+    readonly itemPeakBytes: Readonly<Partial<Record<MemoryItem, number>>>;
+    readonly tallyPeakBytes: number | null;
+    readonly workerFieldBytes: ReadonlyArray<number>;
+    readonly workerWasmBytes: ReadonlyArray<number>;
+  };
+  readonly releases: ReadonlyArray<PerfTallyRelease>;
+  readonly streaming: ReadonlyArray<StreamingFigures>;
+  /** Pipelines created after the warm-up (R05's shim). */
+  readonly latePipelines: number;
+  /** The height workers' cost, µs a point with its gradient, or `null` unmeasured. */
+  readonly heightPointUs: number | null;
+  /** Each view's internal scale over the span, in the description's order. */
+  readonly internalScale: ReadonlyArray<{ readonly min: number; readonly median: number }>;
+  readonly arrival: ArrivalRecord | null;
+}
+
+/**
+ * How a perf run ends: completed, with its notes, or failed (a `GraphicsFault`, a refused adapter,
+ * the scene's server or world not had), with the reason the record's notes give.
+ */
+export type PerfEnd =
+  | { readonly status: "complete"; readonly notes: string }
+  | { readonly status: "failed"; readonly reason: string };
+
+/**
+ * Perf mode's narrow functions (plan R12, R12.T4.b; Design note 14), present only on a
+ * `--perf-run` launch: the renderer asks, the main process answers, and the main process sends
+ * nothing the renderer did not ask for, so that a hung renderer leaves a record whose notes say so.
+ */
+export interface PerfApi {
+  /** The scene, the repetitions and the switches. */
+  config(): Promise<PerfConfig>;
+  /** Tells the main process what the record says of the scene, its views and the adapter. */
+  describe(description: PerfRunDescription): Promise<void>;
+  /** Hands over the warm-up's latest frames and answers the verdict for the last window. */
+  warmUpSample(sample: PerfWarmUpSample): Promise<PerfWarmUpVerdict>;
+  /**
+   * Restarts the server with a fresh data directory, opens repetition `n`'s span (1-based), and
+   * arrives: the universe made and the ship placed at the scene's pins.
+   */
+  beginRepetition(n: number): Promise<PerfRepetitionStart>;
+  /** Closes repetition `n`'s span with the renderer's measurements. */
+  endRepetition(n: number, result: PerfRepetitionResult): Promise<void>;
+  /** Ends the run: the record is assembled and appended, and the app exits. */
+  finish(end: PerfEnd): Promise<void>;
+}
+
+/**
  * A served world as a launch names it (plan R10, R10.T15.b): the universe's ID and the body's ID,
  * in their wire forms.
  */
@@ -237,8 +440,178 @@ export interface HyperionApi {
   readonly compileBudget?: number | "unlimited";
   /** The descent spike's functions, present only on a `--descent-spike` launch. */
   readonly spike?: SpikeApi;
+  /** Perf mode's functions (plan R12, R12.T4.b), present only on a `--perf-run` launch. */
+  readonly perf?: PerfApi;
   /** The several-views check's functions, present only on a `--views-check` launch (R07.T20). */
   readonly viewsCheck?: ViewsCheckApi;
+  /** The still images' store under `userData/stills/` (plan R11, R11.T10.c), on every launch. */
+  readonly stills: StillsApi;
+}
+
+/**
+ * An instant on the universe clock as the wire gives it (`@hyperion/protocol`'s `UniverseTime`):
+ * whole seconds since the epoch, rounded towards negative infinity, and the nanoseconds after them.
+ */
+export interface StillTime {
+  readonly seconds: number;
+  /** 0 to 999,999,999. */
+  readonly nanos: number;
+}
+
+/** A point in the `GALACTIC` frame as the wire gives it (`@hyperion/protocol`'s `GalacticPosition`). */
+export interface StillGalacticPosition {
+  /** The 1 ly cell's lower corner, whole light-years along x, y and z. */
+  readonly cell_ly: readonly [number, number, number];
+  /** The offset from that corner, m along x, y and z, each in [0, 1 ly). */
+  readonly offset_m: readonly [number, number, number];
+}
+
+/** The frame a still's camera position is held in: the renderer's `CameraFrame`, as recorded. */
+export type StillCameraFrame =
+  | { readonly kind: "galactic"; readonly origin: StillGalacticPosition }
+  | { readonly kind: "system"; readonly system: string }
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "craft"; readonly craft: string };
+
+/** The camera a still was rendered from (plan R11, Design note 17). */
+export interface StillCamera {
+  readonly frame: StillCameraFrame;
+  /** The camera's position, m from the frame's origin along the galactic axes. */
+  readonly positionM: readonly [number, number, number];
+  /** The unit quaternion that rotates camera axes into the frame's (the renderer's `Quaternion`). */
+  readonly orientation: {
+    readonly w: number;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  };
+  /** The horizontal field of view, degrees, in (0, 180). */
+  readonly fovXDeg: number;
+}
+
+/**
+ * The exposure a still was rendered at: the view's at the request, never metered per tile (Design
+ * note 17), with its automation level as the renderer's `ExposureControl` has it, and for an
+ * inhibit who or what inhibited it, in the reading's words after its middle dot (`OPERATOR`,
+ * `NO IMAGE TO METER`).
+ */
+export type StillExposure =
+  | { readonly kind: "manual" | "auto"; readonly ev100: number }
+  | { readonly kind: "inhibited"; readonly ev100: number; readonly cause: string };
+
+/** A body's survey coverage at a still's request: the cells the still could use. */
+export interface StillSurveyCoverage {
+  /** The body's ID in its wire form (`BodyIdHex`). */
+  readonly body: string;
+  /** The body's name as the view gave it, in upper case (`TEST EARTH`). */
+  readonly name: string;
+  /** The coarse field's level, 5 to 8. */
+  readonly level: number;
+  /** The fraction of the level's cells surveyed, in [0, 1]. */
+  readonly surveyedFraction: number;
+  /** The finest resolution of any surveyed cell, m, or `null` where none is surveyed. */
+  readonly bestResolutionM: number | null;
+}
+
+/**
+ * A reading of the view's label block at a still's request, as it stood there: its label and its
+ * value in the view's own words and formats (`FRAME` `BODY TEST EARTH`, `TIME` `UT +12 yr …`).
+ */
+export interface StillReading {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** A still's size, px. */
+export interface StillSize {
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/**
+ * A still image's label (plan R11, R11.T10.c, Design note 17): the record that is its JSON sidecar
+ * and its PNG's `iTXt` chunk `hyperion-still`, which the main process checks against its schema
+ * (`view/stills/stillLabel.ts`) before it writes either.
+ */
+export interface StillLabel {
+  /** The label's form. */
+  readonly schema: "hyperion-still/1";
+  /** The scene's time, at which the still was frozen. */
+  readonly time: StillTime;
+  readonly camera: StillCamera;
+  readonly exposure: StillExposure;
+  /**
+   * The view's label block's readings at the request, in its order: its frame, time, camera, field
+   * of view, exposure and place as the view stated them, which the list of stills shows.
+   */
+  readonly readings: ReadonlyArray<StillReading>;
+  /** The quality setting of the view that asked for the still. */
+  readonly setting: QualitySettingName;
+  /** Whether decoration was drawn (`DECORATION ON`). */
+  readonly decoration: boolean;
+  /** Each body's survey coverage at the request, in the scene's order; none for no survey. */
+  readonly survey: ReadonlyArray<StillSurveyCoverage>;
+  /**
+   * Every annunciation that held, in the words the view stated it in, `TERRAIN: STREAMING` among
+   * them where the still's frustum had not streamed in time.
+   */
+  readonly annunciations: ReadonlyArray<string>;
+  readonly size: StillSize;
+}
+
+/** A saved still: its ID, which names its files, and its label as its sidecar has it. */
+export interface SavedStill {
+  /** `YYYYMMDDTHHMMSSmmmZ-xxxxxxxx`: when the main process saved it, and eight hex digits. */
+  readonly id: string;
+  readonly label: StillLabel;
+}
+
+/** Why the main process refused a still: what it checks before it writes anything. */
+export type StillRefusal =
+  /** The PNG is over the bound for the label's size, or over the largest still's. */
+  | "oversized"
+  /** The label is not one of the schema's. */
+  | "malformed-label"
+  /** Another still is being written: one is written at a time. */
+  | "busy"
+  /** The bytes are not a PNG the main process can read. */
+  | "not-png"
+  /** The PNG's own size is not the label's. */
+  | "size-mismatch"
+  /** The PNG's `hyperion-still` chunk is missing or is not the sidecar's label. */
+  | "label-mismatch";
+
+/** What the main process did with a still it was handed. */
+export type StillSaveAnswer =
+  | { readonly kind: "saved"; readonly still: SavedStill }
+  | { readonly kind: "refused"; readonly reason: StillRefusal }
+  /** The write failed: `reason` is the system's error code, such as `ENOSPC`, or `write failed`. */
+  | { readonly kind: "failed"; readonly reason: string };
+
+/** A saved still's files, as read back. */
+export interface StillFile {
+  readonly id: string;
+  /** The PNG's bytes, its `hyperion-still` chunk among them. */
+  readonly png: Uint8Array;
+  /** The label as its sidecar has it. */
+  readonly label: StillLabel;
+}
+
+/**
+ * The still images' store (plan R11, R11.T10.c): the main process keeps each still as a PNG and its
+ * JSON sidecar under `userData/stills/`, a player's artefact rather than ship state, checking each
+ * call's sender and arguments (`main/stills.ts`).
+ */
+export interface StillsApi {
+  /**
+   * Saves a still: `png`, its label already embedded (`view/stills/pngLabel.ts`), and `label`, its
+   * sidecar, each written atomically.
+   */
+  saveStill(png: Uint8Array, label: StillLabel): Promise<StillSaveAnswer>;
+  /** The saved stills, newest first, at most the main process's listing bound. */
+  listStills(): Promise<ReadonlyArray<SavedStill>>;
+  /** A saved still's files, or `null` where `id` names none. */
+  readStill(id: string): Promise<StillFile | null>;
 }
 
 /**
@@ -298,6 +671,22 @@ export interface GeometryOverride {
   readonly figureShading?: "forward" | "screen";
   /** The mesh-regime terrain's planetshine: every source its record carries, or the brightest. */
   readonly terrainPlanetshine?: "record" | "brightest";
+  /** Plan R11's detail sets (R11.T2.c): generated where decoration is drawn, or none. */
+  readonly decorationSets?: "generated" | "off";
+  /** Plan R11's decorative scatter (R11.T6.a): drawn where its setting draws it, or none. */
+  readonly scatter?: "drawn" | "off";
+  /** Plan R11's decoration on the terrain (R11.T2.b): drawn where its setting draws it, or none. */
+  readonly decoration?: "on" | "off";
+  /** The pixel the lit terrain's τ is counted in: the presented CSS px, or the rendered one too. */
+  readonly selectionScale?: "presented" | "rendered";
+  /**
+   * Lane fix-jagged-biome-edges: the classes' edges on the disc and the terrain shaped by their
+   * noise, held out near the hand-over; or drawn as the reconstruction leaves them, no class keyed;
+   * or (perf-bodies-pass-3) shaped but in the disc's `disc cells` pass.
+   */
+  readonly classEdges?: "shaped" | "off" | "drawn";
+  /** R14.T6.c: the meshes' shadow casters on the cluster cull, R11's rocks: cast, or none. */
+  readonly meshCasters?: "cast" | "off";
 }
 
 /** A mesh's DAG-cut tolerance (plan R14, R14.T5.f), px: in its camera pass, and as an occluder. */
@@ -345,8 +734,17 @@ export interface SpikePassSeries {
   /** The pass's `FrameSubmission.label`. */
   readonly label: string;
   readonly row: SpikePassRow;
-  /** Its GPU time each frame, ms; `null` in a frame it did not run or was not timed. */
+  /**
+   * Its GPU time each frame, ms: its span, from its first timestamp to its last; `null` in a frame it
+   * did not run or was not timed.
+   */
   readonly gpuMs: ReadonlyArray<number | null>;
+  /**
+   * Its own time each frame, ms, `null` where {@link gpuMs} is (lane fix-floor-calm): its span less
+   * what its resolve's passes ending before it covered (`passOwnNs`), so that a frame's own times
+   * add to the union of its resolves' spans, which Metal overlaps; its span on a serial timer.
+   */
+  readonly ownMs: ReadonlyArray<number | null>;
 }
 
 /** The renderer's per-frame series of a run. */
@@ -409,6 +807,27 @@ export interface SpikeLatePipeline {
   readonly kind: "render" | "compute";
   readonly async: boolean;
   readonly scriptTimeS: number;
+}
+
+/**
+ * A GPU device the run lost (plan R07, perf-bodies-pass): the engine's `device-lost` fault
+ * (`GraphicsFault`), which the engine recovers from by making a new device, so that the run goes on
+ * and only this marks the loss.
+ */
+export interface SpikeDeviceLoss {
+  /**
+   * When the engine reported the loss, s of script time, counted from `scriptStartMs` as
+   * `SpikeFrameSeries.scriptTimesS` is: negative for a loss before the run's first frame.
+   */
+  readonly scriptTimeS: number;
+  readonly kind: "device-lost";
+  /**
+   * `GPUDeviceLostInfo.reason` as the browser gave it: `unknown` for a reset by the driver or the
+   * kernel, `destroyed` for a device destroyed on purpose.
+   */
+  readonly reason: string;
+  /** `GPUDeviceLostInfo.message` as the browser gave it, the driver's error among its words. */
+  readonly message: string;
 }
 
 /**
@@ -1075,6 +1494,11 @@ export interface DescentSpikeReport {
   /** The view canvas's size in device pixels. */
   readonly canvas: { readonly widthPx: number; readonly heightPx: number };
   /**
+   * Every device the run lost so far, in order (plan R07, perf-bodies-pass; results version 10):
+   * none on a run whose device held. A part of the report carries every loss up to it.
+   */
+  readonly deviceLosses: ReadonlyArray<SpikeDeviceLoss>;
+  /**
    * The terrain's vertex path and normals the run drew with: the setting's own, or the variant
    * `--vertex-path` and `--normals` chose (T13.c).
    */
@@ -1202,6 +1626,16 @@ export interface ViewsCheckLaunch {
    */
   readonly litProbe?: LitProbeName;
   /**
+   * The frame profile's instance probe (`--instance-probe <count>`; plan R14, R14.T5.d, the owner's
+   * Mac pair `instances`): present only on an `--inspection --timing` launch at the high setting
+   * that asks for it, 1 to `MAX_INSTANCE_PROBE`, whose `VIEW` then draws that many test particles
+   * in its primary's frame, placed, culled and drawn each frame through the instance path
+   * (`clusters/instanceScene.ts`); absent on every other launch, the low setting's among them, which
+   * makes no instance pipeline.
+   * Check-only: not the picture a player sees.
+   */
+  readonly instanceProbe?: number;
+  /**
    * The one look a `--terrain --handover` launch runs (`--look`; R10.T15.b.2's runs), absent for all
    * three in order: a served look on SwiftShader at the high setting takes over an hour, so that
    * three in one launch pass its watchdog, and a look a launch makes each run resumable by look.
@@ -1230,10 +1664,22 @@ export interface ViewsCheckLaunch {
  * transmittance per pixel whatever the setting, the way back's composite, the frame forming its
  * target at the march's resolution all the same; `surface-grey` dims every drawn surface by the
  * channels' mean whatever the setting (plan R08, R08.T9.c), the grey way back's composite, the frame
- * storing the transmittance per channel all the same. Each is a measurement's picture, never a
- * player's.
+ * storing the transmittance per channel all the same. Since perf-composite-close (plan R08), one a
+ * term the composite forms a pixel: `edge-off` searches no drawn edge, `limb-off` forms no far-limb
+ * footprint from above the top, `aerial-off` reads no aerial volume, `discs-off` tests and draws no
+ * source's disc, and `scene-only` keeps every pixel's scene light with nothing else read, the pass's
+ * floor. Each is a measurement's picture, never a player's.
  */
-export type CompositeProbeName = "sky-off" | "transmittance-off" | "per-pixel" | "surface-grey";
+export type CompositeProbeName =
+  | "sky-off"
+  | "transmittance-off"
+  | "per-pixel"
+  | "surface-grey"
+  | "edge-off"
+  | "limb-off"
+  | "aerial-off"
+  | "discs-off"
+  | "scene-only";
 
 /**
  * A probe of the atmosphere's march for the inspection run's frame profile (plan R08, R08.T8.d; the
@@ -1247,6 +1693,17 @@ export type CompositeProbeName = "sky-off" | "transmittance-off" | "per-pixel" |
 export type MarchProbeName = "centre" | "depth-zero" | "one-source" | "no-lobes";
 
 /**
+ * How a frame profile's primary's frame-rate floor steps its air (lane perf-air-mac;
+ * `view/budget/floorAir.ts`): `low`, the floor's own, from high's own air straight to the low
+ * setting's sizes; `middle`, the lever, to the floor's middle step first (`hillaire.ts`'s
+ * `FLOOR_MIDDLE_SIZES`), then to low's, and back the same way; or a probe of the air's cost, its
+ * air held whatever its frames, the scale still the floor's: `held-own` at high's own sizes,
+ * `held-middle` at the middle step's, `held-low` at low's. A probe's picture is a player's at
+ * those sizes, which a player's floor would not hold.
+ */
+export type FloorAirName = "low" | "middle" | "held-own" | "held-middle" | "held-low";
+
+/**
  * The atmosphere's levers a frame profile draws with over its setting's (plan R08, R08.T8.d): the
  * march's cover (`area`, or `tiles`, the exact tile cull), its far limb's node rays (`per-texel`,
  * or `packed`), and since R08.T8.e's table its step's sources (`table`, from the sources' table, or
@@ -1255,15 +1712,53 @@ export type MarchProbeName = "centre" | "depth-zero" | "one-source" | "no-lobes"
  * `uniform`, the bake's average ground), each as `hillaire.ts`'s `AtmosphereSettings` names them,
  * the step's sources the thick read's shared read's too (perf-thick-march); any may be absent, the
  * setting's then. The pictures are a player's, the cover's and the limb's to
- * the bit on a fallback adapter.
+ * the bit on a fallback adapter. Plan R11's frame-profile levers ride it too, over the frame-rate
+ * floor's step: the cloud volume's (`--cloud-volume`) and the sea's ({@link OceanLevers}, `--ocean`).
  */
 export interface AtmosphereLeversOverride {
+  /**
+   * How the primary's frame-rate floor steps its air (lane perf-air-mac; `floorAir.ts`): a lever,
+   * or a probe that holds it ({@link FloorAirName}); the floor's own, `low`, where absent.
+   */
+  readonly floorAir?: FloorAirName;
   readonly marchCover?: "area" | "tiles";
   readonly limbRays?: "per-texel" | "packed";
   readonly marchSourceTransmittance?: "table" | "per-step";
   readonly surfaceLobes?: "transmitted" | "extinguished";
   readonly deckedAirSurface?: "departure" | "uniform";
+  /**
+   * The cloud volume's levers by the frame-rate floor's step they stand for (plan R11, R11.T7.c;
+   * `cloudVolumePass.ts`' `VOLUME_LEVERS`): `full`, `stepped` (fewer samples, no detail noise) or
+   * `lowest`, in place of the floor's own step, the owner's Mac pair of the volume's cost.
+   */
+  readonly cloudVolume?: "full" | "stepped" | "lowest";
+  /**
+   * The near sea's refraction, `on` or `off`, in place of the frame-rate floor's step and the
+   * setting's (plan R11, R11.T8.c; `ocean/oceanFloor.ts`), one side of the owner's Mac pair `ocean`.
+   */
+  readonly oceanRefraction?: "on" | "off";
+  /**
+   * The seas' whitecaps, `on` or `off`, the shore's foam with them, in place of the frame-rate
+   * floor's step and the setting's (plan R11, R11.T8.c; `ocean/oceanFloor.ts`), the pair's other lever.
+   */
+  readonly oceanWhitecaps?: "on" | "off";
+  /**
+   * The form the floor's steps take the cloud volume to (perf-clouds-mac; `cloudVolumePass.ts`'
+   * `VolumeStepForm`): `levers`, R11.T7.c's, the step's levers alone, or `coarse`, those levers with
+   * the march at a quarter of the view's width and height and the shadow map drawn a quarter of its
+   * rows a frame, the owner's Mac pair of the degraded volume's cost. It changes nothing at `full`.
+   */
+  readonly cloudVolumeStepped?: "levers" | "coarse";
+  /**
+   * How far into the deck the cloud volume's march goes (perf-clouds-mac; `cloudVolumePass.ts`'
+   * `MarchReach`): `deck`, its whole stretch, or `near`, 40 km from its entry, the owner's Mac pair of
+   * a grazing march's steps' cost.
+   */
+  readonly cloudMarchReach?: "deck" | "near";
 }
+
+/** The sea's levers a frame profile may name (`--ocean`; plan R11, R11.T8.c). */
+export type OceanLevers = Pick<AtmosphereLeversOverride, "oceanRefraction" | "oceanWhitecaps">;
 
 /**
  * A probe of the lit passes for the inspection run's frame profile (plan R08, R08.T9.b's
@@ -1274,8 +1769,9 @@ export interface AtmosphereLeversOverride {
  * table, the lever's way back; and the lit terrain's alone (perf-bodies-near-ground):
  * `terrain-unshaded` forms its fragment's shading normal and cascades' lit fraction but not its
  * light, `terrain-no-cascades` reads no cascade, `terrain-no-horizon` no horizon map and
- * `terrain-no-maturity` no maturity node. Each but `per-fragment` is a measurement's picture, never
- * a player's.
+ * `terrain-no-maturity` no maturity node; and `no-ring-shadow` forms no ring's shadow on a ringed
+ * body's disc and figure (plan R11, R11.T9.a). Each but `per-fragment` is a measurement's picture,
+ * never a player's.
  */
 export type LitProbeName =
   | "transmittance-one"
@@ -1285,7 +1781,8 @@ export type LitProbeName =
   | "terrain-unshaded"
   | "terrain-no-cascades"
   | "terrain-no-horizon"
-  | "terrain-no-maturity";
+  | "terrain-no-maturity"
+  | "no-ring-shadow";
 
 /**
  * The terrain golden a terrain run's kept scene serves in the server's place: `TERRAIN TEST`'s
@@ -2270,9 +2767,17 @@ export interface InspectionTimingPass {
   readonly label: string;
   /**
    * Its time in each frame of the window whose passes were all timed, ms, in the frames' order,
-   * every pass of the label in the frame summed and 0 in a frame that has none.
+   * every pass of the label in the frame summed and 0 in a frame that has none: each pass's span,
+   * its end's timestamp less its beginning's.
    */
   readonly ms: ReadonlyArray<number>;
+  /**
+   * Its own time in each of the same frames, ms (lane fix-mac-gpu-time): of each pass's span, the
+   * part no pass of its resolve that ends before it covers, each instant going to the pass running
+   * then that ends first (`passOwnNs`); so a frame's own times sum to its GPU time, the union of
+   * its spans. On a serial timer, `ms`; less on Metal, whose spans overlap.
+   */
+  readonly ownMs: ReadonlyArray<number>;
   /**
    * Where the label's passes are a kernel's dispatches, the kernels' names, each once, and their
    * workgroups in each of the same frames, 0 where none was dispatched (an indirect dispatch's
@@ -2508,9 +3013,9 @@ export interface InspectionTimingWindow {
   readonly clusters: InspectionTimingClusters | null;
   /**
    * The samples a ray of the atmosphere's march takes at the sizes its air was drawn at
-   * (`TableSizes.rayMarchSamples`: the setting's, or the low setting's while `IMAGE: DETAIL LIMITED`
-   * stands), by which its time a texel is read a step: nominal, the high setting's depth steps
-   * aside.
+   * (`TableSizes.rayMarchSamples`): its census's ({@link InspectionTimingMarchCensus.air}), or
+   * where it has none the setting's, the low setting's while `IMAGE: DETAIL LIMITED` stands; by
+   * which its time a texel is read a step: nominal, the high setting's depth steps aside.
    */
   readonly marchSamples: number;
   /** The primary's `POSITION` line as the window ended, or `null`. */
@@ -2543,6 +3048,50 @@ export interface InspectionTimingMarchCensus {
   /** The rays that meet the shell, and the same as each tile's lanes wait on its slowest texel. */
   readonly rays: number;
   readonly laneRays: number;
+  /**
+   * The composite's census of the same frame (perf-composite-close), or `null` where none was
+   * taken.
+   */
+  readonly composite: InspectionTimingCompositeCensus | null;
+  /**
+   * The air the same frame's march was drawn at, from its view's uniforms (lane perf-air-mac), or
+   * `null` where they were not read, a record from before them included.
+   */
+  readonly air: InspectionTimingMarchAir | null;
+}
+
+/**
+ * The air a march was drawn at (lane perf-air-mac; `view/atmosphere/marchProbe.ts`'s
+ * `MarchCensusAir`): its samples a ray at most and its resolution as a share of the output's
+ * (`TableSizes.rayMarchSamples` and `rayMarchScale`): high's own 36 and 1, the frame-rate floor's
+ * middle step's 36 and 0.5, the low setting's 16 and 0.5.
+ */
+export interface InspectionTimingMarchAir {
+  readonly samples: number;
+  readonly scale: number;
+}
+
+/**
+ * The composite's pixels by the terms it forms for each (plan R08, perf-composite-close;
+ * `view/atmosphere/marchProbe.ts`'s `CompositeCensus`), classed from the march's uniforms and the
+ * scene's depth.
+ */
+export interface InspectionTimingCompositeCensus {
+  /** The output's pixels. */
+  readonly pixels: number;
+  /** From above the top, outside the march's area with no disc: the scene's light kept at once. */
+  readonly outside: number;
+  /** The sky's pixels composited, and of those from above the top the ones whose behind is read
+   * at the march's resolution and the ones that form it per pixel. */
+  readonly sky: number;
+  readonly skyFromMarch: number;
+  readonly skyPerPixel: number;
+  /** The drawn surfaces' pixels composited, and those within the aerial volume's reach. */
+  readonly surface: number;
+  readonly aerial: number;
+  /** The pixels whose drawn edge is searched, and the sky's within a drawn source's disc. */
+  readonly edges: number;
+  readonly discs: number;
 }
 
 /**

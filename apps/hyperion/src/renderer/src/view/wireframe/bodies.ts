@@ -946,9 +946,21 @@ export function graticule(
   const facingX = fx ?? 0;
   const facingY = fy ?? 0;
   const facingZ = fz ?? 0;
-  // c + L⁻¹(r n): on a spheroid the stretched sphere's point mapped back, from the centre.
-  const pointOf = (n: Vec3): Vec3 =>
-    add(body.centreM, unstretched(scale(n, body.radiusM), spheroid));
+  // c + L⁻¹(r R n) of the body-fixed direction n = (nx, ny, nz): on a spheroid the stretched
+  // sphere's point mapped back, from the centre. Formed with no vector but the point on a sphere,
+  // R n, r R n and its sum with c by the same products and sums in the same order as
+  // `rotateToBody`, `scale` and `add` form them (lane perf-long-tasks-5b), the same bits.
+  const [row0, row1, row2] = rotation.rows;
+  const { x: centreX, y: centreY, z: centreZ } = body.centreM;
+  const radiusM = body.radiusM;
+  const pointOf = (nx: number, ny: number, nz: number): Vec3 => {
+    const x = (row0.x * nx + row0.y * ny + row0.z * nz) * radiusM;
+    const y = (row1.x * nx + row1.y * ny + row1.z * nz) * radiusM;
+    const z = (row2.x * nx + row2.y * ny + row2.z * nz) * radiusM;
+    return spheroid === null
+      ? { x: centreX + x, y: centreY + y, z: centreZ + z }
+      : add(body.centreM, unstretched({ x, y, z }, spheroid));
+  };
   // The facing threshold of a line, thin or heavy, m: the horizon's r, or inside the figure each
   // weight's own, `null` where its inset closes the disc.
   const facingAboveM = (major: boolean): number | null =>
@@ -1010,7 +1022,7 @@ export function graticule(
     const sinLon = Math.sin(lonRad);
     const point = (lat: number): Vec3 => {
       const c = Math.cos(lat);
-      return pointOf(rotateToBody(rotation, vec3(c * cosLon, c * sinLon, Math.sin(lat))));
+      return pointOf(c * cosLon, c * sinLon, Math.sin(lat));
     };
     lines.push({
       kind: "meridian",
@@ -1050,7 +1062,7 @@ export function graticule(
     const cosLat = Math.cos(onRad);
     const sinLat = Math.sin(onRad);
     const point = (lon: number): Vec3 =>
-      pointOf(rotateToBody(rotation, vec3(cosLat * Math.cos(lon), cosLat * Math.sin(lon), sinLat)));
+      pointOf(cosLat * Math.cos(lon), cosLat * Math.sin(lon), sinLat);
     lines.push({
       kind: "parallel",
       major,

@@ -5,8 +5,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { STILLS_CHANNELS } from "../main/stills";
 import {
   CAPTURES_WATCHDOG_MS,
+  REVERSE_WATCHDOG_MS,
   GPU_TIMING_WATCHDOG_MS,
   isOfflineUrl,
   isUncapturedGpuError,
@@ -15,6 +17,7 @@ import {
   readSmokeResult,
   readWatchdogScale,
   SMOKE_EXIT,
+  SMOKE_STILLS_CHANNELS,
   SMOKE_WATCHDOG_BASE_MS,
   SMOKE_WATCHDOG_SCALE_MAX,
   type SmokeResult,
@@ -32,6 +35,12 @@ const PASSING: SmokeResult = {
   checks: [{ name: "T9.a", pass: true, detail: "ok" }],
   setupError: null,
 };
+
+describe("the smoke's still channels (R11.T10.c)", () => {
+  it("are the client's own", () => {
+    expect(SMOKE_STILLS_CHANNELS).toEqual(STILLS_CHANNELS);
+  });
+});
 
 describe("the smoke run's verdict", () => {
   it("passes when every check passes and nothing left the page", () => {
@@ -132,8 +141,17 @@ describe("readSmokeImages", () => {
 /** `scripts/testRender.sh`, which sets each run's outer limit. */
 const script = (): string => readFileSync(join(__dirname, "../../scripts/testRender.sh"), "utf8");
 
-/** The parts after the first, 2 to 24, which take neither part 1's captures nor its timings. */
-const LATER_PARTS = Array.from({ length: 23 }, (_, k) => String(k + 2));
+/**
+ * The parts after the first, 2 to 34, which take neither part 1's captures nor its timings; nor do
+ * the named parts ({@link NAMED_PARTS}).
+ */
+const LATER_PARTS = Array.from({ length: 33 }, (_, k) => String(k + 2));
+
+/**
+ * The named parts, by name: plan R07's airless twins (perf-bodies-pass), plan R11's decorative
+ * scatter (R11.T6.b) and plan R12's ladder.
+ */
+const NAMED_PARTS = ["twins", "scatter", "ladder"];
 
 describe("smokeWatchdogMs", () => {
   const plain = {
@@ -162,8 +180,8 @@ describe("smokeWatchdogMs", () => {
     }
   });
 
-  it("adds nothing for the captures to parts 2 to 24, which take none", () => {
-    for (const part of LATER_PARTS) {
+  it("adds nothing for the captures to the later parts, which take none", () => {
+    for (const part of [...LATER_PARTS, ...NAMED_PARTS]) {
       expect(smokeWatchdogMs({ ...plain, part, captures: true })).toBe(180_000);
     }
   });
@@ -179,8 +197,8 @@ describe("smokeWatchdogMs", () => {
     }
   });
 
-  it("adds nothing for the GPU timings to parts 2 to 24, which take none", () => {
-    for (const part of LATER_PARTS) {
+  it("adds nothing for the GPU timings to the later parts, which take none", () => {
+    for (const part of [...LATER_PARTS, ...NAMED_PARTS]) {
       expect(smokeWatchdogMs({ ...plain, part, gpuTiming: true })).toBe(180_000);
     }
   });
@@ -229,6 +247,31 @@ describe("smokeWatchdogMs", () => {
     );
     // The page's waits, 60 s for the welcome and 540 s for the answer, and a minute.
     expect(TRANSFER_WATCHDOG_MS).toBe(660_000);
+  });
+
+  it("is the reverse part's own, 720 s, stretched by the scale (R10.T10.c)", () => {
+    expect(REVERSE_WATCHDOG_MS).toBe(720_000);
+    expect(smokeWatchdogMs({ ...plain, part: "reverse" })).toBe(720_000);
+    expect(smokeWatchdogMs({ ...plain, part: "reverse", scale: 3 })).toBe(2_160_000);
+    // Every other part, the named ones too, keeps the base.
+    for (const part of ["casters", "decoration", "twins", "34"]) {
+      expect(smokeWatchdogMs({ ...plain, part })).toBe(SMOKE_WATCHDOG_BASE_MS);
+    }
+  });
+
+  it("keeps testRender.sh's outer limit for the reverse part 120 s over its watchdog at every scale (R10.T10.c)", () => {
+    const reverseS = Number(/^reverse_watchdog_s=(\d+)$/mu.exec(script())?.[1]);
+    const marginS = Number(/^outer_margin_s=(\d+)$/mu.exec(script())?.[1]);
+    expect(reverseS * 1000).toBe(REVERSE_WATCHDOG_MS);
+    expect(script()).toMatch(
+      /^ {4}if \[\[ "\$part" == reverse \]\]; then\n {8}limit_s=\$\(\( reverse_watchdog_s \* scale \+ outer_margin_s \)\)$/mu,
+    );
+    for (let scale = 1; scale <= SMOKE_WATCHDOG_SCALE_MAX; scale++) {
+      // The script's reverse `limit_s` line, evaluated.
+      expect((reverseS * scale + marginS) * 1000).toBe(
+        smokeWatchdogMs({ ...plain, part: "reverse", scale }) + 120_000,
+      );
+    }
   });
 
   it("is the allowance testRender.sh adds to part 1's outer limit", () => {
@@ -313,20 +356,76 @@ describe.runIf(process.platform !== "win32")("testRender.sh's scale", () => {
 });
 
 describe.runIf(process.platform !== "win32")("testRender.sh's parts", () => {
-  it("takes every part from 1 to 24 as --part= and refuses 0 and 25, before any run", () => {
-    for (const part of ["1", ...LATER_PARTS]) {
+  it("takes every part from 1 to 34 and each named part as --part=, and refuses others, before any run", () => {
+    for (const part of ["1", ...LATER_PARTS, ...NAMED_PARTS]) {
       expect(runScriptAtScale("1", [`--part=${part}`]).stderr).not.toContain("unknown argument");
     }
-    for (const part of ["0", "25"]) {
+    for (const part of ["0", "35", "twin", "Twins"]) {
       const refused = runScriptAtScale("1", [`--part=${part}`]);
       expect(refused.status).toBe(2);
       expect(refused.stderr).toContain(`unknown argument --part=${part}`);
     }
   });
 
-  it("runs every part from 1 to 24 when none is asked for", () => {
+  it("runs every part from 1 to 34 when none is asked for", () => {
     const parts = /^ {4}parts=\(([\d ]+)\)$/mu.exec(script())?.[1];
     expect(parts).toBe(["1", ...LATER_PARTS].join(" "));
+  });
+
+  it("takes the named part casters, and runs it after the numbered parts when none is asked for (plan R14, R14.T6.c)", () => {
+    expect(runScriptAtScale("1", ["--part=casters"]).stderr).not.toContain("unknown argument");
+    expect(script()).toMatch(
+      /^ {4}parts=\([\d ]+\)\n {4}twins=1\n {4}scatter=1\n {4}ladder=1\n {4}parts\+=\(casters[ )]/mu,
+    );
+    const refused = runScriptAtScale("1", ["--part=caster"]);
+    expect([refused.status, refused.stderr]).toEqual([
+      2,
+      "testRender.sh: unknown argument --part=caster\n",
+    ]);
+  });
+
+  it("runs the airless twins, the scatter's part and then the ladder after the parts when none is asked for", () => {
+    // Plan R07's airless twins (perf-bodies-pass), plan R11's decorative scatter (R11.T6.b) and
+    // plan R12's ladder (R12.T7.a).
+    expect(script()).toMatch(/^ {4}parts=\([\d ]+\)\n {4}twins=1\n {4}scatter=1\n {4}ladder=1$/mu);
+    expect(scriptArray("units")).toEqual(['${parts[@]+"${parts[@]}"}']);
+    expect(script()).toMatch(
+      /^ {4}units\+=\(twins\)\nfi\nif .*\n {4}units\+=\(scatter\)\nfi\nif .*\n {4}units\+=\(ladder\)$/mu,
+    );
+  });
+
+  it("takes the named part decoration, and runs it after reverse when none is asked for (plan R11, R11.T2.b)", () => {
+    expect(runScriptAtScale("1", ["--part=decoration"]).stderr).not.toContain("unknown argument");
+    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse decoration\)$/mu);
+    const refused = runScriptAtScale("1", ["--part=decorations"]);
+    expect([refused.status, refused.stderr]).toEqual([
+      2,
+      "testRender.sh: unknown argument --part=decorations\n",
+    ]);
+  });
+
+  it("takes the decorative scatter's part by name, --part=scatter (plan R11, R11.T6.b)", () => {
+    expect(runScriptAtScale("1", ["--part=scatter"]).stderr).not.toContain("unknown argument");
+  });
+
+  it("takes --part=ladder and --setting=high or low", () => {
+    for (const args of [
+      ["--part=ladder"],
+      ["--part=ladder", "--setting=high"],
+      ["--setting=low"],
+    ]) {
+      expect(runScriptAtScale("1", args).stderr).not.toContain("unknown argument");
+    }
+  });
+
+  it("refuses any other setting, before any run", () => {
+    for (const setting of ["medium", "default", "HIGH"]) {
+      const refused = runScriptAtScale("1", ["--part=ladder", `--setting=${setting}`]);
+      expect([
+        refused.status,
+        refused.stderr.includes(`unknown argument --setting=${setting}`),
+      ]).toEqual([2, true]);
+    }
   });
 });
 
@@ -390,6 +489,86 @@ describe.runIf(process.platform === "linux")("testRender.sh's launch", () => {
     expect([run.status, run.launches.map((words) => words.slice(0, switches.length))]).toEqual([
       0,
       [switches],
+    ]);
+  });
+
+  /** Each launch's part, setting and variant, sorted: `none` for a launch that names none. */
+  const asked = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
+    launchesOf(args)
+      .launches.map((words) =>
+        ["--smoke-part=", "--smoke-setting=", "--smoke-variant="]
+          .map((flag) => words.find((word) => word.startsWith(flag))?.slice(flag.length) ?? "none")
+          .join(" "),
+      )
+      .toSorted();
+
+  it("launches the ladder once per setting and variant, naming its setting (plan R12, R12.T7.a)", () => {
+    expect(asked(["--part=ladder"])).toEqual([
+      "ladder high default",
+      "ladder high no-subgroups",
+      "ladder low default",
+      "ladder low no-subgroups",
+    ]);
+  });
+
+  it("launches the ladder at the setting asked alone", () => {
+    expect(asked(["--part=ladder", "--setting=low", "--variant=no-subgroups"])).toEqual([
+      "ladder low no-subgroups",
+    ]);
+  });
+
+  it("launches the named part casters once per variant at no setting (plan R14, R14.T6.c)", () => {
+    expect(asked(["--part=casters", "--setting=high"])).toEqual([
+      "casters none default",
+      "casters none no-subgroups",
+    ]);
+  });
+
+  it("launches the named part reverse once per variant at no setting (fix-black-edges-reverse)", () => {
+    expect(asked(["--part=reverse", "--setting=high"])).toEqual([
+      "reverse none default",
+      "reverse none no-subgroups",
+    ]);
+  });
+
+  it("refuses a misspelt reverse part before any run (fix-black-edges-reverse)", () => {
+    const refused = runScriptAtScale("1", ["--part=reversed"]);
+    expect([refused.status, refused.stderr]).toEqual([
+      2,
+      "testRender.sh: unknown argument --part=reversed\n",
+    ]);
+  });
+
+  it("runs the named part reverse after the casters when none is asked for (fix-black-edges-reverse)", () => {
+    expect(script()).toMatch(/^ {4}parts\+=\(casters reverse[ )]/mu);
+  });
+
+  it("launches the named part decoration once per variant at no setting (plan R11, R11.T2.b)", () => {
+    expect(asked(["--part=decoration", "--setting=low"])).toEqual([
+      "decoration none default",
+      "decoration none no-subgroups",
+    ]);
+  });
+
+  it("launches the decorative scatter's part once per variant, at no setting (plan R11, R11.T6.b)", () => {
+    expect(asked(["--part=scatter", "--setting=low"])).toEqual([
+      "scatter none default",
+      "scatter none no-subgroups",
+    ]);
+  });
+
+  it("launches a part's runs at no setting, whatever --setting says", () => {
+    expect(asked(["--part=2", "--setting=low"])).toEqual(["2 none default", "2 none no-subgroups"]);
+  });
+
+  it("launches the airless twins once per variant, at no setting (plan R07, perf-bodies-pass)", () => {
+    expect(asked(["--part=twins", "--setting=low"])).toEqual([
+      "twins none default",
+      "twins none no-subgroups",
+    ]);
+    expect(asked(["--part=twins", "--part=3", "--variant=default"])).toEqual([
+      "3 none default",
+      "twins none default",
     ]);
   });
 

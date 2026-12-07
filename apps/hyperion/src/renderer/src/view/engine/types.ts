@@ -83,8 +83,9 @@ export type RenderTargetFormat = ColourTargetFormat | "canvas" | "canvas-in-pass
 /**
  * What a material's pipelines are prepared for ({@link RenderEngine.prepareMaterial}; plan R10,
  * R10.T14.d): a {@link RenderTargetFormat} as `createMaterialAsync` takes it, a colour format both
- * with and without depth, or a colour format with depth or without it alone, as a pass that always
- * draws one way into it needs.
+ * with and without depth (with depth alone for a material that writes `frag_depth`, plan R12,
+ * R12.T7.a), or a colour format with depth or without it alone, as a pass that always draws one way
+ * into it needs.
  */
 export type PreparedTarget =
   RenderTargetFormat | { readonly colour: ColourTargetFormat; readonly depth: boolean };
@@ -220,9 +221,20 @@ export interface DepthLayerTarget {
 export interface PassTimes {
   readonly frame: number;
   readonly timer: GpuTimer;
+  /** The resolve's passes, in the order they were encoded. */
   readonly passes: ReadonlyArray<{
     readonly label: string;
+    /** Its end's timestamp less its beginning's, ns: negative where the counter went back. */
     readonly ns: number;
+    /**
+     * Its beginning-of-pass timestamp, ns after the resolve's earliest valid stamp (lane
+     * fix-mac-gpu-time): with `endNs`, its span, by which passes that overlap, as Metal's do, are
+     * told apart (`passSpans.ts`). Both are 0 where either stamp was never written, which WebGPU
+     * resolves to 0.
+     */
+    readonly beginNs: number;
+    /** Its end-of-pass timestamp, ns after the resolve's earliest valid stamp. */
+    readonly endNs: number;
     /** Always `false` now: every pass is the adapter's own and carries its timestamps. */
     readonly bracketed: boolean;
   }>;
@@ -353,7 +365,7 @@ export interface PointSplatHandle {
 /** A uniform a material or post-process declares. */
 export interface UniformSpec {
   readonly name: string;
-  readonly type: "f32" | "vec2f" | "vec3f" | "vec4f" | "mat4x4f" | "u32";
+  readonly type: "f32" | "vec2f" | "vec3f" | "vec4f" | "mat4x4f" | "u32" | "vec4u";
 }
 
 /** A sampler a material or post-process declares. */
@@ -454,6 +466,13 @@ export interface FrameSubmission {
    * Ignored where the frame has post-processes.
    */
   readonly scissor?: TexelRect;
+  /**
+   * The image's pixel, x and y, at the output's top left (plan R11, R11.T10.e.2): a still's tile's
+   * origin in the still, its sample's sub-pixel offset with it, drawn through
+   * {@link FrameSubmission.projection} the tile's off-axis M · P; reaches the shaders as
+   * `frame.tile.xy`. Absent, (0, 0), as for every view's frame.
+   */
+  readonly tileOriginPx?: readonly [number, number];
 }
 
 /** One post-process in a frame, with its per-frame values, shaped like a {@link DrawItem}. */
@@ -673,7 +692,9 @@ export interface RenderEngine {
    * @throws Error, as a rejection, where a pipeline could not be made, or the material or a mesh
    *   was released; a draw then makes the pipeline itself. A fragment output a target's format
    *   does not take is refused by name, the material, the format and the two types (plan R14,
-   *   R14.T2.b's finding), and again by a draw that would make the pipeline.
+   *   R14.T2.b's finding), and again by a draw that would make the pipeline; so is a target without
+   *   depth asked of a material that writes `frag_depth`, which WebGPU cannot make (plan R12,
+   *   R12.T7.a).
    */
   prepareMaterial(
     material: MaterialHandle,
@@ -847,6 +868,20 @@ export interface RenderEngine {
     rect?: TexelRect,
     access?: "cpu" | "tolerance",
   ): Promise<ArrayBuffer>;
+  /**
+   * Resolves once every submission made so far is done on the GPU: the queue's
+   * `onSubmittedWorkDone()` (plan R11, R11.T10.b), by which a still's job keeps one batch in
+   * flight.
+   *
+   * @throws `EngineUnavailable`, as a rejection, while `ResilientEngine` has no device.
+   */
+  submittedWorkDone(): Promise<void>;
+  /**
+   * Submits an empty list of command buffers (plan R11, R11.T10.b): a still's job times five such
+   * round trips, with {@link RenderEngine.submittedWorkDone}, as its baseline without timestamps.
+   * Dropped while `ResilientEngine` has no device.
+   */
+  submitEmpty(): void;
   /** Per-pass GPU time for each frame, once its query set resolves; silent without the feature. */
   onPassTimes(listener: (times: PassTimes) => void): () => void;
   /**

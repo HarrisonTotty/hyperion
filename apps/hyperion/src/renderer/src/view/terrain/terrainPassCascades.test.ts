@@ -50,11 +50,16 @@ import {
   cullOverTwin,
   cullTwin,
   NO_MARK,
+  receiversRefuse,
 } from "../clusters/cull";
 import { type CameraCullPass, type CascadeCullPass, CULL_PASS_BYTES } from "../clusters/cullPass";
+import { MAX_PAGE_CLUSTERS, PAGE_LOD_BYTES, PAGE_RECORD_BYTES } from "../clusters/pageFormat";
+import { cascadeCullPasses } from "../clusters/receivers";
 import {
+  CLUSTER_FLAG_DAG,
   CLUSTER_FLAG_MAY_DISCARD,
   CLUSTER_FLAG_MEASURED,
+  type ClusterLod,
   type ClusterRecord,
 } from "../clusters/record";
 import {
@@ -110,8 +115,20 @@ import {
   mixStep,
   NO_PARENT_SLOT,
   PARENT_MIX_SLOT,
+  withEdgeWeight,
 } from "./gpu/uniforms";
 import { MAX_LEVEL, type PatchKey } from "./patchKey";
+import { InThreadRockPageBuilder, type RockPageBuilder } from "../clusters/meshPageProducer";
+import {
+  ROCK_CASCADE_PASS,
+  ROCK_CLUSTER_MESH,
+  ROCK_CULL_LABEL,
+  ROCK_INSTANCE_BYTES,
+} from "../surface/scatter/rockDraw";
+import { type RockLayer, rocksOf } from "../surface/scatter/rockLayer";
+import { RockMeshes } from "../surface/scatter/rockMeshes";
+import { couldTouch } from "../surface/scatter/rockSelection";
+import { rockLayerFrom, rocksAbout } from "../../test/rockFixtures";
 import { type PlanetGeometry, planetGeometry, spheroidNormal, surfacePoint } from "./planet";
 import type { GroundContact } from "./grounded";
 import type { PatchRequest } from "./select";
@@ -127,6 +144,9 @@ import { CascadeReuse, SHADOW_PLACEHOLDER_NAME, TerrainShadows } from "./shadows
 import type { TerrainLighting } from "./terrainMaterial";
 import {
   appendCasterRecord,
+  appendRockCascade,
+  appendRockInputs,
+  type RockCastInputs,
   cascadeHorizonTexelM,
   BAND_SLEW_PER_STEP,
   castsInto,
@@ -196,6 +216,8 @@ class PlacedLane implements TerrainPool {
   layers: TerrainLayers = layers();
   /** The measured errors each bake carries (plan R14, R14.T3.b), none unless a test gives them. */
   clusterErrors: Float16Array | null = null;
+  /** Each finest bake's rocks (plan R11, R11.T4), none unless a test gives them. */
+  rocks: ((key: PatchKey) => RockLayer | undefined) | null = null;
 
   constructor(readonly settings: BakeSettings) {}
 
@@ -212,6 +234,12 @@ class PlacedLane implements TerrainPool {
 
   terminate(): void {
     this.#baked.clear();
+  }
+
+  /** The layers `key`'s bake carries, with its rocks where the test gives them. */
+  layersOf(key: PatchKey): TerrainLayers {
+    const rocks = this.rocks?.(key);
+    return rocks === undefined ? this.layers : { ...this.layers, rocks };
   }
 
   /** Answers every demanded patch. */
@@ -237,7 +265,7 @@ class PlacedLane implements TerrainPool {
       boundingRadiusM: 64 * vertexSpacing(PLANET.figure.equatorialRadiusM, key.level).maxM,
       originHeightM: 0,
       skirtDepthM: 1,
-      layers: this.layers,
+      layers: this.layersOf(key),
       ...(this.clusterErrors === null ? {} : { clusterErrors: this.clusterErrors }),
     };
     for (const listener of this.#baked) {
@@ -359,7 +387,7 @@ async function litPass(
   setting: "high" | "low" = "high",
   given?: CountingRenderEngine,
   reliefM: () => number | null = () => 8_000,
-  extra: Pick<TerrainPassOptions, "clusterCullKernel"> = {},
+  extra: Pick<TerrainPassOptions, "clusterCullKernel" | "rocks" | "decoration"> = {},
 ): Promise<Made> {
   const engine =
     given ??
@@ -3621,17 +3649,44 @@ describe("the far cascades at a lower rate (plan R14, R14.T6.b)", () => {
     expect(rendered.flat()).toEqual(Array.from({ length: 6 }, () => [0, 1, 2, 3]));
   });
 
-  it("renders every cascade every frame while a caster that is not terrain casts, and at a rate of 1", async () => {
+  it("renders every cascade every frame while a caster that is not terrain casts with no revision, and at a rate of 1", async () => {
     const made = await streamedAt(NEAR);
     const remove = made.shadows.casters.add(() => []);
     const draw = (): number =>
       layersOf(made.pass.drawFor(PRIMARY, frameOf(crept(NEAR), true))).length;
     const withOther = [draw(), draw(), draw()];
     remove();
-    const without = draw();
+    const without = [draw(), draw()];
     made.pass.setGeometry(EVERY_FRAME);
     const everyFrame = [draw(), draw(), draw()];
-    expect([withOther, without, everyFrame]).toEqual([[4, 4, 4], 2, [4, 4, 4]]);
+    expect([withOther, without, everyFrame]).toEqual([
+      [4, 4, 4],
+      [4, 2],
+      [4, 4, 4],
+    ]);
+  });
+
+  it("holds the far cascades while a caster that is not terrain casts with a revision, and renders all four again where it changes, and where a caster comes or goes (plan R14, R14.T6.c)", async () => {
+    const made = await streamedAt(NEAR);
+    const draw = (): number =>
+      layersOf(made.pass.drawFor(PRIMARY, frameOf(crept(NEAR), true))).length;
+    const alone = [draw(), draw(), draw()];
+    let revision = 0;
+    const remove = made.shadows.casters.add(
+      () => [],
+      () => revision,
+    );
+    const added = [draw(), draw(), draw()];
+    revision += 1;
+    const changed = [draw(), draw()];
+    remove();
+    const removed = [draw(), draw()];
+    expect([alone, added, changed, removed]).toEqual([
+      [4, 2, 3],
+      [4, 2, 3],
+      [4, 2],
+      [4, 2],
+    ]);
   });
 
   it("culls no cluster into a held cascade, and widens the far two's receivers by their slack with no cover below (R14.T1.c)", async () => {
@@ -3980,7 +4035,60 @@ function slotsRead(parent: number, fades: number): number[] {
   });
 }
 
+/**
+ * Two rock instances of 12 words each as a frame casts them (plan R14, R14.T6.c): the first's sixth
+ * word `word`, the second's passes `second`, at the rocks' `revision`.
+ */
+function rockCastOf(revision: number, word: number, second: number): RockCastInputs {
+  const instances = new Uint32Array(24).fill(7);
+  instances[5] = word;
+  const inputs = Uint32Array.of(0b0100_01, 0x3f80_0000, second, 0x3f80_0000);
+  const into = [0, 1, 2, 3].map((k) =>
+    [inputs[0] ?? 0, inputs[2] ?? 0].reduce((n, bits) => n + ((bits >>> (2 + k)) & 1), 0),
+  );
+  return {
+    pack: {
+      instances: instances.buffer,
+      inputs,
+      count: 2,
+      records: new Uint8Array(),
+      counts: { patches: 1, instances: 2, rocks: 3, triangles: 4 },
+    },
+    into: [into[0] ?? 0, into[1] ?? 0, into[2] ?? 0, into[3] ?? 0],
+    revision,
+  };
+}
+
 describe("a cascade's caster inputs (plan R14, R14.T6.a)", () => {
+  it("takes the rocks' revision, their instances as laid out and the ones entering each cascade, any change of them a change (plan R14, R14.T6.c)", () => {
+    const reuse = new CascadeReuse();
+    /** Whether cascade `index`'s inputs with `rocks` cast are its last render's, then rendered. */
+    const unchanged = (rocks: RockCastInputs | null, index: CascadeIndex): boolean => {
+      reuse.start();
+      appendRockInputs(reuse, rocks);
+      appendRockCascade(reuse, rocks, index);
+      const same = reuse.unchanged(index);
+      reuse.rendered(index);
+      return same;
+    };
+    const base = rockCastOf(4, 9, 0b0011_10);
+    expect([
+      unchanged(null, 0),
+      unchanged(null, 0),
+      unchanged(base, 0),
+      unchanged(rockCastOf(4, 9, 0b0011_10), 0),
+      // The pool's pages rewritten, the instances' words alike.
+      unchanged(rockCastOf(5, 9, 0b0011_10), 0),
+      // An instance's word.
+      unchanged(rockCastOf(5, 8, 0b0011_10), 0),
+      // The second instance entering cascades 0 and 2, no longer 1: cascade 0's own entries are as
+      // before, cascade 1's not.
+      unchanged(rockCastOf(5, 8, 0b0101_10), 0),
+      unchanged(rockCastOf(5, 8, 0b0011_10), 1),
+      unchanged(rockCastOf(5, 8, 0b0101_10), 1),
+    ]).toEqual([false, true, false, true, false, false, true, false, false]);
+  });
+
   it("is unchanged where its words equal its last render's, one for one, and changed by any word", () => {
     const reuse = new CascadeReuse();
     const write = (words: number[]): void => {
@@ -4047,5 +4155,669 @@ describe("a cascade's caster inputs (plan R14, R14.T6.a)", () => {
     reuse.start();
     reuse.f64(6_378_137.000_002);
     expect(reuse.unchanged(0)).toBe(false);
+  });
+});
+
+/** Whether `draw` is a rock draw: the one kind that binds the rocks' pages. */
+function isRock(draw: DrawItem): boolean {
+  return draw.storageBuffers?.["rockPages"] !== undefined;
+}
+
+/** The kind of each pass of a cull's `passes` uniform (`cullPass.ts`' layout), in order. */
+function passKinds(words: ArrayLike<number> | undefined): number[] {
+  const all = Array.from(words ?? []);
+  return all.filter((_, at) => at % (CULL_PASS_BYTES / 4) === 0).filter((kind) => kind > 0);
+}
+
+/** The bytes last written over each range of `buffer`, applied in order into one image. */
+function bufferImage(engine: CountingRenderEngine, buffer: string): DataView {
+  const writes = engine.writes.filter((w) => w.buffer === buffer);
+  const bytes = new Uint8Array(Math.max(0, ...writes.map((w) => w.offsetBytes + w.bytes)));
+  for (const write of writes) {
+    bytes.set(write.data, write.offsetBytes);
+  }
+  return new DataView(bytes.buffer);
+}
+
+/** The view's rock instances as last written: each one's origin less the camera and its pool slot. */
+function rockInstances(
+  engine: CountingRenderEngine,
+): Array<{ readonly originM: Vec3; readonly page: number; readonly terrainSlot: number }> {
+  const data =
+    engine.writes.findLast((w) => w.buffer === `terrain ${PRIMARY} rock instances`)?.data ??
+    new Uint8Array();
+  const view = new DataView(data.slice().buffer);
+  const out: Array<{ originM: Vec3; page: number; terrainSlot: number }> = [];
+  for (let at = 0; at + ROCK_INSTANCE_BYTES <= view.byteLength; at += ROCK_INSTANCE_BYTES) {
+    out.push({
+      originM: {
+        x: view.getFloat32(at, true),
+        y: view.getFloat32(at + 4, true),
+        z: view.getFloat32(at + 8, true),
+      },
+      page: view.getUint32(at + 12, true),
+      terrainSlot: view.getUint32(at + 20, true),
+    });
+  }
+  return out;
+}
+
+/** A pool slot's cluster's place among the rocks' pool's records, by slot and cluster. */
+function poolAt(page: number, cluster: number): number {
+  return page * MAX_PAGE_CLUSTERS + cluster;
+}
+
+/** The `f32` at `offset` of `view`, NaN past its end. */
+function f32At(view: DataView, offset: number): number {
+  return offset + 4 <= view.byteLength ? view.getFloat32(offset, true) : Number.NaN;
+}
+
+/** The rocks' pool's records and LOD spheres as written, by slot and cluster, and which are a page's. */
+function rockRecordsOf(engine: CountingRenderEngine): {
+  readonly records: (page: number, cluster: number) => ClusterRecord;
+  readonly lods: (page: number, cluster: number) => ClusterLod;
+  readonly real: (page: number, cluster: number) => boolean;
+} {
+  const records = bufferImage(engine, "rock page records");
+  const lods = bufferImage(engine, "rock page lods");
+  const flags = (page: number, cluster: number): number => {
+    const offset = poolAt(page, cluster) * PAGE_RECORD_BYTES + 28;
+    return offset + 4 <= records.byteLength ? records.getUint32(offset, true) : 0;
+  };
+  return {
+    records: (page, cluster) => {
+      const o = poolAt(page, cluster) * PAGE_RECORD_BYTES;
+      return {
+        centreM: { x: f32At(records, o), y: f32At(records, o + 4), z: f32At(records, o + 8) },
+        radiusM: f32At(records, o + 12),
+        mode: "dag",
+        errorsM: [f32At(records, o + 16), f32At(records, o + 20)],
+        templateRef: o + 28 <= records.byteLength ? records.getUint32(o + 24, true) : 0,
+        shape: SHAPES[flags(page, cluster) & 0xf] ?? "terrain-block",
+        mayDiscard: false,
+        material: 0,
+      };
+    },
+    lods: (page, cluster) => {
+      const o = poolAt(page, cluster) * PAGE_LOD_BYTES;
+      return {
+        parentCentreM: { x: f32At(lods, o), y: f32At(lods, o + 4), z: f32At(lods, o + 8) },
+        parentRadiusM: f32At(lods, o + 12),
+      };
+    },
+    real: (page, cluster) => (flags(page, cluster) & CLUSTER_FLAG_DAG) !== 0,
+  };
+}
+
+/** The rocks' caster draws of each of a frame's caster passes, by layer, their materials' names. */
+function rockCastsOf(frame: TerrainViewFrame): Array<readonly [number, string[]]> {
+  return cascadesOf(frame).passes.map(
+    (pass) => [pass.layer, pass.draws.filter(isRock).map((draw) => draw.material.name)] as const,
+  );
+}
+
+describe("the authoritative rocks in the lit pass (plan R11, R11.T4.b; plan R14, R14.T5.c, T5.e and T6.c)", () => {
+  /** The primary 4 m over the place, where the finest patches are drawn. */
+  const LOW_VIEW = viewOver(4);
+
+  /** The ground under the views, the datum's point over the place. */
+  const ground = (() => {
+    const [x, y, z] = surfacePoint(PLANET.figure, OVER, 0);
+    return { x, y, z };
+  })();
+
+  /** Four rocks of 0.4 to 1 m about each finest patch within 120 m of the ground under the views. */
+  function rocksNear(key: PatchKey): RockLayer | undefined {
+    if (key.level !== PLANET.finestLevel) {
+      return undefined;
+    }
+    const [x, y, z] = surfacePoint(PLANET.figure, vertexDir(key, 32, 32), 0);
+    const centre = { x, y, z };
+    if (norm(sub(centre, ground)) > 120) {
+      return rockLayerFrom([]);
+    }
+    return rockLayerFrom(
+      rocksAbout(key.i + 7 * key.j, 4, normalise(centre), 16, norm(centre), [0.4, 1]),
+    );
+  }
+
+  /** A clustered pass on `setting` with rocks under the views, streamed, its rocks asked and built. */
+  async function rockyPass(
+    setting: "high" | "low",
+    grounded: ReadonlyArray<GroundContact> = [],
+    given?: CountingRenderEngine,
+  ): Promise<Made> {
+    const made = await litPass(setting, given, () => 8_000, {
+      rocks: { createBuilder: () => new InThreadRockPageBuilder() },
+    });
+    made.pass.setGeometry({ ...SETTINGS[setting].geometry, strides: "off" });
+    made.pass.setReducedMotion(true);
+    await streamRocks(made, setting, grounded);
+    return made;
+  }
+
+  /** Streams `made` with rocks under the views and lets their meshes and forms be made. */
+  async function streamRocks(
+    made: Made,
+    setting: "high" | "low",
+    grounded: ReadonlyArray<GroundContact>,
+  ): Promise<void> {
+    made.lane().layers = { ...layers(), surveyMask: new Uint8Array(65 * 65).fill(255) };
+    made.lane().rocks = rocksNear;
+    const views = [{ ...passView(PRIMARY, LOW_VIEW), ...(setting === "low" ? { tauPx: 2 } : {}) }];
+    for (let n = 0; n < 24; n += 1) {
+      made.pass.step({ views, grounded });
+      made.lane().bakeDemand(made.pass);
+    }
+    made.pass.step({ views, grounded });
+    for (let n = 0; n < 3; n += 1) {
+      made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+      // Each frame asks what the one before made, so the frames go one at a time.
+      // oxlint-disable-next-line no-await-in-loop
+      await settle();
+    }
+  }
+
+  it("draws its rocks by their high forms where its lit forms decorate, with the rocks' table, and gives their instances the frame's classes' edges' weight (plan R11, R11.T4.b)", async () => {
+    const made = await litPass("high", undefined, () => 8_000, {
+      rocks: { createBuilder: () => new InThreadRockPageBuilder() },
+      decoration: { surfacePressurePa: 1e5, months: 1, seasonEccentricity: 0 },
+    });
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off" });
+    made.pass.setReducedMotion(true);
+    await streamRocks(made, "high", []);
+    const frame = made.pass.drawFor(PRIMARY, { ...frameOf(LOW_VIEW, true), edgeWeight: 0.5 });
+    const rocks = frame.draws.filter(isRock);
+    expect(rocks.map((draw) => draw.material.name)).toEqual([
+      "rock-lit-bedrock",
+      "rock-lit-bedrock",
+    ]);
+    expect(rocks.every((draw) => draw.uniforms["rockBedrock0"]?.length === 16)).toBe(true);
+    const data =
+      made.engine.writes.findLast((w) => w.buffer === `terrain ${PRIMARY} rock instances`)?.data ??
+      new Uint8Array();
+    const words = new DataView(data.slice().buffer);
+    const flags = Array.from(
+      { length: Math.floor(data.byteLength / ROCK_INSTANCE_BYTES) },
+      (_, n) => words.getUint32(n * ROCK_INSTANCE_BYTES + 28, true),
+    );
+    expect(flags.length).toBeGreaterThan(0);
+    expect(new Set(flags)).toEqual(new Set([withEdgeWeight(0, 0.5)]));
+  });
+
+  it("draws its rocks by their plain forms, their instances unshaped, where its lit forms draw no decoration (plan R11, R11.T4.b)", async () => {
+    const made = await rockyPass("high");
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    expect(
+      frame.draws.filter(isRock).every((draw) => draw.uniforms["rockBedrock0"] === undefined),
+    ).toBe(true);
+    const data =
+      made.engine.writes.findLast((w) => w.buffer === `terrain ${PRIMARY} rock instances`)?.data ??
+      new Uint8Array();
+    const words = new DataView(data.slice().buffer);
+    expect(words.byteLength).toBeGreaterThan(0);
+    for (let at = 0; at + ROCK_INSTANCE_BYTES <= words.byteLength; at += ROCK_INSTANCE_BYTES) {
+      expect(words.getUint32(at + 28, true)).toBe(0);
+    }
+  });
+
+  it("casts the rocks it draws into each cascade their patches are admitted to, by their caster after the terrain's casters, in the one cull of the camera's passes (plan R14, R14.T6.c)", async () => {
+    const made = await rockyPass("high");
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off", farCascadeRate: 1 });
+    const before = made.engine.dispatched.length;
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const culls = made.engine.dispatched.slice(before).filter((d) => d.pass === ROCK_CULL_LABEL);
+    const { rockCasters, passes } = cascadesOf(frame);
+    const kinds = passKinds(culls[0]?.bindings.uniforms["passes"]);
+    const farthest = rockCasters.findLastIndex((n) => n > 0);
+    expect([culls.length, rockCasters[0] > 0, farthest >= 0]).toEqual([1, true, true]);
+    // The camera's two passes, then each cascade up to the farthest the rocks cast into.
+    expect(kinds).toEqual([2, 2, ...Array.from({ length: farthest + 1 }, () => 1)]);
+    expect(rockCastsOf(frame).map(([layer, names]) => [layer, names.length > 0])).toEqual(
+      passes.map((pass) => [pass.layer, (rockCasters[pass.layer] ?? 0) > 0]),
+    );
+    for (const pass of passes) {
+      const first = pass.draws.findIndex(isRock);
+      expect(pass.draws.filter(isRock).every((draw) => draw.material.name === "rock-caster")).toBe(
+        true,
+      );
+      // After every draw of the terrain's.
+      expect(first < 0 || pass.draws.slice(first).every(isRock)).toBe(true);
+    }
+    expect(frame.draws.filter(isRock).map((draw) => draw.material.name)).toEqual([
+      "rock-lit",
+      "rock-lit",
+    ]);
+  });
+
+  it("keeps or refuses each rock in each cascade as the terrain's casters are: its patch's caster sphere by castsInto and its receivers, then each cluster by the cascade's box and receivers, a rock wider than the texel (plan R14, R14.T6.c)", async () => {
+    const made = await rockyPass("high");
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off", farCascadeRate: 1 });
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const { set } = cascadesOf(frame);
+    const dispatch = made.engine.dispatched.findLast((d) => d.pass === ROCK_CULL_LABEL);
+    const words = dispatch?.bindings.uniforms["passes"] ?? new Uint32Array();
+    // Each cascade's pass by its place, `null` for one the cull did not take.
+    const passWords = CULL_PASS_BYTES / 4;
+    const passes = ([0, 1, 2, 3] as const).map(
+      (index) =>
+        parsePasses(
+          words.slice(
+            (ROCK_CASCADE_PASS + index) * passWords,
+            (ROCK_CASCADE_PASS + index + 1) * passWords,
+          ),
+        )[0] ?? null,
+    );
+    const viewAxis = parsedViewAxis(dispatch?.bindings.uniforms["params"] ?? new Uint32Array());
+    const inputs = wordsIn(made.engine, "rocks cull inputs");
+    const instances = rockInstances(made.engine);
+    const { records, lods, real } = rockRecordsOf(made.engine);
+    // Each instance's patch's caster sphere, from the draw set and its resident rocks.
+    const drawSet = made.pass.lastStep?.drawSet ?? fail();
+    const sphereOf = (slot: number): { readonly centreM: Vec3; readonly radiusM: number } => {
+      const drawn = drawSet.patches.slice(0, drawSet.count).find((p) => p.patch.slot === slot);
+      const layer = drawn === undefined ? undefined : made.pass.rocks.get(drawn.keyString)?.layer;
+      if (drawn === undefined || layer === undefined) {
+        return fail();
+      }
+      const largestM = Math.max(...rocksOf(layer).map((rock) => 2 * Math.max(...rock.semiAxesM)));
+      return { centreM: drawn.patch.originM, radiusM: drawn.patch.boundingRadiusM + largestM };
+    };
+    // The body does not turn: its fixed axes are the passes'.
+    const camera = LOW_VIEW.cameraM;
+    const templates = ROCK_CLUSTER_MESH.templates.length;
+    const twin = cullTwin(
+      {
+        instances: instances.map((instance, n) => ({
+          originM: instance.originM,
+          page: instance.page,
+          passMask: inputs[2 * n] ?? 0,
+          unitM: f32Of(inputs[2 * n + 1] ?? 0),
+        })),
+        records,
+        lods,
+        clustersPerPage: MAX_PAGE_CLUSTERS,
+        rotationColumns: [
+          { x: 1, y: 0, z: 0 },
+          { x: 0, y: 1, z: 0 },
+          { x: 0, y: 0, z: 1 },
+        ],
+        // The camera's two passes are none here: their buckets are not judged.
+        passes: [null, null, ...passes],
+        places: [null, null, ...passes].map((_, k) => ({ bucketBase: templates * k, listBase: 0 })),
+        templates,
+        viewAxis,
+        firstShape: 2,
+      },
+      0,
+    );
+    const kept = new Map<number, Set<number>>();
+    for (const [bucket, list] of twin) {
+      kept.set(Math.floor(bucket / templates) - ROCK_CASCADE_PASS, new Set(list));
+    }
+    // The cascades' receivers for the patch's test, in f64 in the body's axes, the passes' here.
+    const [q0, q1, q2] = rotationRows(LOW_VIEW.orientation);
+    const forward = { x: -q0.z, y: -q1.z, z: -q2.z };
+    const receivers = cascadeCullPasses(
+      set,
+      [set.basis.x, set.basis.y, set.basis.z],
+      forward,
+      1,
+      true,
+    );
+    let cast = 0;
+    // Each instance's cascade its patch's test enters otherwise than the terrain's, and each
+    // cluster the cull keeps otherwise than the terrain's casters' tests.
+    const entering: string[] = [];
+    const keeping: string[] = [];
+    instances.forEach((instance, n) => {
+      const sphere = sphereOf(instance.terrainSlot);
+      const fromCamera = sub(sphere.centreM, camera);
+      for (const k of [0, 1, 2, 3] as const) {
+        const admitted =
+          castsInto(set, k, fromCamera, sphere.radiusM) &&
+          !receiversRefuse(receivers[k], forward, fromCamera, sphere.radiusM);
+        const enters = (((inputs[2 * n] ?? 0) >>> (ROCK_CASCADE_PASS + k)) & 1) === 1;
+        // The patch's test, in f64 on the CPU: exactly the terrain's.
+        if (enters !== admitted) {
+          entering.push(`${String(n)} in ${String(k)}`);
+        }
+        const pass = passes[k] ?? null;
+        for (let cluster = 0; cluster < MAX_PAGE_CLUSTERS; cluster += 1) {
+          if (!real(instance.page, cluster)) {
+            continue;
+          }
+          const record = records(instance.page, cluster);
+          const centre = add(instance.originM, record.centreM);
+          const parent = record.mode === "dag" ? record.errorsM[1] : 0;
+          // A cascade no instance enters takes no pass, and keeps none.
+          const keeps =
+            pass !== null &&
+            enters &&
+            cascadeKeeps(pass, centre, record.radiusM, 0) &&
+            !receiversRefuse(pass, viewAxis, centre, record.radiusM, 0) &&
+            parent > pass.toleranceM;
+          const drawn = kept.get(k)?.has(n * 256 + cluster) === true;
+          if (drawn !== keeps) {
+            keeping.push(`${String(n)}:${String(cluster)} in ${String(k)}`);
+          }
+          cast += drawn ? 1 : 0;
+        }
+      }
+    });
+    expect([entering, keeping]).toEqual([[], []]);
+    expect([cast > 0, passes[0] !== null]).toEqual([true, true]);
+  });
+
+  it("casts no rock by the way back, with meshCasters off, at w = 0 or on the low setting, and draws the camera's rocks as before (plan R14, R14.T6.c)", async () => {
+    const made = await rockyPass("high");
+    const rocksCast = (geometry: GeometrySettings, takes = true): number[] => {
+      made.pass.setGeometry(geometry);
+      const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, takes));
+      return [
+        (frame.cascades?.rockCasters ?? [0, 0, 0, 0]).reduce((a, b) => a + b, 0),
+        (frame.cascades?.passes ?? []).flatMap((pass) => pass.draws.filter(isRock)).length,
+        frame.draws.filter(isRock).length,
+      ];
+    };
+    const high = { ...SETTINGS.high.geometry, strides: "off" as const };
+    const [cast = 0, castDraws = 0] = rocksCast(high);
+    expect([cast > 0, castDraws > 0]).toEqual([true, true]);
+    expect([
+      rocksCast({ ...high, meshCasters: "off" }),
+      rocksCast(GEOMETRY_BEFORE_R14),
+      rocksCast(high, false),
+    ]).toEqual([
+      [0, 0, 2],
+      [0, 0, 0],
+      [0, 0, 2],
+    ]);
+    const low = await rockyPass("low", [{ positionM: ground, radiusM: 20 }]);
+    const lowFrame = low.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    expect([lowFrame.cascades, lowFrame.draws.filter(isRock).length]).toEqual([null, 2]);
+    expect(low.engine.compiles.some((c) => c.name === "rock-caster")).toBe(false);
+  });
+
+  it("reuses every cascade the rocks cast into on a still camera with time paused, and renders them again where their lever turns (plan R14, R14.T6.a and T6.c)", async () => {
+    const made = await rockyPass("high");
+    const geometry = {
+      ...SETTINGS.high.geometry,
+      strides: "off" as const,
+      farCascadeRate: 1 as const,
+    };
+    made.pass.setGeometry(geometry);
+    const still = frameOf(LOW_VIEW, true);
+    const draw = (): [number[], number] => {
+      const frame = made.pass.drawFor(PRIMARY, still);
+      return [layersOf(frame), cascadesOf(frame).rockCasters.reduce((a, b) => a + b, 0)];
+    };
+    const first = draw();
+    const again = draw();
+    made.pass.setGeometry({ ...geometry, meshCasters: "off" });
+    const off = draw();
+    const offAgain = draw();
+    made.pass.setGeometry(geometry);
+    const on = draw();
+    expect(first[1]).toBeGreaterThan(0);
+    expect([first[0], again, off, offAgain, on[0]]).toEqual([
+      [0, 1, 2, 3],
+      [[], 0],
+      [[0, 1, 2, 3], 0],
+      [[], 0],
+      [0, 1, 2, 3],
+    ]);
+  });
+
+  it("holds the far cascades the rocks cast into at the high setting's rate over a creeping view (plan R14, R14.T6.b and T6.c)", async () => {
+    const made = await rockyPass("high");
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off" });
+    let creep = 0;
+    const frames = Array.from({ length: 5 }, () => {
+      creep += 1;
+      const frame = made.pass.drawFor(PRIMARY, frameOf(movedNorth(LOW_VIEW, creep * 1e-3), true));
+      return [layersOf(frame), cascadesOf(frame).rockCasters[0] > 0] as const;
+    });
+    expect(frames).toEqual([
+      [[0, 1, 2, 3], true],
+      [[0, 1], true],
+      [[0, 1, 3], true],
+      [[0, 1], true],
+      [[0, 1, 2], true],
+    ]);
+  });
+
+  it("counts the rocks' casters among the cascades' triangles from their counters, only while measured (plan R14, R14.T6.c)", async () => {
+    const made = await rockyPass("high");
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off" });
+    made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const unmeasured = [
+      made.pass.counts(PRIMARY)?.casterTriangles ?? null,
+      made.pass.rockClusterStats(PRIMARY),
+    ];
+    made.pass.measureClusters(true);
+    // A millimetre on, so that no cascade is reused (R14.T6.a).
+    made.pass.drawFor(PRIMARY, frameOf(movedNorth(LOW_VIEW, 1e-3), true));
+    const reductions = made.engine.dispatched.filter(
+      (d) =>
+        d.kernel === "cluster stats reduction" &&
+        d.pass === `terrain clusters (${PRIMARY}) rocks stats`,
+    );
+    await settle();
+    const stats = made.pass.rockClusterStats(PRIMARY);
+    expect([unmeasured, reductions.length]).toEqual([[null, null], 1]);
+    expect(stats?.map((pass) => pass.label).slice(0, 3)).toEqual([
+      "rocks pixel",
+      "rocks region",
+      "rocks cascade 0",
+    ]);
+    // The fake device reads back zeros: every count there, the cascades' too.
+    expect(made.pass.counts(PRIMARY)?.casterTriangles?.length).toBe(4);
+  });
+
+  it("renders every cascade once again where the rocks' meshes arrive on a still camera with time paused, and none after (plan R14, R14.T6.a and T6.c)", async () => {
+    // A builder whose builds wait until the test lets them go.
+    const waiting: Array<() => void> = [];
+    const inThread = new InThreadRockPageBuilder();
+    const held: RockPageBuilder = {
+      build: (input) =>
+        new Promise((resolve) => {
+          waiting.push(() => {
+            resolve(inThread.build(input));
+          });
+        }),
+      dispose: () => {
+        inThread.dispose();
+      },
+    };
+    const made = await litPass("high", undefined, () => 8_000, {
+      rocks: { createBuilder: () => held },
+    });
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off", farCascadeRate: 1 });
+    made.pass.setReducedMotion(true);
+    await streamRocks(made, "high", []);
+    const still = frameOf(LOW_VIEW, true);
+    const draw = (): readonly [number[], number] => {
+      const frame = made.pass.drawFor(PRIMARY, still);
+      return [layersOf(frame), cascadesOf(frame).rockCasters.reduce((a, b) => a + b, 0)];
+    };
+    const before = [draw(), draw()];
+    for (const build of waiting.splice(0)) {
+      build();
+    }
+    await settle();
+    const [arrived, after] = [draw(), draw()];
+    expect([before, arrived[0], arrived[1] > 0, after]).toEqual([
+      [
+        [[], 0],
+        [[], 0],
+      ],
+      [0, 1, 2, 3],
+      true,
+      [[], 0],
+    ]);
+  });
+
+  it("draws the rocks but casts none where the device refuses their caster, and says so (plan R14, R14.T6.c)", async () => {
+    const engine = await countingRenderEngine({
+      maxStorageBufferBindingSize: MAX_REQUESTED_BUFFER_BYTES,
+      maxBufferSize: MAX_REQUESTED_BUFFER_BYTES,
+    });
+    engine.failMaterials((name) => name === "rock-caster");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const made = await rockyPass("high", [], engine);
+    const frame = made.pass.drawFor(PRIMARY, frameOf(movedNorth(LOW_VIEW, 1e-3), true));
+    const said = errors.mock.calls.some((call) => String(call[0]).includes("none casts"));
+    errors.mockRestore();
+    expect([
+      frame.draws.filter(isRock).map((draw) => draw.material.name),
+      cascadesOf(frame).rockCasters,
+      rockCastsOf(frame).flatMap(([, names]) => names),
+      said,
+    ]).toEqual([["rock-lit", "rock-lit"], [0, 0, 0, 0], [], true]);
+  });
+
+  it("has a view streamed only once the rocks' meshes of the finest patches it sees are built (plan R11, R11.T10.e)", async () => {
+    // A builder whose builds wait until the test lets them go.
+    const waiting: Array<() => void> = [];
+    const inThread = new InThreadRockPageBuilder();
+    const held: RockPageBuilder = {
+      build: (input) =>
+        new Promise((resolve) => {
+          waiting.push(() => {
+            resolve(inThread.build(input));
+          });
+        }),
+      dispose: () => {
+        inThread.dispose();
+      },
+    };
+    const made = await litPass("high", undefined, () => 8_000, {
+      rocks: { createBuilder: () => held },
+    });
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off" });
+    made.pass.setReducedMotion(true);
+    await streamRocks(made, "high", []);
+    const building = made.pass.streamedFor(PRIMARY);
+    const asked = waiting.length;
+    for (const build of waiting.splice(0)) {
+      build();
+    }
+    await settle();
+    expect([asked > 0, building, made.pass.streamedFor(PRIMARY)]).toEqual([true, false, true]);
+  });
+
+  it("draws the rocks of the finest patches it draws on the high setting, out to a pixel, through the cluster path", async () => {
+    const made = await rockyPass("high");
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const rocks = frame.draws.filter(isRock);
+    expect([rocks.length, rocks.map((draw) => draw.material.name)]).toEqual([
+      2,
+      ["rock-lit", "rock-lit"],
+    ]);
+    expect(frame.rocks?.rocks ?? 0).toBeGreaterThan(0);
+  });
+
+  it("draws none on the low setting outside a could-touch region, and a grounded body's region's whole", async () => {
+    const free = await rockyPass("low");
+    const away = free.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const craft: GroundContact = { positionM: ground, radiusM: 20 };
+    const grounded = await rockyPass("low", [craft]);
+    const near = grounded.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    expect([away.draws.filter(isRock).length, away.rocks?.rocks ?? 0]).toEqual([0, 0]);
+    expect(near.draws.filter(isRock).length).toBe(2);
+    expect(near.rocks?.rocks ?? 0).toBeGreaterThan(0);
+  });
+
+  it("reports the rocks' sweep's horizon beside its rocks, as its step gives it (plan R11, R11.T4.d)", async () => {
+    const craft: GroundContact = { positionM: ground, radiusM: 20 };
+    const made = await rockyPass("low", [craft]);
+    const views = [{ ...passView(PRIMARY, LOW_VIEW), tauPx: 2 }];
+    const unswept = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true)).rocks;
+    made.pass.step({ views, grounded: [craft], sweepHorizonS: 21.5 });
+    const swept = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true)).rocks;
+    expect([unswept?.sweepHorizonS, swept?.sweepHorizonS, swept?.rocks ?? 0]).toEqual([
+      null,
+      21.5,
+      unswept?.rocks,
+    ]);
+  });
+
+  it("hands its rocks' pool the could-touch region of its grounded bodies, each resident patch's sphere the patch cache's (R11.T4.b)", async () => {
+    const sync = vi.spyOn(RockMeshes.prototype, "sync");
+    const craft: GroundContact = { positionM: ground, radiusM: 20 };
+    const made = await rockyPass("low", [craft]);
+    made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const region = sync.mock.calls.at(-1)?.[1];
+    const drawSet = made.pass.lastStep?.drawSet;
+    const drawn = (drawSet?.patches ?? [])
+      .slice(0, drawSet?.count ?? 0)
+      .filter(({ keyString }) => (made.pass.rocks.get(keyString)?.layer.count ?? 0) > 0);
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(region?.discs).toEqual([couldTouch({ groundPointM: ground, radiusM: 20 })]);
+    expect(drawn.map(({ keyString }) => region?.sphereOf(keyString))).toEqual(
+      drawn.map(({ patch }) => ({ centreM: patch.originM, radiusM: patch.boundingRadiusM })),
+    );
+  });
+
+  it("makes its rocks again after a restore, their pool, forms and kernel new, its first frame's rock draws a fresh pass's (Design note 16)", async () => {
+    const made = await rockyPass("high");
+    made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const created: string[] = [];
+    const off = made.engine.onAllocation((event) => {
+      if (event.kind === "created") {
+        created.push(event.name);
+      }
+    });
+    made.engine.loseDevice();
+    made.engine.restore();
+    await made.pass.ready();
+    await streamRocks(made, "high", []);
+    const restored = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    off();
+    const fresh = await rockyPass("high");
+    const freshFrame = fresh.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    expect(created.some((name) => name.startsWith("rock"))).toBe(true);
+    expect(restored.draws.filter(isRock).map(drawShape)).toEqual(
+      freshFrame.draws.filter(isRock).map(drawShape),
+    );
+    expect(restored.rocks).toEqual(freshFrame.rocks);
+    // And their casters (plan R14, R14.T6.c), a millimetre on, so that no cascade is reused.
+    const moved = frameOf(movedNorth(LOW_VIEW, 1e-3), true);
+    const castShape = (frame: TerrainViewFrame): unknown => [
+      cascadesOf(frame).rockCasters,
+      cascadesOf(frame).passes.map((pass) => pass.draws.filter(isRock).map(drawShape)),
+    ];
+    const restoredCast = castShape(made.pass.drawFor(PRIMARY, moved));
+    expect(restoredCast).toEqual(castShape(fresh.pass.drawFor(PRIMARY, moved)));
+    expect(JSON.stringify(restoredCast)).toContain("rock-caster");
+  });
+
+  it("draws them by the visibility buffer by their own ID raster and resolve, in their range after the terrain's, nothing forward (R14.T5.e)", async () => {
+    const made = await rockyPass("high");
+    made.pass.setGeometry({ ...SETTINGS.high.geometry, strides: "off", shading: "visibility" });
+    for (let n = 0; n < 3; n += 1) {
+      made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+      // Each frame asks what the one before made, so the frames go one at a time.
+      // oxlint-disable-next-line no-await-in-loop
+      await settle();
+    }
+    const frame = made.pass.drawFor(PRIMARY, frameOf(LOW_VIEW, true));
+    const meshes = frame.visibility?.meshes;
+    expect([
+      meshes?.raster.map((draw) => draw.material.name),
+      meshes?.resolve.map((draw) => draw.material.name),
+      (frame.visibility?.forward ?? []).filter(isRock).length,
+      (meshes?.entries ?? 0) > 0,
+    ]).toEqual([["rock-id", "rock-id"], ["rock-resolve"], 0, true]);
+    expect(
+      made.engine.compiles
+        .filter((c) => c.name.startsWith("rock-"))
+        .map((c) => [c.name, c.targets]),
+    ).toEqual([
+      ["rock-lit", ["rgba16float"]],
+      ["rock-caster", ["depth-only"]],
+      ["rock-id", ["r32uint"]],
+      ["rock-resolve", ["rgba16float"]],
+    ]);
   });
 });

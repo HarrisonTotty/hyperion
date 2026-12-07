@@ -42,6 +42,8 @@
  * renders none, its frame and layers the frame before's byte for byte; and the passes each frame
  * renders over that flight and a hover at its end, with time stopped and running: the near cascades
  * every frame of the flight, and hovering with time stopped none, each far one at most once more.
+ * And, in a named part of its own, R11's rocks cast into the cascades on the cluster cull
+ * (R14.T6.c; {@link checkMeshCasters}).
  */
 
 import { withTemplateCurve } from "../view/appearance/phase";
@@ -50,10 +52,9 @@ import { viewRotation4 } from "../view/camera/projection";
 import { quaternionFromRows } from "../view/camera/quaternion";
 import { viewId } from "../view/camera/state";
 import { IDENTITY_ROTATION } from "../view/coords/rotation";
-import type { MemoryCategory } from "../view/engine/memory";
 import { BUFFER_USAGE } from "../view/engine/gpuFlags";
 import type { KernelPair } from "../view/engine/kernels";
-import type { DrawItem, RenderEngine, TextureHandle } from "../view/engine/types";
+import type { DrawItem, MaterialHandle, RenderEngine, TextureHandle } from "../view/engine/types";
 import { annulusEdges } from "../view/lighting/annuli";
 import type { ClusterPassStats } from "../view/clusters/stats";
 import { withVisibilityIds } from "../view/clusters/resolve";
@@ -84,14 +85,27 @@ import type { TerrainLighting } from "../view/terrain/terrainMaterial";
 import {
   TerrainPass,
   type TerrainPassView,
+  type TerrainPool,
   type TerrainView,
   type TerrainVisibility,
   type TerrainViewFrame,
 } from "../view/terrain/terrainPass";
-import { HeightWorkerPool } from "../view/terrain/workers/pool";
+import type { BakedPatch } from "../view/terrain/workers/messages";
+import { HeightWorkerPool, type HeightWorkerLane } from "../view/terrain/workers/pool";
+import type { GroundContact } from "../view/terrain/grounded";
+import { InThreadRockPageBuilder } from "../view/clusters/meshPageProducer";
+import { ROCK_CASCADE_PASS } from "../view/surface/scatter/rockDraw";
+import {
+  ROCK_LIT_MATERIAL,
+  ROCK_PROBE_LOWER_MARK,
+  ROCK_PROBE_MARK,
+  rockProbeMaterialSpec,
+} from "../view/surface/scatter/rockMaterial";
+import { rockLayerFrom } from "../test/rockFixtures";
 import { moonLikeFixture } from "../test/moonLikeFixture";
 import type { CapturedImage } from "./atmosphere";
 import { againstUnshadowed, NEVER_BRIGHTER } from "./cascadeDarkening";
+import { type CasterRock, casterRockPlan, layCasterRocks, sunSideShadowed } from "./casterRocks";
 import { bytesDigest, type Checks, halfTexels, pause, projection } from "./harness";
 import {
   beyondThirdStop,
@@ -105,6 +119,7 @@ import {
 import { MOON_LIKE } from "./litTerrain";
 import { smokeGeometry } from "./geometry";
 import { LaneHold, settleInLockstep } from "./lockstep";
+import { CATEGORIES } from "./tallyCategories";
 
 /** Each view's frame, pixels. */
 const FRAME = { widthPx: 64, heightPx: 48 } as const;
@@ -121,21 +136,6 @@ const STREAM_TIMEOUT_MS = 90_000;
 
 /** How long the engine may take to rebuild after its device is destroyed, milliseconds. */
 const RESTORE_TIMEOUT_MS = 10_000;
-
-/** Every memory category, for the tally's bytes. */
-const CATEGORIES: ReadonlyArray<MemoryCategory> = [
-  "render-targets",
-  "other",
-  "atmosphere-tables",
-  "atmosphere-view",
-  "coarse-field-gpu",
-  "geometry-clusters",
-  "geometry-pages",
-  "height-cache",
-  "shadows",
-  "sky-cube",
-  "sky-scratch",
-];
 
 /** The patch the views look at: level 7 over the first survey's cells of face +y. */
 const CENTRE: PatchKey = { face: 1, level: 7, i: 45, j: 45 };
@@ -589,10 +589,12 @@ async function streamedFor(
   hold: LaneHold,
   passView: TerrainPassView,
   light: TerrainLighting,
+  grounded: ReadonlyArray<GroundContact> = [],
+  timeoutMs = CASCADES_STREAM_MS,
 ): Promise<boolean> {
   const { done } = await settleInLockstep(
     () => {
-      made.step({ views: [passView], grounded: [] });
+      made.step({ views: [passView], grounded });
       const streaming = made.drawFor(
         passView.id,
         frameInput(passView.view, light, false, performance.now()),
@@ -610,10 +612,10 @@ async function streamedFor(
       };
     },
     () => streamedAll(pool, made),
-    CASCADES_STREAM_MS,
+    timeoutMs,
   );
   hold.hold();
-  made.step({ views: [passView], grounded: [] });
+  made.step({ views: [passView], grounded });
   return done;
 }
 
@@ -1624,4 +1626,611 @@ export async function checkVisibilityCascades(
     pool.terminate();
   }
   return images;
+}
+
+/**
+ * The sun's elevation in R14.T6.c's frame, towards the east, rad: 30°, high enough that the
+ * crater's east rim leaves the floor about the craft lit (its shadow some 260 m from the rim), low
+ * enough that a rock of 2 m casts some 3.5 m of shadow.
+ */
+const CASTERS_SUN_RAD = (30 * Math.PI) / 180;
+
+/** R14.T6.c's grounded craft's radius, m, whose could-touch region forces the finest bakes about it. */
+const CASTERS_CRAFT_RADIUS_M = 10;
+
+/** How far from the craft's ground the test rocks are laid, m. */
+const CASTERS_ROCKS_WITHIN_M = 40;
+
+/** The polls, 20 ms apart, over which the frame's rocks must hold their count: a second. */
+const CASTERS_HELD_POLLS = 50;
+
+/** How long the rocks may take to be built, compiled and drawn after the streaming, ms. */
+const CASTERS_ROCKS_MS = 30_000;
+
+/** How long each of R14.T6.c's passes may stream before its frames are drawn, ms. */
+const CASTERS_STREAM_MS = 90_000;
+
+/**
+ * R14.T6.c's passes' cache budget, 256 MiB: the craft's forced region holds some 320 patches of the
+ * high setting's selection, which the other checks' 32 MiB, some hundred lit slots, cannot.
+ */
+const CASTERS_CACHE_BYTES = 2 ** 28;
+
+/** The fewest terrain texels the rocks' shadows must darken in R14.T6.c's comparison frame. */
+const CASTERS_DARKER_LEAST = 20;
+
+/** The test rocks' least and largest diameters, m (R14.T6.c's 1 to 3 m). */
+const CASTERS_ROCK_DIAMETERS_M: readonly [number, number] = [1, 3];
+
+/** The seed of the test rocks' shapes. */
+const CASTERS_ROCK_SEED = 0x7265_636b;
+
+/**
+ * A lane's laying of each bake with the test rocks of `plan` (plan R14, R14.T6.c; plan R11,
+ * R11.T4.b; `casterRocks.ts`): a finest bake with the rocks whose axis its patch holds, each set on
+ * its floor; any other bake as it is. `tally` counts the rocks laid and the raised among them.
+ */
+function withCasterRocks(
+  plan: ReadonlyArray<CasterRock>,
+  tally: { rocks: number; raised: number },
+): (bake: BakedPatch) => BakedPatch {
+  return (bake) => {
+    const layers = bake.layers;
+    if (layers?.rocks === undefined) {
+      return bake;
+    }
+    const laid = layCasterRocks(plan, bake.key, bake.heights);
+    tally.rocks += laid.rocks.length;
+    tally.raised += laid.raised;
+    return { ...bake, layers: { ...layers, rocks: rockLayerFrom(laid.rocks) } };
+  };
+}
+
+/**
+ * `lane` with each bake laid by `lay` before the pass takes it, its drafts' refinement passed on
+ * as the lane gives it (R10.T6.a's progressive bake, which the high setting takes).
+ */
+function layingLane(lane: HeightWorkerLane, lay: (bake: BakedPatch) => BakedPatch): TerrainPool {
+  return {
+    reprioritise: (demand) => {
+      lane.reprioritise(demand);
+    },
+    onBaked: (cb) =>
+      lane.onBaked((bake) => {
+        cb(lay(bake));
+      }),
+    onFailed: (cb) => lane.onFailed(cb),
+    terminate: () => {
+      lane.terminate();
+    },
+    get unavailable(): boolean {
+      return lane.unavailable;
+    },
+    refine: (request) => {
+      lane.refine(request);
+    },
+    dropRefinement: (keyString) => {
+      lane.dropRefinement(keyString);
+    },
+    onRefined: (cb) => lane.onRefined(cb),
+    get refiningCount(): number {
+      return lane.refiningCount;
+    },
+  };
+}
+
+/** Each cascade's rock caster draws of `frame`'s passes, by layer. */
+function rockCastsOf(frame: TerrainViewFrame): number[] {
+  const byLayer = [0, 0, 0, 0];
+  for (const pass of frame.cascades?.passes ?? []) {
+    byLayer[pass.layer] = pass.draws.filter((draw) => draw.material.name === "rock-caster").length;
+  }
+  return byLayer;
+}
+
+/** Whether `frame` draws a rock anywhere: in the camera's draws or its caster passes. */
+function drawsRocks(frame: TerrainViewFrame): boolean {
+  const passes = frame.cascades?.passes ?? [];
+  return [...frame.draws, ...passes.flatMap((pass) => pass.draws)].some(
+    (draw) => draw.storageBuffers?.["rockPages"] !== undefined,
+  );
+}
+
+/** The rocks' counters' triangles in each cascade's pass, nearest first. */
+function rockCasterTriangles(stats: ReadonlyArray<ClusterPassStats> | null): number[] {
+  return [0, 1, 2, 3].map((k) => stats?.[ROCK_CASCADE_PASS + k]?.triangles ?? 0);
+}
+
+/** Whether `draw` is a rock's lit draw in a camera's frame. */
+function isRockLit(draw: DrawItem): boolean {
+  return draw.material.name.startsWith(ROCK_LIT_MATERIAL);
+}
+
+/**
+ * The rocks' probe frames' size: the comparison's aspect at three times its side, so that a rock
+ * some pixels wide in the comparison is mostly interior texels, whose geometric normal its own
+ * facet's derivatives give, not a silhouette's (plan R11, R11.T4.b).
+ */
+const ROCK_PROBE_FRAME = { widthPx: 3 * COMPARISON.widthPx, heightPx: 3 * COMPARISON.heightPx };
+
+/**
+ * `draws` drawn from `view` into a probe frame ({@link ROCK_PROBE_FRAME}) with each rock's lit draw
+ * by the rocks' self-shadow probe `probe` (`rockProbeMaterialSpec`; plan R11, R11.T4.b): each rock
+ * texel (c′, N·L, dot(geometric, n), {@link ROCK_PROBE_MARK} or {@link ROCK_PROBE_LOWER_MARK}),
+ * every other texel its own light.
+ */
+async function rockProbeTexels(
+  engine: RenderEngine,
+  name: string,
+  view: TerrainView,
+  draws: ReadonlyArray<DrawItem>,
+  probe: MaterialHandle,
+): Promise<Float32Array> {
+  const probed = draws.map((draw) => (isRockLit(draw) ? { ...draw, material: probe } : draw));
+  return texelsOf(engine, name, view, probed, ROCK_PROBE_FRAME);
+}
+
+/** The cosine above which a rock texel faces the sun, at its geometric normal (plan R11, R11.T4.b). */
+const SUN_FACING_COSINE = 0.5;
+
+/** The rocks' own sun-facing texels against their own casts (plan R11, R11.T4.b). */
+interface RockSelfShadow {
+  /** The texels both probe frames draw as a rock's. */
+  readonly rock: number;
+  /** Those facing the sun, N·L above {@link SUN_FACING_COSINE} at their geometric normal. */
+  readonly sunFacing: number;
+  /** Those of them whose c′ the rocks' casts lower by more than {@link NEVER_BRIGHTER}, relative. */
+  readonly darker: number;
+  /** Those of them whose c′ the rocks' casts lower by more than half. */
+  readonly halved: number;
+  /** Their mean c′ with the rocks cast and with no mesh caster. */
+  readonly litMeanCast: number;
+  readonly litMeanNone: number;
+  /** The first halved texels, (x, y) in the probe frame, with their N·L and c′ cast, for the log. */
+  readonly halvedAt: ReadonlyArray<readonly [number, number, number, number]>;
+  /**
+   * The rock texels of either frame whose geometric normal is not on the side of their outward
+   * normal, dot(geometric, n) ≤ 0 (the probe's z): turned into the rock.
+   */
+  readonly inward: number;
+  /** The rock texels of the frame with no mesh caster whose outward normal points below the datum's horizon. */
+  readonly lower: number;
+}
+
+/** Whether a probe texel's alpha is a rock's mark, its outward normal above or below the horizon. */
+function isRockMark(alpha: number | undefined): boolean {
+  return alpha === ROCK_PROBE_MARK || alpha === ROCK_PROBE_LOWER_MARK;
+}
+
+/**
+ * The rocks' self-shadow (plan R11, R11.T4.b; r14-t6c-mesh-casters' finding): each sun-facing rock
+ * texel's c′ in the probe frame with the rocks cast, `cast`, against the same frame with no mesh
+ * caster, `none`.
+ */
+function rockSelfShadow(cast: Float32Array, none: Float32Array): RockSelfShadow {
+  let rock = 0;
+  let sunFacing = 0;
+  let darker = 0;
+  let halved = 0;
+  let inward = 0;
+  let lower = 0;
+  let litCast = 0;
+  let litNone = 0;
+  const halvedAt: Array<readonly [number, number, number, number]> = [];
+  for (let p = 0; p < Math.floor(none.length / 4); p += 1) {
+    const mark = none[4 * p + 3];
+    if (!isRockMark(cast[4 * p + 3]) || !isRockMark(mark)) {
+      continue;
+    }
+    rock += 1;
+    lower += mark === ROCK_PROBE_LOWER_MARK ? 1 : 0;
+    inward += (cast[4 * p + 2] ?? 0) > 0 && (none[4 * p + 2] ?? 0) > 0 ? 0 : 1;
+    if (!((none[4 * p + 1] ?? 0) > SUN_FACING_COSINE)) {
+      continue;
+    }
+    sunFacing += 1;
+    const withCasts = cast[4 * p] ?? Number.NaN;
+    const without = none[4 * p] ?? Number.NaN;
+    litCast += withCasts;
+    litNone += without;
+    darker += withCasts < without * (1 - NEVER_BRIGHTER) ? 1 : 0;
+    if (withCasts < without / 2) {
+      halved += 1;
+      if (halvedAt.length < 12) {
+        halvedAt.push([
+          p % ROCK_PROBE_FRAME.widthPx,
+          Math.floor(p / ROCK_PROBE_FRAME.widthPx),
+          none[4 * p + 1] ?? Number.NaN,
+          withCasts,
+        ]);
+      }
+    }
+  }
+  return {
+    rock,
+    sunFacing,
+    darker,
+    halved,
+    litMeanCast: litCast / Math.max(1, sunFacing),
+    litMeanNone: litNone / Math.max(1, sunFacing),
+    halvedAt,
+    inward,
+    lower,
+  };
+}
+
+/**
+ * Plan R14, R14.T6.c's acceptance on the run's adapter (`R14.T6.c the rocks' casters on the
+ * cluster cull`), in a named part of its own (`--part=casters`): the rocks cast into the high
+ * setting's shadow cascades through their consumer's cascade passes, against the same frame with
+ * no mesh caster (`meshCasters` off, the Mac pair `mesh-casters`' B side), and by the way back.
+ *
+ * @remarks
+ * A high pass with cascades of its own, streamed to R10.T9.b's view over the crater's floor (40 m
+ * up, looking south-east 20° down), a 10 m craft grounded where the view's axis meets the floor,
+ * some 110 m ahead (its could-touch region forcing the finest bakes about it), and the finest bakes
+ * within 40 m of it laid with test rocks of 1 to 3 m on the floor under them, none able to shadow
+ * another's sun side, the one at the craft's foot raised clear of it ({@link withCasterRocks}),
+ * the sun 30° up in the east, its frames drawn at the comparison's 320 × 180, its cache
+ * {@link CASTERS_CACHE_BYTES}. Once the rocks are built, compiled and drawn and their count has
+ * held for a second, it checks:
+ *
+ * - the rocks cast into each cascade their patches are admitted to, by their caster after the
+ *   terrain's casters, and their counters count their clusters in the nearest;
+ * - their shadows darken some of the ground and brighten no texel against the same frame with no
+ *   mesh caster, and move the nearest layer;
+ * - their own sun-facing texels (N·L above {@link SUN_FACING_COSINE} at their geometric normal),
+ *   drawn by the rocks' self-shadow probe, are darkened by more than half by the rocks' casts in no
+ *   larger a share than R14.T6.b's {@link ACNE_SHARE_TOLERANCE} (plan R11, R11.T4.b: their acne
+ *   under the terrain's receiver offset and their own caster bias, `ROCK_CASTER_DEPTH_BIAS`);
+ * - the test rocks are laid so (on the CPU), and every rock texel's geometric normal, the receiver
+ *   offset's, faces out of its rock (plan R11, R11.T4.b);
+ * - with them cast, a still camera's next frame with time paused renders none of the four
+ *   cascades, its frame and layers the frame before's, byte for byte (R14.T6.a);
+ * - the way back (`GEOMETRY_BEFORE_R14`) casts no rock and draws none, as before plan R14;
+ * - and a low pass of its own over the same place draws no cascade and casts no rock, its rocks
+ *   drawn by the camera's passes alone.
+ *
+ * Each check logs the caster triangles by cascade, the terrain's and the rocks', with the rocks
+ * cast and without.
+ */
+export async function checkMeshCasters(engine: RenderEngine, checks: Checks): Promise<void> {
+  const unclipped = engine.capabilities.depthClipControl;
+  const path = unclipped
+    ? "unclipped: depth-clip-control, the casters pancaked"
+    : "pulled back: no depth-clip-control, the near plane at the caster reach";
+  const field = moonLikeFixture("first");
+  const pool = new HeightWorkerPool({
+    workers: 2,
+    createWorker: () =>
+      new Worker(new URL("../view/terrain/workers/height.worker.ts", import.meta.url), {
+        type: "module",
+      }),
+  });
+  const survey = new SurveyedCells();
+  const offChange = pool.onFieldChange((change) => {
+    survey.add(change);
+  });
+  const shadows = new TerrainShadows(engine, { cascades: true });
+  const lowShadows = new TerrainShadows(engine, { cascades: false });
+  const made: TerrainPass[] = [];
+  const madeMaterials: MaterialHandle[] = [];
+  try {
+    field.blocks.forEach((block, n) => {
+      if (n === 0) {
+        pool.fieldInit(field.body, block);
+      } else {
+        pool.fieldChunk(field.body, block);
+      }
+    });
+    const held = await until(
+      () => pool.fieldBlocks(field.body)?.reported === field.blocks.length,
+      FIELD_TIMEOUT_MS,
+    );
+    if (!held) {
+      throw new Error("the workers did not take the fixture's blocks in time");
+    }
+    /** The field's own ground under the place `eastM` east and `northM` north of the centre's. */
+    const groundAt = async (eastM: number, northM: number): Promise<Xyz> => {
+      const place = placeOverCentre(eastM, northM);
+      const down = vector(spheroidNormal(MOON_LIKE_FIGURE, place));
+      const ground = await pool.groundReadout(field.body, field.seed, {
+        originM: vector(surfacePoint(MOON_LIKE_FIGURE, place, 20_000)),
+        direction: { x: -down.x, y: -down.y, z: -down.z },
+        maxM: 40_000,
+        slopeBaselineM: 2,
+        padWidthM: 1,
+        seasonMeanAnomalyRad: undefined,
+      });
+      if (ground?.kind !== "ground") {
+        throw new Error(`the casters' place has no ground under it: ${ground?.kind ?? "no field"}`);
+      }
+      return vector(ground.sight.hitM);
+    };
+    // R10.T9.b's view over the crater's floor, which settles, and the craft on the floor where its
+    // view's axis meets it, some 110 m ahead.
+    const nu = vector(
+      spheroidNormal(MOON_LIKE_FIGURE, placeOverCentre(CASCADES_EAST_M, CASCADES_NORTH_M)),
+    );
+    const view = viewFrom(
+      along(await groundAt(CASCADES_EAST_M, CASCADES_NORTH_M), 1, nu, CASCADES_HEIGHT_M),
+      CASCADES_DEPRESSION_DEG,
+      CASCADES_HEADING_DEG,
+    );
+    const aheadM = CASCADES_HEIGHT_M / Math.tan((CASCADES_DEPRESSION_DEG * Math.PI) / 180);
+    const headingRad = (CASCADES_HEADING_DEG * Math.PI) / 180;
+    const foot = await groundAt(
+      CASCADES_EAST_M + aheadM * Math.sin(headingRad),
+      CASCADES_NORTH_M + aheadM * Math.cos(headingRad),
+    );
+    const craft: GroundContact = { positionM: foot, radiusM: CASTERS_CRAFT_RADIUS_M };
+    const light = lighting(CASTERS_SUN_RAD);
+    const sun = light.lights[0]?.direction;
+    if (sun === undefined) {
+      throw new Error("the casters part's lighting has its sun");
+    }
+    // The test rocks: on the floor about the craft, none shadowing another's sun side, the one at
+    // the craft's foot raised clear of the floor (plan R11, R11.T4.b).
+    const plan = casterRockPlan({
+      figure: MOON_LIKE_FIGURE,
+      footM: foot,
+      sun,
+      withinM: CASTERS_ROCKS_WITHIN_M,
+      diametersM: CASTERS_ROCK_DIAMETERS_M,
+      seed: CASTERS_ROCK_SEED,
+    });
+    const apart = sunSideShadowed(plan, sun);
+    const laidRocks = { rocks: 0, raised: 0 };
+    const laying = withCasterRocks(plan, laidRocks);
+    // The bakes landed and those laid with rocks, for the log.
+    const tally = { landed: 0, laid: 0 };
+    const lay = (bake: BakedPatch): BakedPatch => {
+      const laid = laying(bake);
+      tally.landed += 1;
+      tally.laid += laid === bake ? 0 : 1;
+      return laid;
+    };
+    /** A pass on `setting` over the place, its bakes laid with the test rocks, streamed. */
+    const passOn = async (
+      setting: "high" | "low",
+    ): Promise<{
+      readonly pass: TerrainPass;
+      readonly passView: TerrainPassView;
+      readonly settled: boolean;
+      readonly streaming: string;
+    }> => {
+      const hold = new LaneHold();
+      const pass = new TerrainPass({
+        engine,
+        setting,
+        terrain: { ...TERRAIN_SETTINGS[setting], cacheBytes: CASTERS_CACHE_BYTES },
+        geometry: smokeGeometry(setting),
+        planet: planetGeometry(MOON_LIKE_FIGURE, pool.fieldLevels(field.body)),
+        source: { kind: "body", body: field.body, detailSeed: field.seed, weights: "baked" },
+        createPool: (bake) => hold.wrap(layingLane(pool.lane(bake), lay)),
+        survey,
+        shadows: setting === "high" ? shadows : lowShadows,
+        reliefM: () => MOON_LIKE_RELIEF_M,
+        rocks: { createBuilder: () => new InThreadRockPageBuilder() },
+      });
+      made.push(pass);
+      // The frames compared byte for byte: the time morph's changes cut at their first draw.
+      pass.setReducedMotion(true);
+      await pass.ready();
+      const passView: TerrainPassView = {
+        id: viewId(`casters ${setting}`),
+        view,
+        tauPx: TERRAIN_SETTINGS[setting].tauPx,
+        weight: 1,
+      };
+      const started = performance.now();
+      const settled = await streamedFor(
+        pass,
+        pool,
+        hold,
+        passView,
+        light,
+        [craft],
+        CASTERS_STREAM_MS,
+      );
+      const frame = pass.drawFor(passView.id, frameInput(view, light, false, performance.now()));
+      const selection = pass.lastStep?.selection;
+      const streaming = `${setting} settled ${String(settled)} in ${((performance.now() - started) / 1_000).toFixed(1)} s, ${String(frame.patches.interior)} interior and ${String(frame.patches.edge)} edge patches, missing ${String(frame.missing)}, standing in ${String(frame.standingIn)}; ${String(tally.laid)} of ${String(tally.landed)} bakes laid with rocks; selection ${String(selection?.patches.size)} patches, limited ${String(selection?.limited)}`;
+      return { pass, passView, settled, streaming };
+    };
+    /**
+     * Draws `pass`'s view, without its cascades, until its rocks draw and hold their count: the
+     * count, and whether it held.
+     */
+    const rocksDrawn = async (
+      pass: TerrainPass,
+      passView: TerrainPassView,
+    ): Promise<{ readonly count: number; readonly held: boolean }> => {
+      let count = 0;
+      let polls = 0;
+      const steady = await until(() => {
+        pass.step({ views: [passView], grounded: [craft] });
+        const frame = pass.drawFor(passView.id, frameInput(view, light, false, performance.now()));
+        const now = frame.rocks?.rocks ?? 0;
+        polls = now > 0 && now === count ? polls + 1 : 0;
+        count = now;
+        return polls >= CASTERS_HELD_POLLS;
+      }, CASTERS_ROCKS_MS);
+      return { count, held: steady };
+    };
+    const high = await passOn("high");
+    const { pass, passView } = high;
+    // At stride 1, every cascade rendered every frame: the casters' checks alone.
+    pass.setGeometry(EVERY_FRAME);
+    const rocks = await rocksDrawn(pass, passView);
+    pass.measureClusters(true);
+    const cast = pass.drawFor(passView.id, frameInput(view, light, true, performance.now()));
+    const castTexels = await texelsOf(engine, "casters: rocks cast", view, cast.draws, COMPARISON);
+    // The rocks' self-shadow probe, compiled for their draws' mesh, drawn over the maps as cast.
+    const rockMeshes = [...new Set(cast.draws.filter(isRockLit).map((draw) => draw.mesh))];
+    const probe = await engine
+      .createMaterialAsync(rockProbeMaterialSpec(), ["rgba16float"], rockMeshes)
+      .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    if (typeof probe !== "string") {
+      madeMaterials.push(probe);
+    }
+    const castProbe =
+      typeof probe === "string"
+        ? null
+        : await rockProbeTexels(engine, "casters: rocks' probe, cast", view, cast.draws, probe);
+    const target = shadows.target;
+    const layerCount = target?.layers ?? 0;
+    const layersCast =
+      target === null
+        ? ["none"]
+        : await layerDigests(engine, target.depth, layerCount, target.sizePx);
+    // Each read waits on the device, and so on the counters' read of the frame before it.
+    const castStats = pass.clusterStats(passView.id);
+    const castRockStats = pass.rockClusterStats(passView.id);
+    const castCascades = cast.cascades;
+    const rockCasters = castCascades?.rockCasters ?? [0, 0, 0, 0];
+    const rockDraws = rockCastsOf(cast);
+    const terrainCast = casterTriangles(castCascades?.litMeshCasters ?? [], castStats);
+    const rocksCast = rockCasterTriangles(castRockStats);
+    const afterTerrain = (castCascades?.passes ?? []).every((each) => {
+      const first = each.draws.findIndex((draw) => draw.material.name === "rock-caster");
+      return (
+        first < 0 || each.draws.slice(first).every((draw) => draw.material.name === "rock-caster")
+      );
+    });
+    checks.check(
+      "R14.T6.c the rocks cast into each cascade their patches are admitted to through their consumer's cascade passes, by their caster after the terrain's casters, counted in the nearest",
+      high.settled &&
+        rocks.held &&
+        rocks.count > 0 &&
+        (castCascades?.passes.length ?? 0) === 4 &&
+        rockCasters[0] > 0 &&
+        (rockDraws[0] ?? 0) > 0 &&
+        rockDraws.every((n, k) => n > 0 === (rockCasters[k] ?? 0) > 0) &&
+        afterTerrain &&
+        castRockStats !== null &&
+        (castRockStats[ROCK_CASCADE_PASS]?.clusters ?? 0) > 0,
+      `${path}; ${high.streaming}; ${String(rocks.count)} rocks drawn${rocks.held ? "" : ", their count not held"} in ${JSON.stringify(cast.rocks ?? null)}; rock instances cast by cascade ${rockCasters.join(", ")}, their caster draws ${rockDraws.join(", ")}; caster triangles by cascade, the terrain's ${terrainCast.join(", ")}, the rocks' ${rocksCast.join(", ")} (clusters ${clustersOf(castRockStats)})`,
+    );
+    // R14.T6.a with the rocks cast: the same frame again, of a still camera with time paused.
+    const again = pass.drawFor(passView.id, frameInput(view, light, true, performance.now()));
+    const againTexels = await texelsOf(engine, "casters: reused", view, again.draws, COMPARISON);
+    const layersAgain =
+      target === null
+        ? ["none"]
+        : await layerDigests(engine, target.depth, layerCount, target.sizePx);
+    const reused = again.cascades?.reused ?? [];
+    checks.check(
+      "R14.T6.c with the rocks cast, a still camera's next frame with time paused renders none of the 4 cascades, and shadows the frame and keeps the layers of the frame before, byte for byte (R14.T6.a)",
+      again.cascades?.passes.length === 0 &&
+        reused.length === 4 &&
+        reused.every(Boolean) &&
+        bytesDigest(againTexels) === bytesDigest(castTexels) &&
+        layersAgain.join() === layersCast.join(),
+      `${path}; passes ${String(again.cascades?.passes.length)}, reused ${reused.map((each) => (each ? 1 : 0)).join("")}; digests ${bytesDigest(againTexels)}, ${bytesDigest(castTexels)} the frame before; layers ${layersAgain.join(", ")}`,
+    );
+    // The same frame with no mesh caster (the Mac pair's B side), from the same selection and
+    // residents: the rocks drawn as before, casting none.
+    pass.setGeometry({ ...EVERY_FRAME, meshCasters: "off" });
+    const none = pass.drawFor(passView.id, frameInput(view, light, true, performance.now()));
+    const noneTexels = await texelsOf(
+      engine,
+      "casters: no rock cast",
+      view,
+      none.draws,
+      COMPARISON,
+    );
+    const noneProbe =
+      typeof probe === "string"
+        ? null
+        : await rockProbeTexels(engine, "casters: rocks' probe, none", view, none.draws, probe);
+    const layersNone =
+      target === null
+        ? ["none"]
+        : await layerDigests(engine, target.depth, layerCount, target.sizePx);
+    const noneStats = pass.clusterStats(passView.id);
+    const terrainNone = casterTriangles(none.cascades?.litMeshCasters ?? [], noneStats);
+    const seen = againstUnshadowed(castTexels, noneTexels);
+    const finite = castTexels.every(Number.isFinite) && noneTexels.every(Number.isFinite);
+    checks.check(
+      "R14.T6.c the rocks' shadows darken the ground and brighten no texel against the same frame with no mesh caster, and move the nearest layer",
+      finite &&
+        rockCastsOf(none).every((n) => n === 0) &&
+        (none.cascades?.rockCasters ?? []).every((n) => n === 0) &&
+        none.draws.length === cast.draws.length &&
+        seen.darker >= CASTERS_DARKER_LEAST &&
+        seen.brighter <= NEVER_BRIGHTER &&
+        layersNone[0] !== layersCast[0],
+      `${path}; finite ${String(finite)}; terrain ${String(seen.terrain)} texels, ${String(seen.darker)} darker with the rocks cast, ${String(seen.halved)} of them by more than half, the most brighter ${seen.brighter.toExponential(2)} (at most ${String(NEVER_BRIGHTER)}); caster triangles by cascade, the terrain's ${terrainNone.join(", ")} without the rocks' casts, ${terrainCast.join(", ")} and the rocks' ${rocksCast.join(", ")} with them; digests ${bytesDigest(castTexels)} cast, ${bytesDigest(noneTexels)} none; layers ${layersCast.join(", ")} cast, ${layersNone.join(", ")} none`,
+    );
+    // Plan R11, R11.T4.b: the rocks' own acne under their casts, a check and not a fix.
+    const self =
+      castProbe === null || noneProbe === null ? null : rockSelfShadow(castProbe, noneProbe);
+    checks.check(
+      "R11.T4.b the rocks' own sun-facing texels (N·L > 0.5 at their geometric normal) are darkened by more than half by the rocks' casts in no more than ACNE_SHARE_TOLERANCE's 2.5 × 10⁻⁴ of them, under the terrain's receiver offset and the rocks' own caster bias",
+      self !== null &&
+        self.sunFacing > 0 &&
+        self.halved / self.sunFacing <= ACNE_SHARE_TOLERANCE &&
+        self.litMeanCast <= self.litMeanNone,
+      self === null
+        ? `${path}; the probe was not made: ${typeof probe === "string" ? probe : "no frame"}`
+        : `${path}; ${String(cast.draws.filter(isRockLit).length)} rock draws; ${String(self.rock)} rock texels, ${String(self.sunFacing)} sun-facing; ${String(self.darker)} of those darker with the rocks cast, ${String(self.halved)} by more than half (share ${(self.halved / Math.max(1, self.sunFacing)).toExponential(2)}, at most ${String(ACNE_SHARE_TOLERANCE)})${self.halvedAt.length > 0 ? ` at ${self.halvedAt.map(([x, y, nl, c]) => `(${String(x)}, ${String(y)}: N·L ${nl.toFixed(2)}, c′ ${c.toFixed(2)})`).join(" ")}` : ""}; their mean c′ ${self.litMeanCast.toFixed(6)} cast, ${self.litMeanNone.toFixed(6)} none`,
+    );
+    // Plan R11, R11.T4.b: the check measures acne alone, and the rocks' normals face out.
+    checks.check(
+      "R11.T4.b the casters part's test rocks stand on the floor under them, none able to shadow another's sun side (on the CPU), one raised clear of the floor, and every rock texel's geometric normal faces out of its rock (dot(geometric, n) > 0)",
+      apart === null &&
+        laidRocks.raised > 0 &&
+        self !== null &&
+        self.rock > 0 &&
+        self.lower > 0 &&
+        self.inward === 0,
+      `${path}; ${String(plan.length)} rocks planned, ${String(laidRocks.rocks)} laid, ${String(laidRocks.raised)} of them the raised; ${apart === null ? "none can shadow another's sun side" : `rocks ${String(apart[0])} and ${String(apart[1])} could shadow one another's sun side`}; ${self === null ? "no probe" : `${String(self.rock)} rock texels, ${String(self.lower)} of them below their datum's horizon, ${String(self.inward)} turned into their rock`}`,
+    );
+    // The way back: as before plan R14, no rock drawn or cast.
+    pass.setGeometry(GEOMETRY_BEFORE_R14);
+    const back = pass.drawFor(passView.id, frameInput(view, light, true, performance.now()));
+    const backTriangles = casterTriangles(back.cascades?.litMeshCasters ?? [], null);
+    checks.check(
+      "R14.T6.c the way back casts no rock and draws none, as before plan R14",
+      !drawsRocks(back) &&
+        (back.cascades?.rockCasters ?? []).every((n) => n === 0) &&
+        (back.cascades?.passes.length ?? 0) === 4,
+      `${path}; rocks ${JSON.stringify(back.rocks ?? null)}; caster passes ${String(back.cascades?.passes.length)}, rock instances cast ${(back.cascades?.rockCasters ?? []).join(", ")}; the lit mesh's caster triangles by cascade ${backTriangles.join(", ")}`,
+    );
+    pass.measureClusters(false);
+    pass.dispose();
+    made.splice(made.indexOf(pass), 1);
+    // The low setting: no cascades, its rocks the craft's region's, drawn by the camera alone.
+    const low = await passOn("low");
+    const lowRocks = await rocksDrawn(low.pass, low.passView);
+    low.pass.measureClusters(true);
+    const lowFrame = low.pass.drawFor(
+      low.passView.id,
+      frameInput(view, light, true, performance.now()),
+    );
+    await texelsOf(engine, "casters: low", view, lowFrame.draws, COMPARISON);
+    const lowRockStats = low.pass.rockClusterStats(low.passView.id);
+    checks.check(
+      "R14.T6.c the low setting draws no cascade and casts no rock, its rocks drawn by the camera's passes alone",
+      low.settled &&
+        lowRocks.held &&
+        lowRocks.count > 0 &&
+        lowFrame.cascades === null &&
+        low.pass.counts(low.passView.id)?.casterTriangles === null &&
+        (lowRockStats === null || lowRockStats.length === ROCK_CASCADE_PASS),
+      `${low.streaming}; ${String(lowRocks.count)} rocks drawn${lowRocks.held ? "" : ", their count not held"} in ${JSON.stringify(lowFrame.rocks ?? null)}; cascades ${lowFrame.cascades === null ? "none" : "drawn"}; the rocks' counters' passes ${lowRockStats === null ? "not back" : lowRockStats.map((each) => `${each.label} ${String(each.clusters)}`).join(", ")}`,
+    );
+  } finally {
+    for (const each of made) {
+      each.dispose();
+    }
+    for (const material of madeMaterials) {
+      engine.releaseMaterial(material);
+    }
+    shadows.dispose();
+    lowShadows.dispose();
+    offChange();
+    pool.terminate();
+  }
 }

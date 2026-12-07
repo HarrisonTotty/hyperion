@@ -20,7 +20,9 @@ import { norm, sub } from "../../geometry/vec3";
 import { flightInput, type ViewKeyAction } from "../../view/camera/keys";
 import {
   changeFreeRate,
+  FREE_CLEARANCE_M,
   type FreeCameraInput,
+  type FreeFloor,
   FREE_ROTATION_RATE_DEG_PER_S,
   freeRateMPerS,
   MAX_FREE_STEP_S,
@@ -113,6 +115,7 @@ import {
   contourLengthReading,
 } from "../../view/terrain/terrainWire";
 import { type LightingState, lightingStatement } from "../../view/lighting/hostLights";
+import { ringProfileProvisional } from "../../view/rings/ringProfile";
 import type { DrawnSurveyEdge } from "../../view/wireframe/drawList";
 import { closureRateMPerS } from "../../view/wireframe/symbology";
 import type { TerrainFixture } from "./useTerrainSession";
@@ -178,14 +181,28 @@ export interface ViewRun {
    * a wheel's zoom between frames holds its floor over; none for the datum.
    */
   readonly orbitGround?: OrbitGround | undefined;
+  /**
+   * Whether a perf run's script flies its camera (plan R12, R12.T4.c; `viewPerf.ts`'s
+   * `scriptedRun`), so that its `CAMERA` reads {@link SCRIPTED_CAMERA}; absent for every other run.
+   */
+  readonly scripted?: true;
 }
 
+/** The camera's mode where a script flies it: the guide's `SCRIPTED`, never a preset's name. */
+export const SCRIPTED_CAMERA = "SCRIPTED";
+
 /**
- * The drawn ground an `ORBIT` camera's floor stands over (plan R15, T4), handed to the run each
- * frame (`orbitGround.ts`), so that the camera code reads no pass.
+ * The drawn ground an `ORBIT` camera's floor stands over (plan R15, T4), and a free camera's
+ * clearance (`FreeFloor`; fix-black-edges-reverse), handed to the run each frame
+ * (`orbitGround.ts`), so that the camera code reads no pass.
  */
 export interface OrbitGround {
   readonly body: BodyIdHex;
+  /**
+   * The highest the drawn surface stands above the datum anywhere, m, at least 0: the resident
+   * ground's highest bake (`ResidentHeightsView.ceilingM`), or a sea's surface above it.
+   */
+  readonly ceilingAboveDatumM: number;
   /**
    * The drawn surface's height above `body`'s datum under a body-fixed point, m: the terrain pass's
    * resident ground there (`heldGroundUnder` of `TerrainPass.heights`), 0 where none is resident,
@@ -276,7 +293,10 @@ export interface FrameInput {
    * `dragTurn`), none where absent.
    */
   readonly turn?: ViewTurn;
-  /** The drawn ground under an `ORBIT` camera's body (plan R15, T4), none for the datum. */
+  /**
+   * The drawn ground under an `ORBIT` camera's body (plan R15, T4), and under a `FREE` camera's,
+   * which it is held {@link FREE_CLEARANCE_M} above (fix-black-edges-reverse); none for the datum.
+   */
   readonly orbitGround?: OrbitGround | undefined;
 }
 
@@ -463,7 +483,8 @@ const ARROW_TURN_RAD_PER_S = (FREE_ROTATION_RATE_DEG_PER_S * Math.PI) / 180;
  * A drag's turn turns a free camera about its own axes, and a `SEAT` or `CHASE` camera's look
  * offset, which the arrows also turn there at the free camera's full rate, without its ramp, so
  * that the drag has a keyboard path in every preset (plan R07, T19.f). Both are the operator's own
- * motion, which reduced motion leaves as it is.
+ * motion, which reduced motion leaves as it is. A free camera in a body's frame is held
+ * {@link FREE_CLEARANCE_M} above its drawn surface along its path ({@link freeFloorOf}).
  */
 function flyCamera(
   camera: CameraState,
@@ -486,8 +507,42 @@ function flyCamera(
   }
   const looked = turnLook(camera, addTurns(dragged, arrows), cameraScene);
   const following = turnFreeCamera(followPreset(looked, cameraScene), dragged);
-  const flown = stepFreeCamera(following, keys, dtS, input.reducedMotion, cameraScene).state;
+  const floor = freeFloorOf(following, scene, input.orbitGround);
+  const flown = stepFreeCamera(following, keys, dtS, input.reducedMotion, cameraScene, floor).state;
   return advanceEasedMove(flown, dtS);
+}
+
+/**
+ * The surface a free camera is held {@link FREE_CLEARANCE_M} above (fix-black-edges-reverse): the
+ * drawn surface of the body whose frame it is in, `ground`'s where it is that body's (its terrain's
+ * resident ground, or a sea's surface over it), else its datum, the body's radius along the line
+ * from its centre, which the view draws where no ground is resident; none outside `FREE`, in any
+ * frame but a body's, or about a body drawn without a radius (`CameraScene.orbitBodies`).
+ */
+export function freeFloorOf(
+  camera: CameraState,
+  scene: ViewScene,
+  ground: OrbitGround | undefined,
+): FreeFloor | undefined {
+  const frame = camera.pose.frame;
+  if (camera.preset !== "free" || frame.kind !== "body") {
+    return undefined;
+  }
+  const datum = cameraSceneOf(scene).orbitBodies.find((body) => body.id === frame.body);
+  if (datum === undefined) {
+    return undefined;
+  }
+  const rotation = sceneOrigins(scene).bodyFixedRotation(frame.body);
+  const drawn = ground !== undefined && ground.body === frame.body && rotation !== null;
+  const ceilingAboveDatumM = drawn ? Math.max(ground.ceilingAboveDatumM, 0) : 0;
+  return {
+    body: frame.body,
+    ceilingRadiusM: datum.equatorialRadiusM + ceilingAboveDatumM + FREE_CLEARANCE_M,
+    floorRadiusM: (positionM) =>
+      orbitRadiusM(datum, positionM) +
+      (drawn ? ground.groundAboveDatumM(rotateToBodyFixed(rotation, positionM)) : 0) +
+      FREE_CLEARANCE_M,
+  };
 }
 
 /**
@@ -995,7 +1050,7 @@ export function labelLines(
     { label: "FRAME", value: frameName(camera.pose.frame, scene) },
     stale ? { label: "TIME", value: time, stale: true } : { label: "TIME", value: time },
     { label: "STYLE", value: styleName(camera.style) },
-    { label: "CAMERA", value: cameraReading(camera) },
+    { label: "CAMERA", value: run.scripted === true ? SCRIPTED_CAMERA : cameraReading(camera) },
     { label: "FOV", value: `${String(camera.fovDeg)}°` },
     ...(contourIntervalM === null ? [] : [contourIntervalLine(contourIntervalM)]),
     { label: "EXPOSURE", value: exposureReading(exposure) },
@@ -1182,6 +1237,14 @@ export const PHOTOREAL_PREPARING = "PHOTOREALISTIC: PREPARING";
 export const CRAFT_PHOTOMETRY_STATEMENT = "CRAFT PHOTOMETRY: NOT YET MODELLED";
 
 /**
+ * The note while the photorealistic frame is drawn and its scene has a ring whose profile is the
+ * provisional one (plan R11, R11.T9.c; Design note 13; the UX ruling, 2026-11-18): the gaps' widths
+ * and depths, and the even optical depth across the rest, are the console's, drawn in the ring and
+ * in its shadow, never read as the ring's own. Scene-level, as the bodies' photometry note is.
+ */
+export const RING_PROFILE_STATEMENT = "RING PROFILE: NOT YET MODELLED";
+
+/**
  * {@link CRAFT_PHOTOMETRY_STATEMENT} composed with `BODY PHOTOMETRY: NOT YET MODELLED` into one
  * note, in that note's place, while both hold, as the guide composes its pairs of notes.
  */
@@ -1197,7 +1260,8 @@ const BODY_PHOTOMETRY_LABEL: AppearanceLabel = "BODY PHOTOMETRY: NOT YET MODELLE
  * (decision-r07-t8a, item 1) and each label the drawn bodies carry (`BODY PHOTOMETRY: NOT YET
  * MODELLED` for the provisional photometry, Design note 5); and, while the scene has a craft,
  * {@link CRAFT_PHOTOMETRY_STATEMENT}, composed with the body note into
- * {@link BODY_AND_CRAFT_PHOTOMETRY_STATEMENT} where both hold (R07.T16.e).
+ * {@link BODY_AND_CRAFT_PHOTOMETRY_STATEMENT} where both hold (R07.T16.e); then, while the scene has
+ * a ring of the provisional profile, {@link RING_PROFILE_STATEMENT} (R11.T9.c).
  *
  * @remarks
  * Scene-level, as the bodies' labels are (`litLabelsOf`): a craft's note stands with the scene's
@@ -1247,7 +1311,9 @@ export function photorealStatements(
     atmosphere.plate,
     atmosphere.approximate,
   ).map(atmosphereNoteStatement);
-  return [...(line === null ? [] : [line]), ...notes, ...air];
+  // On its own line after the photometry notes and before every atmosphere note (R11.T9.c).
+  const rings = run.scene.rings.some(ringProfileProvisional) ? [RING_PROFILE_STATEMENT] : [];
+  return [...(line === null ? [] : [line]), ...notes, ...rings, ...air];
 }
 
 /**

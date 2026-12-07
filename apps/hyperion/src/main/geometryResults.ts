@@ -80,7 +80,10 @@ function countFigures(value: unknown): SpikeCountFigures | null | undefined {
  * read as `off`, the overlay's hidden marks (R10.T16.c), absent read as `drawn` the edge
  * bakes' stand-ins on the cluster path (T3.c's edge stand-ins), absent read as `off`, plan R07's
  * `disc cells` pass, absent read as `per-cell`, its figure's shading, absent read as `forward`,
- * and the terrain's planetshine, absent read as `record`.
+ * the terrain's planetshine, absent read as `record`, the pixel the lit terrain's τ is counted
+ * in, absent read as `presented`, the classes' edges (lane fix-jagged-biome-edges), absent
+ * read as `shaped`, and the meshes' shadow casters (T6.c), absent read as `off`: that run cast no
+ * mesh.
  */
 const LATER_FIELDS = [
   "figureClusters",
@@ -99,6 +102,12 @@ const LATER_FIELDS = [
   "discCells",
   "figureShading",
   "terrainPlanetshine",
+  "decorationSets",
+  "scatter",
+  "decoration",
+  "selectionScale",
+  "classEdges",
+  "meshCasters",
 ] as const;
 
 /** `value` as a mesh tolerance, two numbers of at least 0, px, or `null`. */
@@ -151,6 +160,12 @@ function settingsOf(value: unknown, version: 7 | 8): SpikeGeometryReport["settin
     discCells = "per-cell",
     figureShading = "forward",
     terrainPlanetshine = "record",
+    decorationSets = "generated",
+    scatter = "drawn",
+    decoration = "on",
+    selectionScale = "presented",
+    classEdges = "shaped",
+    meshCasters = "off",
   } = value;
   const meshTolerancePx = meshToleranceOf(tolerance);
   if (
@@ -174,6 +189,12 @@ function settingsOf(value: unknown, version: 7 | 8): SpikeGeometryReport["settin
     (discCells !== "per-cell" && discCells !== "packed") ||
     (figureShading !== "forward" && figureShading !== "screen") ||
     (terrainPlanetshine !== "record" && terrainPlanetshine !== "brightest") ||
+    (decorationSets !== "generated" && decorationSets !== "off") ||
+    (scatter !== "drawn" && scatter !== "off") ||
+    (decoration !== "on" && decoration !== "off") ||
+    (selectionScale !== "presented" && selectionScale !== "rendered") ||
+    (classEdges !== "shaped" && classEdges !== "off" && classEdges !== "drawn") ||
+    (meshCasters !== "cast" && meshCasters !== "off") ||
     (casterStrideCap !== 1 &&
       casterStrideCap !== 2 &&
       casterStrideCap !== 4 &&
@@ -205,6 +226,12 @@ function settingsOf(value: unknown, version: 7 | 8): SpikeGeometryReport["settin
     discCells,
     figureShading,
     terrainPlanetshine,
+    decorationSets,
+    scatter,
+    decoration,
+    selectionScale,
+    classEdges,
+    meshCasters,
   };
 }
 
@@ -278,15 +305,16 @@ export function readGeometryReport(value: unknown, version: 7 | 8 = 8): SpikeGeo
 
 /**
  * The problems of a results file's `geometry` block at `version` (`validateResults`): none where a
- * version 7, 8 or 9 file holds a well-formed one of its version or none (version 9's block is
- * version 8's; R07.T19 added the run's pacing), or a version 6 file none.
+ * version 7, 8, 9 or 10 file holds a well-formed one of its version or none (version 9's and 10's
+ * block is version 8's; R07.T19 added the run's pacing, plan R07's perf-bodies-pass its device
+ * losses), or a version 6 file none.
  */
 export function geometryResultsProblems(value: unknown, version: unknown): string[] {
   if (value === undefined) {
     return [];
   }
-  if (version !== 7 && version !== 8 && version !== 9) {
-    return ["geometry is a version 7, 8 or 9 file's, not this version's"];
+  if (version !== 7 && version !== 8 && version !== 9 && version !== 10) {
+    return ["geometry is a version 7, 8, 9 or 10 file's, not this version's"];
   }
   return readGeometryReport(value, version === 7 ? 7 : 8) === null
     ? ["geometry is not the settings and each segment's counts, every figure of its kind"]
@@ -328,8 +356,14 @@ function settingsWords(settings: SpikeGeometryReport["settings"]): string {
     discCells,
     figureShading,
     terrainPlanetshine,
+    decorationSets,
+    scatter,
+    decoration,
+    selectionScale,
+    classEdges,
+    meshCasters,
   } = settings;
-  return `cluster path ${clusterPath ? "on" : "off (the way back)"}, casters culled by their receivers' depths ${casterDepthCull ? "on" : "off"}, caster stride cap ${String(casterStrideCap)}, overlay depth ${overlayDepth}, the lit pass's interior patches by ${litClusters ? "clusters" : "the interior mesh"}, far cascades ${farCascadeRate === 1 ? "every frame" : `every ${String(farCascadeRate)} frames`}, the mesh bodies' figures by ${figureClusters ? "clusters" : "their instanced draws"}, the hulls' faces by ${hullClusters ? "clusters" : "their instanced draws"}, the wireframe's interior patches by ${wireClusters ? "clusters" : "the lit mesh"}, ${pageBytes === 0 ? "no mesh page pool" : `the mesh page pool's bytes ${String(pageBytes / 2 ** 20)} MiB`}, meshes cut at ${String(meshTolerancePx.camera)} px in the camera and ${String(meshTolerancePx.wireframeOccluder)} px as the wireframe's occluders, the lit pass's edge patches by ${finClusters ? "clusters" : "the lit mesh"}, the camera's strides ${strides === "measured" ? "by measured error" : "off"}, occlusion ${occlusion === "hzb" ? "two-pass against the depth pyramid" : "off"}, the lit pass's interior patches shaded ${shading === "visibility" ? "by the visibility buffer" : "forward"}, the lit selection's budget ${terrainBudget === "triangles" ? "its patches and lit triangles" : "its patches"}, the stand-ins ${standInStrides === "all" ? "strided, on their own grids at the camera's cap and their masks by their bands" : standInStrides === "own-grids" ? "on their own grids at the camera's stride cap, their masks at stride 1" : "at stride 1"}, the overlay's marks the ground hides ${hiddenMarks === "culled" ? "culled" : "drawn"}, the edge bakes' stand-ins ${edgeStandIns === "masks" ? "on the cluster path where exact, and as level-1 masks across the survey's edge" : edgeStandIns === "surveyed" ? "on the cluster path where exact" : "by the lit mesh"}, the disc cells ${discCells === "packed" ? "packed" : "a cell an invocation"}, the mesh bodies' figures shaded ${figureShading === "screen" ? "once a pixel" : "forward"}, the terrain lit by ${terrainPlanetshine === "brightest" ? "its brightest planetshine source" : "every planetshine source"}`;
+  return `cluster path ${clusterPath ? "on" : "off (the way back)"}, casters culled by their receivers' depths ${casterDepthCull ? "on" : "off"}, caster stride cap ${String(casterStrideCap)}, overlay depth ${overlayDepth}, the lit pass's interior patches by ${litClusters ? "clusters" : "the interior mesh"}, far cascades ${farCascadeRate === 1 ? "every frame" : `every ${String(farCascadeRate)} frames`}, the mesh bodies' figures by ${figureClusters ? "clusters" : "their instanced draws"}, the hulls' faces by ${hullClusters ? "clusters" : "their instanced draws"}, the wireframe's interior patches by ${wireClusters ? "clusters" : "the lit mesh"}, ${pageBytes === 0 ? "no mesh page pool" : `the mesh page pool's bytes ${String(pageBytes / 2 ** 20)} MiB`}, meshes cut at ${String(meshTolerancePx.camera)} px in the camera and ${String(meshTolerancePx.wireframeOccluder)} px as the wireframe's occluders, the lit pass's edge patches by ${finClusters ? "clusters" : "the lit mesh"}, the camera's strides ${strides === "measured" ? "by measured error" : "off"}, occlusion ${occlusion === "hzb" ? "two-pass against the depth pyramid" : "off"}, the lit pass's interior patches shaded ${shading === "visibility" ? "by the visibility buffer" : "forward"}, the lit selection's budget ${terrainBudget === "triangles" ? "its patches and lit triangles" : "its patches"}, the stand-ins ${standInStrides === "all" ? "strided, on their own grids at the camera's cap and their masks by their bands" : standInStrides === "own-grids" ? "on their own grids at the camera's stride cap, their masks at stride 1" : "at stride 1"}, the overlay's marks the ground hides ${hiddenMarks === "culled" ? "culled" : "drawn"}, the edge bakes' stand-ins ${edgeStandIns === "masks" ? "on the cluster path where exact, and as level-1 masks across the survey's edge" : edgeStandIns === "surveyed" ? "on the cluster path where exact" : "by the lit mesh"}, the disc cells ${discCells === "packed" ? "packed" : "a cell an invocation"}, the mesh bodies' figures shaded ${figureShading === "screen" ? "once a pixel" : "forward"}, the terrain lit by ${terrainPlanetshine === "brightest" ? "its brightest planetshine source" : "every planetshine source"}, the detail sets ${decorationSets === "off" ? "off" : "generated"}, the decorative scatter ${scatter === "off" ? "off" : "drawn"}, the decoration ${decoration === "off" ? "off" : "on"}, the lit terrain's τ ${selectionScale === "rendered" ? "of the larger of a CSS and a rendered pixel" : "of a CSS pixel"}, the classes' edges ${classEdges === "off" ? "as the reconstruction leaves them" : classEdges === "drawn" ? "shaped where drawn, as the reconstruction leaves them in the disc cells" : "shaped"}, the rocks ${meshCasters === "cast" ? "cast into the cascades" : "cast nothing"}`;
 }
 
 /** The summary's "Geometry" section of `geometry` (plan R14, R14.T1.f). */

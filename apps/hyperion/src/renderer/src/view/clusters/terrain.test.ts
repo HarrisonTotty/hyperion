@@ -280,6 +280,29 @@ describe("terrain's cluster records (plan R14, R14.T1.b)", () => {
     },
   );
 
+  it("hold a finest level's feet inside their clusters' spheres below the datum, where its bake hangs no skirt (fix-seam-pinholes)", () => {
+    // Ground 460 m under the datum and 0.2 m deep, as flat as a finest patch: its feet hang a metre
+    // under its edges (`skirtFootM`), deeper than its height range reaches.
+    const key = { face: 1, level: 17, i: 47_537, j: 45_743 } as const;
+    const next = random(7);
+    const own = Float64Array.from({ length: 65 * 65 }, () => Math.fround(-460.2 + 0.2 * next()));
+    const morph = Float64Array.from({ length: 65 * 65 }, () => Math.fround(-460.2 + 0.2 * next()));
+    const h0M = own[32 * 65 + 32] ?? 0;
+    const [x, y, z] = surfacePoint(MOON_LIKE_FIGURE, vertexDir(key, 32, 32), h0M);
+    expect(
+      worstOutsideClusters({
+        figure: MOON_LIKE_FIGURE,
+        key,
+        originM: { x, y, z },
+        originHeightM: h0M,
+        own,
+        morph,
+        heightRangeM: [-460.2, -460],
+        skirtDepthM: 0,
+      }),
+    ).toBeLessThan(0);
+  });
+
   it("write each record strided, with (0, +∞) for its error bytes, and with no survey mask an interior patch's, its blocks and strips opaque and no fin cluster drawn", () => {
     const records = new DataView(new ArrayBuffer(TERRAIN_PAGE_CLUSTERS * CLUSTER_RECORD_BYTES));
     const key = { face: 0, level: 5, i: 3, j: 4 } as const;

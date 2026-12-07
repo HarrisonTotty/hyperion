@@ -89,9 +89,10 @@ use hyperion_sim::sky::caps::{
 };
 use hyperion_sim::sky::census::{
     CellOffsets, CellSlab, CensusCost, CensusPlan, CensusTallies, MAX_FORCED_CAP_LY, MemberPart,
-    NoSkyCellCache, SHELL_EDGES_LY, Shell, SkyCellCache, SkyCensus, SkyContext, SkyQuery,
-    SkySource, SkyStar, census_cell_with_cost, census_members, census_plan_with_edges,
-    merge_shells, takes_class_hosts, takes_feature_members,
+    NoSkyCellCache, RecordWindow, SHELL_EDGES_LY, Shell, ShellCell, SkyCellCache, SkyCensus,
+    SkyContext, SkyQuery, SkySource, SkyStar, census_cell_with_cost, census_members,
+    census_plan_by_record, census_plan_with_edges, census_window_part, merge_shells,
+    takes_class_hosts, takes_feature_members,
 };
 use hyperion_sim::sky::dgl::{ILLUMINATION_SPEC, Illumination};
 use hyperion_sim::sky::envelope::BrightnessEnvelope;
@@ -198,6 +199,21 @@ pub struct SkyCaps {
     far_first_from_ly: Option<NonZeroU32>,
     /// A test's band, in place of [`BandSpec::STANDARD`].
     band: Option<BandSpec>,
+    /// How a test's plan takes its layers' records: by window for every layer, as a dense place's
+    /// does, whatever its caps (perf-dense-first-shells), or as its caps' count says.
+    shells: PlanShells,
+}
+
+/// How a sky's plan takes each layer's records (perf-dense-first-shells).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) enum PlanShells {
+    /// As the plan's caps' count says: by window in a dense place, and otherwise R06.T8.i's cells
+    /// whole. Every sky a client asks is planned so.
+    #[default]
+    AsCounted,
+    /// Every layer's by window to exactly the census's edges, whatever the caps: a test's
+    /// ([`SkyCaps::with_shells_by_record`]).
+    ByRecord,
 }
 
 /// The luminosity tables a sky reads (Design note 7).
@@ -220,6 +236,7 @@ impl SkyCaps {
         c_deferred_beyond_ly: None,
         far_first_from_ly: None,
         band: None,
+        shells: PlanShells::AsCounted,
     };
 
     /// Every layer's cap forced to `radius`, over tables that hold no star.
@@ -254,6 +271,7 @@ impl SkyCaps {
                 c_deferred_beyond_ly: None,
                 far_first_from_ly: None,
                 band: None,
+                shells: PlanShells::AsCounted,
             })
         } else {
             Err(ForceSkyCapsError)
@@ -291,6 +309,28 @@ impl SkyCaps {
     #[must_use]
     pub fn shell_edges_ly(&self) -> &'static [u32] {
         self.shell_edges_ly.unwrap_or(&SHELL_EDGES_LY)
+    }
+
+    /// The same caps with every layer's records taken by window, to exactly the census's shell
+    /// edges ([`shell_edges_ly`](Self::shell_edges_ly)), as a dense place's plan takes them
+    /// (the sim's `census_plan_by_record`; perf-dense-first-shells): for a test, whose census a
+    /// test can afford then runs a dense place's cells and record parts as its jobs. No sky a
+    /// client asks is censused so: its plan takes its records by window exactly where its caps'
+    /// count calls the place dense.
+    #[must_use]
+    pub const fn with_shells_by_record(self) -> Self {
+        Self {
+            shells: PlanShells::ByRecord,
+            ..self
+        }
+    }
+
+    /// The shells the census takes: the edges, ly ([`shell_edges_ly`](Self::shell_edges_ly)), and
+    /// how its plan takes the layers' records at them
+    /// ([`with_shells_by_record`](Self::with_shells_by_record)).
+    #[must_use]
+    pub(crate) fn shells(&self) -> (&'static [u32], PlanShells) {
+        (self.shell_edges_ly(), self.shells)
     }
 
     /// The same caps with layer C's shells whose inner edge is at or beyond `edge_ly` censused a
@@ -848,7 +888,7 @@ pub(crate) async fn plan(
     galaxy: &Arc<Galaxy>,
     tables: &Arc<SkyTables>,
     query: Arc<SkyQuery>,
-    edges_ly: &'static [u32],
+    (edges_ly, shells): (&'static [u32], PlanShells),
     token: &CancelToken,
 ) -> Result<(Arc<SkyQuery>, CensusPlan), ComputeError> {
     let (ceiling, caps) = match query.forced_caps() {
@@ -863,8 +903,9 @@ pub(crate) async fn plan(
     };
     let query = at(query, ceiling);
     let planned = Arc::clone(&query);
-    let plan = bulk(pool, token, move |_: &CancelToken| {
-        census_plan_with_edges(&planned, caps, edges_ly)
+    let plan = bulk(pool, token, move |_: &CancelToken| match shells {
+        PlanShells::AsCounted => census_plan_with_edges(&planned, caps, edges_ly),
+        PlanShells::ByRecord => census_plan_by_record(&planned, caps, edges_ly),
     })
     .await?;
     Ok((query, plan))
@@ -1130,8 +1171,9 @@ fn add_tallies(sum: &mut Option<CensusTallies>, tallies: &CensusTallies) {
 ///   brightest distant stars (`decision-r06-census-cost-signoff.md`, condition 3).
 ///
 /// Within a step the shells keep [`CensusPlan::shells`]' order. The first step holds every layer's
-/// first shell, so A, B and the brown dwarfs, one shell each, are final from the first reply, and
-/// every layer states a radius in it. Near the Sun, at the real boundary of 2,000 ly (rendering
+/// first shell, so A, B and the brown dwarfs, one shell each, are final from the first reply, but
+/// in a dense place, whose plan shells every layer from 8, 16, 32 or 64 ly (perf-dense-first-shells),
+/// and every layer states a radius in it. Near the Sun, at the real boundary of 2,000 ly (rendering
 /// plan R13), the steps are 125, 250, 500 and 1,000 ly for every layer, then E's 2,000 ly, then
 /// C's and D's. The order is a function of the plan and `order` alone, never of the pool or its
 /// timing: every machine and worker count censuses the same steps and sends the same replies, only
@@ -1208,28 +1250,22 @@ pub(crate) const FAR_FIRST_FROM_LY: f64 = 1_000.0;
 /// `tests/sky_caps.rs`, which holds the rule; R06's Risks, "Deviations in T11.h, as built").
 pub(crate) const FAR_FIRST_LAYERS: [Layer; 1] = [Layer::E];
 
-/// One census job's share of a shell: some of its cells, or its feature members (R06.T16.a).
+/// One census job's share of a shell: some of its cells, its feature members (R06.T16.a), or some
+/// of one cell's records of the shell's window (perf-dense-first-shells).
 enum Work {
     /// Cells of one of the shell's slabs.
     Cells(CellWork),
     /// One part of the shell's feature members: the plan they are taken in, the shell and the
     /// part.
     Members(Arc<CensusPlan>, Shell, MemberPart),
-}
-
-impl Work {
-    /// The layer of the shell the work is of.
-    #[must_use]
-    fn layer(&self) -> Layer {
-        match self {
-            Self::Cells(cells) => cells.layer,
-            Self::Members(_, shell, _) => shell.layer(),
-        }
-    }
+    /// The records of one cell's window among the cell's candidates whose indices the range holds
+    /// (`census_window_part`): the rest of a cell a job had no time for.
+    Records(CellKey, RecordWindow, Range<u32>),
 }
 
 /// Cells of one of a shell's slabs not yet censused, in order, the slab still to walk or some of
-/// its cells walked already, all of one layer.
+/// its cells walked already, all of one layer, each with the records the shell takes of it
+/// ([`ShellCell`]).
 struct CellWork {
     layer: Layer,
     cells: Cells,
@@ -1238,15 +1274,17 @@ struct CellWork {
 /// The cells of a [`CellWork`].
 enum Cells {
     /// A slab's cells, walked as they are taken.
-    Slab(Peekable<Box<dyn Iterator<Item = CellKey> + Send>>),
+    Slab(Peekable<Box<dyn Iterator<Item = ShellCell> + Send>>),
     /// Cells of a slab walked already, in order.
-    Walked(std::vec::IntoIter<CellKey>),
+    Walked(std::vec::IntoIter<ShellCell>),
 }
 
 impl CellWork {
-    /// The work of `slab`'s cells, not yet walked.
+    /// The work of `slab`'s cells, not yet walked: the cells its shell censuses
+    /// ([`CellSlab::shell_cells`]), in a dense place's plan the windows of its earlier shells'
+    /// cells among them.
     fn of(slab: &CellSlab) -> Self {
-        let cells: Box<dyn Iterator<Item = CellKey> + Send> = Box::new(slab.cells());
+        let cells: Box<dyn Iterator<Item = ShellCell> + Send> = Box::new(slab.shell_cells());
         Self {
             layer: slab.layer(),
             cells: Cells::Slab(cells.peekable()),
@@ -1254,7 +1292,7 @@ impl CellWork {
     }
 
     /// The next cell, walking the slab as far as it.
-    fn next(&mut self) -> Option<CellKey> {
+    fn next(&mut self) -> Option<ShellCell> {
         match &mut self.cells {
             Cells::Slab(cells) => cells.next(),
             Cells::Walked(cells) => cells.next(),
@@ -1274,7 +1312,7 @@ impl CellWork {
     /// the observer in layers D and E do, then spreads over the workers in a few rounds.
     fn split(self) -> impl Iterator<Item = Self> {
         let Self { layer, cells } = self;
-        let mut cells: Vec<CellKey> = match cells {
+        let mut cells: Vec<ShellCell> = match cells {
             Cells::Slab(cells) => cells.collect(),
             Cells::Walked(cells) => cells.collect(),
         };
@@ -1392,12 +1430,12 @@ impl fmt::Display for StepLayers {
 }
 
 /// What one census job did: its cells' stars, their tallies (`None` for no cell) and cost, and the
-/// cells it had no time for.
+/// work it had no time for.
 struct Slice {
     stars: Vec<SkyStar>,
     tallies: Option<CensusTallies>,
     cost: CensusCost,
-    rest: Vec<CellWork>,
+    rest: Vec<Work>,
     /// The layer of its work, and how long the job ran.
     worked: (Layer, Duration),
 }
@@ -1435,6 +1473,20 @@ struct Slice {
 /// [`TablesBuilt::all`]. Should the tables' builder go before it says so, its error ends the
 /// request, and meanwhile the jobs build what they lack themselves, to the same bits.
 ///
+/// A dense place's shells take each cell's records by window (the sim's `RecordWindow`;
+/// perf-dense-first-shells): a cell whose window holds more than a slice of work hands back the
+/// rest of its candidates in two halves, ahead of every later step's work, as a slab of dear cells
+/// hands back its cells, so that one cell of 10⁴–10⁵ systems spreads over the workers, and no job
+/// of seconds holds the first reply. Which job took which candidates changes no star: each part
+/// places only its own (`census_window_part`). Such a census reads no cell cache, whose entries
+/// hold whole cells.
+///
+/// Every later step's work waits until `first` says the sky's first reply is made
+/// (perf-first-sky), so that no later step's job runs before that reply, nor holds a worker while
+/// its merge, band and payload wait for one: in the nuclear disc a cell's job outlasts its slice by
+/// tens of seconds, and the next step's held the first reply 223 s past its census on eight
+/// workers. A test's census whose steps are read without replies is given one made already.
+///
 /// It returns once the last step is sent, or once `sink` has gone, the replies having been given
 /// up.
 ///
@@ -1450,7 +1502,7 @@ pub(crate) async fn census_in_steps(
     pool: &CpuPool,
     inputs: &CensusInputs,
     plan: &Arc<CensusPlan>,
-    (steps, mut tables): (&[Vec<Shell>], TablesBuilt),
+    (steps, mut tables, mut first): (&[Vec<Shell>], TablesBuilt, FirstReplyMade),
     slice: Duration,
     sink: mpsc::Sender<CensusStep>,
     token: &CancelToken,
@@ -1462,27 +1514,9 @@ pub(crate) async fn census_in_steps(
         .get()
         .saturating_mul(CENSUS_JOBS_PER_WORKER)
         .min(BULK_QUEUE_CAPACITY.get());
-    // The work not yet in a job, by step and then in the order queued.
-    let mut queued: BTreeMap<(usize, u64), Work> = BTreeMap::new();
-    let mut order = 0_u64;
-    // Per step, its work queued and its jobs outstanding: done at nought.
-    let mut open = vec![0_usize; steps.len()];
     let parts = NonZeroU32::try_from(pool.workers()).unwrap_or(NonZeroU32::MAX);
-    for (step, shells) in steps.iter().enumerate() {
-        for &shell in shells {
-            let members = MemberPart::all(parts)
-                .filter(|_| inputs.members.is_some())
-                .map(|part| Work::Members(Arc::clone(plan), shell, part));
-            let slabs = plan
-                .shell_slabs(shell)
-                .map(|slab| Work::Cells(CellWork::of(&slab)));
-            for work in members.chain(slabs) {
-                queued.insert((step, order), work);
-                order += 1;
-                open[step] += 1;
-            }
-        }
-    }
+    let members = inputs.members.is_some().then_some(parts);
+    let (mut queued, mut open, mut order) = steps_work(plan, steps, members);
     let mut outstanding = FuturesUnordered::new();
     let mut found: Vec<StepPart> = steps.iter().map(|_| StepPart::default()).collect();
     let mut worked = vec![[Duration::ZERO; Layer::ALL.len()]; steps.len()];
@@ -1516,10 +1550,16 @@ pub(crate) async fn census_in_steps(
             let (key, work) = entry.remove_entry();
             queued.insert(key, work);
         }
+        // Until the first reply only the first step's work is taken; the queue is in step order.
+        let released = if first.is_made() { steps.len() } else { 1 };
         while outstanding.len() < window {
-            let Some(((step, order), work)) = queued.pop_first() else {
+            let Some(entry) = queued.first_entry() else {
                 break;
             };
+            if entry.key().0 >= released {
+                break;
+            }
+            let ((step, order), work) = entry.remove_entry();
             if step >= built && matches!(work, Work::Members(..)) {
                 waiting.insert((step, order), work);
                 continue;
@@ -1529,12 +1569,16 @@ pub(crate) async fn census_in_steps(
             let receiver = pool.submit(Priority::Bulk, token.clone(), job).await?;
             outstanding.push(async move { (step, receiver.await) });
         }
-        let finished = if waiting.is_empty() {
+        let held = queued
+            .first_key_value()
+            .is_some_and(|(&(step, _), _)| step >= released);
+        let finished = if waiting.is_empty() && !held {
             outstanding.next().await
         } else {
             tokio::select! {
                 finished = outstanding.next(), if !outstanding.is_empty() => finished,
-                () = tables.changed() => continue,
+                () = tables.changed(), if !waiting.is_empty() => continue,
+                () = first.changed(), if held => continue,
             }
         };
         let (step, finished) = finished.expect("a step not yet censused has its work in jobs");
@@ -1550,12 +1594,45 @@ pub(crate) async fn census_in_steps(
         } = slice;
         worked[step][usize::from(layer.value())] += ran;
         open[step] = open[step] - 1 + rest.len();
-        for cells in rest {
-            queued.insert((step, order), Work::Cells(cells));
+        for work in rest {
+            queued.insert((step, order), work);
             order += 1;
         }
         found[step].absorb(stars, tallies.as_ref(), &cost);
     }
+}
+
+/// The work of `plan`'s `steps`, before any of it is a job ([`census_in_steps`]): by step and then
+/// in the order queued, each shell's members' parts first, `members` of them where the census
+/// takes the members, then its slabs; with each step's count of work, and the order the next
+/// work queued takes.
+#[must_use]
+fn steps_work(
+    plan: &Arc<CensusPlan>,
+    steps: &[Vec<Shell>],
+    members: Option<NonZeroU32>,
+) -> (BTreeMap<(usize, u64), Work>, Vec<usize>, u64) {
+    let mut queued = BTreeMap::new();
+    let mut order = 0_u64;
+    // Per step, its work queued and its jobs outstanding: done at nought.
+    let mut open = vec![0_usize; steps.len()];
+    for (step, shells) in steps.iter().enumerate() {
+        for &shell in shells {
+            let members = members
+                .into_iter()
+                .flat_map(MemberPart::all)
+                .map(|part| Work::Members(Arc::clone(plan), shell, part));
+            let slabs = plan
+                .shell_slabs(shell)
+                .map(|slab| Work::Cells(CellWork::of(&slab)));
+            for work in members.chain(slabs) {
+                queued.insert((step, order), work);
+                order += 1;
+                open[step] += 1;
+            }
+        }
+    }
+    (queued, open, order)
 }
 
 /// How many of a sky's steps, from the first, have the tube tables built that their members' jobs
@@ -1588,7 +1665,7 @@ impl TablesBuilt {
     /// How many steps, from the first, have their tables built; every step once the builder has
     /// gone, whose jobs then build what they lack themselves.
     #[must_use]
-    fn steps(&self) -> usize {
+    pub(crate) fn steps(&self) -> usize {
         if self.gone {
             usize::MAX
         } else {
@@ -1597,7 +1674,7 @@ impl TablesBuilt {
     }
 
     /// Waits until the count rises or the builder goes; never, once it has gone.
-    async fn changed(&mut self) {
+    pub(crate) async fn changed(&mut self) {
         if self.gone {
             std::future::pending::<()>().await;
         }
@@ -1623,6 +1700,46 @@ impl StepTablesBuilt {
             }
             rises
         });
+    }
+}
+
+/// Whether a sky's first reply is made, which [`census_in_steps`] holds every later step's work
+/// back for (perf-first-sky); once the replies' side has gone, it reads as made.
+#[derive(Debug)]
+pub(crate) struct FirstReplyMade {
+    made: watch::Receiver<bool>,
+    /// Whether the replies' side has gone, the census then going on unheld.
+    gone: bool,
+}
+
+impl FirstReplyMade {
+    /// The first reply as `made` says it, the replies raising it once it is made.
+    #[must_use]
+    pub(crate) fn of(made: watch::Receiver<bool>) -> Self {
+        Self { made, gone: false }
+    }
+
+    /// Made already: a census whose replies hold back none of its steps, a test's.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn made() -> Self {
+        Self::of(watch::channel(true).1)
+    }
+
+    /// Whether the first reply is made, or the replies' side has gone.
+    #[must_use]
+    fn is_made(&self) -> bool {
+        self.gone || *self.made.borrow()
+    }
+
+    /// Waits until the first reply is made or the replies' side goes; never, once either has.
+    async fn changed(&mut self) {
+        if self.is_made() {
+            std::future::pending::<()>().await;
+        }
+        if self.made.wait_for(|&made| made).await.is_err() {
+            self.gone = true;
+        }
     }
 }
 
@@ -1757,56 +1874,180 @@ fn census_job(
             .chain(list.iter().map(|source| source as &dyn SkySource))
             .collect();
         let mut ctx = tables.context(CENSUS_NOISE_SLOTS, cache, &sources, &gas);
-        let layer = work.layer();
-        let mut work = match work {
+        let clock = JobClock {
+            started,
+            slice,
+            token,
+            abandoned: &abandoned,
+        };
+        if clock.stopped() {
+            return None;
+        }
+        match work {
             Work::Members(plan, shell, part) => {
-                if token.is_cancelled() || abandoned.is_cancelled() {
-                    return None;
-                }
                 let mut stars = Vec::new();
                 let tallies =
                     census_members(&galaxy, &mut ctx, &plan, (shell, part), &query, &mut stars);
-                return Some(Slice {
-                    stars,
-                    tallies: Some(tallies),
-                    cost: CensusCost::default(),
-                    rest: Vec::new(),
-                    worked: (layer, started.elapsed()),
-                });
+                Some(clock.slice(shell.layer(), (stars, Some(tallies), CensusCost::default())))
             }
-            Work::Cells(work) => work,
-        };
-        let (mut stars, mut tallies, mut cost) = (Vec::new(), None, CensusCost::default());
-        loop {
-            if token.is_cancelled() || abandoned.is_cancelled() {
-                return None;
+            Work::Records(key, window, records) => {
+                census_records(&galaxy, &mut ctx, &query, (key, window, records), clock)
             }
-            // At least one cell a job, so that every job moves the census on.
-            if tallies.is_some() && started.elapsed() >= slice && !work.is_done() {
-                // Out of time: the rest of these cells, split, go back.
-                return Some(Slice {
-                    stars,
-                    tallies,
-                    cost,
-                    rest: work.split().collect(),
-                    worked: (layer, started.elapsed()),
-                });
-            }
-            let Some(cell) = work.next() else {
-                break;
-            };
-            let (cell, spent) = census_cell_with_cost(&galaxy, &mut ctx, cell, &query, &mut stars);
-            add_tallies(&mut tallies, &cell);
-            cost.add(&spent);
+            Work::Cells(work) => census_cells(&galaxy, &mut ctx, &query, work, clock),
         }
-        Some(Slice {
+    }
+}
+
+/// What a census job reads of its time and its tokens: when it started, its slice, its request's
+/// token and its census's, which `abandoned` it.
+#[derive(Clone, Copy)]
+struct JobClock<'a> {
+    started: Instant,
+    slice: Duration,
+    token: &'a CancelToken,
+    abandoned: &'a CancelToken,
+}
+
+impl JobClock<'_> {
+    /// Whether the job is to stop at once: its request is cancelled, or its census gone.
+    #[must_use]
+    fn stopped(&self) -> bool {
+        self.token.is_cancelled() || self.abandoned.is_cancelled()
+    }
+
+    /// Whether the job has time for more of its work: its slice is not yet spent and its request
+    /// not cancelled.
+    #[must_use]
+    fn has_time(&self) -> bool {
+        !self.token.is_cancelled() && self.started.elapsed() < self.slice
+    }
+
+    /// The job's slice of `layer`'s work: its stars, tallies and cost, and nothing left.
+    #[must_use]
+    fn slice(
+        &self,
+        layer: Layer,
+        (stars, tallies, cost): (Vec<SkyStar>, Option<CensusTallies>, CensusCost),
+    ) -> Slice {
+        Slice {
             stars,
             tallies,
             cost,
             rest: Vec::new(),
-            worked: (layer, started.elapsed()),
-        })
+            worked: (layer, self.started.elapsed()),
+        }
     }
+}
+
+/// A census job's share of one windowed cell's candidates, `records` of `key`'s, of a dense
+/// place's shell (perf-dense-first-shells): taken until the job's slice is spent, at least one
+/// record, with the candidates left handed back in two halves. `None` once the job is to stop.
+fn census_records(
+    galaxy: &Galaxy,
+    ctx: &mut SkyContext<'_>,
+    query: &SkyQuery,
+    (key, window, records): (CellKey, RecordWindow, Range<u32>),
+    clock: JobClock<'_>,
+) -> Option<Slice> {
+    let mut stars = Vec::new();
+    let part = census_window_part(
+        galaxy,
+        ctx,
+        (key, window),
+        query,
+        records.clone(),
+        || clock.has_time(),
+        &mut stars,
+    );
+    if clock.stopped() {
+        return None;
+    }
+    let left = part.reached()..records.end.min(part.candidates());
+    Some(Slice {
+        rest: records_left(key, window, left),
+        ..clock.slice(key.layer(), (stars, Some(*part.tallies()), *part.cost()))
+    })
+}
+
+/// A census job's share of a slab's cells, `work`: each censused in order until the job's slice is
+/// spent, and at least one, R06.T8.i's cells whole ([`census_cell_with_cost`]) and a dense place's
+/// by window, whose candidates are taken until the slice is spent; what it had no time for is
+/// handed back, the cells walked and split in two and a cell's candidates left in two halves.
+/// `None` once the job is to stop.
+fn census_cells(
+    galaxy: &Galaxy,
+    ctx: &mut SkyContext<'_>,
+    query: &SkyQuery,
+    mut work: CellWork,
+    clock: JobClock<'_>,
+) -> Option<Slice> {
+    let layer = work.layer;
+    let (mut stars, mut tallies, mut cost) = (Vec::new(), None, CensusCost::default());
+    loop {
+        if clock.stopped() {
+            return None;
+        }
+        // At least one cell a job, so that every job moves the census on.
+        if tallies.is_some() && !clock.has_time() && !work.is_done() {
+            // Out of time: the rest of these cells, split, go back.
+            return Some(Slice {
+                rest: work.split().map(Work::Cells).collect(),
+                ..clock.slice(layer, (stars, tallies, cost))
+            });
+        }
+        let Some(cell) = work.next() else {
+            return Some(clock.slice(layer, (stars, tallies, cost)));
+        };
+        let Some(window) = cell.window() else {
+            let (cell, spent) = census_cell_with_cost(galaxy, ctx, cell.key(), query, &mut stars);
+            add_tallies(&mut tallies, &cell);
+            cost.add(&spent);
+            continue;
+        };
+        // A dense place's cell, whose window may hold more records than a slice: the job takes
+        // them until its slice is spent, at least one, and hands back the rest of the cell's
+        // candidates in two halves beside the rest of its cells, so that one cell spreads over the
+        // workers in a few rounds, as a slab of dear cells does.
+        let part = census_window_part(
+            galaxy,
+            ctx,
+            (cell.key(), window),
+            query,
+            0..u32::MAX,
+            || clock.has_time(),
+            &mut stars,
+        );
+        add_tallies(&mut tallies, part.tallies());
+        cost.add(part.cost());
+        if part.reached() < part.candidates() {
+            if clock.stopped() {
+                return None;
+            }
+            let mut rest = records_left(cell.key(), window, part.reached()..part.candidates());
+            if !work.is_done() {
+                rest.extend(work.split().map(Work::Cells));
+            }
+            return Some(Slice {
+                rest,
+                ..clock.slice(layer, (stars, tallies, cost))
+            });
+        }
+    }
+}
+
+/// The work of the candidates `records` of `key`, whose records of `window` a job had no time for:
+/// two halves, so that another worker may take one, or none for no candidate.
+#[must_use]
+fn records_left(key: CellKey, window: RecordWindow, records: Range<u32>) -> Vec<Work> {
+    if records.is_empty() {
+        return Vec::new();
+    }
+    let middle = records.start + (records.end - records.start).div_ceil(2);
+    [records.start..middle, middle..records.end]
+        .into_iter()
+        .filter(|half| !half.is_empty())
+        .map(|half| Work::Records(key, window, half))
+        .collect()
 }
 
 /// The census of a sky after `step` (R06.T8.i's `merge_shells`), in one bulk job under `token`:
@@ -2183,6 +2424,144 @@ pub(crate) mod tests {
         )
     }
 
+    /// The sim's census of the windows of `shells`, some of `plan`'s, serially, each shell's cells
+    /// taking the records its window holds ([`CellSlab::shell_cells`], the sim's
+    /// `census_shell_cell`), merged to their completeness (perf-dense-first-shells).
+    fn serial_census_by_window(
+        galaxy: &Galaxy,
+        (tables, modifiers): (&SkyTables, &dyn GasModifierSource),
+        query: &SkyQuery,
+        plan: &CensusPlan,
+        shells: &[Shell],
+    ) -> SkyCensus {
+        let mut ctx = tables.context(CENSUS_NOISE_SLOTS, &NoSkyCellCache, &[], modifiers);
+        let mut stars = Vec::new();
+        let mut tallies = None;
+        for &shell in shells {
+            for cell in plan.shell_slabs(shell).flat_map(|slab| slab.shell_cells()) {
+                let (cell, _) = hyperion_sim::sky::census::census_shell_cell(
+                    galaxy, &mut ctx, cell, query, &mut stars,
+                );
+                add_tallies(&mut tallies, &cell);
+            }
+        }
+        merge_shells(
+            tallies.map(|tallies| (stars, tallies)),
+            query.n_max(),
+            plan.completeness(shells.iter().copied()),
+        )
+    }
+
+    /// A dense place's census by record, its cells' windows and their candidates' parts as jobs
+    /// (perf-dense-first-shells): in the fixture's inner disc, every layer by record to 8 and 16 ly
+    /// ([`SkyCaps::with_shells_by_record`]), each step it delivers is the sim's census of its shells'
+    /// windows, serially, star for star and tally for tally, at a slice of nought, which hands back
+    /// the rest of every cell's window after one record in two halves, and at the census's own;
+    /// each lists what the same shells' cells censused whole list; A, B and the brown dwarfs are
+    /// not final at the first step; and the last is the one pass over the plan's cells.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn each_step_of_a_dense_places_census_by_record_is_the_sims_census_of_its_windows() {
+        let galaxy = Arc::new(Galaxy::new(Seed::new(0x4d2)));
+        let radii = [12.0, 20.0, 24.0, 24.0, 24.0, 10.0].map(LightYears::new);
+        let caps = SkyCaps::forced_per_layer(radii)
+            .unwrap()
+            .with_shell_edges(&[8, 16])
+            .with_shells_by_record();
+        let tables = Arc::new(featured_tables(&galaxy, GENERATOR_VERSION));
+        let gas = epoch_gas(&galaxy, GENERATOR_VERSION);
+        // At the centre of a layer-D cell and 32 ly within a layer-E one, so that D's and E's
+        // windows part one cell each.
+        let at = GalacticPosition::from_light_years([96.0, 8_032.0, 96.0]).unwrap();
+        let observer = Observer::new(at, UniverseTime::EPOCH).unwrap();
+        let query = caps.on(SkyQuery::builder(observer, Magnitudes::new(6.5))
+            .build()
+            .unwrap());
+        let pool = pool(3);
+        let token = CancelToken::new();
+        let (query, plan) = timeout(
+            WAIT,
+            plan(
+                &pool,
+                &galaxy,
+                &tables,
+                Arc::new(query),
+                caps.shells(),
+                &token,
+            ),
+        )
+        .await
+        .expect("timed out planning")
+        .unwrap();
+        assert!(plan.takes_records_by_window());
+        let plan = Arc::new(plan);
+        let inputs = CensusInputs {
+            galaxy: Arc::clone(&galaxy),
+            key: GalaxyKey::new(0x4d2, GENERATOR_VERSION),
+            tables: Arc::clone(&tables),
+            cells: Arc::new(SharedSkyCellCache::new(256 << 20)),
+            members: None,
+            query: Arc::clone(&query),
+        };
+        let steps = delivery_steps(&plan, caps.delivery_order());
+        assert_eq!(steps.len(), 3, "to 8 ly, to 16 ly, then to the caps");
+        let first = plan.completeness(steps[0].iter().copied());
+        for layer in [Layer::A, Layer::B, Layer::BrownDwarf, Layer::C] {
+            assert_eq!(first.edge(layer), Some(LightYears::new(8.0)), "{layer:?}");
+        }
+        let windows: usize = plan
+            .slabs()
+            .flat_map(|slab| slab.shell_cells().collect::<Vec<_>>())
+            .count();
+        let before = pool.counters().completed();
+        let cold = steps_censused(&pool, &inputs, &plan, &steps, Duration::ZERO).await;
+        let jobs = pool.counters().completed() - before;
+        let warm = steps_censused(&pool, &inputs, &plan, &steps, CENSUS_JOB_SLICE).await;
+        assert!(
+            jobs > u64::try_from(2 * windows).unwrap(),
+            "a slice of nought splits the windows' candidates: {jobs} jobs for {windows} windows"
+        );
+        let mut done = Vec::new();
+        for (k, shells) in steps.iter().enumerate() {
+            done.extend_from_slice(shells);
+            let serial = serial_census_by_window(&galaxy, (&tables, &gas), &query, &plan, &done);
+            let whole = serial_census(&galaxy, (&tables, &gas), &query, &plan, &done);
+            assert_eq!(
+                serial.listed(),
+                whole.listed(),
+                "step {k}: the cells' listing"
+            );
+            for censused in [&cold, &warm] {
+                let (step, census) = &censused[k];
+                assert_eq!(step.done, done);
+                assert_eq!(census, &serial, "step {k}");
+                assert_eq!(bits(census), bits(&serial), "step {k}");
+            }
+        }
+        // The last step's is the one pass over the plan's cells, merged to its whole completeness.
+        let mut ctx = tables.context(CENSUS_NOISE_SLOTS, &NoSkyCellCache, &[], &gas);
+        let mut stars = Vec::new();
+        let mut tallies = None;
+        for key in plan.cells() {
+            add_tallies(
+                &mut tallies,
+                &census_cell(&galaxy, &mut ctx, key, &query, &mut stars),
+            );
+        }
+        let one_pass = merge_shells(
+            tallies.map(|tallies| (stars, tallies)),
+            query.n_max(),
+            plan.complete(),
+        );
+        let (_, last) = cold.last().expect("a step");
+        assert_ne!(one_pass.listed(), []);
+        assert_eq!(
+            (last.listed(), last.overflow(), last.tallies()),
+            (one_pass.listed(), one_pass.overflow(), one_pass.tallies())
+        );
+        assert_eq!(bits(last), bits(&one_pass));
+        pool.shutdown().await.unwrap();
+    }
+
     /// Runs `plan`'s census in `steps` on `pool`, each job's slice `slice`, and returns the
     /// census of each step as [`merge_step`] makes it.
     async fn steps_censused(
@@ -2211,7 +2590,7 @@ pub(crate) mod tests {
                 pool,
                 inputs,
                 plan,
-                (steps, TablesBuilt::all()),
+                (steps, TablesBuilt::all(), FirstReplyMade::made()),
                 slice,
                 sink,
                 &token,
@@ -2268,7 +2647,7 @@ pub(crate) mod tests {
                 &galaxy,
                 &tables,
                 Arc::new(query),
-                &SHELL_EDGES_LY,
+                (&SHELL_EDGES_LY, PlanShells::AsCounted),
                 &token,
             ),
         )
@@ -2494,9 +2873,10 @@ pub(crate) mod tests {
             .unwrap());
         let pool = pool(3);
         let token = CancelToken::new();
+        let edges: (&'static [u32], _) = (&[4, 8], PlanShells::AsCounted);
         let (query, plan) = timeout(
             WAIT,
-            plan(&pool, &galaxy, &tables, Arc::new(query), &[4, 8], &token),
+            plan(&pool, &galaxy, &tables, Arc::new(query), edges, &token),
         )
         .await
         .expect("timed out planning")
@@ -2641,7 +3021,14 @@ pub(crate) mod tests {
         let token = CancelToken::new();
         let (query, plan) = timeout(
             WAIT,
-            plan(&pool, &galaxy, &tables, Arc::new(query), &[20], &token),
+            plan(
+                &pool,
+                &galaxy,
+                &tables,
+                Arc::new(query),
+                (&[20], PlanShells::AsCounted),
+                &token,
+            ),
         )
         .await
         .expect("timed out planning")
@@ -2690,6 +3077,93 @@ pub(crate) mod tests {
         pool.shutdown().await.unwrap();
     }
 
+    /// perf-first-sky: a later step's census jobs wait for the first reply. Near the Sun to 30 ly,
+    /// in three steps of two layers each and a job a cell: once the first step is sent, no job is
+    /// running or queued, and none starts until the first reply is said made; then the census
+    /// ends, each step the census's whose replies held back none, star for star and tally for
+    /// tally.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_later_steps_census_waits_for_the_first_reply() {
+        let galaxy = Arc::new(Galaxy::new(Seed::new(0x4d2)));
+        let caps = SkyCaps::forced(LightYears::new(30.0)).unwrap();
+        let tables = Arc::new(featured_tables(&galaxy, GENERATOR_VERSION));
+        let query = caps.on(SkyQuery::builder(sun(), Magnitudes::new(9.0))
+            .build()
+            .unwrap());
+        let pool = pool(3);
+        let token = CancelToken::new();
+        let (query, plan) = timeout(
+            WAIT,
+            plan(
+                &pool,
+                &galaxy,
+                &tables,
+                Arc::new(query),
+                (&SHELL_EDGES_LY, PlanShells::AsCounted),
+                &token,
+            ),
+        )
+        .await
+        .expect("timed out planning")
+        .unwrap();
+        let plan = Arc::new(plan);
+        let inputs = CensusInputs {
+            galaxy: Arc::clone(&galaxy),
+            key: GalaxyKey::new(0x4d2, GENERATOR_VERSION),
+            tables: Arc::clone(&tables),
+            cells: Arc::new(SharedSkyCellCache::new(0)),
+            members: None,
+            query: Arc::clone(&query),
+        };
+        let shells: Vec<Shell> = plan.shells().collect();
+        let steps: Vec<Vec<Shell>> = shells.chunks(2).map(<[Shell]>::to_vec).collect();
+        assert_eq!(steps.len(), 3);
+        let unheld = steps_censused(&pool, &inputs, &plan, &steps, Duration::ZERO).await;
+
+        let (made, first) = watch::channel(false);
+        let (sink, mut sent) = mpsc::channel(steps.len());
+        let census = census_in_steps(
+            &pool,
+            &inputs,
+            &plan,
+            (&steps, TablesBuilt::all(), FirstReplyMade::of(first)),
+            Duration::ZERO,
+            sink,
+            &token,
+        );
+        let (censused, held) = tokio::join!(timeout(WAIT, census), async {
+            let first = timeout(WAIT, sent.recv())
+                .await
+                .expect("timed out censusing the first step")
+                .expect("the first step");
+            let counters = pool.counters();
+            assert_eq!(
+                (counters.running(), counters.queued_bulk()),
+                (0, 0),
+                "no later step's job before the first reply"
+            );
+            assert!(matches!(sent.try_recv(), Err(TryRecvError::Empty)));
+            made.send_replace(true);
+            let mut held = vec![first];
+            while let Some(step) = sent.recv().await {
+                held.push(step);
+            }
+            held
+        });
+        censused.expect("timed out censusing").unwrap();
+        assert_eq!(held.len(), steps.len());
+        for (k, (step, (_, census))) in held.into_iter().zip(&unheld).enumerate() {
+            let merged = timeout(
+                WAIT,
+                merge_step(&pool, &plan, step, inputs.query.n_max(), &token),
+            )
+            .await
+            .expect("timed out merging")
+            .unwrap();
+            assert_eq!(bits(&merged), bits(census), "step {k}");
+        }
+    }
+
     /// A step's members' jobs wait for its tube tables (R06.T16.a's cost): with the tables said
     /// built one step at a time, each step is sent only once its tables are, and no later step
     /// before them, and each is the census whose tables were all held from the start, star for
@@ -2736,9 +3210,10 @@ pub(crate) mod tests {
             .unwrap());
         let pool = pool(3);
         let token = CancelToken::new();
+        let edges: (&'static [u32], _) = (&[4, 8], PlanShells::AsCounted);
         let (query, plan) = timeout(
             WAIT,
-            plan(&pool, &galaxy, &tables, Arc::new(query), &[4, 8], &token),
+            plan(&pool, &galaxy, &tables, Arc::new(query), edges, &token),
         )
         .await
         .expect("timed out planning")
@@ -2763,7 +3238,7 @@ pub(crate) mod tests {
             &pool,
             &inputs,
             &plan,
-            (&steps, gate),
+            (&steps, gate, FirstReplyMade::made()),
             CENSUS_JOB_SLICE,
             sink,
             &token,
@@ -2814,7 +3289,7 @@ pub(crate) mod tests {
                 &pool,
                 &inputs,
                 &plan,
-                (&steps, gate),
+                (&steps, gate, FirstReplyMade::made()),
                 CENSUS_JOB_SLICE,
                 sink,
                 &token,
@@ -2911,7 +3386,14 @@ pub(crate) mod tests {
         let token = CancelToken::new();
         let (query, plan) = timeout(
             WAIT,
-            plan(&pool, &galaxy, &tables, Arc::new(query), &[20], &token),
+            plan(
+                &pool,
+                &galaxy,
+                &tables,
+                Arc::new(query),
+                (&[20], PlanShells::AsCounted),
+                &token,
+            ),
         )
         .await
         .expect("timed out planning")
@@ -3014,7 +3496,7 @@ pub(crate) mod tests {
                 &galaxy,
                 &tables,
                 Arc::new(query),
-                &SHELL_EDGES_LY,
+                (&SHELL_EDGES_LY, PlanShells::AsCounted),
                 &token,
             ),
         )
@@ -3361,7 +3843,7 @@ pub(crate) mod tests {
                     &galaxy,
                     &tables,
                     Arc::new(query),
-                    &SHELL_EDGES_LY,
+                    (&SHELL_EDGES_LY, PlanShells::AsCounted),
                     &token,
                 ),
             )
@@ -3508,7 +3990,7 @@ pub(crate) mod tests {
                     &galaxy,
                     &tables,
                     Arc::clone(&query),
-                    &SHELL_EDGES_LY,
+                    (&SHELL_EDGES_LY, PlanShells::AsCounted),
                     &token,
                 ),
             )
@@ -3625,7 +4107,7 @@ pub(crate) mod tests {
                     &galaxy,
                     &tables,
                     Arc::new(asked),
-                    &SHELL_EDGES_LY,
+                    (&SHELL_EDGES_LY, PlanShells::AsCounted),
                     &token,
                 ),
             )

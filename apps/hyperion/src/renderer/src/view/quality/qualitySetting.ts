@@ -290,6 +290,62 @@ export interface GeometrySettings {
    * SwiftShader high's low window drew `bodies` some 10% faster with one source.
    */
   readonly terrainPlanetshine: "record" | "brightest";
+  /**
+   * Whether a body's detail sets are generated where its setting draws decoration (plan R11,
+   * R11.T2.c; Design note 21): `generated`, a layer a frame as its materials land, or `off`, none,
+   * the Mac pair `decoration-sets`' B side, which measures what the generation costs an arrival.
+   * `generated` on both settings; the low setting draws no decoration, and so generates none.
+   */
+  readonly decorationSets: "generated" | "off";
+  /**
+   * Whether a lit terrain draws its decorative scatter where its setting does (plan R11,
+   * R11.T6.a): `drawn`, or `off`, none, the Mac pair `scatter`'s B side, which measures what the
+   * pebbles cost. `drawn` on both settings; the low setting draws no scatter, and makes none.
+   */
+  readonly scatter: "drawn" | "off";
+  /**
+   * Whether a lit terrain on a setting that draws decoration draws it (plan R11, R11.T2.b): `on`,
+   * its decorated forms, compiled at the session's making; or `off`, the plain forms, byte for
+   * byte, the Mac pair `decoration`'s B side, which measures what it costs. `on` on both settings;
+   * the low setting draws no decoration, and compiles none.
+   */
+  readonly decoration: "on" | "off";
+  /**
+   * The pixel the lit terrain's τ is counted in (perf-terrain-selection-scale, the owner's Mac):
+   * `presented`, as before, the presented size's CSS px (`selectionViewport`); `rendered`, the
+   * larger of that and the pixel its photorealistic image is rendered at, the render resolution
+   * times its internal scale snapped up to the floor's steps and held
+   * (`budget/selectionScale.ts`), so that at the frame-rate floor's lowest step, 0.813 of high's
+   * rows in the M5's low window, its lit passes select and stride no finer than a rendered pixel.
+   * The hand-over's range, the field's want and the wireframe stay at CSS px. `presented` on both
+   * settings until the owner's Mac pair (a lean, 2026-11-10).
+   */
+  readonly selectionScale: "presented" | "rendered";
+  /**
+   * The classes' edges (lane fix-jagged-biome-edges): `shaped`, the settings' own, draws each
+   * keyed class's edge on the disc and the terrain noise-shaped (`classEdge.wgsl`), held out near
+   * the hand-over; `off` keys no class, so that both draw their shares as the reconstruction leaves
+   * them, for the owner's Mac pair `biome-edges`. The disc takes it from its next plan, the
+   * terrain from the next slot it writes. `shaped` on both settings until that pair (a lean,
+   * 2026-11-18): it mends the jagged boundaries the owner reported, and on the pod's SwiftShader
+   * the low window's `discs` pass rose 31 ms of a 4.8 s frame, within the run-to-run noise, the
+   * orbit's `disc cells` falling. `drawn` (perf-bodies-pass-3, the owner's Mac) shapes them where
+   * the draws shade and draws them as the reconstruction leaves them in the `disc cells` pass (the
+   * small discs, the larger ones' limbs and their faces' near-limb bands), whose kernels then take
+   * their lean forms of the edges' cut, for the Mac pair `biome-edges-cells`: the M5's orbit window
+   * at high read the pass 0.8 to 5.3 ms between its 11-08 and 11-26 batches, of which the render
+   * scale's return to 1 explains about half.
+   */
+  readonly classEdges: "shaped" | "off" | "drawn";
+  /**
+   * R14.T6.c: the meshes' shadow casters on the cluster cull. `cast` culls R11's authoritative
+   * rocks into each shadow cascade the frame renders by the dispatch that culls them for the
+   * camera, each rock where it is wider than the cascade's texel, and draws them by their caster
+   * after the terrain's; `off` casts none, as before, for the owner's Mac pair `mesh-casters`. Read
+   * on the cluster path alone, where the rocks are drawn. `cast` on both settings (the low setting
+   * draws no cascades).
+   */
+  readonly meshCasters: "cast" | "off";
 }
 
 /**
@@ -324,6 +380,12 @@ export const GEOMETRY_BEFORE_R14: GeometrySettings = {
   discCells: "per-cell",
   figureShading: "forward",
   terrainPlanetshine: "record",
+  decorationSets: "generated",
+  scatter: "drawn",
+  decoration: "on",
+  selectionScale: "presented",
+  classEdges: "shaped",
+  meshCasters: "off",
 };
 
 /**
@@ -458,8 +520,8 @@ const LOW_CACHE_BYTES = 64 * MIB;
  * levels from quarter resolution, eclipses with 3 annuli and lights each body by planetshine from
  * one neighbour, against 1, 7 levels from full resolution, 4 annuli and two neighbours (R07 Design
  * note 18, R07.T17). R11's ladder entries are Design note 18's (high; low): decoration on and off,
- * the decorative scatter's density 1 and 0, the clouds' volume and layer with and without their
- * shadows on the terrain, 32 and 8 Gerstner components with and without refraction and whitecaps,
+ * the decorative scatter's density 1 and 0, the clouds' volume and layer, each with its shadows on
+ * the terrain (amended 2026-10-09), 32 and 8 Gerstner components with and without refraction and whitecaps,
  * and the rings' particles and annulus with and without their shadow on the body, so that the low
  * setting draws no decoration of any kind (R11.T1).
  */
@@ -510,6 +572,12 @@ export const SETTINGS: Readonly<Record<QualitySetting, ViewSettings>> = {
       discCells: "packed",
       figureShading: "forward",
       terrainPlanetshine: "record",
+      decorationSets: "generated",
+      scatter: "drawn",
+      decoration: "on",
+      selectionScale: "presented",
+      classEdges: "shaped",
+      meshCasters: "cast",
     },
     decoration: true,
     scatterDensity: 1,
@@ -566,11 +634,19 @@ export const SETTINGS: Readonly<Record<QualitySetting, ViewSettings>> = {
       discCells: "packed",
       figureShading: "forward",
       terrainPlanetshine: "record",
+      decorationSets: "generated",
+      scatter: "drawn",
+      decoration: "on",
+      selectionScale: "presented",
+      classEdges: "shaped",
+      meshCasters: "cast",
     },
     decoration: false,
     scatterDensity: 0,
     clouds: "layer",
-    cloudShadows: false,
+    // On for both settings: the one-tap shadow costs under 0.1 ms (the brainstorm's amendment of
+    // 2026-10-09, plan R11's Design note 10).
+    cloudShadows: true,
     oceanComponents: 8,
     oceanRefraction: false,
     whitecaps: false,

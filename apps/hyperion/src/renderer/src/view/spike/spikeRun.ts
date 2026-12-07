@@ -418,6 +418,12 @@ export interface SpikeListeners {
 export interface SpikeFrameInput {
   /** The `requestAnimationFrame` timestamp, ms. */
   readonly nowMs: number;
+  /**
+   * The script's clock for this frame, ms, from which its script time counts from the first
+   * frame's (plan R12, R12.T4.c): a perf run's warm-up gives every frame the same, which holds the
+   * script's first pose (Design note 13). Absent, `nowMs`, the run's own.
+   */
+  readonly scriptNowMs?: number;
   readonly sizes: Readonly<Record<keyof typeof SPIKE_VIEW_NAMES, ViewSize>>;
   readonly tokens: ColourTokens;
   /** One rem in device pixels. */
@@ -438,6 +444,11 @@ export interface SpikeFrameInput {
    * second view draws nothing.
    */
   readonly craftStage?: ElementSize;
+  /**
+   * Whether R02's two instruments draw this frame (plan R12, research-leans-54 ruling 7): `false`
+   * for a perf run's station, whose wireframe stands alone; drawn where absent.
+   */
+  readonly instruments?: boolean;
 }
 
 /**
@@ -967,9 +978,10 @@ export class SpikeRun {
   }
 
   /**
-   * Draws one frame at the script's time for `input.nowMs`; over a generated world, where the main
-   * view draws in the photorealistic style and its pipelines could not be made, draws nothing and
-   * gives the style's refusal ({@link SpikeFrame.refusal}).
+   * Draws one frame at the script's time for `input.nowMs`, or `input.scriptNowMs` where given (a
+   * perf run's warm-up, whose `scriptStartMs` is then on that clock); over a generated world, where
+   * the main view draws in the photorealistic style and its pipelines could not be made, draws
+   * nothing and gives the style's refusal ({@link SpikeFrame.refusal}).
    *
    * @throws Error where the engine refuses a frame.
    */
@@ -991,11 +1003,14 @@ export class SpikeRun {
   #testPlanetFrame(input: SpikeFrameInput, main: TestPlanetMain): SpikeFrame {
     const started = performance.now();
     this.#lastNowMs = input.nowMs;
-    const startMs = this.#startMs ?? input.nowMs;
+    const scriptNowMs = input.scriptNowMs ?? input.nowMs;
+    const startMs = this.#startMs ?? scriptNowMs;
     this.#startMs = startMs;
     const { profile } = this.#prepared;
-    const tS = Math.min(Math.max((input.nowMs - startMs) / 1000, 0), profile.durationS);
-    this.#resize(input.sizes);
+    const tS = Math.min(Math.max((scriptNowMs - startMs) / 1000, 0), profile.durationS);
+    const instrumentKeys: ReadonlyArray<"orbit" | "craft"> =
+      input.instruments === false ? [] : ["orbit", "craft"];
+    this.#resize(input.sizes, ["main", ...instrumentKeys]);
     const rotation = testPlanetRotationAt(tS);
     const pose = profile.poseAt(tS);
     this.#segmentSpan(tS < profile.durationS ? pose.segment : null, input.nowMs);
@@ -1046,7 +1061,7 @@ export class SpikeRun {
     const scene = this.#kept.sceneAt(tS);
     const cameras = this.#instrumentCameras(scene, camera, tS);
     const ev100 = controlEv100(lit.exposure);
-    this.#drawInstruments(input, scene, cameras, ev100);
+    this.#drawInstruments(input, scene, cameras, ev100, instrumentKeys);
     const { drawSet, selection } = frame;
     const terrain: SpikeTerrainReading = {
       selected: selection.patches.size,
@@ -1104,13 +1119,17 @@ export class SpikeRun {
   #bodyFrame(input: SpikeFrameInput, main: BodyMain): SpikeFrame {
     const started = performance.now();
     this.#lastNowMs = input.nowMs;
-    const startMs = this.#startMs ?? input.nowMs;
+    const scriptNowMs = input.scriptNowMs ?? input.nowMs;
+    const startMs = this.#startMs ?? scriptNowMs;
     this.#startMs = startMs;
     const { profile } = this.#prepared;
     const { world, session, second } = main;
-    const tS = Math.min(Math.max((input.nowMs - startMs) / 1000, 0), profile.durationS);
+    const tS = Math.min(Math.max((scriptNowMs - startMs) / 1000, 0), profile.durationS);
+    // R02's instruments, both unless the second view draws on the craft's canvas, or none.
+    const instrumentKeys: ReadonlyArray<"orbit" | "craft"> =
+      input.instruments === false ? [] : second === null ? ["orbit", "craft"] : ["orbit"];
     // The drawers size their views themselves, from their stages.
-    this.#resize(input.sizes, second === null ? ["orbit", "craft"] : ["orbit"]);
+    this.#resize(input.sizes, instrumentKeys);
     const pose = profile.poseAt(tS);
     this.#segmentSpan(tS < profile.durationS ? pose.segment : null, input.nowMs);
     const camera = spikeCameraAt(profile, tS, world);
@@ -1199,13 +1218,7 @@ export class SpikeRun {
     if (second !== null && secondInputs !== null) {
       second.view.draw(secondInputs);
     }
-    this.#drawInstruments(
-      input,
-      scene,
-      cameras,
-      main.ev100,
-      second === null ? ["orbit", "craft"] : ["orbit"],
-    );
+    this.#drawInstruments(input, scene, cameras, main.ev100, instrumentKeys);
     // Under `--sizes on` the main view's asked style's pass: on low's photorealistic run the main
     // view draws the wireframe while its pipelines compile, and that pass is then the second view's.
     const followed = second === null ? drawnStyle : main.style;

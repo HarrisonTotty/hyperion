@@ -6,7 +6,8 @@
  *
  * @remarks
  * A vertex is placed as `lit_place` places it, at one morph factor k for the whole cluster: a grid
- * vertex at mix(q₀, q₁, k), a skirt foot below it along ν to the height min(h − d, 0). On
+ * vertex at mix(q₀, q₁, k), a skirt foot below it along ν to the height min(h − f, 0), f the bake's
+ * skirt depth or 1 m (`terrain/skirtFoot.ts`' `skirtFootM`). On
  * `face-differences` q₀, q₁ and ν are `vertexEmulation.ts`' `f32` arithmetic, the shader's own; on
  * `baked-offsets` q₀ and q₁ are the bake's offsets. Each stride-1 point is found in the stride-s
  * template's triangles by its place in the cluster, (lx, ly) for a block and (k, 1 − code) for a
@@ -26,6 +27,7 @@ import {
 } from "../view/terrain/gpu/vertexEmulation";
 import type { PatchKey } from "../view/terrain/patchKey";
 import type { BodyFigure } from "../view/terrain/planet";
+import { skirtFootM } from "../view/terrain/skirtFoot";
 import { PATCH_VERTICES_PER_SIDE } from "../view/terrain/slotLayout";
 
 const MESH = terrainClusterMesh();
@@ -74,6 +76,7 @@ export type PlaceVertex = (x: number, y: number, code: number, k: number) => Vec
 /** The GPU's placement of `bake`'s vertices (see the module's remarks). */
 export function gpuPlacement(bake: OracleBake): PlaceVertex {
   const rec = slotTermsF32(bake.key, bake.figure, bake.originHeightM);
+  const footM = skirtFootM(bake.skirtDepthM);
   const own = (x: number, y: number): number => bake.heights[2 * (y * SIDE + x)] ?? Number.NaN;
   const morph = (x: number, y: number): number =>
     bake.heights[2 * (y * SIDE + x) + 1] ?? Number.NaN;
@@ -103,7 +106,7 @@ export function gpuPlacement(bake: OracleBake): PlaceVertex {
       return q;
     }
     const h = own(x, y) * (1 - k) + morph(x, y) * k;
-    const drop = Math.min(h - bake.skirtDepthM, 0) - h;
+    const drop = Math.min(h - footM, 0) - h;
     const d = normalDifferenceF32(rec, directionDifferenceF32(rec, x, y));
     const nu = { x: rec.nu0.x + d.x, y: rec.nu0.y + d.y, z: rec.nu0.z + d.z };
     return { x: q.x + drop * nu.x, y: q.y + drop * nu.y, z: q.z + drop * nu.z };

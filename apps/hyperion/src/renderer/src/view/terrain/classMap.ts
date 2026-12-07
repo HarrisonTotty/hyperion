@@ -53,6 +53,7 @@ import type { BodyIdHex, DetailSeedHex } from "@hyperion/protocol";
 import type { ClassMapDiscSurface } from "../appearance/bodyAppearance";
 import type { PhotometricLaw } from "../appearance/law";
 import { cancelAirPointsOf } from "../bodies/airPoint";
+import { edgeKey, edgeSeedOf } from "../bodies/classEdge";
 import {
   CLASS_MAP_POINT_SLICE_MS,
   cancelClassMapPoint,
@@ -81,6 +82,7 @@ import {
   classRowLaw,
   MELT_CLASS_CODE,
   PHASE_LAW,
+  SEABED_CLASS_CODE,
 } from "./terrainMaterial";
 import type { ClassMapAnswer, ClassMapMaturityAnswer } from "./workers/messages";
 import { PHOTOMETRY_STRIDE } from "./workers/messages";
@@ -176,12 +178,63 @@ export function classMapLawsOf(
   return lawsOnBody(classLawSourcesOf(answer), elsewhere);
 }
 
+/**
+ * Each class's edge key of an answered map on a body of detail seed `detailSeed`, in its order
+ * (lane fix-jagged-biome-edges; `bodies/classEdge.ts`' `edgeKey`): its form and entry under the
+ * world's edge seed, as the terrain keys its palette's slots, or 0 for a class whose palette names
+ * no substance (law code 0), which shades with `elsewhere` as the terrain's law 0 does.
+ *
+ * @throws Error for photometry that is not five values a class, or a seed that is not 16
+ *   hexadecimal digits.
+ */
+export function classMapEdgeKeysOf(
+  answer: ClassMapAnswer,
+  detailSeed: DetailSeedHex,
+): ReadonlyArray<number> {
+  const seed = edgeSeedOf(detailSeed);
+  return Array.from({ length: classCount(answer) }, (_, k) =>
+    classPhotometryOf(answer.photometry, k) === null
+      ? 0
+      : edgeKey(seed, answer.classes[2 * k] ?? 0, answer.classes[2 * k + 1] ?? 0),
+  );
+}
+
 /** Whether each class of an answered map has the `Melt` form ({@link MELT_CLASS_CODE}), in its order. */
 export function classMapMeltOf(answer: ClassMapAnswer): ReadonlyArray<boolean> {
   return Array.from(
     { length: classCount(answer) },
     (_, k) => answer.classes[2 * k] === MELT_CLASS_CODE,
   );
+}
+
+/**
+ * The albedo of an answered map's ground beneath its sea, per display channel, which plan R11's
+ * ocean shades its bed with (R11.T8.b): the mean A of its `Seabed` classes
+ * ({@link SEABED_CLASS_CODE}) whose palette names a substance, each class's A as its law takes it
+ * (its node K − 1 with a maturity); `null` for a map with none such.
+ *
+ * @throws Error as {@link classMapLawsOf}.
+ */
+export function classMapSeabedAlbedoOf(answer: ClassMapAnswer): Rgb | null {
+  return seabedAlbedoOf(answer, classLawSourcesOf(answer));
+}
+
+/** {@link classMapSeabedAlbedoOf} over the classes' sources made already. */
+function seabedAlbedoOf(
+  answer: ClassMapAnswer,
+  sources: ReadonlyArray<ClassLawSource | null>,
+): Rgb | null {
+  const sum: [number, number, number] = [0, 0, 0];
+  let count = 0;
+  sources.forEach((source, k) => {
+    if (source !== null && answer.classes[2 * k] === SEABED_CLASS_CODE) {
+      sum[0] += source.a[0];
+      sum[1] += source.a[1];
+      sum[2] += source.a[2];
+      count += 1;
+    }
+  });
+  return count === 0 ? null : [sum[0] / count, sum[1] / count, sum[2] / count];
 }
 
 /**
@@ -454,6 +507,10 @@ interface HeldMap {
   readonly sources: ReadonlyArray<ClassLawSource | null>;
   /** Whether each class's form is `Melt` (R08.T18.a). */
   readonly meltClasses: ReadonlyArray<boolean>;
+  /** Its `Seabed` classes' mean albedo, `null` for none (plan R11, R11.T8.b). */
+  readonly seabedAlbedo: Rgb | null;
+  /** Each class's edge key (lane fix-jagged-biome-edges; {@link classMapEdgeKeysOf}). */
+  readonly edgeKeys: ReadonlyArray<number>;
   /** The normal map's texels, `null` for none (no surveyed cell answered). */
   readonly normals: NormalMapTexels | null;
   /** Whether every texel the survey touched, and every surveyed cell's normal, was answered. */
@@ -593,6 +650,15 @@ export class ClassMapStore implements ClassMapSource {
     return this.#bodies.get(body)?.map?.cellCorners === true;
   }
 
+  /**
+   * The albedo of `body`'s ground beneath its sea, per display channel, which plan R11's ocean
+   * shades its bed with (R11.T8.b; {@link classMapSeabedAlbedoOf}): `null` where the body holds no
+   * map or its map no `Seabed` class.
+   */
+  seabedAlbedoOf(body: BodyIdHex): Rgb | null {
+    return this.#bodies.get(body)?.map?.seabedAlbedo ?? null;
+  }
+
   normalMapOf(body: BodyIdHex): NormalMapTexels | null {
     const map = this.#bodies.get(body)?.map ?? null;
     return map === null || map.texture === null || map.normalTexture === null ? null : map.normals;
@@ -619,6 +685,7 @@ export class ClassMapStore implements ClassMapSource {
             ? null
             : { texture: map.normalTexture, texels: map.normals },
         ...(map.meltClasses.includes(true) ? { meltClasses: map.meltClasses } : {}),
+        edgeKeys: map.edgeKeys,
       };
       map.handedOut = map.surface;
     }
@@ -771,10 +838,13 @@ export class ClassMapStore implements ClassMapSource {
     if (texels === null) {
       return;
     }
+    const sources = classLawSourcesOf(answer);
     const map: HeldMap = {
       texels,
-      sources: classLawSourcesOf(answer),
+      sources,
       meltClasses: classMapMeltOf(answer),
+      seabedAlbedo: seabedAlbedoOf(answer, sources),
+      edgeKeys: classMapEdgeKeysOf(answer, held.detailSeed),
       normals,
       complete: answer.complete && answer.normalsComplete,
       cellCorners: answer.cellCorners === true,

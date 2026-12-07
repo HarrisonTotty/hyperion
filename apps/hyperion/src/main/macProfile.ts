@@ -31,8 +31,11 @@ import {
   type InspectionTimingFirstFrameResults,
   type InspectionTimingResults,
   type InspectionTimingWindowResults,
+  type MarchAirName,
+  marchAirNameOf,
   type PassFigures,
 } from "./inspectionTiming";
+import type { InspectionTimingMarchAir } from "../preload/api";
 
 /** A setting the batch profiles. */
 export type MacProfileSetting = "high" | "low";
@@ -55,11 +58,27 @@ export interface MacProfileLever {
    * attachments, which a tile-based GPU pays for in memory traffic.
    */
   readonly countSides: boolean;
+  /**
+   * The served body (the Dev Fixture universe's, seed 0x4d2) whose views-check windows draw what
+   * the pair's sides differ in, which its batch names with `--body`: a pair of
+   * {@link MAC_PROFILE_BODY_LEVERS}, each checked on a pod by its windows' passes and reads
+   * (lane mac-batch-prep, 2026-12-03, generator version 36). Absent for a pair the default
+   * batch runs, and for a body pair no served body's windows were found to draw.
+   */
+  readonly body?: string;
 }
 
 /**
+ * The body every launch inspects unless `--body` names another, the owner's profile's since 11-01,
+ * which `scripts/macProfile.mjs` reads as its `--body` default: the cloud volume's pairs' too, whose
+ * low window alone stands within 300 km of its deck and draws the volume.
+ */
+export const MAC_PROFILE_DEFAULT_BODY = "41ffecb200000002.0400";
+
+/**
  * The lever pairs, each A the setting's own way unless it names one and B the lever, with the
- * switches `viewsCheck.sh` takes. Shading names both sides (main's ask, 2026-11-05): forward is
+ * switches `viewsCheck.sh` takes; `instances` (R14.T5.d) the other way round, its A side the 10⁶
+ * test particles and its B the setting's own. Shading names both sides (main's ask, 2026-11-05): forward is
  * R14.T2.a's, against which T2.e's acceptance reads the visibility buffer at both ratios; and
  * shading with the occlusion, which neither pair draws together (R14.T2.d), names both levers on
  * both sides, at both ratios as shading's, its sides counted as theirs.
@@ -100,6 +119,36 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: false,
   },
   {
+    name: "cloud-volume",
+    decides:
+      "R11.T7.c, the cloud volume's cost: its full levers (A, 64 samples, 6 towards the sun, the detail noise) against the floor's stepped ones (B, 40, 4, no detail); its sides differ only where the view stands within 300 km of a cloudy body's deck",
+    a: ["--cloud-volume", "full"],
+    b: ["--cloud-volume", "stepped"],
+    ratios: [1],
+    countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
+  },
+  {
+    name: "cloud-volume-stepped",
+    decides:
+      "perf-clouds-mac, the form the floor's steps take the cloud volume to, both sides held at its lowest step (24 samples, 3 towards the sun, no detail): its levers alone (A) against coarse (B), its march at a quarter of each side and, while the clock runs, its shadow map a quarter of its rows a frame (the batch's paused clock holds the shadow map on both sides); its sides differ only where the view stands within 300 km of a cloudy body's deck",
+    a: ["--cloud-volume", "lowest"],
+    b: ["--cloud-volume", "lowest", "--cloud-volume-stepped", "coarse"],
+    ratios: [1],
+    countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
+  },
+  {
+    name: "cloud-march-reach",
+    decides:
+      "perf-clouds-mac, how far the cloud volume's march goes into the deck: its whole stretch (A) against 40 km from its entry (B), a grazing march's steps' cost; its sides differ only where the view stands within 300 km of a cloudy body's deck and a ray's stretch is longer",
+    a: [],
+    b: ["--cloud-march-reach", "near"],
+    ratios: [1],
+    countSides: false,
+    body: MAC_PROFILE_DEFAULT_BODY,
+  },
+  {
     name: "lit-per-fragment",
     decides: "R08.T9.b, the lit fragment's sources: from the table (A) against per fragment (B)",
     a: [],
@@ -115,6 +164,22 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     ratios: [1],
     countSides: false,
   },
+  ...(
+    [
+      ["scene-only", "nothing but the scene's light, the pass's floor and its wait on the march"],
+      ["edge-off", "no drawn edge searched"],
+      ["limb-off", "no far-limb footprint from above the top"],
+      ["aerial-off", "no aerial volume read"],
+      ["discs-off", "no source's disc tested or drawn"],
+    ] as const
+  ).map(([probe, what]): MacProfileLever => ({
+    name: `composite-${probe}`,
+    decides: `perf-composite-close, a probe of the composite's cost, not a lever: as drawn (A) against ${what} (B)`,
+    a: [],
+    b: ["--composite-probe", probe],
+    ratios: [1],
+    countSides: false,
+  })),
   {
     name: "occlusion",
     decides: "R14.T3.d, occlusion: off (A) against the depth pyramid's (B)",
@@ -138,6 +203,16 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     b: ["--geometry", "farCascadeRate=1"],
     ratios: [1],
     countSides: false,
+  },
+  {
+    name: "instances",
+    decides:
+      "R14.T5.d, the instance path: 10⁶ test particles placed, culled and drawn in the primary (A) against none, the setting's own (B), within R11's scatter row of 1–2 ms on the discrete target",
+    a: ["--instance-probe", "1000000"],
+    b: [],
+    ratios: [1],
+    // Its A side's own pass loads and stores the primary's attachments (Design note 7).
+    countSides: true,
   },
   {
     name: "disc-cells",
@@ -171,11 +246,66 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: false,
   })),
   {
+    name: "ring-shadow-on-body",
+    decides:
+      "R11.T9.a, the ring's shadow on its planet: as drawn (A) against not formed (B), a probe of its cost (lean: 0.1 ms at most); its sides differ on a ringed body alone",
+    a: [],
+    b: ["--lit-probe", "no-ring-shadow"],
+    ratios: [1],
+    countSides: false,
+    body: "41ffecb1ffc00013.0400",
+  },
+  {
+    name: "rocks",
+    decides:
+      "R11.T4 with R14.T5.c and T5.e, the authoritative rocks, their bake's lever (the ground from the patch's own vertex heights) inside both: built and drawn, the setting's own (A), against none built or drawn, no mesh page pool (B); its sides differ where finest patches with rocks are in view",
+    a: [],
+    b: ["--geometry", "pageBytes=0"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "mesh-casters",
+    decides:
+      "R14.T6.c, the rocks' shadow casters on the cluster cull: cast into the cascades by their own cull's cascade passes, the setting's own (A), against none cast, the rocks drawn as before (B); its sides differ where finest patches with rocks are in view under the cascades, on the high setting",
+    a: [],
+    b: ["--geometry", "meshCasters=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "terrain-planetshine",
     decides:
       "perf-bodies-near-ground, the terrain's planetshine: every source its record carries (A) against the brightest alone (B)",
     a: [],
     b: ["--geometry", "terrainPlanetshine=brightest"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "selection-scale",
+    decides:
+      "perf-terrain-selection-scale, the lit terrain's τ: at the presented CSS px (A) against the larger of a CSS and a rendered pixel, the floor's held step (B)",
+    a: [],
+    b: ["--geometry", "selectionScale=rendered"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "biome-edges",
+    decides:
+      "lane fix-jagged-biome-edges, the classes' edges: noise-shaped, held out near the hand-over, the settings' (A), against as the reconstruction leaves them (B)",
+    a: [],
+    b: ["--geometry", "classEdges=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "biome-edges-cells",
+    decides:
+      "perf-bodies-pass-3, the classes' edges in the disc cells pass: noise-shaped, the settings' (A), against as the reconstruction leaves them there, shaped where drawn (B); its sides differ in a keyed body's small discs, limbs and near-limb bands",
+    a: [],
+    b: ["--geometry", "classEdges=drawn"],
     ratios: [1],
     countSides: false,
   },
@@ -198,11 +328,75 @@ export const MAC_PROFILE_LEVERS: ReadonlyArray<MacProfileLever> = [
     countSides: true,
   },
   {
+    name: "decoration-sets",
+    decides:
+      "R11.T2.c, the world's detail sets: generated a layer a frame as an arrival's materials land (A) against none (B)",
+    a: [],
+    b: ["--geometry", "decorationSets=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "scatter",
+    decides:
+      "R11.T6.a, the decorative scatter at the surface on high: the pebbles placed, culled and drawn (A) against none (B)",
+    a: [],
+    b: ["--geometry", "scatter=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "ocean",
+    decides:
+      "R11.T8.c, the sea's high-only work: the near sea's refraction and the seas' whitecaps, the high setting's (A), against both off, the frame-rate floor's step (B); its sides differ only where the view draws a sea, its refraction below 20 km over it",
+    a: ["--ocean", "refraction=on,whitecaps=on"],
+    b: ["--ocean", "refraction=off,whitecaps=off"],
+    ratios: [1],
+    countSides: false,
+    body: "42002cae00000004.0300",
+  },
+  {
+    name: "decoration",
+    decides:
+      "R11.T2.b, the decoration on the terrain at the surface on high: the lattice's octaves, ripples and scars and the detail sets sampled (A) against the plain forms (B)",
+    a: [],
+    b: ["--geometry", "decoration=off"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
     name: "pacing-120",
     decides:
       "R07.T19, the frame pacing on a 120 Hz clock: frames counted, up to 120 Hz (A), against each view at its own rate (B)",
     a: ["--frame-rate", "120", "--frame-pacing", "display"],
     b: ["--frame-rate", "120", "--frame-pacing", "rate"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "floor-air-middle",
+    decides:
+      "lane perf-air-mac, the floor's middle step: high's own air straight to low's sizes, the floor's own (A), against by the middle step, high's counts with the march at half resolution, and back a step at a time (B); each window's census names the air drawn",
+    a: [],
+    b: ["--floor-air", "middle"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "floor-air-own",
+    decides:
+      "lane perf-air-mac, a probe of high's own air, not a lever: the floor's own steps (A) against the air held at high's own sizes whatever its frames, its scale the floor's (B); B's windows give what high's own air costs on the machine",
+    a: [],
+    b: ["--floor-air", "held-own"],
+    ratios: [1],
+    countSides: false,
+  },
+  {
+    name: "floor-air-middle-held",
+    decides:
+      "lane perf-air-mac, a probe of the floor's middle step, not a lever: the floor's own steps (A) against the air held at the middle step's sizes, high's counts with the march at half resolution, whatever its frames (B)",
+    a: [],
+    b: ["--floor-air", "held-middle"],
     ratios: [1],
     countSides: false,
   },
@@ -273,11 +467,40 @@ export interface MacProfileMatrixOptions {
 }
 
 /**
- * The pairs the defaults leave out: decked-air-surface, whose sides draw apart only on a decked
- * air's body, such as 42002cae00000004.0300, and alike on the default body, which has no deck.
- * `--levers` names it, on such a body's batch.
+ * The pairs the defaults leave out, whose sides draw apart only on a body of a kind the default
+ * body is not, or only in windows its batch does not draw, each with the body its batch names
+ * ({@link MacProfileLever.body}), as a pod checked the windows' passes and reads at generator
+ * version 36 (lane mac-batch-prep, 2026-12-03):
+ *
+ * - cloud-volume (R11.T7.c), with cloud-volume-stepped and cloud-march-reach (perf-clouds-mac): the
+ *   default body itself, whose low window alone stands within 300 km of its deck and draws the
+ *   `clouds volume` pass, so that their sides draw alike in its orbit and close windows.
+ * - ocean (R11.T8.c): the served Earth-like world 42002cae00000004.0300, whose windows stand over
+ *   2 km of sea and whose orbit window drew the `ocean` pass once its ocean map was packed (the
+ *   pod's slow frames leave the packing no slice; an M5's do); the default body's windows stand
+ *   over land and draw no sea.
+ * - ring-shadow-on-body (R11.T9.a): the served giant 41ffecb1ffc00013.0400, whose windows draw its
+ *   ring (`rings`); the ring is dusty (τ 1.5 × 10⁻⁷), so A pays the shadow's lookup and draws no
+ *   shadow a pixel shows, and only while the frame-rate floor holds high's own air
+ *   (`--floor-air held-own`): a stepped floor sheds the shadow, as the M5's windows step at high.
+ * - decked-air-surface (R08), rocks (R11.T4) and mesh-casters (R14.T6.c): no body. The decked air's
+ *   ground departs only from a decked air's bake, and 42002cae00000004.0300 (decked at 28) and the
+ *   Venus-like 41ffecb200000002.0100 read thin in every window; the rocks are drawn on finest
+ *   patches alone, which no window selects 4 km above the ground, even on an 11.5 km moon
+ *   (41ffecb1ffc00013.0304), so no inspection window draws them or their casters.
+ *
+ * `--levers` names each, on its body's batch.
  */
-export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = ["decked-air-surface"];
+export const MAC_PROFILE_BODY_LEVERS: ReadonlyArray<string> = [
+  "decked-air-surface",
+  "ring-shadow-on-body",
+  "rocks",
+  "mesh-casters",
+  "cloud-volume",
+  "cloud-volume-stepped",
+  "cloud-march-reach",
+  "ocean",
+];
 
 /**
  * The owner's batch: both settings at both ratios, every pair but {@link MAC_PROFILE_BODY_LEVERS}'
@@ -529,7 +752,10 @@ export function median(values: ReadonlyArray<number>): number | null {
 export interface ProfiledWindow {
   readonly name: InspectionTimingWindowResults["name"];
   readonly frame: Pick<InspectionTimingWindowResults["frame"], "intervalMs" | "gpuMs">;
-  readonly passes: ReadonlyArray<Pick<PassFigures, "label" | "medianMs" | "shareOfGpu">>;
+  readonly passes: ReadonlyArray<
+    Pick<PassFigures, "label" | "medianMs" | "shareOfGpu"> &
+      Partial<Pick<PassFigures, "ownMedianMs">>
+  >;
   /** Its attachments counted, `null` uncounted; absent before the file's version 7, as none. */
   readonly attachments?: InspectionTimingWindowResults["attachments"];
   /** Each body's atmosphere read; absent before the file's version 7, as none known. */
@@ -540,6 +766,37 @@ export interface ProfiledWindow {
   readonly callbacks?: InspectionTimingWindowResults["callbacks"];
   /** The vsync period its animation frames measure; absent before the file's version 9. */
   readonly measuredVsyncMs?: InspectionTimingWindowResults["measuredVsyncMs"];
+  /** The primary's internal scale at its start and each change in it; absent as not recorded. */
+  readonly scales?: InspectionTimingWindowResults["scales"];
+  /**
+   * The march's census after it, whose air names what the floor drew (lane perf-air-mac); its air
+   * absent or `null` before the file's version 13, as not recorded.
+   */
+  readonly marchCensus?: { readonly air?: InspectionTimingMarchAir | null } | null;
+}
+
+/**
+ * The air a window's march was drawn at and the primary's scale as it ended, in words (lane
+ * perf-air-mac): high's own air, the floor's middle step or low's, from its census; nothing where
+ * neither was recorded.
+ */
+function airText(window: ProfiledWindow): string {
+  const air = window.marchCensus?.air ?? null;
+  const scale = window.scales?.at(-1);
+  const said: Readonly<Record<MarchAirName, string>> = {
+    own: "high's own",
+    middle: "the middle step's",
+    low: "low's",
+  };
+  let named: string | null = null;
+  if (air !== null) {
+    const name = marchAirNameOf(air);
+    named = name === null ? `${String(air.samples)} samples at ${String(air.scale)}` : said[name];
+  }
+  return [
+    ...(named === null ? [] : [`${named} air`]),
+    ...(scale === undefined ? [] : [`scale ${scale.toFixed(3)}`]),
+  ].join(", ");
 }
 
 /**
@@ -752,7 +1009,10 @@ function cell(text: string): string {
   return text.replaceAll("|", "\\|");
 }
 
-/** The passes a window lists in the runs' table, its dearest by median. */
+/**
+ * The passes a window lists in the runs' table, its dearest by its own time's median (its span's
+ * in a file before version 12, which has no own time).
+ */
 const LISTED_PASSES = 6;
 
 /** The passes a pair's table lists of each window, the dearest of A and B together. */
@@ -807,27 +1067,40 @@ function runsTable(
   ];
 }
 
+/**
+ * A pass's median in the windows' table: its span's, and its own beside it where the two differ
+ * (lane fix-mac-gpu-time: Metal's spans overlap, and its share of the GPU is its own time's).
+ */
+function passMsText(pass: ProfiledWindow["passes"][number]): string {
+  const own = pass.ownMedianMs ?? null;
+  return own === null || msText(own) === msText(pass.medianMs)
+    ? msText(pass.medianMs)
+    : `${msText(pass.medianMs)}, own ${msText(own)}`;
+}
+
 /** The windows' table: each kept run's windows, their intervals, GPU and dearest passes. */
 function windowsTable(
   matrix: ReadonlyArray<MacProfileRun>,
   kept: ReadonlyMap<string, KeptRun>,
 ): string[] {
   return [
-    "| Run | Window | Interval median | p95 | fps at the median | Callbacks, draws, vsync | GPU median | Dearest passes, median ms (share of the GPU) | Atmosphere read |",
+    "| Run | Window | Interval median | p95 | fps at the median | Callbacks, draws, vsync | GPU median | Dearest passes, median ms, own where it differs (share of the GPU) | Atmosphere read |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...matrix.flatMap((run) =>
       (kept.get(run.id)?.timing.windows ?? []).map((window) => {
         const passes = window.passes
           .filter((pass) => pass.medianMs !== null)
-          .toSorted((a, b) => (b.medianMs ?? 0) - (a.medianMs ?? 0))
+          .toSorted(
+            (a, b) => (b.ownMedianMs ?? b.medianMs ?? 0) - (a.ownMedianMs ?? a.medianMs ?? 0),
+          )
           .slice(0, LISTED_PASSES)
-          .map((pass) => `${pass.label} ${msText(pass.medianMs)} (${shareText(pass.shareOfGpu)})`);
+          .map((pass) => `${pass.label} ${passMsText(pass)} (${shareText(pass.shareOfGpu)})`);
         return (
           `| ${run.id} | ${window.name} | ${msText(window.frame.intervalMs.medianMs)} | ` +
           `${msText(window.frame.intervalMs.p95Ms)} | ${fps(window.frame.intervalMs.medianMs)} | ` +
           `${pacingText(window)} | ` +
           `${msText(window.frame.gpuMs.medianMs)} | ${cell(passes.length > 0 ? passes.join(", ") : "—")} | ` +
-          `${cell(readsText(window))} |`
+          `${cell([readsText(window), airText(window)].filter((text) => text.length > 0).join("; "))} |`
         );
       }),
     ),

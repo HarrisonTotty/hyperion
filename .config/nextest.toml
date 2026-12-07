@@ -144,6 +144,14 @@ threads-required = 16
 test-group = "@global"
 priority = 50
 
+# The warm sub-Neptunes' haze census of the planet viewer's draws generates them on sixteen threads
+# of its own (`CENSUS_THREADS` in `planetary/viewer/envelope_census.rs`).
+[[profile.default.overrides]]
+filter = "package(hyperion-sim) & test(=planetary::viewer::envelope_census::the_warm_sub_neptunes_take_their_hazes_by_temperature)"
+threads-required = 16
+test-group = "@global"
+priority = 50
+
 # The shell plan's census tests (R06.T8.i), and the census's at a synthetic ceiling (R13.T2.a),
 # census their cells on four threads of their own too.
 [[profile.default.overrides]]
@@ -307,6 +315,12 @@ threads-required = 8
 # P11.T17.c's verdicts against the engine check their pairs on eight threads of their own.
 [[profile.slow.overrides]]
 filter = "package(hyperion-sim) & test(=stellar::binary::light::tests::the_pair_verdicts_hold_against_the_engine)"
+threads-required = 8
+
+# P11.T15's re-run of P11.T6's redraw runs its layer-D records' first attempts through the binary
+# engine on eight threads of its own (`stellar::binary::ia::slow`'s `THREADS`).
+[[profile.slow.overrides]]
+filter = "package(hyperion-sim) & test(=stellar::binary::ia::slow::layer_d_redraws_its_detonatable_pool)"
 threads-required = 8
 
 # P15.T10.b's fitted samplers against the engine run their census of 10⁷ records through the

@@ -27,7 +27,9 @@
 
 import type { BodyIdHex, DetailSeedHex } from "@hyperion/protocol";
 
+import type { OceanMask } from "../../ocean/oceanCells";
 import type { TerrainNormals, TerrainVertexPath } from "../../quality/terrainKinds";
+import type { RockLayer } from "../../surface/scatter/rockLayer";
 import type { Face, PatchKey } from "../patchKey";
 import type { BodyFixedVec3 } from "../planet";
 
@@ -128,6 +130,12 @@ export interface TerrainLayers {
    * it (R10.T10.c, `gpu/resources.ts`' `surveyCellCode`).
    */
   readonly fieldLevel: number;
+  /**
+   * The world's edge seed (lane fix-jagged-biome-edges; `bodies/classEdge.ts`' `edgeSeedOf` of the
+   * body's detail seed), by which the terrain keys its palette's slots' edges as R07's class map
+   * keys its classes'; absent, no slot is keyed and the edges are drawn as the weights leave them.
+   */
+  readonly edgeSeed?: number;
   /** The patch's hard bound, metres. */
   readonly boundM: number;
   /** The patch's σ, the largest omitted RMS over its surveyed cells, metres. */
@@ -169,11 +177,33 @@ export interface TerrainLayers {
    */
   readonly photometry: Float32Array;
   /**
+   * Each palette slot's rock abundance k at the patch's centre (plan R11, R11.T6.a; `src/wasm.rs`'s
+   * `rockAbundances`, `WorkerFields::rock_abundance`), 8 values in [0, 0.40], 0 for an empty slot
+   * or one that bears no rocks: the law the decorative scatter's pebbles take, the authoritative
+   * rocks' own (`gpu/resources.ts` writes it into each slot's law). Absent where a bake carries
+   * none, as a fixture's: its ground draws no pebbles.
+   */
+  readonly rockAbundances?: Float32Array;
+  /**
+   * The twelve monthly 10 m winds of the field's cell at the patch's centre (plan R11, R11.T2.b;
+   * `src/wasm.rs`' `patchWinds`, `WorkerFields::patch_winds`), {@link OCEAN_MAP_WIND_BYTES} bytes
+   * in {@link OceanMapAnswer.winds}' codes, month k's azimuth code at `2 k` and its speed code at
+   * `2 k + 1`, which R11's ripples are oriented by. Absent where the bake carries none (a
+   * fixture's) or the field holds no climate record there.
+   */
+  readonly winds?: Uint8Array;
+  /**
    * The ground's maturity at the patch's band level and its parent's, with the albedo nodes it is
    * drawn through (R10.T1.c's client half); absent where the bake has no maturity layer: a body
    * whose header carries no maturity, or a bake without weights.
    */
   readonly maturity?: TerrainMaturity;
+  /**
+   * The patch's authoritative rocks (plan R11, T4.a; `surface/scatter/rockLayer.ts`): every rock
+   * whose axis it holds that the field can make, a rock it cannot make left out and the bake then
+   * not {@link TerrainLayers.complete}; present on a finest-level patch alone.
+   */
+  readonly rocks?: RockLayer;
 }
 
 /**
@@ -429,6 +459,83 @@ export interface ClassMapMaturityAnswer {
   readonly nodes: Float32Array;
 }
 
+/** The months a climate record carries 10 m winds for, from periapsis (R09's `ClimateCell::wind`). */
+export const OCEAN_MAP_MONTHS = 12;
+
+/** The bytes of one cell's winds in {@link OceanMapAnswer.winds}: an azimuth and a speed code a month. */
+export const OCEAN_MAP_WIND_BYTES = 2 * OCEAN_MAP_MONTHS;
+
+/**
+ * A body's sea for R11's ocean, as a worker answers it (plan R11, R11.T8.b; `src/wasm.rs`'s
+ * `OceanMapAnswer`, the crate's `WorkerFields::ocean_map`): each surveyed cell of the field's
+ * level with its water, its ice and its climate's winds, read from the field's records with no
+ * synthesis.
+ */
+export interface OceanMapAnswer {
+  /** The level, 5 to 8, of the field it was made from, whose cells it holds. */
+  readonly level: number;
+  /** The sea level above the datum, m (`FieldHeader::sea_level`). */
+  readonly seaLevelM: number;
+  /** The months of the body's year, 1 or 12, which the winds are blended over (`monthBlend`). */
+  readonly months: number;
+  /** The seasonal orbit's eccentricity, 0 to below 1. */
+  readonly seasonEccentricity: number;
+  /** The cell index at {@link OceanMapAnswer.level} (`fieldCellIndex`'s) of each cell, rising. */
+  readonly cells: Uint32Array;
+  /**
+   * Each cell's water depth, its water surface less its ground, m: above 0 exactly where the cell
+   * is under water (`SynthesisCell::is_under_water`), 0 on dry ground.
+   */
+  readonly depthM: Float32Array;
+  /**
+   * Each cell's water surface less the sea level, m: 0 to the millimetre over the sea, a closed
+   * basin's own level over a lake, the ground's height above the sea where it is dry.
+   */
+  readonly levelM: Float32Array;
+  /** Each cell's ice code, its share under ice in 255ths (`SynthesisCell::ice`). */
+  readonly ice: Uint8Array;
+  /**
+   * Each cell's climate's 10 m winds, {@link OCEAN_MAP_WIND_BYTES} bytes a cell, cell c's month k
+   * at `24 c + 2 k`: the azimuth code (256ths of a turn clockwise from local north, towards which
+   * the air moves), then the speed code, which {@link OceanMapAnswer.windSpeedsMps} decodes.
+   */
+  readonly winds: Uint8Array;
+  /** Each speed code's speed, m/s, code c's at c: 256 values (`Wind::speed`, the module's table). */
+  readonly windSpeedsMps: Float64Array;
+  /** Whether every surveyed cell was answered: `false` where a climate record is still to come. */
+  readonly complete: boolean;
+}
+
+/**
+ * A body's sea as the pool hands it out: a worker's answer and its open water decided beside it, in
+ * the worker, by `oceanMaskOf` (perf-long-tasks-5), so that the page's thread decides none of its
+ * 6 · 4ᴸ cells.
+ */
+export interface OceanMapReplied {
+  readonly map: OceanMapAnswer;
+  readonly mask: OceanMask;
+}
+
+/**
+ * What R11's decoration takes of a body once, as a worker answers it (plan R11, R11.T2.b;
+ * `src/wasm.rs`' `craterDensities` and `windSpeedsMps`): the crater densities its scar shares are
+ * made from (`decorationLattice.ts`' `scarShares`), from the field header's crater contract, which
+ * the page's thread does not hold, and the table its bakes' winds are decoded by.
+ */
+export interface DecorationBodyAnswer {
+  /**
+   * N(>D), the cumulative crater density, km⁻², at each diameter the query asked, in its order
+   * (`WorkerFields::crater_densities`).
+   */
+  readonly cumulativePerKm2: Float64Array;
+  /**
+   * Each wind speed code's speed, m/s, code c's at c: 256 values (`Wind::speed`, the module's
+   * table), which decodes {@link TerrainLayers.winds}' speed codes on the page's thread, which runs
+   * no WebAssembly.
+   */
+  readonly windSpeedsMps: Float64Array;
+}
+
 /** A point of a face, in the cube's face coordinates (`hyperion_surface::cube::FaceUv`). */
 export interface FacePoint {
   readonly face: Face;
@@ -638,6 +745,18 @@ export type HeightWorkerRequest =
       readonly body: BodyIdHex;
       readonly detailSeed: DetailSeedHex;
     }
+  /** Answer `body`'s sea for R11's ocean over the field the worker holds of it (R11.T8.b). */
+  | { readonly kind: "ocean-map"; readonly id: number; readonly body: BodyIdHex }
+  /**
+   * Answer what R11's decoration takes of `body` over the field the worker holds of it: N(>D) at
+   * each of `diametersM`, metres, and the wind speeds' table (R11.T2.b).
+   */
+  | {
+      readonly kind: "decoration-body";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly diametersM: Float64Array;
+    }
   | GroundReadoutRequest;
 
 /** A message from a height worker to the pool. */
@@ -694,6 +813,40 @@ export type HeightWorkerReply =
       readonly body: BodyIdHex;
       readonly message: string;
     }
+  /**
+   * Ocean-map query `id`'s answer: `body`'s sea with its mask, made beside it (`oceanMaskOf`), or
+   * `null` where the worker holds no payload field of it.
+   */
+  | {
+      readonly kind: "ocean-map";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly sea: OceanMapReplied | null;
+    }
+  /** Ocean-map query `id` was refused by the module, which names why. */
+  | {
+      readonly kind: "ocean-map-failed";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly message: string;
+    }
+  /**
+   * Decoration-body query `id`'s answer: what R11's decoration takes of `body`, or `null` where the
+   * worker holds no payload field of it.
+   */
+  | {
+      readonly kind: "decoration-body";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly answer: DecorationBodyAnswer | null;
+    }
+  /** Decoration-body query `id` was refused by the module, which names why. */
+  | {
+      readonly kind: "decoration-body-failed";
+      readonly id: number;
+      readonly body: BodyIdHex;
+      readonly message: string;
+    }
   /** Ground-readout query `id`'s answer, `body`'s readout. */
   | {
       readonly kind: "ground-readout";
@@ -708,6 +861,14 @@ export type HeightWorkerReply =
       readonly body: BodyIdHex;
       readonly message: string;
     };
+
+/**
+ * A height worker's message as it posts it: a reply with the byte length of its WebAssembly
+ * module's memory beside it once the module has loaded (plan R12, R12.T3.b; R12 Design note 6's
+ * line for each worker's memory), absent from a fake worker's. The memory only grows, so the
+ * latest is the worker's peak.
+ */
+export type HeightWorkerMessage = HeightWorkerReply & { readonly wasmBytes?: number };
 
 /** The buffers a worker transfers with a bake, so that none is copied twice. */
 export function bakeTransferables(bake: BakedPatch): Transferable[] {
@@ -739,9 +900,20 @@ export function bakeTransferables(bake: BakedPatch): Transferable[] {
       horizonFar.buffer,
       horizonRefusedCells.buffer,
     );
-    const { maturity } = bake.layers;
+    const { maturity, rockAbundances } = bake.layers;
     if (maturity !== undefined) {
       buffers.push(maturity.codes.buffer, maturity.nodes.buffer);
+    }
+    const { rocks } = bake.layers;
+    if (rocks !== undefined) {
+      buffers.push(rocks.words.buffer);
+    }
+    if (rockAbundances !== undefined) {
+      buffers.push(rockAbundances.buffer);
+    }
+    const { winds } = bake.layers;
+    if (winds !== undefined) {
+      buffers.push(winds.buffer);
     }
   }
   return buffers;
@@ -795,4 +967,27 @@ export function classMapTransferables(map: ClassMapAnswer | null): Transferable[
     );
   }
   return buffers;
+}
+
+/** The buffers a worker transfers with an ocean map and its mask. */
+export function oceanMapTransferables(sea: OceanMapReplied | null): Transferable[] {
+  if (sea === null) {
+    return [];
+  }
+  const { map, mask } = sea;
+  return [
+    map.cells.buffer,
+    map.depthM.buffer,
+    map.levelM.buffer,
+    map.ice.buffer,
+    map.winds.buffer,
+    map.windSpeedsMps.buffer,
+    mask.places.buffer,
+    mask.open.buffer,
+  ];
+}
+
+/** The buffers a worker transfers with what R11's decoration takes of a body. */
+export function decorationBodyTransferables(answer: DecorationBodyAnswer | null): Transferable[] {
+  return answer === null ? [] : [answer.cumulativePerKm2.buffer, answer.windSpeedsMps.buffer];
 }

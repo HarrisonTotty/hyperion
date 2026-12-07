@@ -296,34 +296,38 @@ export class StrideEdges {
     patches: ReadonlyArray<StrideEdgePatch>,
     levelLargestM: (level: number) => StrideErrorsM | null,
   ): boolean {
-    const inputs = this.#lastInputs;
     const errors = this.#lastErrors;
     let same = patches.length === this.#lastCount;
-    const note = (at: number, word: number): void => {
-      same &&= Object.is(inputs[at], word);
-      inputs[at] = word;
-    };
+    // Each word noted in turn, with no closure made a call (lane perf-long-tasks-5b).
     for (let n = 0; n < patches.length; n += 1) {
       const patch = patches[n];
       const measured = patch?.measured ?? null;
       const largest = patch === undefined ? null : levelLargestM(patch.level);
       const at = INPUT_WORDS * n;
-      note(at, patch?.key.face ?? Number.NaN);
-      note(at + 1, patch?.key.level ?? Number.NaN);
-      note(at + 2, patch?.key.i ?? Number.NaN);
-      note(at + 3, patch?.key.j ?? Number.NaN);
-      note(at + 4, patch?.level ?? Number.NaN);
-      note(at + 5, measured?.scale.statedM ?? Number.NaN);
-      note(at + 6, measured?.scale.perErrorM ?? Number.NaN);
-      note(at + 7, largest?.[0] ?? Number.NaN);
-      note(at + 8, largest?.[1] ?? Number.NaN);
-      note(at + 9, largest?.[2] ?? Number.NaN);
+      same = this.#noted(at, patch?.key.face ?? Number.NaN) && same;
+      same = this.#noted(at + 1, patch?.key.level ?? Number.NaN) && same;
+      same = this.#noted(at + 2, patch?.key.i ?? Number.NaN) && same;
+      same = this.#noted(at + 3, patch?.key.j ?? Number.NaN) && same;
+      same = this.#noted(at + 4, patch?.level ?? Number.NaN) && same;
+      same = this.#noted(at + 5, measured?.scale.statedM ?? Number.NaN) && same;
+      same = this.#noted(at + 6, measured?.scale.perErrorM ?? Number.NaN) && same;
+      same = this.#noted(at + 7, largest?.[0] ?? Number.NaN) && same;
+      same = this.#noted(at + 8, largest?.[1] ?? Number.NaN) && same;
+      same = this.#noted(at + 9, largest?.[2] ?? Number.NaN) && same;
       const own = measured?.clusterErrors ?? null;
       same &&= errors[n] === own;
       errors[n] = own;
     }
     this.#lastCount = patches.length;
     return same;
+  }
+
+  /** Whether input word `at` was `word` at the last update, which it is from now on. */
+  #noted(at: number, word: number): boolean {
+    const inputs = this.#lastInputs;
+    const was = Object.is(inputs[at], word);
+    inputs[at] = word;
+    return was;
   }
 
   /** Patch `n`'s edges' bands from the last {@link StrideEdges.update}, m: a view of {@link bandsM}. */
@@ -343,13 +347,10 @@ export class StrideEdges {
     const out = this.bandsM;
     const finer = this.#finer;
     const kinds = this.#finerKind;
-    const needs = this.#needs;
-    const fallbacks = this.#fallbacks;
-    // Patch `m`'s own need at block `t` of edge `edge` at level `level`, and its fallback's there.
-    const need = (m: number, edge: number, t: number, level: number): number =>
-      needs[m * EDGE_BANDS + edgeBandIndex(edge, t, level)] ?? NO_STRIDE_BAND;
-    const fallback = (m: number, level: number): number =>
-      fallbacks[LEVELS * m + level] ?? NO_STRIDE_BAND;
+    // Patch `m`'s own need at block `t` of edge `edge` at level `level`, and its fallback's there:
+    // `#need` and `#fallback`, with no closure made an edge (lane perf-long-tasks-5b).
+    const need = this.#need;
+    const fallback = this.#fallback;
     const at = this.#besideOf(patch.key, di, dj);
     const other = at < 0 ? undefined : patches[at];
     if (other === undefined || other.level > patch.level) {
@@ -416,6 +417,14 @@ export class StrideEdges {
       }
     }
   }
+
+  /** Patch `m`'s own need at block `t` of edge `edge` at level `level`, m. */
+  readonly #need = (m: number, edge: number, t: number, level: number): number =>
+    this.#needs[m * EDGE_BANDS + edgeBandIndex(edge, t, level)] ?? NO_STRIDE_BAND;
+
+  /** Patch `m`'s fallback at level `level`, m: its level's largest errors' need. */
+  readonly #fallback = (m: number, level: number): number =>
+    this.#fallbacks[LEVELS * m + level] ?? NO_STRIDE_BAND;
 
   /**
    * The index of the drawn patch covering the cell of `key`'s level a step (`di`, `dj`) away, that

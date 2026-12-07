@@ -3,6 +3,7 @@ import type { PatchKey } from "../view/terrain/patchKey";
 import { StandInFields } from "../view/terrain/workers/heightBake";
 import type {
   BakedPatch,
+  HeightWorkerMessage,
   HeightWorkerReply,
   HeightWorkerRequest,
 } from "../view/terrain/workers/messages";
@@ -115,6 +116,20 @@ export class ScriptedHeightWorker implements WorkerLike {
     return this.received.flatMap((m) => (m.kind === "class-map" && !answered.has(m.id) ? [m] : []));
   }
 
+  /** The ocean-map queries still awaiting an answer, oldest first (R11.T8.b). */
+  get pendingOceanMaps(): Extract<HeightWorkerRequest, { kind: "ocean-map" }>[] {
+    const answered = new Set(this.answered);
+    return this.received.flatMap((m) => (m.kind === "ocean-map" && !answered.has(m.id) ? [m] : []));
+  }
+
+  /** The decoration's body queries still awaiting an answer, oldest first (plan R11, R11.T2.b). */
+  get pendingDecorationBodies(): Extract<HeightWorkerRequest, { kind: "decoration-body" }>[] {
+    const answered = new Set(this.answered);
+    return this.received.flatMap((m) =>
+      m.kind === "decoration-body" && !answered.has(m.id) ? [m] : [],
+    );
+  }
+
   /** The ground-readout queries still awaiting an answer, oldest first (R10.T12). */
   get pendingGroundReadouts(): Extract<HeightWorkerRequest, { kind: "ground-readout" }>[] {
     const answered = new Set(this.answered);
@@ -123,7 +138,8 @@ export class ScriptedHeightWorker implements WorkerLike {
     );
   }
 
-  reply(message: HeightWorkerReply): void {
+  /** Posts `message` to the pool, its WebAssembly memory's byte length beside it where given. */
+  reply(message: HeightWorkerMessage): void {
     this.answered.push(message.id);
     this.events.dispatchEvent(new MessageEvent("message", { data: message }));
   }

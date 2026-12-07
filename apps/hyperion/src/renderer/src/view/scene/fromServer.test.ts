@@ -410,6 +410,40 @@ describe("the server's scene as the view draws it", () => {
     ]);
   });
 
+  it("carries a ring's kind, material, optical depth and gaps' radii, which its photometry and shadows read (R11.T9.a)", () => {
+    const model = sceneModelOf(statePopulated());
+    const record = model.system?.bodies.bodies.find(
+      (body) => body.population.state === "ok" && body.population.value.kind === "ring",
+    );
+    if (record?.population.state !== "ok" || record.population.value.kind !== "ring") {
+      throw new Error("the fixture's scene holds a ring");
+    }
+    const sent = record.population.value;
+    const [ring] = viewSceneOf(model, shipFrameOf(model)).rings;
+    expect(ring).toMatchObject({
+      ringKind: sent.ringKind,
+      material: sent.material,
+      innerRadiusM: sent.innerEdgeM,
+      outerRadiusM: sent.outerEdgeM,
+      opticalDepth: sent.opticalDepth,
+      gapRadiiM: sent.gaps.map((gap) => gap.radiusM),
+    });
+    expect(sent.opticalDepth).toBeGreaterThan(0);
+  });
+
+  it("carries a ring's planet's GM from its mass, by which its particles turn (R11.T9.d)", () => {
+    const model = sceneModelOf(statePopulated());
+    const planet = recordOf(model, `${FIXTURE_SYSTEM}.0100`);
+    const [ring] = viewSceneOf(model, shipFrameOf(model)).rings;
+    if (planet.massMearth.state !== "ok") {
+      throw new Error("the fixture's planet has a mass");
+    }
+    expect(ring?.gravitationalParameterM3S2).toBeCloseTo(
+      planet.massMearth.value * 3.986_004e14,
+      -6,
+    );
+  });
+
   it("draws a ring an older server sends without a normal in its planet's orbital plane", () => {
     const model = sceneModelOf(statePopulated(populatedBodiesWith(withoutRingNormal)));
     const planet = recordOf(model, `${FIXTURE_SYSTEM}.0100`);
@@ -1131,6 +1165,24 @@ describe("the view's camera reports", () => {
       body: FIXTURE_EARTH,
       offsetM: add(position.m, vec3(0, 10, 60)),
     });
+  });
+
+  it("keeps each planned pose's time on the craft's predicted path (plan R11, R11.T4.d)", () => {
+    const model = sceneModelOf(stateNearEarth());
+    const now = model.ship;
+    const later = { ...now, time: { ...now.time, seconds: now.time.seconds + 10 } };
+    const contact = {
+      craft: "ISV-2",
+      hull: "test",
+      state: now,
+      attitude: IDENTITY_QUATERNION,
+      angularVelocityRadPerS: vec3(0, 0, 0),
+      plannedPath: [now, later],
+    };
+    const planned = { ...model, craft: [...model.craft, contact] };
+    const drawn = viewSceneOf(planned, shipFrameOf(planned));
+    const craft = drawn.craft.find((each) => each.id === "ISV-2");
+    expect(craft?.predictedPath?.map((pose) => pose.time)).toEqual([now.time, later.time]);
   });
 
   it("state a camera held to a craft in a turning body's fixed frame in that body's frame", () => {
