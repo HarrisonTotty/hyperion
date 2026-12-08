@@ -129,15 +129,27 @@ server and remove its directory.
 
 ## Client configuration
 
-The client takes the server to link to, as an option or as its variable. It links to
-`ws://<address>:<port>/ws`, so by default a server on this machine.
+The client takes the server to link to, as an option or as its variable, and the profile it runs
+as. It links to `ws://<address>:<port>/ws`, so by default a server on this machine.
 
 | Option      | Variable               | Default     | What                                  |
 | ----------- | ---------------------- | ----------- | ------------------------------------- |
 | `--address` | `HYPERION_SERVER_ADDR` | `127.0.0.1` | IP address or host name of the server |
 | `--port`    | `HYPERION_SERVER_PORT` | `7878`      | Port the server listens on            |
+| `--profile` | none                   | `default`   | The profile to run as, by its name    |
 
 The variables name the server, not the client, so they are deliberately not the server's own
 `HYPERION_ADDR` and `HYPERION_PORT`: an address to listen on and an address to connect to are not
 the same thing. Both options are read at launch, so no rebuild is needed to point the client
 somewhere else, and the `LINK` display shows the endpoint in use.
+
+A profile keeps a client's own data: `default`, without `--profile`, in Electron's `userData`
+directory (for `just client`, `~/.config/hyperion` on Linux,
+`~/Library/Application Support/hyperion` on macOS and `%APPDATA%\hyperion` on Windows), and any
+other in `profiles/<name>/` inside it, its Chromium stores and GPU caches included. A name is 1 to
+32 lower-case letters, digits and hyphens, starting and ending with a letter or digit, and not a
+Windows device's name such as `con` or `com1`. One client runs per profile: a second launch of a
+running one raises its window and exits with 0, while clients of different profiles run side by
+side, the window's title naming any profile but `default`. The check launches (`--views-check`,
+`--descent-spike`, `--perf-run`) refuse `--profile`, as an ordinary launch refuses it beside
+Chromium's `--user-data-dir`.

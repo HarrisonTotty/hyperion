@@ -294,6 +294,9 @@ Acceptance:
 
 ### W01.T3 Profiles and the single-instance lock
 
+**Built** (2026-12-08): see "Deviations in W01.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. Design notes 4 and 5. `src/main/profile.ts`. `cli.ts` takes `--profile <NAME>` and refuses
 it beside a check launch. `main()` resolves the profile from `app.getPath("userData")` and
 `app.commandLine.hasSwitch("user-data-dir")`, refuses a clash with exit 2, creates the directory
@@ -483,3 +486,24 @@ None: the plan is client-only and moves no generated output.
   there branches on `root.kind === "main-window"`. The mode banner stays markup inside
   `HeaderStrip` (`<output aria-label="Mode">`), so W03's status line (its Design note 17) extracts
   it into a component first. `stubHyperionApi` sets `surface: "dev-console"`, with no parameter.
+- **Deviations in W01.T3, as built (2026-12-08).**
+  - `profileLaunch.ts`, beside the pure `profile.ts`, holds the Electron steps on narrow interfaces
+    tested on fakes: `applyProfile(app, requested, io)`, `takeProfileLock(app, profile, io)`,
+    `holdTitle(window, title)` and `raiseWindow(window)`. T4.b's `mainWindow.ts` and `devConsole.ts`
+    take `holdTitle`; `HYPERION` is `index.ts`'s `WINDOW_TITLE` until then.
+  - `resolveProfile` returns `{ kind: "profile", name, userData }` or `{ kind: "refused", reason }`,
+    and `ClientArgs.profile?: string` is absent unless given. A bad name is commander's usage error
+    (exit 1, `cli.ts`'s `parseProfile`); only the `--user-data-dir` clash exits 2. The profile is
+    resolved before `prepareGraphics`, so a clash is refused before any relaunch.
+  - `cli.ts`'s `CHECK_LAUNCHES` (the three check flags) refuses `--profile`, and
+    `isOrdinaryLaunch(args)` gates the profile and the lock in `main()`; T4.b's `--dev-console`
+    refusal can take both.
+  - `second-instance` raises the ordinary launch's window by reference, or opens one where it has
+    closed (macOS, as `activate` does); T4.b points it at the main window.
+  - A built run launched on `out/main/index.js` has no `package.json` beside its script, so its
+    `userData` is `<appData>/Electron`, where `just client`'s is `<appData>/hyperion`; T6's check
+    by hand finds `layout.json` there.
+  - Checks by hand: in a pod, headless, a second launch of a running profile exited 0,
+    `--profile bridge` ran beside the default with its Chromium stores in `profiles/bridge/`, and
+    `just views-check --smoke --software` passed beside a client. The raise, the title and the
+    owner's Mac are still to run.

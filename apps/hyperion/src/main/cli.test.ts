@@ -15,6 +15,7 @@ import {
   ENV_PERF_RUN,
   ENV_SERVER_ADDR,
   ENV_SERVER_PORT,
+  isOrdinaryLaunch,
   PERF_ENV,
   parseClientArgs,
   serverUrlOf,
@@ -1686,5 +1687,59 @@ describe("perf mode (plan R12, R12.T4.a)", () => {
     expect(refusal(["--perf-run", "cockpit-descent", "--seed", "7"]).message).toBe(
       "error: --seed is an option of --descent-spike, which was not given",
     );
+  });
+});
+
+describe("the profile (plan W01, Design note 4)", () => {
+  beforeEach(() => {
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation(() => true);
+    }
+    for (const name of [ENV_SERVER_ADDR, ENV_SERVER_PORT, ...PERF_ENV]) {
+      vi.stubEnv(name, undefined);
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("takes --profile on an ordinary launch", () => {
+    expect(parse(["--profile", "bridge"]).profile).toBe("bridge");
+    expect(parse(["--profile=helm-2", "--planet-viewer"]).profile).toBe("helm-2");
+  });
+
+  it("leaves the profile out without --profile", () => {
+    expect(parse([])).not.toHaveProperty("profile");
+  });
+
+  it("refuses a name a profile may not take as a usage error", () => {
+    const error = refusal(["--profile", "Bridge"]);
+
+    expect([error.code, error.exitCode]).toEqual(["commander.invalidArgument", 1]);
+  });
+
+  it("names a launch with none of the check runs ordinary, which alone takes the lock", () => {
+    expect(isOrdinaryLaunch(parse(["--profile", "bridge", "--planet-viewer"]))).toBe(true);
+    for (const args of [
+      ["--views-check", "--smoke"],
+      ["--descent-spike"],
+      ["--perf-run", "cockpit-descent"],
+    ]) {
+      expect(isOrdinaryLaunch(parse(args))).toBe(false);
+    }
+  });
+
+  it("refuses --profile beside a check launch", () => {
+    for (const [args, flag] of [
+      [["--views-check", "--smoke"], "--views-check"],
+      [["--views-check", "--planet-viewer"], "--views-check"],
+      [["--descent-spike"], "--descent-spike"],
+      [["--perf-run", "cockpit-descent"], "--perf-run"],
+    ] as const) {
+      expect(refusal([...args, "--profile", "bridge"]).message).toBe(
+        `error: --profile is an option of an ordinary launch, not ${flag}, which keeps its script's directory`,
+      );
+    }
   });
 });

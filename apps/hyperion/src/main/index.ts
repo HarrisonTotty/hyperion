@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -41,6 +41,7 @@ import { CdpTracing } from "./cdpTracing";
 import {
   type ClientArgs,
   DEFAULT_CHECK_FRAME_RATE_HZ,
+  isOrdinaryLaunch,
   parseClientArgs,
   serverUrlOf,
   userArgs,
@@ -59,6 +60,14 @@ import {
 import { reduceProfileFile } from "./inspectionTiming";
 import { isOwnPage, isWindowsOwnPage } from "./ipcSender";
 import { PageProfiler } from "./pageProfile";
+import { DEFAULT_PROFILE, profileTitle } from "./profile";
+import {
+  applyProfile,
+  holdTitle,
+  type ProfileIo,
+  raiseWindow,
+  takeProfileLock,
+} from "./profileLaunch";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -820,6 +829,19 @@ function prepareGraphics(
   return { graphics: { launchMode: mode, gpuTiming }, switches };
 }
 
+/** The ordinary launch's window's title, before its profile's name (plan W01, Design note 8). */
+const WINDOW_TITLE = "HYPERION";
+
+/** Where the launch's profile writes: its directory, and its lines to stderr. */
+const PROFILE_IO: ProfileIo = {
+  makeDirectory: (path) => {
+    mkdirSync(path, { recursive: true });
+  },
+  writeError: (line) => {
+    process.stderr.write(`${line}\n`);
+  },
+};
+
 async function main(): Promise<void> {
   // Before the app is ready, so that `--help` and a usage error answer without a window appearing.
   const args = resolveArgs();
@@ -849,10 +871,22 @@ async function main(): Promise<void> {
     app.exit(2);
     return;
   }
+  // A check launch keeps its script's fresh `--user-data-dir` and takes no lock, so that it runs
+  // beside a client (plan W01, Design note 5).
+  const ordinary = isOrdinaryLaunch(args);
+  const profile = ordinary ? applyProfile(app, args.profile, PROFILE_IO) : DEFAULT_PROFILE;
+  if (profile === undefined) {
+    return;
+  }
   const serverUrl = serverUrlOf(args);
   // Also before `ready`: Chromium reads its switches when the GPU process starts.
   const prepared = prepareGraphics(args.spike, args.viewsCheck !== undefined, args.perf);
   if (prepared === undefined) {
+    return;
+  }
+  // Electron holds the lock on `userData`, so it is taken after the profile's `setPath`, and after
+  // a relaunch through XWayland has exited.
+  if (ordinary && !takeProfileLock(app, profile, PROFILE_IO)) {
     return;
   }
   const { graphics, switches } = prepared;
@@ -945,11 +979,34 @@ async function main(): Promise<void> {
   }
   // The PLANET VIEWER, a development tool (plan R15), on a development build or where asked for.
   const planetViewer = !app.isPackaged || args.planetViewer === true;
-  createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer);
+  const title = profileTitle(WINDOW_TITLE, profile);
+  const openWindow = (): BrowserWindow => {
+    const opened = createWindow(
+      serverUrl,
+      graphics,
+      args.setting,
+      args.framePacing,
+      null,
+      null,
+      planetViewer,
+    );
+    holdTitle(opened, title);
+    return opened;
+  };
+  let window = openWindow();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer);
+      window = openWindow();
+    }
+  });
+  // A second launch of this profile raises its window, its own options ignored (Design note 5);
+  // on macOS, where closing it leaves the app running, it opens one as `activate` does.
+  app.on("second-instance", () => {
+    if (window.isDestroyed()) {
+      window = openWindow();
+    } else {
+      raiseWindow(window);
     }
   });
 }

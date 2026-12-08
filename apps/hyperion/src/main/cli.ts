@@ -16,6 +16,10 @@
  *
  * A switch's variable turns it on when set to any value, as commander reads a flag's variable.
  *
+ * `--profile <NAME>` runs an ordinary launch as that profile, with a `userData` directory of its
+ * own (plan W01, Design note 4); it is refused beside `--views-check`, `--descent-spike` and
+ * `--perf-run`, whose scripts give each launch a fresh directory, so that they run beside a client.
+ *
  * `--perf-run <SCENE>` runs one scene of `@hyperion/perf`'s catalogue (`PERF_SCENE_IDS`) in perf
  * mode in place of the consoles (plan R12, R12.T4; Design notes 7, 13 and 14), at its `--setting`:
  * the warm-up, then `--perf-reps` repetitions, each from the same state, and the run's record
@@ -227,6 +231,7 @@ import {
   parseOceanLevers,
   type ViewsCheckLaunch,
 } from "../preload/viewsCheckLaunch";
+import { parseProfileName } from "./profile";
 
 /** The variable giving the address of the server to link to, for `--address`. */
 export const ENV_SERVER_ADDR = "HYPERION_SERVER_ADDR";
@@ -308,6 +313,11 @@ export interface ClientArgs {
    * offers it only so; a development build offers it always. Absent unless given, on the consoles.
    */
   readonly planetViewer?: true;
+  /**
+   * The profile `--profile` names (plan W01, Design note 4), on an ordinary launch alone; absent
+   * unless given, which is the `default` profile.
+   */
+  readonly profile?: string;
 }
 
 /** A hidden check's offscreen frame clock without `--frame-rate`, Hz: Electron's own, 60. */
@@ -315,6 +325,13 @@ export const DEFAULT_CHECK_FRAME_RATE_HZ = 60;
 
 /** A views check's device-pixel ratio, by its window's zoom (`--device-pixel-ratio`). */
 export type ViewsCheckPixelRatio = 1 | 2 | 3;
+
+/** The check launches, by commander attribute name and flag (plan W01, Design note 5). */
+const CHECK_LAUNCHES = [
+  ["viewsCheck", "--views-check"],
+  ["descentSpike", "--descent-spike"],
+  ["perfRun", "--perf-run"],
+] as const;
 
 /** The spike's options other than the flag itself, by their commander attribute names. */
 const SPIKE_OPTIONS = [
@@ -497,6 +514,19 @@ function oceanLeversOf(text: string): OceanLevers {
   return read.levers;
 }
 
+/**
+ * Reads a `--profile` name (plan W01, Design note 4).
+ *
+ * @throws InvalidArgumentError for a name `parseProfileName` refuses, with its reason.
+ */
+export function parseProfile(value: string): string {
+  const read = parseProfileName(value);
+  if (read.kind === "refused") {
+    throw new InvalidArgumentError(read.reason);
+  }
+  return read.name;
+}
+
 /** Reads a directory argument: any non-empty path. */
 function parseDirectory(value: string): string {
   if (value.length === 0) {
@@ -579,6 +609,12 @@ export function buildCommand(version: string): Command {
         .default(DEFAULT_PORT)
         .env(ENV_SERVER_PORT)
         .argParser(parsePort),
+    )
+    .addOption(
+      new Option(
+        "--profile <NAME>",
+        "the profile to run as, with a userData directory of its own, profiles/<NAME>/ (default: default)",
+      ).argParser(parseProfile),
     )
     .addOption(
       new Option("--descent-spike", "run the descent spike (plan R05) in place of the consoles"),
@@ -1020,6 +1056,14 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
   if (perfRefusal !== null) {
     command.error(`error: ${perfRefusal}`);
   }
+  const profile: unknown = options["profile"];
+  const checkLaunch = CHECK_LAUNCHES.find(([option]) => options[option] !== undefined);
+  if (profile !== undefined && checkLaunch !== undefined) {
+    // Its script gives each launch a fresh `--user-data-dir`, which takes no lock (Design note 5).
+    command.error(
+      `error: --profile is an option of an ordinary launch, not ${checkLaunch[1]}, which keeps its script's directory`,
+    );
+  }
   if (options["viewsCheck"] === true) {
     // Throws a CommanderError, as the parser's own refusals do (`exitOverride`).
     if (options["descentSpike"] === true) {
@@ -1068,6 +1112,8 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
       framePacing,
       ...(perf === null ? {} : { perf }),
       ...(options["planetViewer"] === true ? { planetViewer: true } : {}),
+      // Parsed by `parseProfile` where given, and refused above beside a perf run.
+      ...(typeof profile === "string" ? { profile } : {}),
     };
   }
   const spike = spikeLaunchOf(options);
@@ -1428,4 +1474,12 @@ export function serverUrlOf({ address, port }: Pick<ClientArgs, "address" | "por
   url.port = String(port);
   url.pathname = WS_PATH;
   return url.href;
+}
+
+/**
+ * Whether `args` are an ordinary launch's, with none of the check launches' runs (plan W01, Design
+ * note 5): only it runs as a profile and takes the profile's single-instance lock.
+ */
+export function isOrdinaryLaunch(args: Pick<ClientArgs, "spike" | "viewsCheck" | "perf">): boolean {
+  return args.spike === undefined && args.viewsCheck === undefined && args.perf === undefined;
 }
