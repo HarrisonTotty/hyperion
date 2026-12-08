@@ -477,3 +477,9 @@ None: the plan is client-only and moves no generated output.
 - **Deviations in W01.T1, as built.** `plan_split.py` needed no change (`plan_task.plan_prefix`).
   `test_plan_split.py` stays red, as before T1, on R09–R11's hand-made record files, not on the W
   plans: that half of Acceptance is unmet. A commit of its own formats the W plans for Prettier.
+- **W01.T4.a, as built (2026-12-08).** Built as written. `surfaceRoot(api)` takes
+  `Pick<HyperionApi, "perf" | "spike" | "surface">` and returns a `SurfaceRoot` label (`perf`,
+  `spike`, `main-window`, `app`) that `main.tsx` turns into its element; a later main-surface step
+  there branches on `root.kind === "main-window"`. The mode banner stays markup inside
+  `HeaderStrip` (`<output aria-label="Mode">`), so W03's status line (its Design note 17) extracts
+  it into a component first. `stubHyperionApi` sets `surface: "dev-console"`, with no parameter.

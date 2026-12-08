@@ -152,6 +152,23 @@ body {
   font-family: var(--font-mono);
 }
 
+/*
+ * The main window's frame (plan W01, Design note 14): the header strip over the work area, which
+ * W02's dock fills, and no navigation bar. It is `.console`'s grid less the bar's row: a change to
+ * one frame's height or overflow is made to both.
+ */
+.main-window {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Clipped, so that its row never grows past the window. */
+.main-window__work {
+  overflow: hidden;
+}
+
 /* A labelled value outside a readout list, such as the clock in the header strip. */
 .field {
   display: flex;

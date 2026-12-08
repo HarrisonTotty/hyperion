@@ -19,6 +19,13 @@ import type {
  */
 export type GraphicsLaunchMode = "default" | "vulkan" | "safe" | "software";
 
+/**
+ * The surface a window's page roots (plan W01, Design note 13): `main`, the main window's header
+ * strip and work area, or `dev-console`, the development console's displays, today's root, which a
+ * window reads unless the main process names `main`.
+ */
+export type Surface = "main" | "dev-console";
+
 /** A GPU-process crash, as the main process reports it to the renderer. */
 export interface GpuProcessGoneReport {
   /** Electron's reason for the exit, such as `crashed` or `killed`. */
@@ -392,6 +399,12 @@ export interface SpikeApi {
 /** The API the preload script exposes to the renderer as `window.hyperion`. */
 export interface HyperionApi {
   readonly platform: string;
+  /**
+   * The surface this window's page roots, from the main process's `--hyperion-surface` switch
+   * (plan W01, Design note 13): `dev-console` unless it named `main`. A perf run and a descent
+   * spike root their own apps before either.
+   */
+  readonly surface: Surface;
   /**
    * WebSocket URL of the hyperion-server this client was launched to link to, from its
    * `--address` and `--port` options.

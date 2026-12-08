@@ -3,12 +3,14 @@
 // oxlint-disable-next-line import/no-unassigned-import
 import "./reactCommitHook";
 
-import { lazy, StrictMode, Suspense } from "react";
+import { lazy, type ReactElement, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import { warmCanvas2d } from "./lib/canvasWarmUp";
 import { watchStrokeProperties } from "./lib/strokes";
+import { MainWindow } from "./mainWindow/MainWindow";
+import { surfaceRoot } from "./surfaceRoot";
 import { provideWholeTerrainField } from "./view/scenes/terrainScene";
 import "@fontsource/b612/400.css";
 import "@fontsource/b612/700.css";
@@ -34,12 +36,10 @@ warmCanvas2d(document);
 // reference Earth builds its ozone's curve of growth from the absorbers' cross-sections at load
 // (plan R08, R08.T6.d).
 const SpikeApp = lazy(async () => ({ default: (await import("./view/spike/SpikeApp")).SpikeApp }));
-const spike = window.hyperion.spike;
 
 // A `--perf-run` launch draws its scene in place of the consoles (plan R12, R12.T4.c), its module
 // loaded only then, as the spike's is.
 const PerfApp = lazy(async () => ({ default: (await import("./view/perf/PerfApp")).PerfApp }));
-const perf = window.hyperion.perf;
 
 // A `--terrain --whole` launch's field (plan R10, R10.T14.c), the native tool's file as the main
 // process reads it, is provided before VIEW makes `TERRAIN TEST`'s scene on it; a field that cannot
@@ -55,23 +55,36 @@ if (viewsCheck?.launch.fixture === "terrain-test-whole") {
   }
 }
 
-createRoot(container).render(
-  <StrictMode>
-    {perf !== undefined ? (
+// The window's root (plan W01, Design note 13): a perf run, then a spike, then the main window's
+// surface where the main process named it, else the development console's.
+const root = surfaceRoot(window.hyperion);
+let element: ReactElement;
+switch (root.kind) {
+  case "perf":
+    element = (
       <Suspense fallback={null}>
-        <PerfApp perf={perf} graphics={window.hyperion.graphics} />
+        <PerfApp perf={root.perf} graphics={window.hyperion.graphics} />
       </Suspense>
-    ) : spike === undefined ? (
-      <App />
-    ) : (
+    );
+    break;
+  case "spike":
+    element = (
       <Suspense fallback={null}>
         <SpikeApp
-          spike={spike}
+          spike={root.spike}
           graphics={window.hyperion.graphics}
           serverUrl={window.hyperion.serverUrl}
           geometry={window.hyperion.geometry}
         />
       </Suspense>
-    )}
-  </StrictMode>,
-);
+    );
+    break;
+  case "main-window":
+    element = <MainWindow />;
+    break;
+  case "app":
+    element = <App />;
+    break;
+}
+
+createRoot(container).render(<StrictMode>{element}</StrictMode>);

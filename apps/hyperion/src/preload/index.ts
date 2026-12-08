@@ -12,6 +12,7 @@ import { qualityFromArgv } from "./qualityLaunch";
 import { serverUrlFromArgv } from "./serverUrl";
 import { spikeMember } from "./spikeApi";
 import { stillsApi } from "./stillsApi";
+import { surfaceFromArgv } from "./surfaceLaunch";
 import { viewsCheckMember } from "./viewsCheckApi";
 
 const graphicsLaunch = graphicsLaunchFromArgv(process.argv, process.platform);
@@ -20,6 +21,7 @@ const compileBudget = compileBudgetFromArgv(process.argv);
 
 const api: HyperionApi = {
   platform: process.platform,
+  surface: surfaceFromArgv(process.argv),
   serverUrl: serverUrlFromArgv(process.argv),
   graphics: {
     launchMode: graphicsLaunch.launchMode,

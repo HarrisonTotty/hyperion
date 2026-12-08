@@ -64,6 +64,8 @@ export function stubHyperionApi(
 ): void {
   const api: HyperionApi = {
     platform: "linux",
+    // A window the main process names no surface for: the development console's, today's root.
+    surface: "dev-console",
     serverUrl,
     graphics,
     setting,

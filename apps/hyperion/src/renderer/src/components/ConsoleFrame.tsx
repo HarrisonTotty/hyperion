@@ -2,9 +2,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 import type { ConnectionStatus } from "../lib/connection";
 import type { DisplayDefinition, DisplayId } from "../lib/displays";
-import { GraphicsModeBanner } from "./GraphicsModeBanner";
-import { LinkStatus } from "./LinkStatus";
-import { UtcClock } from "./UtcClock";
+import { HeaderStrip } from "./HeaderStrip";
 
 interface ConsoleFrameProps {
   /** The station's displays in navigation order; must include `activeDisplay`. */
@@ -39,14 +37,13 @@ function hiddenWithin(element: HTMLElement, root: HTMLElement): boolean {
  * The fixed frame shared by every console: header strip, work area and navigation bar.
  *
  * @remarks
- * See "Layout" in `docs/frontend/ux-guidelines.md`. The header strip is identical at every station
- * and titles the active display. The navigation bar is a row of display tabs, each a button
- * showing its key; the active one is marked by `aria-current` and a top rule, not by colour alone.
- * The work area carries a modifier class named after the active display, so that a display with a
- * fixed layout of its own, such as `GALAXY`, can replace the default grid of panels. The status
- * area carries the graphics safe or disabled mode while it holds, beside the link status and never
- * among alerts (R01.T5.b); it reads the graphics status from its context. A display left
- * by its key while the focus is in it hands the focus to the navigation tab of the display shown.
+ * See "Layout" in `docs/frontend/ux-guidelines.md`. The header strip, `HeaderStrip`, which the main
+ * window draws too (plan W01, Design note 14), is identical at every station and titles the active
+ * display. The navigation bar is a row of display tabs, each a button showing its key; the active
+ * one is marked by `aria-current` and a top rule, not by colour alone. The work area carries a
+ * modifier class named after the active display, so that a display with a fixed layout of its own,
+ * such as `GALAXY`, can replace the default grid of panels. A display left by its key while the
+ * focus is in it hands the focus to the navigation tab of the display shown.
  */
 export function ConsoleFrame({
   displays,
@@ -80,22 +77,7 @@ export function ConsoleFrame({
   }
   return (
     <div className="console">
-      <header className="console__header">
-        <div className="console__identity">
-          <span className="console__ship">HYPERION</span>
-          <h1 className="console__title">{active.title}</h1>
-        </div>
-        <div className="console__status">
-          {modeBanner === null ? null : (
-            <output className="console__banner" aria-label="Mode">
-              {modeBanner}
-            </output>
-          )}
-          <GraphicsModeBanner />
-          <UtcClock />
-          <LinkStatus status={linkStatus} />
-        </div>
-      </header>
+      <HeaderStrip title={active.title} linkStatus={linkStatus} modeBanner={modeBanner} />
       <main className={`console__work console__work--${active.id}`} ref={workRef}>
         {children}
       </main>

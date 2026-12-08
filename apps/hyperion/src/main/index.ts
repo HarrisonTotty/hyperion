@@ -35,6 +35,7 @@ import { qualitySwitch } from "../preload/qualityLaunch";
 import { serverUrlSwitch } from "../preload/serverUrl";
 import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
+import { surfaceSwitch } from "../preload/surfaceLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { CdpTracing } from "./cdpTracing";
 import {
@@ -231,6 +232,8 @@ function createWindow(
         // Read at each window's making: once a launch, a few milliseconds on macOS, none elsewhere.
         performanceThreadsSwitch(machinePerformanceThreads()),
         planetViewerSwitch(planetViewer),
+        // Today's window is the development console's; W01.T4.b gives the main window its own.
+        surfaceSwitch("dev-console"),
         ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
         ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
         ...(perf === null ? [] : [perfSwitch(perf.launch)]),
