@@ -1,0 +1,312 @@
+# Plan W04: Lock View
+
+- **Milestone:** none: step 4 of the brainstorm's
+  [Suggested order of attack](../../brainstorming/startup-and-main-window.md#suggested-order-of-attack).
+- **Depends on:** [W02](02-the-dock.md) and [W03](03-popouts-and-the-panel-contract.md) as built,
+  and through them [W01](01-electron-groundwork.md)'s menu template, header strip and `MainWindow`.
+- **Brainstorm sections covered** (in [the brainstorm](../../brainstorming/startup-and-main-window.md)):
+  "Lock View", whole; the lock's parts of "Who owns what" and "Layouts: saving, restoring and
+  presets"; the lock's mark under "The guide's revisions"; Decisions 4 and 6, and Decision 8's last
+  sentence.
+
+## Goal
+
+When this plan is done, View > Lock View is a checkbox that freezes the layout in the main window
+and in every popout, as the brainstorm's Lock View table sets out: no splitter moves, no tab or
+group drags or tears out, no panel hides, pops out or docks back, the menu's panel items and File >
+Close Window on a popout are disabled, and on macOS and Windows no popout window moves, resizes or
+closes. Tabs still switch, the panels work as before and the main window stays resizable. The lock
+is saved with the layout, so a locked bridge opens locked, popouts included, and a mark in the
+header strip says so. W06's wholesale changes read the same flag.
+
+## Scope and non-goals
+
+- In scope: the checkbox and its command; every row of the Lock View table but the wholesale row;
+  the lock in the saved layout and the dock's report; the mark, drafted for the guide; the Linux
+  caveat, recorded.
+- Not here: the wholesale row. W06 disables its items from `MenuState.locked` and classes its
+  commands in `lockRefuses`. Not used: Dockview's group-level `locked`; the lock is the whole
+  dock's. No accelerator for Lock View (W06's accelerator draft). No server or crew role sets the
+  lock (Decision 6).
+
+## Provides
+
+```ts
+// apps/hyperion/src/renderer/src/dock/viewLock.ts
+/** Lock View in the renderer: a watched value, as a panel's host reads it, which the dock sets. */
+export interface ViewLock extends HostValue<boolean> {
+  set(locked: boolean): void;
+}
+export function createViewLock(locked: boolean): ViewLock;
+/** Given by `MainWindow` around the header strip and the dock; null on the development console. */
+export const ViewLockContext = createContext<ViewLock | null>(null);
+export function useViewLocked(): boolean; // false where no lock is given
+export interface LockOptions {
+  readonly locked: boolean;
+  readonly disableDnd: boolean;
+}
+export function lockOptions(locked: boolean): LockOptions; // both options, always together
+/** Whether the lock refuses a command: an exhaustive switch over `MenuCommand`, no default. */
+export function lockRefuses(command: MenuCommand): boolean;
+
+// apps/hyperion/src/renderer/src/dock/lockedTabKeys.ts
+/** Stops Delete and Backspace on a focused tab of one dock document while the view is locked. */
+export function guardLockedTabKeys(document: Document, lock: ViewLock): () => void;
+
+// apps/hyperion/src/main/popouts.ts (W03's)
+/** The three user calls on a popout's OS window on macOS and Windows; none on Linux. */
+export function applyPopoutLock(
+  window: TrackedWindow,
+  locked: boolean,
+  platform: NodeJS.Platform,
+): void;
+```
+
+- **Types extended** in `api.ts`: `MenuCommand` gains `{ kind: "set-lock"; locked: boolean }`;
+  `DockReport` and `SavedLayout` gain `locked: boolean`, a file without it reading `false`.
+  W02's `readMenuCommand` takes `set-lock`.
+- **Main:** W01's `MenuState` gains `locked`, main's copy of the lock, and W02's
+  `instrumentPanelsMenu(dock, developmentBuild)` takes it as a third argument. W03's
+  `TrackedWindow` gains `setMovable`, `setResizable` and `setClosable`; `PopoutWindows` gains
+  `setLocked(locked)` (every popout now, and each one tracked later) and `unlockForQuit()`, and its
+  `close(name)` makes the window closable first.
+- **The mark:** `LockMark` (`components/LockMark.tsx`), in W01's `HeaderStrip` and W03's
+  `PopoutStatusLine`; `VIEW LOCKED` joins the guide's nomenclature list.
+
+## Consumes
+
+- **W01:** `menuTemplate`, `MenuState` and its `MenuEntry` data; `HeaderStrip`; `MainWindow`; the
+  profile store's `layout.json`, read at `ready`; the quit at the main window's `closed`.
+- **W02:** `Dock`, `DockTab` and its `HIDE`, `tabMenuItems` and `watchDockKeys`; `DockController`'s
+  `run`, `restore`, `flush`, report and saved layout; `createPanelHost`'s `HostFeeds`, `HostValue`;
+  `DockReport`, `MenuCommand`, `SavedLayout`, `LayoutAnswer`, their parsers and `readMenuCommand`;
+  `instrumentPanelsMenu`; `MainWindow`'s wait for `loadLayout` before it mounts the dock; the test
+  helpers `dockFixture.ts` and `secondWindow.ts`.
+- **W03:** `PopoutWindows`, `TrackedWindow`, the clamp before `track` and `setMinimumSizes`; the
+  layout's freeze at `before-quit`; `DockHeaderActions` as W03 fills it (`POP OUT`, `DOCK BACK`,
+  the status line) and Pop Out and Dock Back in `tabMenuItems`; `watchTearOut`;
+  `addDockDocumentSetup`; `close-popout`, `set-interface-scale` and File > Close Window on
+  `MenuState.focusedWindow` (`FocusedWindow`); `PopoutStatusLine`.
+
+## Design notes
+
+Dockview's facts are from 8.11.1's source at its tag (`dockviewComponent.ts`, `gridview.ts`,
+`options.ts`, `optionsModules.ts`, `contextMenuService.ts`, `dndCapabilities.ts`, `tab.ts`,
+`tabs.ts`); Electron's from v45.1.0's `browser-window.md`, `native_window_mac.mm`,
+`native_window_views.cc` and `browser.cc`. All were read on 2026-12-08, none run.
+
+1. **One store, in the renderer.** The renderer owns the layout ("Who owns what"), so it owns the
+   lock. `MainWindow` makes the `ViewLock` once `loadLayout` answers and gives it by context to the
+   header strip and the dock, and to each host as the lock in its `HostFeeds`. Whatever reads it in
+   a popout runs in the opener's React tree, portalled there, so no popout needs a message of its
+   own. Main keeps only a copy, for the menu and the popouts' OS windows.
+2. **What Dockview blocks.** `locked` disables every sash. Its setter walks the main grid, the edge
+   shell and every floating and popout grid; a popout grid that `fromJSON` restores takes it when
+   its window opens; every branch node takes its grid's. `disableDnd` turns both drag backends
+   off on every tab and group header and refuses the groups' drop overlays. Both are in
+   `PROPERTY_KEYS_DOCKVIEW`, so `Dock` passes `lockOptions(useViewLocked())` as props and
+   `dockview-react` hands each change to `updateOptions`. Neither touches the API, the context
+   menu, the header actions or the tab strip's own keys.
+3. **Tabs still switch, with no work** (Decision 4). A tab activates on its `pointerdown`, and on
+   Enter or Space in its strip, and neither path checks an option. The strip's arrows, Home and End
+   and W02's `watchDockKeys` (F6, Ctrl+] and Ctrl+[) move the focus or the shown tab only.
+4. **The chrome reads the lock.** `DockTab` renders no `HIDE`. `DockHeaderActions` renders neither
+   `POP OUT` nor `DOCK BACK`, and keeps the popout's status line, which shares its slot.
+   `tabMenuItems` returns `[]`, which Dockview shows as no menu. The strip closes the focused tab
+   on Delete or Backspace, checking nothing, so `guardLockedTabKeys` stops those two keys alone in
+   the capture phase when their target is a `.dv-tab`. It tests the target by its own `matches`,
+   reached through an `in` check, never by `instanceof Element`, which is false for an element of
+   a popout's realm. `addDockDocumentSetup` installs it in every dock document, the main one
+   included. No plan offers Dockview's maximize.
+5. **Refused as well as disabled.** `lockRefuses` classes each command, and `DockController.run`
+   drops a refused one while locked, which catches one sent before the menu was redrawn. It
+   classes `toggle-panel`, `new-copy` and `close-popout` as refused, and `set-lock`,
+   `set-interface-scale` and W02's `focus-panel` as allowed, since a focus changes no layout. W06
+   classes its own kinds: with no default branch, a new kind fails to compile until it is classed.
+   `watchTearOut` checks the lock before it pops out, though no drag starts under `disableDnd`.
+6. **Keyboard docking.** Dockview 8.11.1's `keyboardNavigation`, Ctrl+M with it, needs the
+   commercial `dockview-enterprise` (Risks), so the dock has no keyboard docking to turn off. Its
+   keyboard paths are W03's: `POP OUT` and `DOCK BACK` on the group's header, and the tab's menu on
+   Shift+F10 or the menu key. Note 4 removes both under the lock.
+7. **The lock is no layout change.** Setting or clearing it leaves the station title as it stands,
+   keeps no previous layout (Decision 10) and records no place. Dockview fires no layout change for
+   it, so `run` calls `flush` after `set-lock`, which reports and saves at once.
+8. **A restored lock holds before the first interaction.** The `ViewLock` starts from the answered
+   layout's `locked` and the dock mounts after it, so Dockview is built locked, with no drag,
+   before `fromJSON` runs. Main seeds its copy at `ready` from the layout it validated, so each
+   popout `fromJSON` reopens is locked as it is tracked, before the renderer's first report.
+9. **The OS windows.** `applyPopoutLock` makes all three calls on macOS and Windows, and none on
+   Linux (note 11). `track` applies main's copy after W03's clamp, and each report that changes
+   the copy applies it to all. Electron's `setResizable(false)` on Windows sets the window's limits
+   to its size and restores the earlier ones on `true`, so while a popout is held
+   `setMinimumSizes` keeps the minimums and applies none, and unlocking applies the last ones after
+   `setResizable(true)`.
+10. **The quit.** Electron cancels `close()` on a window that isn't closable, on macOS and Windows,
+    and a quit with it (`NativeWindowMac::Close`, `NativeWindowViews::Close`,
+    `Browser::OnWindowCloseCancelled`). So `unlockForQuit` runs at `before-quit`, which Electron
+    emits before it closes the windows, and `close(name)` makes its window closable first. W03's
+    freeze has kept the layout, its lock included.
+11. **Linux.** `setMovable` and `setClosable` do nothing there. `setResizable(false)` sets the
+    window's minimum and maximum to its size (`NativeWindowViews::SetResizable`), and GNOME's
+    mutter then refuses the window full screen (`meta_window_recalc_features`), which the lock
+    must leave. So on Linux `applyPopoutLock` touches no window property, and a popout's lock is
+    Dockview's `locked` and `disableDnd` alone: the window manager can move, resize and close it.
+    Main doesn't cancel that close with `preventDefault` in the `close` event: a close button that
+    does nothing reads as a hung window, and the brainstorm accepts the outcome. The panels dock
+    back as usual, the lock stays set, and the layout is saved as left.
+12. **The lock in files.** `SavedLayout.locked` is HYPERION's part. A file without it reads as
+    unlocked, so W02's files stay valid at version 1; one that isn't a boolean fails the file.
+    Only `MainWindow`'s first read takes it: `DockController.restore` ignores it, so applying a
+    preset, importing a file and restoring the previous layout keep the client's lock. The lock is
+    the client's preference (Decision 6), and a file from another bridge mustn't lock this one.
+13. **The menu.** Lock View is a checkbox after Station Layouts, checked from `MenuState.locked`.
+    Its click sends `set-lock` with the opposite of `MenuState.locked`, not the item's own toggle,
+    so a stale menu can't invert it. Under the lock every Instrument Panels item is disabled, New
+    `<TITLE>` included (Decision 8), and so is W03's File > Close Window while
+    `MenuState.focusedWindow.kind` is `"popout"`. On the development console it stays enabled,
+    since that window is no part of the layout. A native item can't say why it is disabled
+    (`toolTip` is macOS only): the checked Lock View beside it and the mark say it.
+14. **The mark, a draft.** `VIEW LOCKED` in upper-case `--text-muted` after the station title, with
+    no rule: the banner's rule marks modes of operation, and the lock is the station layout's
+    state. It is text, never colour alone, in an `output` mounted with the strip and empty while
+    unlocked, so a change is announced. The popout's status line carries it too, at its start,
+    since whoever is at that monitor may not see the main window. The draft adds `VIEW LOCKED` to
+    the nomenclature list as a Status ("One name per thing"). The UX review agent rules on it.
+
+## Tasks
+
+### W04.T1 The lock in the renderer, saved and reported
+
+Size M. `dock/viewLock.ts`; `MainWindow` makes the lock and gives it; `Dock` passes `lockOptions`;
+each host's `locked`; `run` takes `set-lock`, drops what `lockRefuses` names and flushes; the report
+and saved layout carry `locked`, and `restore` ignores it; `api.ts`'s members, `readMenuCommand`
+and the two parsers (Design notes 1, 2, 5, 7, 8 and 12).
+
+- Tests: `dock/viewLock.test.ts`: "classes toggle-panel, new-copy and close-popout as refused",
+  "classes set-lock, set-interface-scale and focus-panel as allowed", "tells its watchers once for
+  each change". `dock/dockController.test.tsx`: "drops a refused command while locked", "runs every
+  command while unlocked", "reports and saves at once on set-lock", "keeps the station title when
+  the lock is set", "keeps the client's lock across a restore". `dock/Dock.test.tsx`: "builds the
+  dock locked when the answered layout is locked", "gives each panel's host the lock".
+  `main/dock/parseSavedLayout.test.ts`: "reads a layout without a lock as unlocked", "refuses a
+  lock that is not a boolean". `main/dock/parseDockReport.test.ts`: "refuses a report without its
+  lock". `preload/dockApi.test.ts`: "hands on set-lock with its boolean".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock src/main/dock
+  src/preload/dockApi.test.ts` passes; `just ci` passes.
+
+### W04.T2 The dock's chrome under the lock
+
+Size S. `DockTab`, `DockHeaderActions` and `tabMenuItems` read the lock; `dock/lockedTabKeys.ts`,
+installed through `addDockDocumentSetup`, its test listed in `vitest.config.mts`'s `DOM_TESTS`;
+`watchTearOut`'s check (Design notes 4 and 5).
+
+- Tests: `dock/DockTab.test.tsx`: "shows no HIDE while locked". `dock/tabMenuItems.test.ts`, new if
+  W02 left none: "offers nothing while locked". `dock/DockHeaderActions.test.tsx`: "offers neither
+  POP OUT nor DOCK BACK while locked", "keeps the popout's status line while locked".
+  `dock/lockedTabKeys.test.ts`: "stops Delete and Backspace on a focused tab while locked", "stops
+  Delete on a tab in a second window's document" (W02's `secondWindow.ts`), "lets Enter, Space and
+  the arrows through while locked", "lets Delete through in a panel's text field", "lets Delete
+  through once unlocked". `dock/tearOut.test.ts`: "pops nothing out while locked".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock` passes; `just ci` passes.
+  By hand on the development machine, with `"locked": true` set in the profile's `layout.json`,
+  which T1 reads at launch, since Lock View's item comes in T3; in the main window and a popout: a
+  splitter, a drag of a tab or a group's header, a drag out of every window, Delete on a focused
+  tab and a right click change nothing; a click, Enter and Ctrl+] each switch the tab shown; the
+  main window resizes, its panels keeping their proportions and the title not turning `CUSTOM`.
+
+### W04.T3 The menu
+
+Size S. `MenuState.locked`, seeded at `ready` from the parsed layout, then each accepted report's;
+View > Lock View; `instrumentPanelsMenu` and Close Window on a focused popout disabled under the
+lock (Design note 13).
+
+- Tests: `src/main/menu/template.test.ts`: "checks Lock View while locked", "sends set-lock with
+  the opposite of the lock", "disables Close Window on a focused popout while locked", "keeps Close
+  Window enabled on the development console while locked" (`focusedWindow` of kind `"popout"`, then
+  `"dev-console"`). `main/menu/instrumentPanels.test.ts`: "disables every panel's item while
+  locked, New included". `main/dock/dockIpc.test.ts`: "seeds the lock from the saved layout",
+  "takes the lock from each report it accepts".
+- Accept: `pnpm --filter hyperion exec vitest run src/main/menu src/main/dock` passes; `just ci`
+  passes.
+
+### W04.T4 The popout windows
+
+Size S. In `main/popouts.ts`: `applyPopoutLock`, `TrackedWindow`'s three calls, `setLocked`, the
+lock at `track`, the minimums held while a popout is held, `unlockForQuit` at `before-quit` and
+`close(name)` making its window closable first (Design notes 8 to 11). `applyPopoutLock` takes the
+platform, and its TSDoc states the Linux caveat.
+
+- Tests: `main/popouts.test.ts`, on fake windows: "locks every tracked popout when the lock is
+  set", "locks a popout tracked while the lock is set", "unlocks every popout when the lock
+  clears", "holds no window property of a popout on Linux", "holds the minimums while locked and
+  applies the last ones as it unlocks", "makes every popout closable at the quit", "makes a popout
+  closable before closing it".
+- Accept: `pnpm --filter hyperion exec vitest run src/main/popouts.test.ts` passes; `just ci`
+  passes. By hand on the development machine (Linux, X11): a locked popout's splitters, tabs and
+  header hold as in the main window, View > Enter Full Screen fills its display and leaves full
+  screen at its old size, and the window manager's move, resize and close work, the close docking
+  its panels back with the lock still set (Design note 11). By hand on the owner's Mac, and on
+  Windows when one is to hand: a locked popout can't be moved, resized or closed (its close button,
+  ⌘W or Ctrl+W, Alt+F4 on Windows) and still enters full screen from View; Quit and closing the
+  main window each quit; the next launch reopens the popouts locked.
+
+### W04.T5 The mark, and the guide's draft
+
+Size S. `LockMark` in `HeaderStrip` and `PopoutStatusLine`; in the guide, the draft entry under
+"Layout" and `VIEW LOCKED`'s row in the nomenclature list, as a Status, for the UX review agent
+(Design note 14).
+
+- Tests: `components/LockMark.test.tsx`: "reads VIEW LOCKED while locked", "is empty while
+  unlocked", "renders nothing without a lock". `dock/PopoutStatusLine.test.tsx`: "shows VIEW
+  LOCKED while locked".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/components/LockMark.test.tsx
+  src/renderer/src/dock` passes; `python3 .claude/skills/console-ux/scripts/ux_lint.py
+  apps/hyperion/src/renderer/src/components/LockMark.tsx
+  apps/hyperion/src/renderer/src/components/HeaderStrip.tsx
+  apps/hyperion/src/renderer/src/dock/PopoutStatusLine.tsx` finds no error; `just ci` passes; the
+  UX review agent's ruling is recorded in Risks.
+
+## Verification
+
+Every task's acceptance passes. Then, by hand on the development machine with two popouts: every
+row of the brainstorm's table and the mark under the lock; the "Still allowed" paragraph under the
+lock (a panel's own controls, a tab switch, focusing a window, full screen of the main window and
+of a popout, and the main window resized with its panels' proportions kept and its title not
+turning `CUSTOM`); a relaunch, the popouts reopened locked; the lock cleared, every row free again.
+W04.T4's macOS and Windows rows are the owner's or wait for a Windows machine, and are recorded
+here as they run.
+
+## Generator version
+
+None: the plan is client-only and moves no generated output.
+
+## Risks and open points
+
+- **Brainstorm correction: keyboard docking is not in the free Dockview.** In 8.11.1
+  `keyboardNavigation` needs the `KeyboardNavigation` module, which ships with `KeyboardDocking` in
+  the commercial `dockview-enterprise` (`optionsModules.ts`, `modules.ts`; dockview.dev's licence
+  page). The table's "keyboard docking (Ctrl+M) is turned off" has nothing to turn off; even
+  licensed, 8.11.1's `DockviewKeybindings` has no docking key to turn off alone. W02's Risks carry
+  the same for "The dock" and "Dragging out".
+- **Brainstorm correction: a focused tab hides on Delete or Backspace,** so the table's "Hiding
+  panels" row also needs `guardLockedTabKeys` (Design note 4; W02's Risks).
+- **Brainstorm correction: "no header actions".** The popout's status line stands in the header
+  actions (W03), so the row reads "no Pop Out or Dock Back in the header actions".
+- **Brainstorm correction: a locked popout cancels the quit on macOS and Windows** unless main makes
+  it closable first (Design note 10); the paragraph after the table gains this.
+- **Brainstorm correction: the popout row and the Linux paragraph.** On Linux main holds no window
+  property: `setResizable(false)` would cost full screen under GNOME's mutter, which "Still
+  allowed" keeps (Design note 11). The table's last row holds on macOS and Windows; the paragraph
+  after it reads "On Linux a locked popout can still be moved, resized and closed by the window
+  manager".
+- **The Linux caveat, recorded.** There the window manager can still move, resize and close a
+  locked popout; Dockview's lock holds inside it, closing it docks its panels back, and the lock
+  stays set (Design note 11).
+- Open: whether Alt+F4 reaches a Windows popout whose system menu's Close is disabled, and whether
+  a double-click on its title bar maximizes it; W04.T4's Windows check answers both.
+- T1 and T3 reconcile the names shared across plans (`DockHeaderActions`, `FocusedWindow`, W03 as
+  Close Window's owner) with W02 and W03 as built, before their own changes.
+- Read in the source, not run: that the page's own `window.close()`, which Dockview uses, passes a
+  window that isn't closable (`WebContents::CloseContents` destroys the contents unchecked), and
+  that `disableDnd`'s update reaches popout groups (`createGroup` adds each to the component's
+  `groups`). The checks by hand of W04.T2 and T4 cover both.

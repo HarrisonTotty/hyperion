@@ -1,0 +1,608 @@
+# Plan W03: Popouts, the tear-out, the interface scale and the panel contract
+
+- **Milestone:** none: step 3 of the brainstorm's
+  [Suggested order of attack](../../brainstorming/startup-and-main-window.md#suggested-order-of-attack).
+- **Depends on:** [W01](01-electron-groundwork.md) (the scheme, the main window's options, the
+  menu's data, the profile store, the clamp and the floor) and [W02](02-the-dock.md) (the dock,
+  `PanelHost`, the places, the report, the commands and the saved layout), as built.
+- **Brainstorm sections covered** (in [the brainstorm](../../brainstorming/startup-and-main-window.md)):
+  "Panels on other monitors" but "GPU panels in a popout" (W05); "The panel contract"; the
+  interface-scale bullet and File > Close Window under "The application menu"; the popout case of
+  "Showing and hiding panels"; the popout status line under "The guide's revisions"; Decisions 1,
+  2, 8 and 9.
+
+## Goal
+
+When this plan is done, a tab or a group can leave the main window: `POP OUT`, on the tab's
+context menu or the group's header, or a drag let go outside every HYPERION window opens it in a
+popout window, under the cursor, on any display. Tabs and groups drag between windows. Closing a
+popout, `DOCK BACK` and File > Close Window put its panels back into the main window (Decision 1),
+and the next launch reopens the popouts where they were. View > Actual Size, Zoom In and Zoom Out
+set one interface scale, saved in the profile, as the root font size of the main window and every
+popout, with Chromium's zoom held at 100% (Decision 9). Every dock document gets the scale, the
+stroke properties and the canvas warm-up; a lint keeps the opener's globals out of panel code; and
+each popout carries a compact status line, drafted for the guide.
+
+## Scope and non-goals
+
+- In scope: the README's W03 bullet, whole; File > Close Window in every window, with its
+  accelerator and the macOS File menu that holds it, which W01 leaves to this plan; the group
+  header's actions; raising a popout when W02's `focus` brings forward a panel in it.
+- Not here: GPU panels in popouts and their pacing (W05); the lock on popouts and on the tear-out
+  (W04, on this plan's tracker and handlers); presets carrying popouts (W06, through this plan's
+  window-open handler); the host following its panel between windows, which is W02's (its Design
+  note 4) and which T2's test and the checks by hand take through real popouts.
+- No scale per window, no Window menu, no floating groups (Decision 2) and no layout undo
+  (Decision 10). The development console stays at 100% (Design note 14).
+
+## Provides
+
+```ts
+// apps/hyperion/src/preload/api.ts (W02's types, extended)
+/** A box on the desktop in DIP, as Dockview's `Box`: the frame's top left, the content's size. */
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+export type InterfaceScale = 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
+export interface TearOutRequest {
+  readonly sizePx: { readonly width: number; readonly height: number };
+  readonly grabPx: { readonly x: number; readonly y: number };
+}
+export type TearOutAnswer =
+  | { readonly kind: "inside" }
+  | { readonly kind: "outside"; readonly box: ScreenBox };
+export type RestoredBox =
+  | { readonly kind: "connected"; readonly box: ScreenBox }
+  | { readonly kind: "gone" };
+/** A popout's name is its window's `name`, the `window.open` target Dockview gave it. */
+export interface PopoutReport {
+  readonly name: string;
+  readonly minimumPx: { readonly width: number; readonly height: number }; // its content's
+}
+// DockReport gains `popouts: ReadonlyArray<PopoutReport>`; MenuCommand gains
+// { kind: "set-interface-scale"; scale } and { kind: "close-popout"; name }; PanelPlace's window
+// gains { kind: "popout"; box: ScreenBox }; SavedLayout's `dockview` keeps `popoutGroups`.
+// DockApi gains closePopout(name), raisePopout(name), tearOut(request), restoredBox(box) and
+// interfaceScale(), each a promise.
+
+// apps/hyperion/src/main/popouts.ts
+/** Dockview's popout window name: its dock's counter, a hyphen, a group's UUID. */
+export function isPopoutName(name: string): boolean;
+/** A box from `unknown`: finite, its size positive and at most 16,384 DIP. W05 takes it too. */
+export function parseScreenBox(value: unknown): ScreenBox | null;
+export type OpenDetails = Pick<HandlerDetails, "url" | "frameName" | "features">;
+export interface PopoutContext {
+  readonly popoutUrl: string; // pageUrl("popout")
+  readonly displays: ReadonlyArray<DisplayArea>;
+  readonly primaryId: number;
+}
+export type OpenDecision =
+  | { readonly kind: "popout"; readonly options: BrowserWindowConstructorOptions }
+  | { readonly kind: "external"; readonly url: string }
+  | { readonly kind: "deny" };
+export function popoutOpenDecision(details: OpenDetails, context: PopoutContext): OpenDecision;
+/** The `BrowserWindow` calls the tracker makes; W04 adds the lock's three. */
+export interface TrackedWindow {
+  readonly id: number; // the window's identity, by which `closed` forgets it
+  readonly webContents: Pick<WebContents, "setZoomMode" | "setWindowOpenHandler" | "on">;
+  getBounds(): Rectangle;
+  setBounds(bounds: Rectangle): void;
+  getSize(): number[];
+  getContentSize(): number[];
+  setMinimumSize(width: number, height: number): void;
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  restore(): void;
+  focus(): void;
+  close(): void;
+  once(event: "closed", listener: () => void): void;
+}
+/** The popouts' OS windows by name: clamped, guarded, zoom held, forgotten by identity. */
+export declare class PopoutWindows {
+  track(window: TrackedWindow, name: string): void;
+  get(name: string): TrackedWindow | undefined;
+  nameOf(id: number): string | undefined;
+  all(): ReadonlyArray<TrackedWindow>;
+  close(name: string): void;
+  raise(name: string): void;
+  setMinimumSizes(popouts: ReadonlyArray<PopoutReport>): void;
+}
+
+// apps/hyperion/src/main/menu/focusedWindow.ts
+export type FocusedWindow =
+  | { readonly kind: "main" }
+  | { readonly kind: "popout"; readonly name: string }
+  | { readonly kind: "dev-console" }
+  | { readonly kind: "none" };
+export interface KnownWindows {
+  readonly mainId: number;
+  readonly devConsoleId: number | null; // none while the console is closed
+  readonly nameOf: (id: number) => string | undefined; // `PopoutWindows.nameOf`
+}
+export function focusedWindowOf(focusedId: number | null, known: KnownWindows): FocusedWindow;
+
+// apps/hyperion/src/main/settings.ts: `settings.json`, which W03 writes first
+export interface SettingsFile {
+  readonly version: 1;
+  readonly interfaceScale: InterfaceScale;
+}
+export function parseSettingsFile(value: unknown): SettingsFile; // the defaults on any fault
+```
+
+By name:
+
+- Main: `POPOUT_PAGE` and `holdZoom(contents)` in `popouts.ts`; `parseTearOutRequest`,
+  `tearOutAnswer(cursor, windows, display, request)` and `restoredBoxAnswer(box, displays)` in
+  `tearOut.ts`; `INTERFACE_SCALES`, `parseInterfaceScale`, `steppedScale(scale, step)` and
+  `capToWorkArea(size, workArea)` in `interfaceScale.ts`; `DEFAULT_SETTINGS` in `settings.ts`.
+  W01's `MenuState` gains `focusedWindow: FocusedWindow` and `interfaceScale`, and `MenuAction`
+  `{ kind: "close-dev-console" }`. The View items and Close Window on a popout are `MenuEntry`s
+  with W02's `command` action.
+- The preload: `dockMember`'s five new members, and W02's `readMenuCommand` takes
+  `set-interface-scale` and `close-popout`.
+- Renderer, in `dock/`: `rootFontSizePx(scale)` and `setInterfaceScale(scale)`
+  (`interfaceScale.ts`); `addDockDocumentSetup(setup)` and `openDockDocument(document)`
+  (`dockDocuments.ts`); `POPOUT_URL`, `popOut(api, item)`, `dockBack(api, item)` and
+  `watchPopouts(api, dock)` (`popouts.ts`); `PANEL_DRAG_TYPE` and `watchTearOut(api, dock)`
+  (`tearOut.ts`); `DockHeaderActions.tsx`, registered as the dock's `rightHeaderActionsComponent`;
+  `PopoutStatusLine.tsx`; `POP OUT` and `DOCK BACK` in W02's `tabMenuItems`.
+- `lib/strokes.ts`'s `watchStrokeProperties(root)` at its root's own window's ratio;
+  `src/renderer/public/popout.html`; `.oxlintrc.json`'s override for panel code.
+
+## Consumes
+
+- **W01:** `PageEntry` and `pageUrl` (`appScheme.ts`); `mainWindowOptions` and `openMainWindow`;
+  `DipRect`, `DisplayArea`, `clampOntoDisplays`, `CONSOLE_FLOOR_REM` and `minimumWindowDip`
+  (`windowBounds.ts`); the pure `menuTemplate`, `MenuEntry`, `MenuState`, `MenuAction` and
+  `electronTemplate`'s dispatch, with the menu rebuilt at `browser-window-focus` and
+  `browser-window-blur`; the profile store's `read` and `write` of `settings.json`; `DevConsole`;
+  `HeaderStrip`'s status area (`GraphicsModeBanner`, `UtcClock`, `LinkStatus`);
+  `guardWindow(contents, openExternal)` (`navigation.ts`), whose window-open handler T1 replaces
+  on the main window; today's `isOwnPage`, `isSameDocument` and `isSafeExternalUrl`.
+- **W02:** `Dock` and its options (`groupIdGenerator: () => crypto.randomUUID()`,
+  `disableFloatingGroups`, `dndStrategy` left `"auto"`); `tabMenuItems`; `DockController`'s `run`,
+  `focus`, `report`, `saved` and `flush`, and its 250 ms save; `PanelHost`, whose rem it reads from
+  its own document root's inline style (its Design note 4); `PANELS` and `minimum`; `placesOf` and
+  `showPosition`; `DockApi`, `dockMember`, `readMenuCommand`, `DockReport`, `MenuCommand`,
+  `SavedLayout`, `PanelPlace`; `parseDockReport`, `parseSavedLayout`, `layoutStore.ts` and
+  `dockIpc.ts`; `watchDockKeys(document, api)`; `TEST PATTERN` and `LIST TEST`; the test helpers
+  `dockFixture.ts`, `secondWindow.ts` and `fakeDock.ts`.
+
+## Design notes
+
+Dockview's facts are from 8.11.1's source (`dockviewComponent.ts`, `popoutWindow.ts`,
+`popoutWindowService.ts`, `dom.ts`, `options.ts`, `dndCapabilities.ts`, `dnd/backend.ts`),
+Electron's from 45.1.0's `electron.d.ts` and `lib/browser/parse-features-string.ts`, read on
+2026-12-08.
+
+1. **The popout page is a static file**, `src/renderer/public/popout.html`: `lang="en"`,
+   `index.html`'s policy, `<title>HYPERION</title>`, an empty body and no script. Dockview's
+   `addStyles` copies a sheet with an `href` as a `<link>`, which the built run's CSS is and
+   `'self'` admits, and an inline sheet (the dev server's) as `<style>`s, which `'unsafe-inline'`
+   styles admit. Vite serves and copies a public directory "as-is without transform", so the dev
+   server injects no client script into it. The dock passes `popoutUrl: POPOUT_URL`, Dockview's
+   default, which resolves on either origin; W01's `PageEntry` gains `"popout"`.
+2. **The allow-list and the name.** Dockview opens a popout with `window.open`, the features its
+   box and the name its dock's page-wide counter, which no option sets, a hyphen and a group ID, a
+   UUID (W02); so `isPopoutName` takes digits, a hyphen and a UUID. That group ID is not always
+   the popout group's: `fromJSON` passes `overridePopoutGroup` only where the saved popout names a
+   `gridReferenceGroup`, so a popout restored without one opens under a new ID while its group
+   keeps the saved one (8.11.1's `_doAddPopoutGroup`). So the renderer never derives a name: it
+   reads the window's own `name`, the target, readable from the same-origin opener, through
+   `onDidAddPopoutGroup`'s `window` or a panel's `getWindow()`, and `onWillClosePopoutWindow`'s
+   `id` is that target too (`popoutWindow.ts`). A request is a popout when its URL, cut by
+   `pageOf`, is `pageUrl("popout")` and its name passes; a web link goes to the browser after
+   `isSafeExternalUrl`; anything else is denied. `setWindowOpenHandler` replaces any earlier
+   handler, so T1 installs `popoutOpenDecision` on the main window after W01's `guardWindow`. Each
+   popout gets its own handler, denying all but web links, and a `will-navigate` guard that
+   compares against `pageUrl("popout")`, not `guardWindow`'s `getURL()`, since a child's first URL
+   may be `about:blank`.
+3. **The popout's options:** the clamped box with `useContentSize: true`, the console's
+   background `#05080d`, `autoHideMenuBar: true`; `sandbox`, `contextIsolation` and
+   `nodeIntegration` as the opener's, `backgroundThrottling: false` and no preload. Electron maps
+   the features' `width` and `height` to the outer size while Dockview saves `innerWidth` and
+   `innerHeight`, so without `useContentSize` a popout would shrink by its frame at each restart.
+   The popout runs no script, so every call to main comes from the main window's top frame, which
+   the sender checks hold to. No `parent`, since a child window stays above its parent. A sandbox
+   unlike the opener's would put the popout in a process of its own and make `window.open` return
+   `null`.
+4. **The clamp** is W01's `clampOntoDisplays`, given no display of the box's own: the display it
+   overlaps most, else the primary's work area, its size capped and moved the least distance
+   inside. The handler clamps the requested box, and `did-create-window` clamps the frame again
+   from `getBounds()`, its title bar now known, before `track`. Pop Out, the tear-out, a restore
+   and W06's presets all open through it. `track` keys the window by name and forgets it at
+   `closed` only while that name still holds the same `id`, so a late `closed` of an old window
+   leaves a new one under its name, the second guard to W06's fresh group IDs.
+5. **Zoom held at 100%.** Electron 45 has `webContents.setZoomMode` (`default`, per origin;
+   `isolated`; `manual`; `disabled`, which ignores every zoom change "in this webContents").
+   `holdZoom` sets `disabled` on the main window's webContents and on each popout's as it is
+   tracked, so another same-origin window's zoom (the development console's) can't reach them and
+   nothing rests on the opener's mode reaching its children. Pinch zoom stays off, Electron's
+   default. The console and the check launches keep `default` and their `zoomFactor`.
+6. **The main window isn't throttled either.** A popout's script, its timers among them, runs in
+   the opener's context, and Dockview lays popouts out and places an `always` panel's overlay from
+   the opener's animation frames, so a minimized main window's throttling would slow every popout.
+   The main window takes `backgroundThrottling: false`, as the popouts do; W05 relies on it, and
+   checks whether the frames run while the main window is minimized.
+7. **Closing and raising.** The dock's `onWillClosePopoutWindow` handler calls
+   `dock.closePopout(name)`, and main closes the tracked window unless it is destroyed; it is an
+   extension point, and W05 adds `closing(window)` before the call. Dockview's own `close()` of
+   the window, its `beforeunload` listener and its 250 ms poll of `closed` stay, and every close is
+   idempotent. `onDidOpenPopoutWindowFail` logs its reason (`url-refused`, `blocked`,
+   `unscriptable`, `closed`) with `console.warn`; Dockview has docked the group back. W02's
+   `focus` of a panel in a popout calls `dock.raisePopout(name)`, and main restores the window if
+   it is minimized and focuses it: a page can't raise its own window.
+8. **Pop Out and Dock Back.** `POP OUT` calls `addPopoutGroup(item, { position })`, the item's box
+   measured in its own window, since Dockview's default box adds the opener's `screenX`. A tab
+   alone in its group takes the group (8.11, under `closeEmptyGroups`). `DOCK BACK` of all a popout
+   holds closes its window, the user's path, so Dockview's "best attempt to place it back" runs
+   once (Decision 1). `DOCK BACK` of a part, a tab of several or a group of a split popout, moves
+   it to the right of the main grid (`moveTo({ position: "right" })`): the public `PopoutGroup`
+   (`id`, `group`, `window`) doesn't name the group it came from.
+9. **Where they are offered.** `tabMenuItems` gains `POP OUT` (a tab in the main grid, or one of
+   several in a popout) and `DOCK BACK` (a tab in a popout) beside `HIDE`. `DockHeaderActions`,
+   this plan's component in the dock's `rightHeaderActionsComponent` slot, shows a `POP OUT`
+   button on a main-grid group and `DOCK BACK` on a popout's, `2rem` square at least, acting on
+   its group. Free Dockview has no keyboard docking (W02's Design note 2), so these are the
+   keyboard's paths: Tab reaches the button from the group's tab strip, and Shift+F10 or the menu
+   key opens a focused tab's menu for one tab, its items chosen by the arrows and Enter (Chromium
+   fires `contextmenu` there; where it doesn't, `watchDockKeys` dispatches one on the tab).
+10. **A popout's minimum size.** Main can't know a popout's panels as it opens, so
+    `DockReport.popouts` gives each popout's name and the content minimum, the largest `minimum`
+    among its panels at the current rem. `setMinimumSize` bounds the outer window, so main adds
+    the frame (`getSize()` less `getContentSize()`, as `minimumWindowDip` does) and caps the sum at
+    its display's work area. A split popout's true floor is larger, but Dockview's nested grid
+    doesn't expose it, and a group's minimum is its active panel's (W02).
+11. **Popouts across a restart.** W02's `parseDockview` keeps `popoutGroups`, so W06's presets,
+    parsed through it, keep them too: each one's group views by the grid's rules, its nested
+    `grid`, `gridReferenceGroup`, a finite `position`, and `url` read as `POPOUT_URL` whatever it
+    says; an emptied popout is dropped. A whole group popped out leaves its source group empty and
+    hidden in the main grid (`setVisible(false)`), as the popout's `gridReferenceGroup`, so Dock
+    Back returns there after a relaunch: `parseDockview` keeps an empty group that a popout names
+    so, where it prunes other emptied groups. W02's `parseHiddenPlaces` keeps a popout place's box,
+    by `parseScreenBox`. When the main window closes, Dockview's
+    `beforeunload` docks every popout back, and a quit closes them, so the saves that follow,
+    W02's `pagehide` one among them, would lose them. W02's layout store takes no save after
+    `before-quit` or the main window's `close`, and flushes the last layout before.
+12. **The tear-out.** `onWillDragPanel` and `onWillDragGroup` fire in the drag backend's
+    `onDragStart`, before its fallback sets `text/plain` to `""` on a drag carrying nothing. The
+    handler sets `PANEL_DRAG_TYPE` there, so no other application takes the drop. It reads the
+    event by its members, never `instanceof DragEvent`, since a drag in a popout belongs to that
+    window's realm. It keeps the grab offset and the size (the tab's group's content box, or the
+    group's) and listens for `dragend` on the source element itself, which a drop may move to
+    another document. At a `dragend` whose `dropEffect` is `"none"` it asks `dock.tearOut`. Main
+    reads `screen.getCursorScreenPoint()` (DIP; Linux runs on X11, as Wayland lacks it): within a
+    shown, unminimized HYPERION window's bounds is `inside`, a drop cancelled there; else the box's
+    top left is the cursor less the grab offset, put by `clampOntoDisplays` on the display
+    `getDisplayNearestPoint` gives. The renderer pops the item out at that box. CSS px are DIP
+    while the zoom is held (note 5).
+13. **Showing a panel whose popout has closed.** A popout place records its window's box
+    (`screenX`, `screenY`, `innerWidth`, `innerHeight`, as Dockview's `dimensions()`) as the panel
+    is hidden. On Show, a group that still exists takes it by W02's rule. Otherwise
+    `dock.restoredBox` answers `connected` with the box clamped, where it overlaps a connected
+    display, and the panel is added at `showPosition` and popped out at once; or `gone`, and it
+    stays in the main window. A further copy is discarded when hidden (Decision 8), so this is a
+    first copy's.
+14. **The interface scale lives in main.** Main reads `settings.json` at `ready` into `MenuState`
+    (a fault gives `DEFAULT_SETTINGS`, 100%, with a log line). The pure template gives Actual Size,
+    Zoom In and Zoom Out (`CmdOrCtrl+0`, `CmdOrCtrl+=`, `CmdOrCtrl+-`, W06 keeping them) each a
+    `set-interface-scale` command at `steppedScale` of the state's scale, disabled where that is
+    the scale already. Main's dispatch of that command saves the scale, redraws the menu and sets
+    the main window's floor before sending it on. The floor is `minimumWindowDip` at the scale's
+    root font size, capped at its display's work area (`capToWorkArea`), since at 125% and 150%
+    80 rem is 1600 and 1920 DIP and the guide expects windows below the floor there ("Layout",
+    "Accessibility"); it is set from the saved scale at `ready-to-show` and again as the window's
+    display changes. The renderer awaits `dock.interfaceScale()` before its first render, then
+    only sets the root font size of every dock document and resets the panels' minimums (W02's
+    Design note 12). W02's host watches its own document root's inline style and reads its rem
+    there, and no `resize` fires, since a root font size leaves the viewport alone. The development
+    console stays at 100%: Decision 9 names the main window and the popouts, and its displays hear
+    of a rem change only from `resize` (`useElementSize`, `useStrokeMetrics`).
+15. **Every dock document.** `dockDocuments.ts` runs each setup on each open dock document: the
+    root font size, `watchStrokeProperties` at that window's ratio, `warmCanvas2d`, W02's
+    `watchDockKeys`, and W04's and W05's own. The main document opens at start, a popout's at
+    `onDidAddPopoutGroup`, which fires after its `load`, restored popouts included (the per-call
+    `onDidOpen` fires before the load and not for `fromJSON`), and each closes at
+    `onDidRemovePopoutGroup`. Dockview copies the opener's stylesheets at a popout's load only, and
+    not the root's inline style, so every stylesheet loads at startup and none lazily.
+16. **The lint.** oxlint 1.83 takes `overrides` (`files`, `excludeFiles`, `rules`), and its
+    `no-restricted-globals` skips type-only references, so `useRef<HTMLDivElement>` passes while
+    `x instanceof HTMLElement` fails. The override covers `src/renderer/src/dock/panels/**`, tests
+    excluded, each name's message pointing at `props.host`: `window`, `document`, `self`,
+    `globalThis`, `top`, `parent`, `opener`, `frames`, `location`, `requestAnimationFrame`,
+    `cancelAnimationFrame`, `requestIdleCallback`, `performance` (a popout's frame times count from
+    its own time origin), `devicePixelRatio`, `matchMedia`, `getComputedStyle`, `getSelection`,
+    `innerWidth`, `innerHeight`, `screen`, `screenX`, `screenY`, `visualViewport`,
+    `addEventListener`, `removeEventListener`, `dispatchEvent` and `focus`; and, since an object of
+    a popout belongs to its realm and an observer follows its maker's rendering, `Node`, `Element`,
+    `HTMLElement`, `SVGElement`, `HTMLCanvasElement`, `Event`, `KeyboardEvent`, `MouseEvent`,
+    `PointerEvent`, `DragEvent`, `FocusEvent`, `WheelEvent`, `ResizeObserver` and
+    `IntersectionObserver`. Panels import by relative paths, which `paths` can't match, so
+    `no-restricted-imports` takes two `patterns` (1.83's `RestrictedPattern`): `regex`
+    `(^|/)lib/useElementSize$`, and `regex` `(^|/)lib/strokes$` with `importNames`
+    `["useStrokeMetrics"]`, both bound to the opener's window.
+17. **The status line.** Dockview lays a popout's grid out at the window's inner size, so a strip
+    beside it would cover the grid. The line stands in `DockHeaderActions` on one group a popout,
+    the one whose header holds the window's top-right corner, found from the groups' boxes at each
+    layout change. It renders `HeaderStrip`'s status-area components, so the two can't differ: the
+    mode banner, the graphics mode banner, `UTC` and the link status, and the alert counts and
+    W04's mark as they come. It is a draft for the guide's "Layout", for the UX review agent.
+18. **File > Close Window** (`CmdOrCtrl+W`) is this plan's in every window, in File on every
+    platform, macOS's File menu holding it alone until W06's layout items. Main keeps
+    `MenuState.focusedWindow` from `browser-window-focus` and `browser-window-blur`
+    (`focusedWindowOf`, `none` when no window of the app has the focus). On a popout the item
+    carries `close-popout` with its name, and the controller docks the whole popout back through
+    Dockview (note 8); on the development console it is `close-dev-console`, and main closes that
+    window; on the main window and with nothing focused it is disabled, so a stray Cmd+W or Ctrl+W
+    never quits.
+
+## Tasks
+
+DOM tests are `.test.tsx` or listed in `vitest.config.mts`'s `DOM_TESTS`: `dock/popouts.test.ts`
+and `dock/tearOut.test.ts` join the list, where `lib/strokes.test.ts` already stands.
+
+### W03.T1 The popout page and the popout windows in main
+
+Size M. `src/renderer/public/popout.html` and `PageEntry`'s `"popout"` (Design note 1);
+`src/main/popouts.ts` (notes 2 to 5). In `mainWindowOptions` and `openMainWindow`: after
+`guardWindow`, the window-open handler answers by `popoutOpenDecision`; `did-create-window` clamps
+and tracks; `holdZoom`, and `backgroundThrottling: false`.
+
+- Tests: `src/main/popouts.test.ts`: "allows the popout page under a popout name", "denies the
+  popout page under any other name", "denies another page under a popout name", "hands a web link
+  to the browser and opens no window", "denies a popout's window.open but web links", "holds a
+  popout to the popout page on will-navigate though its first URL was about:blank", "keeps the
+  opener's sandbox, isolation and node
+  integration with no preload", "gives the content size, the console background and no
+  throttling", "clamps the frame once the window exists", "holds the zoom of each window it
+  tracks", "forgets a window at its close", "a late closed of an old window leaves a new one of
+  the same name tracked", "parses a finite box and refuses any other".
+  `src/renderer/src/popoutPage.test.ts` (`?raw`): "has the main page's Content Security Policy",
+  "runs no script".
+  `src/main/mainWindow.test.ts`: "holds the main window's zoom", "does not throttle the main
+  window in the background", "answers window.open by the popout decision, not guardWindow's".
+- Accept: `just ci`; `out/renderer/popout.html` exists after `pnpm --filter hyperion build`;
+  `pnpm --filter hyperion exec vitest run src/main/popouts.test.ts src/main/mainWindow.test.ts`;
+  `pnpm --filter hyperion exec vitest run src/renderer/src/popoutPage.test.ts`.
+
+### W03.T2 Pop Out, Dock Back, closing and raising
+
+Size M. `dock/popouts.ts` (notes 7 to 9): the dock's `popoutUrl`, `onWillClosePopoutWindow` and
+`onDidOpenPopoutWindowFail`; `POP OUT` and `DOCK BACK` in `tabMenuItems`; `DockHeaderActions`,
+registered as `rightHeaderActionsComponent`; `focus` raising a popout. `closePopout` and
+`raisePopout` in `dockMember` and `dockIpc.ts`, each checking the main window's top frame and a
+tracked name.
+
+- Tests: `dock/popouts.test.ts`, on `dockFixture`, with `window.open` giving `secondWindow`: "pops
+  a panel out at its own window's box", "takes a panel's host into a popout and back", "docks a
+  whole popout back by closing its window", "docks one tab of several to the right of the main
+  grid", "asks main to close a window Dockview lets go", "logs a popout that could not open",
+  "asks main to raise the popout of a panel it focuses", "names a restored popout by its window,
+  not its group" (a restored popout whose group ID differs from its window's name).
+  `dock/DockHeaderActions.test.tsx`:
+  "offers POP OUT on a main-grid group", "offers DOCK BACK on a popout's group".
+  `src/main/popouts.test.ts`: "closes a tracked popout by name", "ignores a name it does not
+  track", "restores and focuses a minimized popout it raises". `src/main/dock/dockIpc.test.ts`:
+  "refuses a close from any frame but the main window's", "refuses a raise from any frame but the
+  main window's".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/renderer/src/dock src/main/dock`;
+  `pnpm --filter hyperion exec vitest run src/main/popouts.test.ts`. By hand on the owner's Mac
+  (one display) and the development machine (X11): `POP OUT` opens `TEST PATTERN` beside the main
+  window, reading `WINDOW POPOUT`; `DOCK BACK` and the window's close button each put it back
+  where it was; a tab and a group's header drag from the main window into a popout and back
+  (`dndStrategy: "auto"`); `LIST TEST` in a popout scrolls and takes the keyboard's focus; Tab
+  reaches `POP OUT` and `DOCK BACK`, and Shift+F10 on a focused tab, the arrows and Enter pop it
+  out alone.
+
+### W03.T3 Every dock document
+
+Size S. `dock/dockDocuments.ts` (note 15); `watchStrokeProperties` reads its root's own window;
+the main surface opens its document there, and the development console keeps `main.tsx`'s two
+calls; `watchPopouts` opens and closes the popouts'.
+
+- Tests: `lib/strokes.test.ts`: "sets a second window's ratio's strokes on that window's root".
+  `dock/dockDocuments.test.tsx`: "runs every setup on a document that opens", "runs a setup added
+  later on the open documents", "cleans each setup up as its document closes", "warms a 2D canvas
+  and watches the dock's keys in each document".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/renderer/src/dock`;
+  `pnpm --filter hyperion exec vitest run src/renderer/src/lib/strokes.test.ts`. By hand on the
+  development machine: a popout's root carries `--line-scale` and `--mark-stroke` (its developer
+  tools), and F6 moves between its groups.
+
+### W03.T4 The interface scale
+
+Size M. Main: `src/main/interfaceScale.ts` and `settings.ts`; the three View `MenuEntry`s,
+`MenuState.interfaceScale`, the dispatch's save, the capped floor at startup and on each change
+(note 14); `interfaceScale` in `dockMember` and `dockIpc.ts`; `readMenuCommand`'s
+`set-interface-scale`. Renderer: `dock/interfaceScale.ts` as a dock document setup; `main.tsx`
+awaits the scale on the main surface; `DockController.run` takes `set-interface-scale` and resets
+the minimums.
+
+- Tests: `src/main/interfaceScale.test.ts`: "steps through 80, 90, 100, 110, 125 and 150%",
+  "holds at either end", "caps a floor at its display's work area". `src/main/settings.test.ts`:
+  "reads a saved scale", "reads another version or scale as the defaults".
+  `src/main/menu/template.test.ts`: "gives Zoom In and Zoom Out the next and previous steps",
+  "disables Zoom In at 150%, Zoom Out at 80% and Actual Size at 100%".
+  `src/main/dock/dockIpc.test.ts`: "refuses a scale request from any frame but the main window's".
+  `src/preload/dockApi.test.ts`: "hands on set-interface-scale at one of the six scales", "drops
+  set-interface-scale at any other".
+  `dock/interfaceScale.test.tsx`: "sets 16 px times the scale on each dock document's root", "sets
+  it on a popout's document as it opens", "resets the panels' minimums". `dock/panelHost.test.tsx`:
+  "hears a change of scale with no resize".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/main src/preload`;
+  `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. By hand on the owner's Mac: the
+  items step the main window and a popout together, tabs scaling with panels; `TEST PATTERN`'s
+  `PIXEL RATIO` stays 2 at all six and its `REM` follows; a pinch and Ctrl+wheel zoom nothing; at
+  150% the main window still fits the display; the scale and its floor hold across a relaunch.
+
+### W03.T5 The panel contract's lint
+
+Size S. `.oxlintrc.json`'s override (note 16); `PanelHost`'s TSDoc states the contract; any test
+panel brought under it.
+
+- Tests: none new; `pnpm lint` runs in `just ci`.
+- Accept: `just ci`. In the lane, before the commit: `window.innerWidth`,
+  `new ResizeObserver(() => {})` and `x instanceof HTMLElement` added to `TEST PATTERN` each fail
+  `pnpm lint` (`no-restricted-globals`); importing `useElementSize` from
+  `"../../../lib/useElementSize"`, and `useStrokeMetrics` from `lib/strokes` by its relative path,
+  each fail (`no-restricted-imports`); and `useRef<HTMLDivElement>(null)` and an import of
+  `strokeProperties` pass.
+
+### W03.T6 Popouts across a restart
+
+Size M. `parseDockview`'s popout groups and the layout store's freeze (note 11);
+`DockReport.popouts`, `parseDockReport` and `setMinimumSizes` with the frame and the cap, reported
+again on a change of scale (note 10).
+
+- Tests: W02's `src/main/dock/parseSavedLayout.test.ts`, on `parseDockview`: "keeps a popout's
+  groups, grid and box", "keeps a popout's empty reference group", "reads any popout URL as the
+  popout page", "drops a popout emptied of panels", "refuses a box that is not finite"; on
+  `parseSavedLayout`: "keeps the popouts through the whole file".
+  `src/main/dock/parseDockReport.test.ts`: "reads each popout's name and minimum".
+  `src/main/popouts.test.ts`: "sets each popout's minimum with its frame, capped at its work area".
+  `src/main/dock/layoutStore.test.ts`: "takes no save after the quit begins", "takes no save once
+  the main window is closing". `dock/popouts.test.ts`: "reports a popout's minimum as its largest
+  panel's at the current rem".
+- Accept: `just ci`;
+  `pnpm --filter hyperion exec vitest run src/main src/renderer/src/dock/popouts.test.ts`. By hand
+  on the owner's Mac and the development machine: with two popouts open, Quit, and closing the
+  main window, each relaunch with both where they were at their content sizes.
+
+### W03.T7 The tear-out
+
+Size M. `dock/tearOut.ts`, `src/main/tearOut.ts`, `tearOut` in `dockMember` and its handler in
+`dockIpc.ts` (note 12).
+
+- Tests: `src/main/tearOut.test.ts`: "answers inside for a cursor in any HYPERION window", "puts
+  the box under the cursor at the grab offset", "clamps the box to the cursor's display's work
+  area", "refuses a size that is not positive and finite". `src/main/dock/dockIpc.test.ts`:
+  "refuses a tear-out from any frame but the main window's". `dock/tearOut.test.ts`: "sets only
+  the private type on a dragged tab or group", "asks main where a drag nothing took ended", "does
+  nothing for a drag something took", "pops out the panel for a tab and the group for a header",
+  "does nothing when main answers inside", "reads a drag from another window's realm".
+- Accept: `just ci`;
+  `pnpm --filter hyperion exec vitest run src/main/tearOut.test.ts src/main/dock`;
+  `pnpm --filter hyperion exec vitest run src/renderer/src/dock/tearOut.test.ts`. By hand on the
+  owner's Mac and the development machine: a tab let go on the desktop beside the main window
+  opens there under the cursor; a header's drag takes its group; a drop on the tab strip or the
+  development console does nothing; a drop on a text editor inserts nothing. Two displays, the
+  owner's when to hand, and Windows at two scale factors when one is: a drop on the second display
+  opens inside its work area.
+
+### W03.T8 Showing a panel whose popout has closed
+
+Size S. The popout place and `parseHiddenPlaces` keeping it; Show's path through
+`restoredBox`, `restoredBox` in `dockMember` and `dockIpc.ts` (by `parseScreenBox`), and main's
+`restoredBoxAnswer` (note 13).
+
+- Tests: `dock/placement.test.ts`: "records the box of a popout a panel is hidden from".
+  `dock/dockController.test.tsx`: "shows a panel whose popout has closed in a new popout at its
+  box", "shows it in the main window when its display is gone", "shows it in its group while its
+  popout is open". W02's `src/main/dock/parseSavedLayout.test.ts`, on `parseHiddenPlaces`: "keeps
+  a hidden place's popout box", "drops a hidden place's box that is not finite".
+  `src/main/tearOut.test.ts`: "answers connected and clamped for a box on a display", "answers
+  gone for a box on no display".
+  `src/main/dock/dockIpc.test.ts`: "refuses a restored box from any frame but the main window's",
+  "refuses a box its parser refuses".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/renderer/src/dock src/main`. By
+  hand on the owner's Mac: hiding `TEST PATTERN`, alone in a popout, closes the popout, and showing
+  it from View > Instrument Panels reopens it there.
+
+### W03.T9 File > Close Window
+
+Size S. `src/main/menu/focusedWindow.ts` and `MenuState.focusedWindow`, kept at each focus and
+blur; Close Window and macOS's File menu in `menuTemplate`; `close-dev-console`; the controller's
+`close-popout`; `readMenuCommand`'s `close-popout` (note 18).
+
+- Tests: `src/main/menu/focusedWindow.test.ts`: "reads the main window", "reads a popout by its
+  name", "reads the development console", "reads none with no window focused".
+  `src/main/menu/template.test.ts`: "gives Close Window CmdOrCtrl+W in File on every platform",
+  "gives macOS a File menu holding Close Window", "sends close-popout for a focused popout",
+  "closes a focused development console", "disables Close Window on the main window", "disables
+  Close Window with no window focused". `src/preload/dockApi.test.ts`: "hands on close-popout with
+  its name", "drops close-popout without a name". `dock/dockController.test.tsx`: "docks a popout
+  back on close-popout".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/main/menu src/preload`;
+  `pnpm --filter hyperion exec vitest run src/renderer/src/dock/dockController.test.tsx`. By hand
+  on the owner's Mac: Cmd+W docks a popout back, closes the development console, and is disabled
+  in the main window; on the development machine Ctrl+W does the same, the popout's menu bar
+  hidden until Alt.
+
+### W03.T10 The popout's status line, a draft
+
+Size S. `dock/PopoutStatusLine.tsx` in `DockHeaderActions`, the status area shared with
+`HeaderStrip` (note 17); the guide's draft entry under "Layout", for the UX review agent.
+
+- Tests: `dock/PopoutStatusLine.test.tsx`: "shows the link state and the time", "shows the mode
+  banner while a mode holds". `dock/DockHeaderActions.test.tsx`: "puts the status line on a
+  popout's top-right group alone", "puts none in the main window".
+- Accept: `just ci`; `pnpm --filter hyperion exec vitest run src/renderer/src/dock`; the UX review
+  agent's ruling recorded in Risks. By hand on the owner's Mac: with the main window minimized, a
+  popout's `UTC` keeps counting (note 6).
+
+## Verification
+
+Every task's acceptance passes, and `just ci` after each. Then one run by hand on the owner's Mac
+(one display, a packaged tree at the landing branch's version) and on the development machine
+(X11): Pop Out, Dock Back, the cross-window drag, the tear-out, closing and relaunching with
+popouts, the six scales, Close Window, a panel shown back into a popout, raising it by its focus,
+and the status line with the main window minimized. The two-display and mixed-scale runs wait for
+the owner's hardware, as R07.T21's does, and are recorded here when run.
+
+## Generator version
+
+None: the plan is client-only and moves no generated output.
+
+## Risks and open points
+
+- **Brainstorm correction** ("Popout windows"): the allow-list can't take "a name that has the
+  dock's prefix": the dock's ID is Dockview's page-wide counter, which no option sets and
+  StrictMode's second mount advances in development. It takes the name's form, `isPopoutName`
+  (Design note 2).
+- **Brainstorm correction** ("Dragging out", step 4): "Ctrl+M's docking" is not the keyboard's
+  path. In 8.11.1 `keyboardNavigationService.ts` and `keyboardDockingService.ts` are in the
+  commercial `packages/dockview-enterprise`, and core's `AllModules` registers neither (W02 and W04
+  agree). The keyboard and accessible paths to Pop Out and Dock Back are HYPERION's own: the
+  group header's button and the tab's context menu opened by Shift+F10 (Design note 9).
+- **Brainstorm correction** ("Popout windows"): `overrideBrowserWindowOptions` can't give a popout
+  "a minimum size from its panels". Main answers `window.open` before the renderer has said which
+  panels the window will hold, so the options carry no minimum, and main sets it once the window
+  exists, from `DockReport.popouts` (Design note 10).
+- **For the README.** `INTERFACE_SCALES` lives in `src/main/interfaceScale.ts`, since main steps
+  and saves the scale; `dock/interfaceScale.ts` keeps the root font size. New homes:
+  `dock/dockDocuments.ts`, `dock/DockHeaderActions.tsx`, `dock/tearOut.ts`,
+  `src/main/tearOut.ts`, `src/main/settings.ts` and `src/main/menu/focusedWindow.ts`.
+  `parseDockview`, `parseHiddenPlaces` and `readMenuCommand` are extended by W03 too.
+- **The quit's last 250 ms.** The layout store's freeze refuses W02's `pagehide` save, so a change
+  made in the 250 ms before a quit is lost. W02.T8.b's check by hand and W02's matching Risk say
+  so: a change made more than 250 ms before the quit is kept.
+- **Dockview in a popout runs on the opener's frames.** `watchElementResize` and its animation
+  frames are the opener's globals (`dom.ts`), so a popout's own layout may lag while the main
+  window is minimized. W05's minimized-opener check covers it.
+- **Late stylesheets.** Vite's hot updates restyle the opener alone: reopen a popout in
+  development.
+- **Touch and pen.** Under `"auto"` touch and pen drags run on pointer events (`options.ts`'s
+  `dndStrategy`), which fire no HTML5 `dragend`: they never tear out, and Pop Out stays.
+- **The tear-out's edges.** Escape with the cursor outside every window tears out too. A drop on
+  another application above a HYPERION window's bounds counts as inside, since bounds know no
+  stacking order. macOS slides a cancelled drag back before `dragend`, so the popout opens a moment
+  late. Mixed scale factors on Windows may offset DIP across displays; `dipToScreenPoint` is used
+  only if the check finds an offset.
+- **Group IDs.** A hand-edited layout whose group IDs aren't UUIDs fails the allow-list, and its
+  popouts dock into the main grid with `blocked` logged.
+- **Below the floor.** At 125% and 150% on a laptop the floor is capped at the work area, so the
+  main window and a popout can be smaller than 80 × 45 rem; the guide's "Accessibility" lets a
+  console hold parts back there.
+- **Shared components in other windows.** `ConsoleFrame`'s focus repair reads the global
+  `document` and tests `instanceof HTMLElement`, so it isn't popout-safe; the status line takes
+  only the status area's components. The lint reaches `dock/panels/` and two helpers, and a
+  helper bound to the opener added elsewhere needs its line.
+- **Facts not verified by running:** `setZoomMode("disabled")` on a `window.open` child; the chain
+  from a tab's `onDragStart` to `onWillDragPanel` being synchronous (read in parts; the text-editor
+  drop checks it); `POP OUT` of a tab already in a popout; `getPopouts()`'s fields, read from the
+  event's fire site; oxlint's skip of type references, read on oxc's main (T5 checks it at 1.83);
+  the public directory served untransformed under electron-vite's dev server (T1's look at a
+  popout's elements in development); Chromium firing `contextmenu` on Shift+F10 at a focused tab.

@@ -1,0 +1,521 @@
+# Plan W02: The Dock in the Main Window
+
+- **Milestone:** none: step 2 of the brainstorm's
+  [Suggested order of attack](../../brainstorming/startup-and-main-window.md#suggested-order-of-attack).
+- **Depends on:** [W01](01-electron-groundwork.md) as built: the menu's `MenuEntry` data and
+  `MenuState`, the profile store, the `surface` switch and `MainWindow` with its `HeaderStrip`.
+- **Brainstorm sections covered** (in
+  [the brainstorm](../../brainstorming/startup-and-main-window.md)): "The main window" for the
+  station title and "Who owns what"; "The dock", "The panel registry" and "The panel contract";
+  "Showing and hiding panels"; "Layouts: saving, restoring and presets" as far as saving, restoring
+  and the default layout; `TEST PATTERN` and `LIST TEST`; the Layout and the dock's look of "The
+  guide's revisions"; Decisions 2, 3, 8, 9 (the theme in `rem`) and 10.
+
+## Goal
+
+When this plan is done, the main window's work area is a Dockview dock in the guide's tokens. Two
+development panels, `TEST PATTERN` and `LIST TEST`, are written against a host that gives each its
+own window, document, device-pixel ratio, rem, frames, visibility and size, and keep their state in
+stores outside their components. View > Instrument Panels lists every panel by its category, with
+further copies under Decision 8, and a panel hidden by any path comes back where it was. The
+layout, the hidden panels' places and the active preset are saved through main, validated and
+restored at the next launch, with the default layout where none is saved or the file is refused.
+The header strip reads `DEFAULT`, then `CUSTOM` once the arrangement changes. The guide's Layout
+and the dock's look are drafted.
+
+## Scope and non-goals
+
+- In scope: W02's items in the [README's scope by plan](README.md#scope-by-plan), and the dock's
+  own keys, which the free Dockview lacks (Design note 2).
+- Not here: popouts, the tear-out, Pop Out and Dock Back, the group header's actions slot
+  (`rightHeaderActionsComponent`, W03's), the interface scale, the per-document set-up and the
+  lint (W03). The host follows a panel into any window, but only the main window holds panels
+  until W03. Lock View (W04): the host's `locked` reads `false`. The `GPU TEST` panel and
+  `renderer: "always"` (W05). Station Layouts, presets but `DEFAULT`, import, export and the
+  menu's labels and accelerators (W06).
+- Not built: keyboard docking and Dockview's layout history, both commercial in 8.11.1 (Design
+  note 2); a real panel; a panel's state kept across launches (Design note 5).
+
+## Provides
+
+```ts
+// renderer/src/dock/catalogue.ts: pure, no DOM or React types, so that main imports it. It holds
+// `PanelId`, `PanelCategory` and `PanelCatalogueEntry`, the brainstorm's `PanelDefinition` but
+// `component`; registry.ts's `PanelDefinition` extends the entry with it.
+type PanelId = "test-pattern" | "list-test"; // W05 adds "gpu-test"
+type PanelInstanceId = PanelId | `${PanelId}:${number}`; // a further copy is `<panel id>:<n>`
+function parseInstanceId(text: string): { panel: PanelId; copy: number } | null;
+function nextCopy(panel: PanelId, shown: ReadonlySet<string>): number | null; // null at the cap
+
+// renderer/src/dock/panelHost.ts
+interface HostValue<T> {
+  get(): T;
+  watch(onChange: () => void): () => void;
+}
+interface PanelHost {
+  readonly window: HostValue<HostWindow>; // { window, document, kind: "main" | "popout" }
+  readonly devicePixelRatio: HostValue<number>;
+  readonly remPx: HostValue<number>;
+  readonly visible: HostValue<boolean>; // shown, and the active tab of its group
+  readonly locked: HostValue<boolean>; // false until W04
+  readonly size: HostValue<{ readonly widthPx: number; readonly heightPx: number } | null>;
+  requestFrame(callback: (timeMs: number) => void): () => void; // on its own window
+}
+interface PanelProps {
+  readonly instance: PanelInstanceId;
+  readonly copy: number; // 1 for the first
+  readonly host: PanelHost;
+  readonly store: PanelStore; // this instance's (panelState.ts)
+}
+function createPanelHost(source: HostSource, feeds: HostFeeds): PanelHost; // feeds.locked: W04's
+function usePanelState<T>(store: PanelStore, key: PanelStateKey<T>): readonly [T, (v: T) => void];
+
+// renderer/src/dock/: placement.ts, arrangement.ts and defaultLayout.ts, all pure
+function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelPlace>;
+function showPosition(place: PanelPlace | undefined, dock: DockShape): ShowPosition;
+function sameArrangement(a: DockviewLayoutJson, b: DockviewLayoutJson): boolean;
+function defaultLayout(available: ReadonlyArray<PanelId>, newId: () => string): DockviewLayoutJson;
+
+// renderer/src/dock/dockController.ts: the dock's logic over Dockview's API
+declare class DockController {
+  restore(layout: SavedLayout): "restored" | "defaulted"; // every wholesale load (W06's too)
+  run(command: MenuCommand): void; // the handler behind `onMenuCommand`
+  report(): DockReport; // the dock as it stands
+  saved(): SavedLayout; // the layout as it stands, its places and preset with it
+  flush(): void; // reports and saves at once
+  focus(instance: PanelInstanceId): void; // brings its tab forward and focuses it
+  readonly station: HostValue<string>; // the active preset's name, or `CUSTOM`
+}
+
+// preload/api.ts, types only; `HyperionApi` gains `dock?: DockApi` and `developmentBuild`
+interface DockApi {
+  reportDock(report: DockReport): Promise<void>;
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  loadLayout(): Promise<LayoutAnswer>; // { kind: "saved"; layout } or { kind: "default" }
+  saveLayout(layout: SavedLayout): Promise<void>;
+}
+interface DockReport {
+  // every first copy, then each shown further copy; W03, W04 and W06 add members
+  readonly panels: ReadonlyArray<{ id: string; shown: boolean; available: boolean }>;
+}
+type MenuCommand =
+  | { readonly kind: "toggle-panel"; readonly panel: string } // an instance ID
+  | { readonly kind: "new-copy"; readonly panel: string } // a panel ID
+  | { readonly kind: "focus-panel"; readonly panel: string }; // no binding yet (Risks)
+interface SavedLayout {
+  readonly version: 1; // `layout.json`'s, shared with W01's `mainWindow`
+  readonly dockview: DockviewLayoutJson; // the part of Dockview's `toJSON()` that is kept
+  readonly hiddenPlaces: Readonly<Record<string, PanelPlace>>; // first copies only
+  readonly activePreset: string | null; // null while the title reads CUSTOM
+}
+```
+
+- **Data:** `PANEL_CATEGORIES` (the panel system's ten, `photorealistic` to `debug`, in its order,
+  with menu labels), `PANEL_CATALOGUE`, `MAX_PANEL_COPIES` (9), `panelAvailable`, the registry's
+  `PANELS`, and `DEFAULT_PRESET` and `CUSTOM_TITLE` in `dock/presets.ts`, which W06 extends. A
+  `PanelPlace` is `group`, `index`, `neighbour` (a tab beside it, or a panel it split from, with
+  the side) and `window`, which W03 extends from the main window's to a popout's. A `PanelStore`
+  reads, writes and watches values by a typed `PanelStateKey`, a module constant.
+- **The dock** in `renderer/src/dock/`: `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`,
+  `tabMenuItems`, `HYPERION_DOCK_THEME` (with `.dock-theme` in `styles.css`) and
+  `watchDockKeys(document, api)`. The test panels are in `dock/panels/test/`.
+- **Preload:** `preload/developmentBuildLaunch.ts` (`developmentBuildSwitch`,
+  `developmentBuildFromArgv`); `preload/dockApi.ts` (`dockMember(surface, deps)`, `readMenuCommand`
+  and `DOCK_CHANNEL_NAMES`, which repeats main's `DOCK_CHANNELS`, as `stillsApi.ts` does).
+- **Main,** in `src/main/dock/`: `dockIpc.ts` (`DOCK_CHANNELS`: `report` `hyperion:dock:report`,
+  `menuCommand` `hyperion:dock:menu-command`, `loadLayout` `hyperion:dock:load-layout`,
+  `saveLayout` `hyperion:dock:save-layout`; `registerDockHandlers`, `sendMenuCommand`);
+  `parseDockReport.ts`; `parseSavedLayout.ts` (`parseSavedLayout(value, context)`, with
+  `parseDockview` and `parseHiddenPlaces`, each answering what it parsed and `dropped`, the panel
+  IDs left out, or a refusal with its reason; `LayoutContext` is `{ developmentBuild }`);
+  `layoutStore.ts`, the last layout accepted. In `src/main/menu/`: `instrumentPanelsMenu`, pure,
+  from the report and `developmentBuild` to a `MenuSubmenu` of `MenuEntry` data; `MenuState.dock`;
+  W01's `MenuAction` gains `{ readonly kind: "command"; readonly command: MenuCommand }`, and
+  `MenuEntry` checkbox and radio items with `checked` and `enabled` (radio for W06).
+- **Test helpers** in `renderer/src/test/`: `dockFixture.ts` (Dockview's vanilla component in
+  jsdom), `fakePanelHost.ts`, `secondWindow.ts` (a second jsdom window) and `fakeDock.ts`.
+
+## Consumes
+
+- **W01:** `menuTemplate`, `MenuEntry`, `electronTemplate`'s `dispatch` and `MenuState` with its
+  `developmentBuild`; `openMainWindow`'s window, whose main frame alone the handlers accept; the
+  profile store and `LayoutFile`, which gains `SavedLayout`'s members beside `mainWindow`, with
+  `ProfileStore.updateLayout(patch: Partial<LayoutFile>)` (the coordinator's ruling, for W01);
+  `HyperionApi.surface`; `MainWindow`'s work area and `HeaderStrip`'s `title`. W01 passes the
+  renderer no development-build flag, so W02.T1 adds one.
+- **The client:** `windowRange`, `formatListPosition`, `isOwnPage`, `stillsApi.ts`'s channels and
+  their test, the switch of `planetViewerLaunch.ts`, `subscribeGpuProcessGone`'s event pattern,
+  `stylesheetRule`, `FakeResizeObserver` and `tsconfig.node.json`'s list of renderer files.
+- **Dockview 8.11.1** (`dockview-react` on `dockview` and `dockview-core`, MIT), read at its tag
+  on 2026-12-08: the React component's props; `toJSON`, `fromJSON`, `addPanel`, `getGroup` and
+  `onDidLayoutChange` with its `reasons`; the panel API's `getWindow`, `location`, `isVisible`,
+  `width`, `height`, their events, `setTitle` and `setConstraints`; `DockviewTheme`.
+
+## Design notes
+
+1. **Dockview, pinned.** `dockview-react` is a runtime dependency at exactly `8.11.1`, and
+   `pnpm-workspace.yaml`'s `overrides` hold `dockview` and `dockview-core`, which it takes at
+   `^8.11.1`, at `8.11.1` too: every fact here was read at that tag. `main.tsx` imports its
+   `dist/styles/dockview.css` before `styles.css`. An upgrade is a task of its own.
+2. **The free Dockview and the dock's keys.** `keyboardNavigation` and `layoutHistory` are served
+   by modules of the commercial `dockview-enterprise`, which 8.11.1's core doesn't register, so
+   neither is set. The core tab strip is a WAI-ARIA tablist: arrows, Home and End move the focus,
+   Enter and Space activate, Delete and Backspace close. `watchDockKeys` adds F6 and Shift+F6 (the
+   next or previous group's active tab, in the grid's order, wrapping) and Ctrl+] and Ctrl+[ (the
+   next or previous tab of the group holding the focus). The brackets match by `key` (`"]"` and
+   `"["`) with Ctrl and no Alt, Meta or Shift, on every platform, never by `code`: on German
+   QWERTZ the `+` key stands at `BracketRight`, where `code` would meet W03's Zoom In. A press in
+   a text field (`isTextEntry`) is left alone; T5 makes `isTextEntry` read an element by its
+   `localName`, not `instanceof`, since a popout's elements belong to that window's realm.
+   Keyboard docking is not built (Risks).
+3. **Catalogue, registry and copies** (Decisions 3 and 8). Main needs the panels' data and can't
+   import components, so `catalogue.ts` holds the data and the instance IDs, and `registry.ts`
+   adds components through a complete `Record<PanelId, ComponentType<PanelProps>>`; a panel's
+   Dockview component key is its ID. A further copy is `<panel id>:<n>`, n from 2 to 9, titled
+   `<TITLE> <n>`. New `<TITLE>` takes the lowest free n and splits to the right of its panel's last
+   shown copy, to be seen beside it, or opens on the right of the main grid where no copy is shown.
+   At nine copies it is disabled, which bounds the menu. The `TEST PATTERN` panel allows several
+   copies, to exercise the path, and `LIST TEST` one.
+4. **The host watches the panel's own window.** Each `HostValue` keeps one snapshot until it
+   changes, for `useSyncExternalStore`, and subscribes only while watched, its last watcher
+   releasing it, so a host needs no disposal. Its window is the panel's (`getWindow()`), rebound on
+   `onDidLocationChange`: the ratio by that window's `matchMedia`, frames by its
+   `requestAnimationFrame`, a pending frame moving with it, and the rem by that window's
+   `MutationObserver` on its document root's `style` attribute, read as the root's computed font
+   size. Decision 9 sets the scale there, and no `resize` fires for it; W03 only sets the size.
+   Visibility and size are Dockview's, 0 × 0 reading `null`. W04's lock feeds `locked`.
+5. **The state stores.** The dock makes one `PanelStates`, keyed by instance ID, and hands each
+   `PanelFrame` its instance's `PanelStore`. A first copy's state outlives hiding, moving and
+   docking back; a further copy's goes when it is hidden (Decision 8). Stores are in memory and in
+   no layout: crew state is the server's, and a panel's own state across launches is a later ask.
+6. **Places come from every structural change.** On each layout change whose reasons hold
+   `structure`, the controller reads `placesOf(toJSON())`. A first copy read last time and gone now
+   is hidden at its last place, whatever removed it: `HIDE`, Delete in its tab strip, the context
+   menu or the menu. A neighbour is the tab before it, else after it, else, alone in its group, the
+   nearest sibling group's first panel and its side. Showing tries the group at the index, then
+   the neighbour (a tab beside it, or a split on its side), then the right of the main grid. Group
+   IDs are UUIDs (`groupIdGenerator`), never reused, so a group found is the one it left. `restore`
+   suspends the tracking while it loads, then takes the places from its layout and reads afresh.
+7. **The station title.** `activePreset` names the preset last applied, `DEFAULT` in W02. On each
+   layout change whose reasons hold `structure` or `geometry`, the controller compares the main
+   grid with the arrangement read back after the preset's load; at the first difference
+   `activePreset` becomes null, read `CUSTOM` until W06 applies a preset. `sameArrangement`
+   compares the panels shown, their groups and tab order, and each split's proportion to within a
+   percentage point; it ignores the tab shown (Decision 4), group IDs and the window's size. A
+   restored layout is its own baseline, since it was saved still matching. W06 adds the popouts.
+8. **The default layout** is written in Dockview's saved form, so a first launch, a refused file
+   and W06's Reset to Default all load through `fromJSON`. A development build's holds the
+   `TEST PATTERN` panel and, to its right, `LIST TEST`, half the width each, in fresh groups. A
+   built run has no panel for it, so its dock is empty under the watermark.
+9. **The report and the menu.** The controller sends the report after each structural change and
+   each command, when it differs from the last sent, with no timer: the menu lags one round trip
+   at most, and a splitter's drag sends nothing. Main rebuilds the menu from each report it
+   accepts, and again from the last one after every menu command it dispatches, since Electron
+   flips a checkbox's mark on its click and a command that changes nothing (one W04's lock
+   refuses) sends no new report. Before the first report Instrument Panels is disabled.
+   Categories keep the panel system's order, one with no available panel is left out, and Debug
+   stands only under `MenuState.developmentBuild`. Each panel is a checkbox, followed by each
+   shown further copy's, then New `<TITLE>`.
+10. **Saving.** The controller sends `saveLayout` 250 ms after the last layout change of any
+    reason, so a drag is sent once it rests, and at once on the main window's `pagehide`. Main
+    checks it, keeps it in the layout store and writes the dock's members through
+    `ProfileStore.updateLayout`, which keeps one `LayoutFile` and writes it whole, debounced and
+    atomic, so W01's bounds and the dock's part never overwrite each other. W03 freezes the layout
+    store at the quit.
+11. **The file.** `layout.json` holds `SavedLayout`'s members beside W01's `mainWindow`, under one
+    version; W04 and W06 add theirs. The parser keeps, of Dockview's part, `grid.width` and
+    `grid.height` (finite, positive), `grid.orientation` (`HORIZONTAL` or `VERTICAL`) and a
+    `branch` root; each node's `type`, `data`, `size` (finite, at least 0) and `visible`; each
+    group's `id`, `views` and `activeView`; each panel's `id`, `contentComponent` and `title`; and
+    `activeGroup` where it names a kept group. 8.11.1's `validate.ts` is commented out and
+    `fromJSON` checks only the root's shape and the groups' IDs, so these checks are the parser's
+    own. Floating and edge groups are dropped; W03 adds the popouts. A panel unknown, unavailable
+    under `LayoutContext.developmentBuild` or a further copy of a one-copy panel is dropped from
+    panels, views and hidden places, emptied groups and branches are pruned, and the log names
+    each from the parser's `dropped`. A refused dock part, or none (W01's file), gives the default
+    layout with a log line; the bounds stand, and the file stays until the next write, as in W01's
+    store.
+12. **Restoring.** From T8.b, `MainWindow` awaits `loadLayout` before it mounts the dock, its work
+    area empty meanwhile, with no "Loading…"; until then the dock mounts on the default layout.
+    `restore` calls `fromJSON` in a `try`, since Dockview throws after emptying the dock on a
+    layout it can't build: it answers `restored`, or `defaulted` with the default layout in its
+    place and a warning, which W06's wholesale change reads. After each load every panel's title
+    and minimum (its `minimum` in rem times the main document's rem) are set from the registry
+    again, as either may have changed since the save. W05's `withRegistryRenderers` joins this
+    path; W03 sets the minimums again on a rescale.
+13. **Validation and senders.** The parsers are pure modules in `src/main/dock/`, tested in Node,
+    importing only the catalogue. The handlers accept only the main window's main frame
+    (`isOwnPage`). The preload gives `dock` on the main surface alone, so the development console
+    has none, and hands on only what `readMenuCommand` accepts.
+14. **The theme and the dock's look**, W02.T9's draft. `HYPERION_DOCK_THEME` is `name: "hyperion"`,
+    `className: "dock-theme"`, `colorScheme: "dark"`, `gap: 0` and `dndTabIndicator: "line"`.
+    `.dock-theme` maps Dockview's variables onto the tokens, every length in `rem`: the dock's
+    ground and its tab strips on `--surface-0`; groups on `--surface-1`, `--line` separators,
+    square corners; tabs 2rem high in B612 at 0.875rem, upper case, 0.15em spacing, hovered on
+    `--surface-2`; the drop overlay a 2px `--accent` outline with no fill; the focus ring the
+    guide's 2px `--accent`; transitions 100 ms, none under reduced motion. Each group's visible tab
+    stands on `--surface-1` in `--text` under a 2px `--accent` top rule, and its other tabs in
+    `--text-muted` with none, so shape and text tell them apart. The active group is marked by
+    nothing else: where the keyboard is, the focus ring shows. A tab carries a `HIDE` button, a
+    text label as the guide asks, filling the tab's 2rem height and at least 2rem wide, the guide's
+    least pointer target, with `tabIndex` −1, since role `tab` makes its children
+    presentational; the tab's name stays Dockview's `aria-label`, its title, so Delete and the menu
+    are the keyboard's and the screen reader's paths. The context menu offers `HIDE`, and no
+    maximize is offered. The watermark reads, by Typography's rule for a status and its sentence:
+    - `NO PANELS SHOWN: choose one under View > Instrument Panels` where a panel can be shown;
+    - `NO PANELS BUILT: this build has none yet` otherwise.
+
+## Tasks
+
+DOM tests are `.test.tsx` or listed in `vitest.config.mts`'s `DOM_TESTS`. Every task ends with
+`just ci` passing.
+
+### W02.T1 The catalogue and the development-build flag
+
+Size S. `dock/catalogue.ts` with `PanelId` and `PanelCategory` (Design note 3), added to
+`tsconfig.node.json`'s `include` and kept free of DOM and React types; `developmentBuildLaunch.ts`,
+the switch from main's `!app.isPackaged` to `HyperionApi.developmentBuild`, on the pattern of
+`planetViewerLaunch.ts`, which W01's `mainWindowOptions` (`src/main/mainWindow.ts`) passes as
+`developmentBuildSwitch(!app.isPackaged)`; `test/stubHyperionApi.ts`.
+
+- Tests: `dock/catalogue.test.ts`: "gives every panel a unique ID and a unique upper-case title",
+  "reads only the instance-ID grammar", "takes the lowest free copy from 2", "offers no copy past
+  the cap", "offers a development panel only in a development build".
+  `preload/developmentBuildLaunch.test.ts`: "reads the switch main sets", "reads a launch without
+  it as a built run". W01's `mainWindow.test.ts`: "hands the preload the main surface and the
+  launch's switches" gains the development-build switch.
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock/catalogue.test.ts` and
+  `pnpm --filter hyperion exec vitest run src/preload/developmentBuildLaunch.test.ts`.
+
+### W02.T2 The panel host and the state stores
+
+Size M. `dock/panelHost.ts`, `dock/panelState.ts`, `test/fakePanelHost.ts` and
+`test/secondWindow.ts` (Design notes 4 and 5).
+
+- Tests: `dock/panelHost.test.tsx`: "schedules frames on its own window", "moves a pending frame to
+  the window its panel moves to", "hears its own window's ratio change", "hears a root font-size
+  change with no resize", "stops listening once no watch is left". `dock/panelState.test.tsx`:
+  "keeps an instance's state across an unmount", "discards a further copy's state".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`.
+
+### W02.T3 TEST PATTERN and LIST TEST
+
+Size M. `TestPatternPanel` reads `WINDOW` (`MAIN` or `POPOUT`), `DISPLAY` (its window's `screen`),
+`PIXEL RATIO`, `REM`, `SIZE` (`—` before layout), `FOCUS` and `KEYS`, the last eight keys typed in
+it, heard on its host's document and kept in its store. `ListTestPanel` is a `listbox` of 200 rows
+of 2rem, moved by the arrow, Home, End and page keys, its position from `windowRange` and
+`formatListPosition` at its host's rem, its selected row kept in its store. Neither reads the
+global `window` or `document`.
+
+- Tests: `TestPatternPanel.test.tsx`: "shows its window, ratio, rem and size from its host",
+  "echoes a key typed in its own window's document, not the opener's". `ListTestPanel.test.tsx`:
+  "shows the rows in view and the total", "comes back on its selected row after an unmount".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock/panels/test`;
+  `python3 .claude/skills/console-ux/scripts/ux_lint.py apps/hyperion/src/renderer/src/dock` finds
+  no error.
+
+### W02.T4 The dock in the main window
+
+#### W02.T4.a The dock, the registry and the default layout
+
+Size M. `dockview-react` and the overrides (Design note 1); `registry.ts`, `PanelFrame.tsx`,
+`Dock.tsx` (`groupIdGenerator: () => crypto.randomUUID()`, `disableFloatingGroups: true`),
+`defaultLayout.ts`, and the controller with `restore`; `MainWindow` mounts the dock on the default
+layout directly; `test/dockFixture.ts` (Design notes 3, 8 and 12).
+
+- Tests: `dock/defaultLayout.test.ts`: "puts the test panels side by side in a development build",
+  "is empty in a built run". `dock/dockController.test.tsx`: "titles each panel from the registry
+  after a load", "answers defaulted when Dockview refuses the layout". `MainWindow.test.tsx`:
+  "mounts the dock in its work area".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src`. By hand on the development
+  machine (`just client`): the test panels stand side by side in the main window.
+
+#### W02.T4.b The arrangement and the station title
+
+Size S. `arrangement.ts`, `presets.ts`, the controller's `station`, and `HeaderStrip`'s `title`
+from it (Design note 7).
+
+- Tests: `dock/arrangement.test.ts`: "is the same whatever the tab shown, the group IDs and the
+  window's size", "differs when a panel moves group or a split moves a point".
+  `dock/Dock.test.tsx`: "titles the dock DEFAULT", "titles it CUSTOM once a panel moves", "keeps
+  the title when a tab is switched or the main window resizes".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. By hand on the
+  development machine: the strip reads `DEFAULT`, and a tab dragged into the other group turns it
+  `CUSTOM`.
+
+#### W02.T4.c The theme, the tab and the watermark
+
+Size M. `theme.ts` and `.dock-theme` in `styles.css`; `DockTab.tsx`, its title alone until T6;
+`DockWatermark.tsx` (Design note 14).
+
+- Tests: `dock/theme.test.ts`, over `stylesheetRule(".dock-theme")`: "gives every length in rem",
+  "gives the drop overlay no fill and no status colour". `DockTab.test.tsx`: "shows its title with
+  its copy's number". `DockWatermark.test.tsx`: "says none is built in a built run".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`; `ux_lint.py` as in T3;
+  from the repository root, `python3 .claude/skills/console-ux/scripts/contrast.py` passes, and so
+  does `python3 .claude/skills/console-ux/scripts/contrast.py text-muted surface-0` for the hidden
+  tabs. By hand on the development machine at 1280×720 CSS px: the tabs, separators, watermark
+  and focus ring read as Design note 14 says.
+
+### W02.T5 The dock's keys
+
+Size S. `dock/dockKeys.ts`, which the dock runs on the main document; `lib/textEntry.ts`'s
+`isTextEntry` by `localName` (Design note 2).
+
+- Tests: `dock/dockKeys.test.tsx`, on the fixture: "focuses the next group's tab on F6", "goes
+  back on Shift+F6, wrapping", "shows the next tab of the focused group on Ctrl+]", "leaves Ctrl
+  with the + key at BracketRight to Zoom In", "leaves Ctrl+] in a text field alone".
+  `lib/textEntry.test.ts`, a new file listed in `DOM_TESTS`: "takes a field in a second window's
+  document for text entry".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock/dockKeys.test.tsx` and
+  `pnpm --filter hyperion exec vitest run src/renderer/src/lib/textEntry.test.ts`.
+
+### W02.T6 Showing and hiding, with the remembered place
+
+Size M. `dock/placement.ts`; the controller's show, hide, copies, `focus` and places; `HIDE` on
+the tab and in `tabMenuItems` (Design notes 3, 5 and 6).
+
+- Tests: `dock/placement.test.ts`: "takes a sibling group's panel and the side when it stood
+  alone", "falls back to its neighbour, then to the right of the main grid".
+  `dock/dockController.test.tsx`: "remembers a panel closed in its tab strip", "shows a hidden
+  panel where it was", "opens copy 2 to the right of copy 1", "opens a copy on the right of the
+  main grid when no copy is shown", "discards copy 2 and its state when hidden", "reads no hide
+  while it restores", "focuses a shown panel's tab". `DockTab.test.tsx`: "hides its panel by HIDE".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. Until T7, a hidden panel
+  comes back only at the next launch.
+
+### W02.T7 The report, the commands and View > Instrument Panels
+
+#### W02.T7.a The bridge
+
+Size M. `api.ts`'s `DockApi`, `DockReport` and `MenuCommand`; `preload/dockApi.ts` with
+`DOCK_CHANNEL_NAMES`; `main/dock/dockIpc.ts` with `DOCK_CHANNELS` (`report`, `menuCommand`) and
+`parseDockReport.ts`, wired in `main/index.ts`, the last report kept in `MenuState`;
+`test/fakeDock.ts` (Design notes 9 and 13).
+
+- Tests: `preload/dockApi.test.ts`: "uses the main process's channels" (`DOCK_CHANNEL_NAMES` equal
+  to `DOCK_CHANNELS`), "hands on only a command of the closed set", "gives the development console
+  no dock". `main/dock/parseDockReport.test.ts`: "refuses an unknown panel, a malformed ID, a
+  duplicate and an over-long list". `main/dock/dockIpc.test.ts`: "refuses a report from any frame
+  but the main window's main frame".
+- Accept: `pnpm --filter hyperion exec vitest run src/preload/dockApi.test.ts src/main/dock`.
+
+#### W02.T7.b The menu and the renderer's side
+
+Size M. `main/menu/instrumentPanels.ts` in `menuTemplate`'s View menu; the `command` action, the
+checkbox and radio items and their conversion in `electronTemplate`; main's rebuild after each
+dispatched command; the controller's `report` and `run`; `MainWindow` subscribes to
+`onMenuCommand` (Design notes 3 and 9).
+
+- Tests: `main/menu/instrumentPanels.test.ts`: "shows Debug only in a development build", "puts a
+  shown further copy's checkbox below its panel's, then New TEST PATTERN", "disables Instrument
+  Panels before the first report". `main/menu/electronMenu.test.ts` (W01's): "dispatches a
+  checkbox's command on its click". `main/dock/dockIpc.test.ts`: "rebuilds the menu from the last
+  report after it dispatches a command". `dock/dockController.test.tsx`: "reports every first copy
+  and each shown further copy", "sends no report after a resize or a tab switch".
+  `MainWindow.test.tsx`: "hides a panel on the menu's toggle".
+- Accept: `pnpm --filter hyperion exec vitest run src/main src/renderer/src`. By hand on the
+  development machine: the Debug submenu lists both test panels checked; each hides and comes back
+  in place; New `TEST PATTERN` adds `TEST PATTERN 2` with its own checkbox.
+
+### W02.T8 Saving and restoring the layout
+
+#### W02.T8.a The file in main
+
+Size M. `api.ts`'s `SavedLayout`, `DockviewLayoutJson`, `PanelPlace` and `LayoutAnswer`;
+`main/dock/parseSavedLayout.ts` and `layoutStore.ts`; `DOCK_CHANNELS`' `loadLayout` and
+`saveLayout`, repeated in `DOCK_CHANNEL_NAMES`; `LayoutFile`'s new members, written through
+`updateLayout` (Design notes 10, 11 and 13).
+
+- Tests: `main/dock/parseSavedLayout.test.ts`, over a layout the dock wrote: "drops a development
+  panel in a built run from its group and the hidden places", "drops a further copy of a one-copy
+  panel", "prunes a group and a branch left empty", "refuses another version, a malformed grid
+  and a non-finite size", "gives the default for a file with no dock".
+  `main/dock/layoutStore.test.ts`, over W01's store on a memory file system: "keeps the bounds
+  through a dock write", "keeps the dock's part through a bounds write".
+- Accept: `pnpm --filter hyperion exec vitest run src/main src/preload/dockApi.test.ts`.
+
+#### W02.T8.b Restoring and saving in the renderer
+
+Size M. `dock/savedDockview.ts` (Dockview's `toJSON` to the kept part and back, with the one
+documented cast where Dockview's types use its enums); `MainWindow`'s wait for `loadLayout`; the
+controller's `saved`, its save after 250 ms and at `pagehide` (Design notes 7, 10 and 12).
+
+- Tests: `dock/savedDockview.test.ts`: "carries a layout through the kept form unchanged".
+  `dock/dockController.test.tsx`: "restores the layout and its hidden places", "gives the layout
+  as it stands, with its hidden places and active preset", "saves 250 ms after the last change and
+  at once on pagehide", "stays CUSTOM across a restore". `MainWindow.test.tsx`: "mounts the dock
+  once the layout is loaded".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src`. By hand on the development
+  machine: a rearranged layout with a panel hidden comes back after a relaunch, the panel showing
+  in its place under `CUSTOM`; a splitter dragged more than 250 ms before a quit is kept (W03's
+  freeze); a broken `layout.json` gives `DEFAULT` and a log line, and the window keeps its bounds.
+
+### W02.T9 The guide's Layout and the dock's look, as drafts
+
+Size S. In `docs/frontend/ux-guidelines.md`'s "Layout": the frame becomes the header strip and the
+dock, with no navigation bar (the development console keeps its own); "Each display has a unique
+title in the same place" becomes each panel's unique tab title; and the dock's look as Design note
+14 gives it. The UX review agent rules, under the owner's delegation of UX calls; the client is
+built to the draft meanwhile.
+
+- Accept: from the repository root, `pnpm exec prettier --check docs/frontend/ux-guidelines.md`
+  passes; the ruling, and any change it asks for, is in Risks.
+
+## Verification
+
+- Every task's acceptance passes, then `just ci`.
+- By hand on the development machine (Arch Linux, i3, a device-pixel ratio of 0.78125): a first
+  launch opens on `DEFAULT`; every hide path (`HIDE`, Delete, the context menu, the menu) comes
+  back in place; copies 2 and 3 of `TEST PATTERN` open and hide, leaving no hidden entry; F6 and
+  Ctrl+] work from a panel's focus; a relaunch restores the layout, its hidden places and its
+  title; at 1280×720 CSS px, the 80 × 45 rem floor, nothing in the dock is cut.
+- On the owner's Mac, by the owner: the global menu's Instrument Panels and its checkmarks.
+- The UX review agent's ruling on W02.T9 is recorded.
+
+## Generator version
+
+None: the plan is client-only and moves no generated output.
+
+## Risks and open points
+
+- **Brainstorm correction: keyboard navigation and layout history are not in the free
+  Dockview.** In 8.11.1, `keyboardNavigationService.ts`, `keyboardDockingService.ts` and
+  `layoutHistoryService.ts` are in `packages/dockview-enterprise`, under a commercial licence, and
+  core's `AllModules` has none of them. "The dock"'s `keyboardNavigation: true` and its keys, and
+  Ctrl+M in "Dragging out" and the Lock View table, assume them. W02 binds F6, Shift+F6, Ctrl+]
+  and Ctrl+[ itself (Design note 2); the keyboard moves a panel only by hiding and showing it and
+  by W03's `POP OUT` and `DOCK BACK`. Open, for the owner: a licence, or a keyboard move built
+  later. W03 and W04 agree; Decision 10 is unaffected.
+- **Brainstorm correction: the bridge has one function per operation, not a pair.** "Who owns
+  what" names `reportDock` and `onMenuCommand`, and "Layouts" sends saving through "the same
+  preload pair". Loading and saving the layout are operations of their own, so each has its own
+  function by the rules, as the README's shared names have them, and later plans add theirs.
+- **Brainstorm correction: the no-Window-menu lean has lost its reason.** "The application menu"
+  leans to no Window menu because choosing a shown panel "focuses its window and its tab", but
+  "Showing and hiding panels" makes that choice hide it, and W02 builds the hide, with
+  `focus-panel` unbound. Finding a shown panel from the menu now needs the focus command bound
+  somewhere, or a Window menu. The binding comes with the real panels' keys, or a later ruling.
+- **Brainstorm correction: a focused tab hides on Delete or Backspace.** Dockview's tab strip
+  closes it unchecked. "Showing and hiding panels" should list the key among the ways to hide;
+  W02 records its place (Design note 6), and W04 guards it under the lock.
+- The focus command ("Choosing a panel that is already shown"): `DockController.focus` and the
+  `focus-panel` command are provided for the real panels' keys, with no binding until those exist.
+  Raising a popout's window for it is W03's open point.
+- For W04's builder: `MenuCommand` gains `focus-panel`, so `lockRefuses` must class it, as
+  allowed, since a focus changes no layout; its exhaustive switch won't compile until it does.
+- Risk: the controller's tests run Dockview in jsdom with no layout size. A path that needs one
+  takes a fixed `layout(width, height)`, or moves to a check by hand.
+- Risk: a group's minimum is its active panel's alone (8.11.1's `DockviewGroupPanel`), and
+  proportions bend where minimums bind at the floor, which could read `CUSTOM` after a resize
+  there. W02.T4.b's check by hand looks at it.
+- Risk: W03's freeze at the quit refuses the `pagehide` save, so a change in the last 250 ms
+  before a quit is lost; a splitter dragged more than 250 ms before a quit is kept (W03's freeze),
+  which T8.b's check covers.
+- Not verified from the source: whether a resize of the dock's container fires `geometry` (the
+  grid's change event was read firing on sashes, `setSize` and maximize); and every `--dv-*`
+  variable the theme maps, read from the documentation and the stylesheet's list. T4's tests and
+  checks by hand settle them. The tab's `aria-selected` follows its active state and its
+  `aria-label` is its title (8.11.1's `components/tab/tab.ts`), so `HIDE` leaves its name alone.
+- Limit: where a layout types `[` or `]` only with AltGr or Option, Ctrl+] and Ctrl+[ can't be
+  typed there. The tab strip's arrows and Enter still switch tabs, and W06's key draft records it.
