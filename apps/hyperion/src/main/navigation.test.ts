@@ -34,6 +34,16 @@ describe("isSameDocument", () => {
     expect(isSameDocument("https://example.com/", "http://localhost:5173/")).toBe(false);
   });
 
+  it("allows a reload of the scheme's page and refuses another of its files", () => {
+    const built = "app://hyperion/index.html";
+    expect([
+      isSameDocument(built, built),
+      isSameDocument(`${built}#helm`, built),
+      isSameDocument("app://hyperion/smoke.html", built),
+      isSameDocument("app://hyperion/assets/index-abc.js", built),
+    ]).toEqual([true, true, false, false]);
+  });
+
   it("rejects an unparseable target", () => {
     expect(isSameDocument("not a url", page)).toBe(false);
   });

@@ -5,8 +5,8 @@
  * @remarks
  * A same-origin module worker, started by the pool's factory with
  * `new Worker(new URL("./height.worker.ts", import.meta.url), { type: "module" })`, after R04's
- * probe worker (`wasm/surface.worker.ts`): served from `file://` or the dev server it has no
- * Content Security Policy of its own, so it compiles WebAssembly under the page's policy
+ * probe worker (`wasm/surface.worker.ts`): served from `app://hyperion/` or the dev server it has
+ * no Content Security Policy of its own, so it compiles WebAssembly under the page's policy
  * unchanged, which the render thread cannot (R04.T10.a's ruling). The module's file is a `?url`
  * import, a hashed asset the compile streams from. Its logic is `heightBake.ts`'s.
  *

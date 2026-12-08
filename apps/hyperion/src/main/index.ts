@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { CommanderError } from "commander";
 import {
@@ -31,6 +30,7 @@ import type { GraphicsLaunch } from "../preload/graphicsLaunch";
 import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
+import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
 import { CdpTracing } from "./cdpTracing";
 import {
   type ClientArgs,
@@ -275,13 +275,8 @@ function createWindow(
 
 /** Loads the client's page into `window`, the main window's and the development console's alike. */
 function loadPage(window: BrowserWindow): void {
-  // electron-vite serves the renderer over HTTP in dev and from disk in production.
-  const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
-  if (!app.isPackaged && devServerUrl !== undefined) {
-    window.loadURL(devServerUrl).catch(reportLoadFailure);
-  } else {
-    window.loadFile(join(__dirname, "../renderer/index.html")).catch(reportLoadFailure);
-  }
+  // electron-vite's dev server in development, the app://hyperion/ scheme in every other run.
+  window.loadURL(pageUrl("index")).catch(reportLoadFailure);
 }
 
 /** A perf run's window (plan R12, R12.T4.b): its setting's size, shown unless hidden. */
@@ -315,20 +310,12 @@ function nvidiaBaseline(variable: string = SPIKE_NVIDIA_BASELINE_ENV): number | 
   }
 }
 
-/** The page the window loads, against which the spike's handlers check their sender. */
-function pageUrl(): string {
-  const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
-  return !app.isPackaged && devServerUrl !== undefined
-    ? devServerUrl
-    : pathToFileURL(join(__dirname, "../renderer/index.html")).href;
-}
-
 /**
  * Registers the stills' handlers (plan R11, R11.T10.c), once a process, before any window: each
  * call is checked against the main frame of the window it came from, at the window's own page.
  */
 function registerStills(): void {
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerStillHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -458,7 +445,7 @@ function startSpikeSession(
     },
     log: logLine,
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerSpikeHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -559,7 +546,7 @@ async function startPerfRun(
       }
     }
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerPerfHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -709,7 +696,7 @@ function startViewsCheckSession(
       process.stdout.write(`${line}\n`);
     },
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerViewsCheckHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -859,6 +846,8 @@ async function main(): Promise<void> {
     return;
   }
   const serverUrl = serverUrlOf(args);
+  // Before `ready`, on every launch: a built run's page loads from app://hyperion/ (plan W01, T2).
+  registerAppScheme();
   // Also before `ready`: Chromium reads its switches when the GPU process starts.
   const prepared = prepareGraphics(args.spike, args.viewsCheck !== undefined, args.perf);
   if (prepared === undefined) {
@@ -886,6 +875,7 @@ async function main(): Promise<void> {
 
   await app.whenReady();
   denyPermissionRequests(session.defaultSession);
+  serveAppScheme(join(__dirname, "../renderer"));
   registerStills();
   if (args.perf !== undefined) {
     await startPerfRun(args, args.perf, graphics, switches);

@@ -81,10 +81,10 @@ By name:
 - `profile.ts`: `DEFAULT_PROFILE`, `resolveProfile(args)` (`{ profile, userData, userDataSwitch }`
   in, `{ name, userData }` or a refusal out), `parseProfileName`, `profileTitle(title, profile)`.
 - `windowBounds.ts`: `DipRect`, `DisplayArea`, `SavedWindowBounds` (`normal`, `maximized`,
-  `fullScreen`, `displayId`), `parseSavedWindowBounds`, `clampOntoDisplays(box, displayId,
-displays, primaryId)`, `CONSOLE_FLOOR_REM` and `minimumWindowDip(rootFontPx, frame)`, which
-  W03's popouts and scale and W06's presets can take. `profileStore.ts`: `openProfileStore(dir,
-io, log)`, `parseLayoutFile` and `DEFAULT_LAYOUT_FILE`.
+  `fullScreen`, `displayId`), `parseSavedWindowBounds`,
+  `clampOntoDisplays(box, displayId, displays, primaryId)`, `CONSOLE_FLOOR_REM` and
+  `minimumWindowDip(rootFontPx, frame)`, which W03's popouts and scale and W06's presets can take.
+  `profileStore.ts`: `openProfileStore(dir, io, log)`, `parseLayoutFile` and `DEFAULT_LAYOUT_FILE`.
 - `menu/`: `MenuEntry` (`MenuSubmenu`, `MenuRoleItem`, `MenuActionItem`, `MenuSeparator`, data
   only), `HelpLink`, `HELP_LINKS`, and `electronTemplate(entries, dispatch)`, which alone makes
   Electron's template. A later plan's items are `MenuEntry`s whose actions it adds to `MenuAction`
@@ -291,6 +291,8 @@ Acceptance:
 - By hand on the development machine, a built run linked to `just server`: DevTools reads
   `location.origin` as `app://hyperion` and `isSecureContext` as `true`, the root's
   `data-surface-module` gives the module's match line, and `VIEW` draws, with no console error.
+
+_Built 2026-12-08._
 
 ### W01.T3 Profiles and the single-instance lock
 
@@ -526,3 +528,14 @@ None: the plan is client-only and moves no generated output.
     the console beside it (F1 to F5). Closing the console left the main window, and closing the
     main window exited 0. Still to run: the checks by hand on screen, the owner's Mac and the
     development machine, with the crash-at-quit watch.
+- **W01.T2 as built: one `PAGES` row per entry.** `appScheme.ts` maps each `PageEntry` to its
+  built file and its dev-server path (`index`: `index.html` and `""`, the server's root as
+  before); W03's `"popout"` adds `{ file: "popout.html", devServerPath: "/popout.html" }`.
+- **W01.T2 as built: pages are matched in main by URL.** Node's URL parser knows no standard
+  `app:`, so `new URL("app://hyperion/…").origin` is `"null"` in main: main matches pages with
+  `pageOf` or the whole URL, as `isOwnPage` does, never by `.origin` (W03's allow-list included).
+- **W01.T2's pod runs (2026-12-08, SwiftShader).** `views-check --smoke`, `--atmosphere --smoke`
+  and `descent-spike --smoke` pass with no `corsEnabled` and no `PlzDedicatedWorker` switch, which
+  settles those two points and the worker's policy. `--terrain --smoke` fails in a pod at the base
+  as on T2 (too slow there); the height workers bake under the scheme. T2's check by hand on the
+  development machine is not yet run.

@@ -12,9 +12,10 @@
  * callbacks, the draw loop's among them, then style, layout and paint), as a `long-animation-frame`
  * entry. A task takes its frame's rendering update where that began within it. Both are observed
  * with the entries buffered before the observer started. The frames' script attribution is not
- * read: Chromium lists no script for a page of an opaque origin, as the app's `file:` page is
- * (none on a probe's 90 to 120 ms handlers). Entries are read at a trust boundary, field by field:
- * one not shaped as expected counts nothing.
+ * read: Chromium listed no script for the app's page while it loaded from `file:`, an opaque
+ * origin (none on a probe's 90 to 120 ms handlers), and may list some now that it loads from
+ * `app://hyperion/` (plan W01, W01.T2). Entries are read at a trust boundary, field by field: one
+ * not shaped as expected counts nothing.
  */
 
 import type { InspectionLongTask, InspectionLongTasks } from "../../../../../preload/api";
