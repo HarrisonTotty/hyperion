@@ -82,9 +82,9 @@ By name:
   in, `{ name, userData }` or a refusal out), `parseProfileName`, `profileTitle(title, profile)`.
 - `windowBounds.ts`: `DipRect`, `DisplayArea`, `SavedWindowBounds` (`normal`, `maximized`,
   `fullScreen`, `displayId`), `parseSavedWindowBounds`, `clampOntoDisplays(box, displayId,
-  displays, primaryId)`, `CONSOLE_FLOOR_REM` and `minimumWindowDip(rootFontPx, frame)`, which
+displays, primaryId)`, `CONSOLE_FLOOR_REM` and `minimumWindowDip(rootFontPx, frame)`, which
   W03's popouts and scale and W06's presets can take. `profileStore.ts`: `openProfileStore(dir,
-  io, log)`, `parseLayoutFile` and `DEFAULT_LAYOUT_FILE`.
+io, log)`, `parseLayoutFile` and `DEFAULT_LAYOUT_FILE`.
 - `menu/`: `MenuEntry` (`MenuSubmenu`, `MenuRoleItem`, `MenuActionItem`, `MenuSeparator`, data
   only), `HelpLink`, `HELP_LINKS`, and `electronTemplate(entries, dispatch)`, which alone makes
   Electron's template. A later plan's items are `MenuEntry`s whose actions it adds to `MenuAction`

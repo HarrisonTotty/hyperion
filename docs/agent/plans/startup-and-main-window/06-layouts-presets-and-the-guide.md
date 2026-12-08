@@ -208,6 +208,7 @@ export function LayoutBar(props: LayoutBarProps): JSX.Element | null; // null wh
    `reuseExistingPanels` isn't needed. `fromJSON` reopens each popout by `addPopoutGroup` at its
    saved box, so W03's clamp takes it onto a connected display. A popout that fails to open docks
    its groups into the main grid (8.11.1's `handleBlockedPopout`).
+
 6. **A failed apply.** `fromJSON` throws on a layout it can't build: before touching the dock for a
    fault in the root's shape, and after emptying it for any later fault (8.11.1's `_doFromJSON`).
    W02's `restore` then applies the default layout and answers `defaulted`, and the change

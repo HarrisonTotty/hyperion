@@ -174,8 +174,8 @@ export function pacingOf(intervalsMs: readonly number[], displayHz: number | nul
    (a user's it meets on the popout's `beforeunload`); the window's `pagehide`, for a close that
    bypasses Dockview, such as main's destroying it or one Dockview finds only by polling `closed`;
    a move of its panel; an unmount. A window's close or `pagehide` also drops every view held in
-   another window whose canvas stands in its document (`releaseIn`), which a pending report (note
-   3) can leave there: `DockGpu` calls it on every other window's holds from `closing` and from a
+   another window whose canvas stands in its document (`releaseIn`), which a pending report (note 3)
+   can leave there: `DockGpu` calls it on every other window's holds from `closing` and from a
    `pagehide` listener on each dock document (W03's `addDockDocumentSetup`). Each view is disposed
    of once, and a window's `pagehide` listener goes with its last view. `holdChildView` keeps its
    behaviour on top of it, so R07.T21's scene and tests stand. It narrows its hold's `releasedBy()`
@@ -260,8 +260,8 @@ export function pacingOf(intervalsMs: readonly number[], displayHz: number | nul
 
 Size S. Move `holdChildView`, `ClosingChild` (as `ClosingWindow`), `HeldChildView` and
 `ChildRelease` from `renderer/src/smoke/childWindow.ts` to `renderer/src/view/windowViews.ts`, and
-`PACING_TOLERANCE` to `lib/vsyncPacing.ts`. Add `windowViewsOf` and `isChildRelease` (Design note
-2) and build `holdChildView` on them; `closeRelease`, `resizeDue` and the scene stay.
+`PACING_TOLERANCE` to `lib/vsyncPacing.ts`. Add `windowViewsOf` and `isChildRelease`
+(Design note 2) and build `holdChildView` on them; `closeRelease`, `resizeDue` and the scene stay.
 
 - **Tests:** `view/windowViews.test.ts`, on a fake window whose `pagehide` fires only when the test
   fires it, as `childWindow.test.ts`'s does: R07.T21's hold cases, moved; "drops every view of a
@@ -269,7 +269,7 @@ Size S. Move `holdChildView`, `ClosingChild` (as `ClosingWindow`), `HeldChildVie
   document only the views whose canvas stands there"; "disposes of each view once, in any order";
   "stops listening with its last view".
 - **Acceptance:** `pnpm --filter hyperion exec vitest run src/renderer/src/view/windowViews.test.ts
-  src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`.
+src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`.
 
 ### W05.T2 The dock's one engine
 
@@ -285,8 +285,8 @@ holds, a `WeakMap` from `Window` to `WindowViews`; `closing(window)` in W03's ha
   in it". `displays/view/useViewEngine.test.tsx`, new:
   "asks no adapter until wanted".
 - **Acceptance:** `pnpm --filter hyperion exec vitest run
-  src/renderer/src/dock/gpu/DockGpuProvider.test.tsx
-  src/renderer/src/displays/view/useViewEngine.test.tsx`; `just ci`.
+src/renderer/src/dock/gpu/DockGpuProvider.test.tsx
+src/renderer/src/displays/view/useViewEngine.test.tsx`; `just ci`.
 
 ### W05.T3 The GPU surface
 
@@ -339,7 +339,7 @@ cases run on a catalogue the test gives.
   visible"; "sets every panel's renderer from the catalogue it is given, popouts' panels included";
   "leaves a panel no entry names as it is".
 - **Acceptance:** `pnpm --filter hyperion exec vitest run
-  src/renderer/src/dock/gpu/panelRenderer.test.ts`; `just ci`.
+src/renderer/src/dock/gpu/panelRenderer.test.ts`; `just ci`.
 
 ### W05.T5 A window's display, from main
 
@@ -353,7 +353,7 @@ Size S. `src/main/dock/displayAt.ts`; its handler in `registerDockHandlers`, whi
   request from any frame but the main window's"; "refuses a box W03's parser refuses".
   `src/preload/dockApi.test.ts`: "calls main's display channel".
 - **Acceptance:** `pnpm --filter hyperion exec vitest run src/main/dock
-  src/preload/dockApi.test.ts`; `just ci`.
+src/preload/dockApi.test.ts`; `just ci`.
 
 ### W05.T6 `GPU TEST`
 
@@ -370,7 +370,7 @@ note 9); `gpu-test` in `PANEL_CATALOGUE` and the registry; `test/fakeRenderEngin
   two windows draw on one engine"; "asks for its display again after a move and stops asking at
   unmount". W02's `dock/dockController.test.tsx`: "a restored GPU panel renders always".
 - **Acceptance:** `pnpm --filter hyperion exec vitest run src/renderer/src/dock/panels/test
-  src/renderer/src/dock/dockController.test.tsx`;
+src/renderer/src/dock/dockController.test.tsx`;
   `python3 .claude/skills/console-ux/scripts/ux_lint.py apps/hyperion/src/renderer/src/dock/panels`
   finds no error; `just ci`.
 
@@ -389,7 +389,7 @@ spell, or `not measured` and its reason; the directory's README gains their by-e
   move's readings (released by the move, then frames in the child; never released; released
   otherwise); the spell's (frames in it; none; never seen, which passes as `not measured`).
 - **Acceptance:** `pnpm --filter hyperion exec vitest run src/smoke/childWindow.test.ts
-  src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`; by hand on the
+src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`; by hand on the
   development machine (RTX 3080, X11), never shown: `just child-window-check --hidden --seconds 8`
   exits 0, as R07.T21's hidden smokes ran.
 

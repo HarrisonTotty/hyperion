@@ -192,7 +192,7 @@ and the two parsers (Design notes 1, 2, 5, 7, 8 and 12).
   lock that is not a boolean". `main/dock/parseDockReport.test.ts`: "refuses a report without its
   lock". `preload/dockApi.test.ts`: "hands on set-lock with its boolean".
 - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock src/main/dock
-  src/preload/dockApi.test.ts` passes; `just ci` passes.
+src/preload/dockApi.test.ts` passes; `just ci` passes.
 
 ### W04.T2 The dock's chrome under the lock
 
@@ -260,10 +260,10 @@ Size S. `LockMark` in `HeaderStrip` and `PopoutStatusLine`; in the guide, the dr
   unlocked", "renders nothing without a lock". `dock/PopoutStatusLine.test.tsx`: "shows VIEW
   LOCKED while locked".
 - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/components/LockMark.test.tsx
-  src/renderer/src/dock` passes; `python3 .claude/skills/console-ux/scripts/ux_lint.py
-  apps/hyperion/src/renderer/src/components/LockMark.tsx
-  apps/hyperion/src/renderer/src/components/HeaderStrip.tsx
-  apps/hyperion/src/renderer/src/dock/PopoutStatusLine.tsx` finds no error; `just ci` passes; the
+src/renderer/src/dock` passes; `python3 .claude/skills/console-ux/scripts/ux_lint.py
+apps/hyperion/src/renderer/src/components/LockMark.tsx
+apps/hyperion/src/renderer/src/components/HeaderStrip.tsx
+apps/hyperion/src/renderer/src/dock/PopoutStatusLine.tsx` finds no error; `just ci` passes; the
   UX review agent's ruling is recorded in Risks.
 
 ## Verification

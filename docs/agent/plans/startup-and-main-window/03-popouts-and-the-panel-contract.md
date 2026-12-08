@@ -52,11 +52,9 @@ export interface TearOutRequest {
   readonly grabPx: { readonly x: number; readonly y: number };
 }
 export type TearOutAnswer =
-  | { readonly kind: "inside" }
-  | { readonly kind: "outside"; readonly box: ScreenBox };
+  { readonly kind: "inside" } | { readonly kind: "outside"; readonly box: ScreenBox };
 export type RestoredBox =
-  | { readonly kind: "connected"; readonly box: ScreenBox }
-  | { readonly kind: "gone" };
+  { readonly kind: "connected"; readonly box: ScreenBox } | { readonly kind: "gone" };
 /** A popout's name is its window's `name`, the `window.open` target Dockview gave it. */
 export interface PopoutReport {
   readonly name: string;
