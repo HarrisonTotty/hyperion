@@ -249,7 +249,7 @@ class FakeGitHub:
 def make_config(scratch: Path, **over: Any) -> Dict[str, Any]:
     cfg = gc.deep_merge(gc.DEFAULTS, {
         "repo": REPO, "base_branch": "trunk", "allowed_authors": [OWNER],
-        "task_id_pattern": r"(?P<plan>[PR]\d{2})\.T\d+(?:\.[a-z]+)?",
+        "task_id_pattern": r"(?P<plan>[PRW]\d{2})\.T\d+(?:\.[a-z]+)?",
         "commit": {"trailer": TRAILER, "trailer_pattern": r"Co-Authored-By: Claude [^<>]+ <noreply@anthropic\.com>"},
         "worker": {"id": "w-test", "claim_settle_seconds": 0},
         "coordination": {"discussion": 7, "tags": {"orchestrator": "[desk]", "worker": "[lap]"}},

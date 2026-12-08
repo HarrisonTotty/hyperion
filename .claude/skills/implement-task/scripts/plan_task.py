@@ -21,10 +21,10 @@ Usage:
     --feature <dir>                    Pick the plan set when an ID exists in several.
 
 IDs are case-insensitive: p02.t5.a is read as P02.T5.a. The prefix picks the plan set: `P` for
-galaxy-generation, `R` for rendering-and-planets (`--feature` overrides it). Every mode takes a
-sub-subtask (P14.T54.b.l, P09.T28.b.b, P10.T3.d.a): its text is its own bullet inside its
-subtask's own paragraphs (without its siblings'), under its task's intro and shared paragraphs,
-and its records are its subtask's.
+galaxy-generation, `R` for rendering-and-planets, `W` for startup-and-main-window (`--feature`
+overrides it). Every mode takes a sub-subtask (P14.T54.b.l, P09.T28.b.b, P10.T3.d.a): its text
+is its own bullet inside its subtask's own paragraphs (without its siblings'), under its task's
+intro and shared paragraphs, and its records are its subtask's.
 
 Records as built come in two layouts, read alike. Inline: top-level bullets of the plan's "Risks
 and open points". Split (plan_split.py beside this script makes it): one file per task,
@@ -52,8 +52,10 @@ paragraphs, cited as "Design note 7", "design notes 7 and 13", "notes 8–10", "
 citation with a plan named next to it ("plan 04's design note 15", "(plan 04, note 12)", "D8 of
 plan 02") or an "its D6" after a plan named in the same paragraph is looked up in that plan.
 Another plan is named as "plan 04" or "galaxy plan 04" (always a galaxy plan, including from the
-rendering plans, where R04 shares the number) or as "R10", "R10's" or "plan R10" (a rendering plan):
-"R10's Design note 7", "R11 (Design note 7)" and "R10 (its Design note 7)" resolve to R10's note.
+rendering plans, where R04 shares the number), as "R10", "R10's" or "plan R10" (a rendering plan)
+or as "W02", "W02's" or "plan W02" (a startup and main window plan): "R10's Design note 7",
+"R11 (Design note 7)" and "R10 (its Design note 7)" resolve to R10's note, "W02's Design note 3"
+to W02's.
 """
 
 from __future__ import annotations
@@ -68,24 +70,25 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# The task-ID prefix names the plan set: P for the galaxy plans, R for the rendering plans.
-PREFIX_SETS = {"P": "galaxy-generation", "R": "rendering-and-planets"}
+# The task-ID prefix names the plan set: P for the galaxy plans, R for the rendering plans, W for
+# the startup and main window plans.
+PREFIX_SETS = {"P": "galaxy-generation", "R": "rendering-and-planets", "W": "startup-and-main-window"}
 # A task (P02.T5), a subtask (P05.T1.a) or a sub-subtask (P14.T54.b.l). A sub-subtask is headed
 # by a heading or by a bullet nested in its subtask's entry, never at the margin, where a Risks
 # record such as `- **P11.T8.e.b as built**` reads as its subtask's marker, as it always has.
-ID_RE = re.compile(r"([PR])(\d{2})\.T(\d+)(?:\.([a-z]+)(?:\.([a-z]+))?)?")
-HEADING_TASK_RE = re.compile(r"^(#{2,6})\s+([PR]\d{2}\.T\d+(?:\.[a-z]+){0,2})\b\s*(.*)$")
-INLINE_TASK_RE = re.compile(r"^(?:[-*]\s+)?\*\*([PR]\d{2}\.T\d+(?:\.[a-z]+)?)\b\s*([^*]*?)\.?\*\*")
+ID_RE = re.compile(r"([PRW])(\d{2})\.T(\d+)(?:\.([a-z]+)(?:\.([a-z]+))?)?")
+HEADING_TASK_RE = re.compile(r"^(#{2,6})\s+([PRW]\d{2}\.T\d+(?:\.[a-z]+){0,2})\b\s*(.*)$")
+INLINE_TASK_RE = re.compile(r"^(?:[-*]\s+)?\*\*([PRW]\d{2}\.T\d+(?:\.[a-z]+)?)\b\s*([^*]*?)\.?\*\*")
 # A bold title that wraps (R06.T8.g's `- **R06.T8.g Census cost: … P11.T16 and` / `  P11.T17.c).**`),
 # matched against the marker's line joined to the next lines of its paragraph. Only an ID followed by
 # a title counts, so a wrapped Risks record such as `- **P14.T1.a's … as built …**` stays out.
-WRAPPED_OPEN_RE = re.compile(r"^(?:[-*]\s+)?\*\*[PR]\d{2}\.T\d+(?:\.[a-z]+)?(?:\s|$)")
-WRAPPED_TASK_RE = re.compile(r"^(?:[-*]\s+)?\*\*([PR]\d{2}\.T\d+(?:\.[a-z]+)?)\s+([^*]*?)\.?\*\*")
+WRAPPED_OPEN_RE = re.compile(r"^(?:[-*]\s+)?\*\*[PRW]\d{2}\.T\d+(?:\.[a-z]+)?(?:\s|$)")
+WRAPPED_TASK_RE = re.compile(r"^(?:[-*]\s+)?\*\*([PRW]\d{2}\.T\d+(?:\.[a-z]+)?)\s+([^*]*?)\.?\*\*")
 # A sub-subtask's bullet nested in its subtask's entry (`    - **P14.T54.b.l The bump** (B4, …).`,
 # `  - **P10.T3.d.a The share, pure.** …`): its ID, then a title, so that a nested record such as
 # `  - **P14.T54.b.i's …**` stays out. markers() takes it only inside its own subtask's section.
-NESTED_OPEN_RE = re.compile(r"^\s+[-*]\s+\*\*[PR]\d{2}\.T\d+(?:\.[a-z]+){2}(?:\s|$)")
-NESTED_TASK_RE = re.compile(r"^\s+[-*]\s+\*\*([PR]\d{2}\.T\d+(?:\.[a-z]+){2})\s+([^*]*?)\.?\*\*")
+NESTED_OPEN_RE = re.compile(r"^\s+[-*]\s+\*\*[PRW]\d{2}\.T\d+(?:\.[a-z]+){2}(?:\s|$)")
+NESTED_TASK_RE = re.compile(r"^\s+[-*]\s+\*\*([PRW]\d{2}\.T\d+(?:\.[a-z]+){2})\s+([^*]*?)\.?\*\*")
 NESTED = 8  # a nested sub-subtask marker's level, below an inline marker's 7
 WRAP_LINES = 3  # lines a wrapped title may continue onto (R06.T7.c's takes two)
 HEADING_RE = re.compile(r"^(#{1,6})\s")
@@ -106,9 +109,13 @@ NOTE_REF_RES = (
 NOTE_ITEM_RE = re.compile(r"D?(\d{1,2}[a-z]?)(?:\s*[–-]\s*D?(\d{1,2}[a-z]?))?")
 # Another plan named right before or after a citation, or "its" referring back to one. A plan is
 # named as "plan 04" or "galaxy plan 04" (group 1: a galaxy plan, P04, in either plan set, since
-# the rendering plans call galaxy plans "plan 14" and their own "R14"), or as "R10" or "plan R10"
-# (group 2: a rendering plan). "R10.T3" is a task, not a plan named before a note.
-PLAN_REF = r"(?:\b(?:[Gg]alaxy\s+)?[Pp]lans?\s+(\d{1,2})\b|\b(?:[Pp]lan\s+)?R(\d{2})\b(?!\.T))"
+# the rendering plans call galaxy plans "plan 14" and their own "R14"), as "R10" or "plan R10"
+# (group 2: a rendering plan), or as "W02" or "plan W02" (group 3: a startup and main window plan).
+# "R10.T3" and "W02.T3" are tasks, not plans named before a note.
+PLAN_REF = (
+    r"(?:\b(?:[Gg]alaxy\s+)?[Pp]lans?\s+(\d{1,2})\b|\b(?:[Pp]lan\s+)?R(\d{2})\b(?!\.T)"
+    r"|\b(?:[Pp]lan\s+)?W(\d{2})\b(?!\.T))"
+)
 PLAN_BEFORE_RE = re.compile(PLAN_REF + r"(?:['’]s)?\s*,?\s*(?:\(\s*)?(?:[Ii]ts\s+)?$")
 PLAN_AFTER_RE = re.compile(r"\s+(?:of|in|from)\s+" + PLAN_REF)
 ITS_BEFORE_RE = re.compile(r"\b[Ii]ts\s+$")
@@ -161,7 +168,7 @@ RECORDS_INDEX = (
 # there. HTML comments, Prettier leaves them as they are.
 KEEP_MARK = "<!-- plan-split: keep -->"
 FILE_MARK = "<!-- plan-split: file under {task} -->"
-FILE_MARK_RE = re.compile(r"<!-- plan-split: file under ([PR]\d{2}\.T\d+(?:\.[a-z]+){0,2}) -->")
+FILE_MARK_RE = re.compile(r"<!-- plan-split: file under ([PRW]\d{2}\.T\d+(?:\.[a-z]+){0,2}) -->")
 RECORD_HEADER = (
     "# {key}: records as built\n"
     "\n"
@@ -418,8 +425,8 @@ def split_mark(lines: list[str], item: RiskItem) -> str | None:
 
 
 def plan_prefix(plan: Path) -> str | None:
-    """The plan's task-ID prefix, `P14` or `R08`, from its set and number; None for a plan set
-    with no prefix of its own."""
+    """The plan's task-ID prefix, `P14`, `R08` or `W02`, from its set and number; None for a plan
+    set with no prefix of its own."""
     letter = next((k for k, v in PREFIX_SETS.items() if v == plan.parent.name), None)
     return letter + plan.name[:2] if letter else None
 
@@ -456,17 +463,20 @@ def repo_root() -> Path:
 
 
 def normalise_id(task_id: str) -> str:
-    """P or R and T upper case, the subtask letters lower case: `p02.t5.A` -> `P02.T5.a`,
+    """P, R or W and T upper case, the subtask letters lower case: `p02.t5.A` -> `P02.T5.a`,
     `p14.t54.B.i` -> `P14.T54.b.i`."""
-    m = re.fullmatch(r"([PpRr])(\d{2})\.[Tt](\d+)((?:\.[A-Za-z]+)*)", task_id.strip())
+    m = re.fullmatch(r"([PpRrWw])(\d{2})\.[Tt](\d+)((?:\.[A-Za-z]+)*)", task_id.strip())
     if m is None:
         return task_id
     return f"{m.group(1).upper()}{m.group(2)}.T{m.group(3)}" + m.group(4).lower()
 
 
 def plan_code(m: re.Match[str]) -> str:
-    """The plan a PLAN_REF match names, as "P04" (a galaxy plan) or "R10" (a rendering plan)."""
-    return f"P{m.group(1).zfill(2)}" if m.group(1) else f"R{m.group(2)}"
+    """The plan a PLAN_REF match names, as "P04" (a galaxy plan), "R10" (a rendering plan) or "W02"
+    (a startup and main window plan)."""
+    if m.group(1):
+        return f"P{m.group(1).zfill(2)}"
+    return f"R{m.group(2)}" if m.group(2) else f"W{m.group(3)}"
 
 
 def prefix_feature(prefix: str, feature: str | None, root: Path) -> str | None:
@@ -620,7 +630,7 @@ def note_keys(listed: str) -> list[str]:
 
 
 def note_owner(text: str, start: int, end: int, plan_no: str) -> str | None:
-    """The plan whose note a citation names, as a code like "P04" or "R10" (`plan_no` is the
+    """The plan whose note a citation names, as a code like "P04", "R10" or "W02" (`plan_no` is the
     citing plan's own code), or None for an "its" that refers to no plan named earlier in its
     paragraph."""
     before = text[max(0, start - 40) : start]
@@ -725,7 +735,7 @@ def label_of(line: str) -> str | None:
 def load(root: Path, task_id: str, feature: str | None):
     m = ID_RE.fullmatch(task_id)
     if m is None:
-        sys.exit(f"{task_id!r} is not a task ID like P02.T5, P05.T1.a, R04.T3.c or P14.T54.b.l")
+        sys.exit(f"{task_id!r} is not a task ID like P02.T5, P05.T1.a, R04.T3.c, W01.T4.a or P14.T54.b.l")
     plan = find_plan(root, m.group(1), m.group(2), feature)
     lines = plan.read_text(encoding="utf-8").splitlines()
     all_markers = markers(lines)
@@ -1008,7 +1018,7 @@ def show_task(root: Path, task_id: str, feature: str | None, context: bool = Fal
         print("## Design notes cited by the task (this plan's, unless labelled with another plan)\n")
         for owner, key in cited:
             if owner != plan_no:
-                name = f"Plan {owner[1:]}" if owner[0] == "P" else owner  # "Plan 14" (galaxy) or "R10"
+                name = f"Plan {owner[1:]}" if owner[0] == "P" else owner  # "Plan 14" (galaxy), "R10", "W02"
                 print(f"[{name}'s design note {key}, {notes[owner][0].parent.name}/{notes[owner][0].name}]")
             print(notes[owner][1][key])
             print()
@@ -1192,7 +1202,7 @@ def show_records(root: Path, task_id: str, feature: str | None) -> None:
     key = record_key(task_id)
     m = ID_RE.fullmatch(key)
     if m is None:
-        sys.exit(f"{task_id!r} is not a task ID like P02.T5, P05.T1.a, R04.T3.c or P14.T54.b.l")
+        sys.exit(f"{task_id!r} is not a task ID like P02.T5, P05.T1.a, R04.T3.c, W01.T4.a or P14.T54.b.l")
     plan = find_plan(root, m.group(1), m.group(2), feature)
     lines = plan.read_text(encoding="utf-8").splitlines()
     ids = {mk.task_id for mk in task_markers(lines, markers(lines))}
@@ -1259,9 +1269,9 @@ def show_list(root: Path, plan_filter: str | None, feature: str | None) -> None:
     log = commit_subjects(root)
     plan_no = None
     if plan_filter:
-        m = re.fullmatch(r"([PpRr]?)(\d{1,2})", plan_filter)
+        m = re.fullmatch(r"([PpRrWw]?)(\d{1,2})", plan_filter)
         if m is None:
-            sys.exit(f"{plan_filter!r} is not a plan number like P02, R04 or 2")
+            sys.exit(f"{plan_filter!r} is not a plan number like P02, R04, W01 or 2")
         plan_no = m.group(2).zfill(2)
         if m.group(1):
             feature = prefix_feature(m.group(1), feature, root)

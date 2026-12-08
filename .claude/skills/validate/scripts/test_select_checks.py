@@ -25,6 +25,15 @@ class TaskIds(unittest.TestCase):
         self.assertEqual(sc.normal_task("p14.T54.B.l"), "P14.T54.b.l")
         self.assertEqual(sc.normal_task("P10.T3.d.a."), "P10.T3.d.a")
 
+    def test_a_w_task_id(self) -> None:
+        # A startup and main window plan's task (W01.T1), which plan_task.py finds by its prefix.
+        self.assertEqual(sc.normal_task("W01.T1"), "W01.T1")
+        self.assertEqual(sc.normal_task("w01.t4.A,"), "W01.T4.a")
+        self.assertEqual(sc.normal_task("W02.T3.b.c."), "W02.T3.b.c")
+        self.assertIsNone(sc.normal_task("X01.T1"))
+        task, base, feature, warnings = sc.parse_args(sc.repo_root(), ["W01.T4.a"])
+        self.assertEqual((task, base, feature, warnings), ("W01.T4.a", "HEAD", None, []))
+
     def test_what_is_not_a_task_id(self) -> None:
         for word in ("P14.T54.b.l.a", "P1.T2", "P14.54", "HEAD~1", "P14.T54.b-l"):
             self.assertIsNone(sc.normal_task(word), word)

@@ -474,3 +474,6 @@ None: the plan is client-only and moves no generated output.
 - **Brainstorm correction: Developer ▸ beside `--dev-console`.** The menu table offers Developer ▸
   in development builds alone, while "Where today's displays go" offers the console in any build
   with `--dev-console`; W01 shows Developer ▸ there, with the console alone (Design note 10).
+- **Deviations in W01.T1, as built.** `plan_split.py` needed no change (`plan_task.plan_prefix`).
+  `test_plan_split.py` stays red, as before T1, on R09–R11's hand-made record files, not on the W
+  plans: that half of Acceptance is unmet. A commit of its own formats the W plans for Prettier.

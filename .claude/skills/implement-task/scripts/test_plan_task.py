@@ -574,6 +574,150 @@ class SubSubtasks(unittest.TestCase):
         self.assertIn("P14.T54.b.l", str(caught.exception))
 
 
+# The startup and main window plans (W01.T1): W02 as they head their tasks, W03 citing W02's notes
+# and a rendering plan's beside its own, and a rendering plan numbered 02 too, which a W ID never
+# reads.
+W02_PLAN = """\
+# Plan W02: The dock
+
+## Design notes
+
+1. **The registry.** W02's note 1.
+2. **Keyboard docking.** W02's note 2.
+3. **The dock's ID.** W02's note 3.
+
+## Tasks
+
+### W02.T3 The panels
+
+The panels' intro.
+
+- **W02.T3.a The first panel.** Its body. Acceptance: `pnpm --filter hyperion test`.
+- **W02.T3.b The second panel.** Its body.
+  - **W02.T3.b.a The nested part** (after T3.a).
+- **W02.T3.c A panel whose title wraps onto
+  the next line.** Its body.
+
+## Risks and open points
+
+- **W02.T3.a, as built.** Its record.
+"""
+
+W03_PLAN = """\
+# Plan W03: Popouts
+
+## Design notes
+
+1. **The popout page.** W03's note 1.
+2. **The window-open allow-list.** W03's note 2.
+
+## Tasks
+
+### W03.T2 The keys
+
+Free Dockview has no keyboard docking (W02's Design note 2), so the page is Design note 1's, the
+dock's ID is Design note 3 of plan W02, W02.T3 (Design note 2) is this plan's, and the compile is
+R04's Design note 16.
+"""
+
+R02_PLAN = """\
+# R02 Another plan
+
+## Design notes
+
+1. **R02's registry.** R02's note 1.
+2. **R02's keyboard.** R02's note 2.
+3. **R02's ID.** R02's note 3.
+
+## Tasks
+
+### R02.T3 The rendering panels
+
+**R02.T3.a The first.** Body.
+"""
+
+R04_PLAN = """\
+# R04 Modules
+
+## Design notes
+
+16. **WebAssembly in module workers.** R04's note 16.
+"""
+
+
+def w_repo(tmp: str) -> Path:
+    root = Path(tmp)
+    plans = root / "docs" / "agent" / "plans"
+    for rel, text in (
+        ("startup-and-main-window/02-the-dock.md", W02_PLAN),
+        ("startup-and-main-window/03-popouts.md", W03_PLAN),
+        ("rendering-and-planets/02-another.md", R02_PLAN),
+        ("rendering-and-planets/04-modules.md", R04_PLAN),
+    ):
+        (plans / rel).parent.mkdir(parents=True, exist_ok=True)
+        (plans / rel).write_text(text, encoding="utf-8")
+    return root
+
+
+class StartupPlans(unittest.TestCase):
+    def test_a_w_id_names_the_startup_plans(self) -> None:
+        self.assertEqual(pt.PREFIX_SETS["W"], "startup-and-main-window")
+        self.assertEqual(pt.ID_RE.fullmatch("W01.T4.a").groups(), ("W", "01", "4", "a", None))
+        self.assertEqual(pt.normalise_id("w02.t3.A"), "W02.T3.a")
+        self.assertEqual(pt.plan_prefix(Path("startup-and-main-window") / "02-the-dock.md"), "W02")
+        lines = W02_PLAN.splitlines()
+        self.assertEqual([(m.task_id, m.title) for m in pt.markers(lines)],
+                         [("W02.T3", "The panels"), ("W02.T3.a", "The first panel"),
+                          ("W02.T3.b", "The second panel"), ("W02.T3.b.a", "The nested part"),
+                          ("W02.T3.c", "A panel whose title wraps onto the next line"), ("W02.T3.a", ", as built")])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = w_repo(tmp)
+            plan, _, _, target = pt.load(root, "W02.T3.a", None)  # not R02's plan, which is numbered 02 too
+            self.assertEqual((plan.parent.name, target.title), ("startup-and-main-window", "The first panel"))
+            out = io.StringIO()
+            with mock.patch.object(pt, "commit_subjects", return_value="feat(client): W02.T3.b The second\n"), \
+                    contextlib.redirect_stdout(out):
+                pt.show_list(root, "w02", None)
+            self.assertEqual(out.getvalue().splitlines(), [
+                "## docs/agent/plans/startup-and-main-window/02-the-dock.md",
+                "W02.T3  The panels",
+                "  W02.T3.a  The first panel  [records]",  # its Risks bullet, filed by the W02 prefix
+                "  W02.T3.b  The second panel  [commit]",
+                "    W02.T3.b.a  The nested part",
+                "  W02.T3.c  A panel whose title wraps onto the next line",
+                "",
+            ])
+            accept = io.StringIO()
+            with contextlib.redirect_stdout(accept):
+                pt.show_acceptance(root, "W02.T3.a", None)
+            self.assertIn("`pnpm --filter hyperion test`", accept.getvalue())
+
+    def test_a_note_cited_beside_a_w_plan_is_looked_up_there(self) -> None:
+        self.assertEqual(pt.plan_code(pt.PLAN_NAME_RE.search("as plan W02 has it")), "W02")
+        self.assertEqual(pt.cited_notes("W02's Design note 3", "W03"), [("W02", "3")])
+        self.assertEqual(pt.cited_notes("W02 (its Design note 3)", "W03"), [("W02", "3")])
+        self.assertEqual(pt.cited_notes("Design note 6 of W02", "W03"), [("W02", "6")])
+        self.assertEqual(pt.cited_notes("W02.T5 (Design note 2)", "W06"), [("W06", "2")])  # a task, not a plan
+        with tempfile.TemporaryDirectory() as tmp:
+            out = run_in(w_repo(tmp), pt.show_task, "W03.T2", None)
+        notes = out.split("## Design notes cited by the task", 1)[1]
+        self.assertIn("1. **The popout page.** W03's note 1.", notes)
+        self.assertIn("2. **The window-open allow-list.** W03's note 2.", notes)
+        self.assertNotIn("W03's note 3", notes)
+        self.assertIn("[W02's design note 2, startup-and-main-window/02-the-dock.md]\n2. **Keyboard docking.**", notes)
+        self.assertIn("[W02's design note 3, startup-and-main-window/02-the-dock.md]\n3. **The dock's ID.**", notes)
+        self.assertNotIn("W02's note 1", notes)
+        self.assertNotIn("R02's", notes)  # W02 is never the rendering plan numbered 02
+        self.assertIn("[R04's design note 16, rendering-and-planets/04-modules.md]", notes)
+
+
+def run_in(root: Path, fn, *args) -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        fn(root, *args)
+    return out.getvalue()
+
+
 REPO = Path(__file__).resolve().parents[4]
 PLANS = REPO / "docs" / "agent" / "plans"
 

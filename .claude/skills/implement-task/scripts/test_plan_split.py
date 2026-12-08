@@ -210,6 +210,28 @@ class Split(unittest.TestCase):
         with self.assertRaises(ps.UsageError):
             split_fixture(assign=[("**An open point.**", "P07.T8")])  # no such task
 
+    def test_a_w_plan_files_its_records_by_its_prefix(self) -> None:
+        # The fixture as a startup and main window plan (W01.T1): its tasks and its records name W07.
+        text = PLAN.replace("P07.", "W07.").replace("decision-p07-", "decision-w07-")
+        path = Path("startup-and-main-window") / "07-a-fixture.md"
+        result = ps.split_text(path, text, {})
+        self.assertEqual(sorted(result.records), ["W07.T1", "W07.T2.a", "W07.T2.b", "W07.T3.a", "W07.T4"])
+        self.assertEqual(ps.recombine(result, result.text, result.records), text)
+        self.assertEqual(ps.outside_risks_unchanged(result), [])
+        self.assertEqual(ps.check_layout(path, result.text, result.records), [])
+        rel = "07-a-fixture/records/"
+        self.assertIn(f"### W07.T1 A heading task\n\nRecords: [{rel}W07.T1.md]({rel}W07.T1.md).\n", result.text)
+        self.assertIsNone(by_first(result)["**P06.T3's seam, as built.** A"].key)  # another plan's task
+        # The prefix comes from the plan set: in the galaxy set the same plan's T1 is P07.T1, no task of it.
+        self.assertEqual(ps.split_text(PLAN_PATH, text, {}).records, {})
+        with self.assertRaises(ps.UsageError):
+            ps.split_text(Path("another-set") / "07-a-fixture.md", text, {})  # a set with no prefix
+        # A file mark naming a W task files its bullet under that task, under a sub-heading too.
+        mark = "  " + pt.FILE_MARK.format(task="W07.T1") + "\n"
+        marked = text.replace("under a sub-heading.** It stays.\n", "under a sub-heading.** It stays.\n" + mark)
+        item = by_first(ps.split_text(path, marked, {}))["**Deviations in T1, under a su"]
+        self.assertEqual((item.key, item.why), ("W07.T1", "a file mark"))
+
 
 KEEP = "  " + pt.KEEP_MARK + "\n"
 

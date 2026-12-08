@@ -2,7 +2,7 @@
   "//": "gh-collab configuration for this repository. Format and defaults: config.md beside this file. Machine-specific values (gate commands with local caps, worker id) go in <git common dir>/gh-collab/config.json, never here: this file is public.",
   "base_branch": "rendering-and-planets",
   "allowed_authors": ["HarrisonTotty"],
-  "task_id_pattern": "(?P<plan>[PR]\\d{2})\\.T\\d+(?:\\.[a-z]+)?",
+  "task_id_pattern": "(?P<plan>[PRW]\\d{2})\\.T\\d+(?:\\.[a-z]+)?",
   "plan_label": "plan:{plan}",
   "commit": {
     "trailer": "Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>",

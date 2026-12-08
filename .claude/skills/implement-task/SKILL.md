@@ -1,6 +1,6 @@
 ---
 name: implement-task
-description: Implements one task or subtask of a HYPERION action plan (IDs like P02.T5, P05.T1.a, R04.T3.c or P14.T54.b.l, plans under docs/agent/plans/) end to end. It gathers the task, the design notes it cites and the brainstorm sections it touches, builds the task under the project rules, validates, reviews, and records deviations in the plan's records (its Risks, or the task's record file once the plan is split). Use whenever the user asks to implement, start, continue or finish a plan task, a milestone step or "the next task", even if they give only the ID.
+description: Implements one task or subtask of a HYPERION action plan (IDs like P02.T5, P05.T1.a, R04.T3.c, W01.T4.a or P14.T54.b.l, plans under docs/agent/plans/) end to end. It gathers the task, the design notes it cites and the brainstorm sections it touches, builds the task under the project rules, validates, reviews, and records deviations in the plan's records (its Risks, or the task's record file once the plan is split). Use whenever the user asks to implement, start, continue or finish a plan task, a milestone step or "the next task", even if they give only the ID.
 argument-hint: "<task-id> [--feature <plan-set>]"
 ---
 
@@ -52,8 +52,9 @@ split, one file per task under `<plan-dir>/<plan-stem>/records/` (the roadmap's 
 built"). The extractor reads both alike.
 
 Plan numbers repeat across plan sets, and the ID's prefix picks the set: `P` for
-`galaxy-generation`, `R` for `rendering-and-planets`. For any other set, add
-`--feature <plan-set>` to every call, and pass it on to `validate` and `review-changes`.
+`galaxy-generation`, `R` for `rendering-and-planets`, `W` for `startup-and-main-window`. For any
+other set, add `--feature <plan-set>` to every call, and pass it on to `validate` and
+`review-changes`.
 
 Then read:
 

@@ -26,9 +26,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# P for a galaxy plan task, R for a rendering plan task; plan_task.py picks the plan set by it. A
-# task (P02.T5), a subtask (P05.T1.a) or a sub-subtask (P14.T54.b.l).
-TASK_RE = re.compile(r"^([PR])(\d{2})\.T(\d+)((?:\.[a-z]+){0,2})$", re.IGNORECASE)
+# P for a galaxy plan task, R for a rendering plan task, W for a startup and main window plan task;
+# plan_task.py picks the plan set by it. A task (P02.T5), a subtask (P05.T1.a) or a sub-subtask
+# (P14.T54.b.l).
+TASK_RE = re.compile(r"^([PRW])(\d{2})\.T(\d+)((?:\.[a-z]+){0,2})$", re.IGNORECASE)
 RUST_FILE = re.compile(r"(\.rs|Cargo\.(toml|lock)|clippy\.toml|rustfmt\.toml|rust-toolchain\.toml)$|^\.cargo/")
 TS_FILE = re.compile(
     r"(\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)|package\.json|tsconfig[^/]*\.json|pnpm-lock\.yaml|"
