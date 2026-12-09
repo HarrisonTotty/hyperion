@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 
 import type { GpuProcessGoneReport, HyperionApi } from "./api";
 import { compileBudgetFromArgv } from "./compileBudgetLaunch";
+import { developmentBuildFromArgv } from "./developmentBuildLaunch";
 import { framePacingFromArgv } from "./framePacingLaunch";
 import { geometryFromArgv } from "./geometryLaunch";
 import { graphicsLaunchFromArgv, subscribeGpuProcessGone } from "./graphicsLaunch";
@@ -35,6 +36,7 @@ const api: HyperionApi = {
   framePacing: framePacingFromArgv(process.argv),
   performanceThreads: performanceThreadsFromArgv(process.argv),
   planetViewer: planetViewerFromArgv(process.argv),
+  developmentBuild: developmentBuildFromArgv(process.argv),
   versions: {
     electron: process.versions.electron,
     chrome: process.versions.chrome,

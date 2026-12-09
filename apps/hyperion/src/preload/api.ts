@@ -434,6 +434,12 @@ export interface HyperionApi {
    * client that is not packaged, and on one launched with `--planet-viewer`.
    */
   readonly planetViewer: boolean;
+  /**
+   * Whether the client is a development build, one that is not packaged, from the main window's
+   * `--hyperion-development-build` switch (plan W02, W02.T1): it offers the development panels.
+   * A window without the switch reads `false`, a built run's.
+   */
+  readonly developmentBuild: boolean;
   readonly versions: {
     readonly electron: string;
     readonly chrome: string;

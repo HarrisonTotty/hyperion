@@ -72,6 +72,8 @@ export function stubHyperionApi(
     framePacing: "display",
     performanceThreads: null,
     planetViewer: false,
+    // A window the main process sets no development-build switch for: a built run's.
+    developmentBuild: false,
     versions: { electron: "44.4.3", chrome: "142.0.0.0", node: "22.21.1" },
     ...(spike === undefined ? {} : { spike }),
     ...(viewsCheck === undefined ? {} : { viewsCheck }),

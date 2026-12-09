@@ -12,6 +12,7 @@
     "src/preload",
     "src/smoke",
     "src/tools",
+    "src/renderer/src/dock/catalogue.ts",
     "src/renderer/src/lib/pinnedMath.ts",
     "src/renderer/src/lib/vsyncPacing.ts",
     "src/renderer/src/lib/wholeBodySurvey.ts",

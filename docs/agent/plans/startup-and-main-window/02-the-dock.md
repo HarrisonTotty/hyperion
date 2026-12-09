@@ -272,6 +272,9 @@ DOM tests are `.test.tsx` or listed in `vitest.config.mts`'s `DOM_TESTS`. Every 
 
 ### W02.T1 The catalogue and the development-build flag
 
+**Built** (2026-12-09), but for main's switch: see "Deviations in W02.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/catalogue.ts` with `PanelId` and `PanelCategory` (Design note 3), added to
 `tsconfig.node.json`'s `include` and kept free of DOM and React types; `developmentBuildLaunch.ts`,
 the switch from main's `!app.isPackaged` to `HyperionApi.developmentBuild`, on the pattern of
@@ -519,3 +522,19 @@ None: the plan is client-only and moves no generated output.
   `aria-label` is its title (8.11.1's `components/tab/tab.ts`), so `HIDE` leaves its name alone.
 - Limit: where a layout types `[` or `]` only with AltGr or Option, Ctrl+] and Ctrl+[ can't be
   typed there. The tab strip's arrows and Enter still switch tabs, and W06's key draft records it.
+- **Deviations in W02.T1, as built (2026-12-09).**
+  - Split: main's `developmentBuildSwitch(!app.isPackaged)` in `mainWindowOptions`, and its line in
+    `mainWindow.test.ts`, wait for W01.T4.b's `src/main/mainWindow.ts`; until then every window
+    reads `developmentBuild` as `false`. It must land before W02.T4.a's check by hand.
+  - Added names: `catalogueEntry(panel)`, `isPanelId(text)`, `instanceId(panel, copy)` (copy 1 is
+    the panel's ID; outside 1 to 9 a `RangeError`). `panelAvailable(entry, developmentBuild)` takes
+    `Pick<PanelCatalogueEntry, "build">`. `PanelCategory` is derived from `PANEL_CATEGORIES`
+    (`photorealistic`, `navigation`, `scientific`, `flight-instruments`, `communications`,
+    `tactical`, `engineering`, `operations`, `miscellaneous`, `debug`; labels the brainstorm's).
+  - `parseInstanceId` reads the grammar alone (a panel ID is `[a-z][a-z-]*`): a further copy of a
+    one-copy panel parses, for the layout parser to drop. `nextCopy` is `null` for a one-copy panel.
+    Minimums: `TEST PATTERN` 20 × 16 rem, `LIST TEST` 16 × 12 rem.
+  - For W02.T7.b: three category labels hold `&`, an Electron mnemonic on Windows and Linux, so
+    `electronTemplate` must double it (`&&`). Their title case goes to W06's ruling on the labels.
+  - For W02.T9 (the UX review's finding): `TEST PATTERN` and `LIST TEST` belong on the guide's
+    nomenclature list as panels, development builds only.
