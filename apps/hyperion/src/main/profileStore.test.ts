@@ -369,6 +369,19 @@ describe("the profile's store", () => {
     ]);
   });
 
+  it("lets a value's own failure to give its JSON throw, as the bug it is", () => {
+    const store = openProfileStore(DIR, fakeIo().io, () => {}, CONTEXT);
+    const failing = {
+      toJSON: () => {
+        throw new RangeError("a broken toJSON");
+      },
+    };
+
+    expect(() => {
+      store.write("settings.json", failing);
+    }).toThrow("a broken toJSON");
+  });
+
   it("reads back a written value as the file holds it", () => {
     const { io, files } = fakeIo();
     const store = openProfileStore(DIR, io, () => {}, CONTEXT);

@@ -292,8 +292,12 @@ function membersBeyond(value: unknown, known: object): Readonly<Record<string, u
 function jsonText(value: unknown): string | undefined {
   try {
     return JSON.stringify(value);
-  } catch {
-    return undefined;
+  } catch (error: unknown) {
+    // A BigInt or a cycle; anything else, a `toJSON` or a getter that failed, is a bug.
+    if (error instanceof TypeError) {
+      return undefined;
+    }
+    throw error;
   }
 }
 
