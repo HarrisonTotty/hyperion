@@ -28,7 +28,7 @@ import {
 import { join } from "node:path";
 
 import type { DockviewLayoutJson, PanelPlace } from "../preload/api";
-import { type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
+import { describeDropped, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
 /** `layout.json`'s name in the profile's directory. */
@@ -121,9 +121,7 @@ function dockMembers(
       const { dockview, hiddenPlaces, activePreset } = read.layout;
       dock = {
         members: { dockview, hiddenPlaces, activePreset },
-        notes: read.dropped.map(
-          (panel) => `its dock layout leaves out ${panel}, which this build doesn't show`,
-        ),
+        notes: describeDropped(read.dropped).map((panel) => `its dock layout leaves out ${panel}`),
       };
       break;
     }
@@ -352,7 +350,7 @@ export function openProfileStore(
 
 /**
  * Opens a profile's store over a layout of its own schema: {@link openProfileStore}'s, which a test
- * gives a layout with a stand-in member, as W02's dock members will be.
+ * gives a layout with a stand-in member beside W02's dock members.
  */
 export function createProfileStore<L extends LayoutBase>(
   dir: string,

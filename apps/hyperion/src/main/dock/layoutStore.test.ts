@@ -4,6 +4,7 @@ import { changed, DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
 import { LAYOUT_FILE_NAME, openProfileStore, type ProfileStoreIo } from "../profileStore";
 import type { SavedWindowBounds } from "../windowBounds";
 import { LayoutStore } from "./layoutStore";
+import type { LayoutContext } from "./parseSavedLayout";
 
 /** The profile's directory, and its layout file there. */
 const DIR = "/profiles/bridge";
@@ -20,8 +21,14 @@ const BOUNDS: SavedWindowBounds = {
   displayId: 1,
 };
 
-/** W01's store over a memory file system holding `file` as `layout.json`, and a layout store on it. */
-function stores(file: unknown): {
+/**
+ * W01's store over a memory file system holding `file` as `layout.json`, and a layout store on it,
+ * for a development build unless `context` says otherwise.
+ */
+function stores(
+  file: unknown,
+  context: LayoutContext = DEVELOPMENT,
+): {
   readonly profile: ReturnType<typeof openProfileStore>;
   readonly layouts: LayoutStore;
   readonly onDisk: () => unknown;
@@ -48,10 +55,10 @@ function stores(file: unknown): {
   const log = (line: string): void => {
     logged.push(line);
   };
-  const profile = openProfileStore(DIR, io, log, DEVELOPMENT);
+  const profile = openProfileStore(DIR, io, log, context);
   return {
     profile,
-    layouts: new LayoutStore(profile, DEVELOPMENT, log),
+    layouts: new LayoutStore(profile, context, log),
     onDisk: () => {
       const text = files.get(LAYOUT);
       const value: unknown = text === undefined ? undefined : JSON.parse(text);
@@ -109,6 +116,35 @@ describe("the layout store", () => {
       ],
       { kind: "saved", layout: customised },
       ["dock: a layout to save is refused: its grid's size is not finite and more than 0"],
+    ]);
+  });
+
+  it("notes a refused dock part with its reason, and writes it back as none", () => {
+    const { profile, layouts, onDisk, logged } = stores({
+      version: 1,
+      mainWindow: null,
+      dockview: { grid: { orientation: "HORIZONTAL" } },
+    });
+    const answer = layouts.load();
+    profile.updateLayout({ mainWindow: BOUNDS });
+    profile.flushSync();
+
+    expect([answer, logged, onDisk()]).toEqual([
+      { kind: "default" },
+      [
+        "profile store: layout.json: its dock layout is refused, so the dock opens on its default: its grid's size is not finite and more than 0",
+      ],
+      { version: 1, mainWindow: BOUNDS, dockview: null, hiddenPlaces: null, activePreset: null },
+    ]);
+  });
+
+  it("notes each panel a built run drops from the file", () => {
+    const { logged } = stores({ ...SAVED, mainWindow: null }, { developmentBuild: false });
+
+    expect(logged).toEqual([
+      'profile store: layout.json: its dock layout leaves out "test-pattern"',
+      'profile store: layout.json: its dock layout leaves out "list-test"',
+      'profile store: layout.json: its dock layout leaves out "test-pattern:2"',
     ]);
   });
 });

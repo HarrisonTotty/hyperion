@@ -122,12 +122,34 @@ describe("the dock's channels in main", () => {
     expect(saves).toEqual([{ version: 1 }]);
   });
 
-  it("refuses the layout's calls from another frame", () => {
-    const dock = registered({ url: PAGE });
-
-    expect(() => dock.call(DOCK_CHANNELS.loadLayout, { senderFrame: { url: PAGE } })).toThrow(
-      "hyperion:dock:load-layout refused: not the main window's page",
+  it("refuses the layout's calls from another frame, a save reaching no store", () => {
+    const saves: unknown[] = [];
+    const dock = registered(
+      { url: PAGE },
+      {
+        load: () => ({ kind: "default" }),
+        save: (value) => {
+          saves.push(value);
+          return { kind: "saved" };
+        },
+      },
     );
+    const refusals = [DOCK_CHANNELS.loadLayout, DOCK_CHANNELS.saveLayout].map((channel) => {
+      try {
+        dock.call(channel, { senderFrame: { url: PAGE } }, { version: 1 });
+        return "accepted";
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : "thrown";
+      }
+    });
+
+    expect([refusals, saves]).toEqual([
+      [
+        "hyperion:dock:load-layout refused: not the main window's page",
+        "hyperion:dock:save-layout refused: not the main window's page",
+      ],
+      [],
+    ]);
   });
 
   it("sends a command on its channel while the main window stands", () => {

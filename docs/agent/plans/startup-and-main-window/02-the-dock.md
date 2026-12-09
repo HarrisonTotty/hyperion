@@ -554,6 +554,8 @@ None: the plan is client-only and moves no generated output.
     Minimums: `TEST PATTERN` 20 × 16 rem (24 × 22 from T3), `LIST TEST` 16 × 12 rem.
   - For W02.T7.b: three category labels hold `&`, an Electron mnemonic on Windows and Linux, so
     `electronTemplate` must double it (`&&`). Their title case goes to W06's ruling on the labels.
+  - W02.T1's packaged-launch test passes W01.T6's box (a commit of its own at the landing): it
+    called `mainWindowOptions` with the launch alone, which `tsc` refused.
   - For W02.T9, the UX ruling of 2026-12-09: every test-panel word stays as built, and T9's draft
     lists each, development builds only: `TEST PATTERN` (`TEST PATTERN <n>`), `LIST TEST`, `WINDOW`
     (`MAIN`, `POPOUT`), `DISPLAY`, `SIZE`, `PIXEL RATIO`, `REM`, `px`, `FOCUS` (`IN PANEL`,
@@ -652,9 +654,8 @@ None: the plan is client-only and moves no generated output.
     host reads it through `dock()`, `sameMenuState` compares it by reference, and `main()`'s report
     handler keeps it and calls `redraw()`. For T7.b: the `command` action's dispatch is
     `sendMenuCommand(mainWindow.webContents, command)`, then `redraw()`.
-  - `test/fakeDock.ts`'s `fakeDock(refuseReports?)` gives `{ api, reports, listeners(), send }`.
-  - The base's `mainWindow.test.ts` failed `tsc` (W02.T1's test called `mainWindowOptions` without
-    W01.T6's box); a commit of its own passes it the box.
+  - `test/fakeDock.ts`'s fake gives `{ api, reports, listeners(), send }`, and from T8.a
+    `fakeDock(options)` and `saved`; a refusal rejects with the message Electron's `invoke` gives.
 - **Deviations in W02.T8.a, as built (2026-12-09).**
   - `LayoutFile` gains `dockview`, `hiddenPlaces` and `activePreset`, each `null` where the file
     has none or its dock part is refused, never left out, so the store keeps no refused part as a
@@ -668,10 +669,13 @@ None: the plan is client-only and moves no generated output.
     `PanelNeighbour` is a `tab` with `side` `before` or `after`, or a `split` with `side` `left`,
     `right`, `above` or `below`, beside its `panel` (lean, 2026-12-09: T6's `placement.ts` was built
     beside it, and where its shape differs one gives way at the merge).
-  - The parsers answer `{ …, dropped }`, `{ kind: "none" }` or `{ kind: "refused", reason }`, with
-    `MAX_GRID_DEPTH` (32) and `MAX_GRID_NODES` (512). A group keeps its `activeView` where it names
-    a view kept, else shows its first; a panel in no group of the grid is dropped; a hidden place
-    out of shape is dropped, not refused.
+  - The parsers answer `{ …, dropped }`, `{ kind: "none" }` or `{ kind: "refused", reason }`, read
+    plain objects alone (a `Map` is out of shape) and cap the grid at `MAX_GRID_DEPTH` (32) deep and
+    `MAX_LAYOUT_ENTRIES` (512) nodes, views a group, panels and places. A group keeps its
+    `activeView` where it names a view kept, else shows its first; a panel in no group of the grid
+    is dropped; a hidden place out of shape is dropped, not refused, and `null` places are none.
+    `describeDropped(dropped)` gives the log's words: eight IDs quoted and cut, then a count.
+    W03 widens `PanelPlace.window` (`PanelWindowPlace`) to a union.
   - `LayoutStore(file, context, log)` gives `load()` and `save(value)`; a refused save rejects
     `saveLayout` and is logged. `registerDockHandlers` takes `layouts`. The preload's
     `readLayoutAnswer` reads the answer's kind alone, with a documented cast. `fakeDock(options)`

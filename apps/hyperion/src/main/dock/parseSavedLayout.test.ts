@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { changed, DOCK_WROTE, GROUPS, PLACE, SAVED } from "../fixtures/dockLayout";
 import { parseLayoutFile } from "../profileStore";
 import { LayoutStore } from "./layoutStore";
-import { parseHiddenPlaces, parseSavedLayout } from "./parseSavedLayout";
+import {
+  describeDropped,
+  MAX_GRID_DEPTH,
+  MAX_LAYOUT_ENTRIES,
+  parseHiddenPlaces,
+  parseSavedLayout,
+} from "./parseSavedLayout";
 
 /** A development build, which offers the test panels. */
 const DEVELOPMENT = { developmentBuild: true } as const;
@@ -14,6 +20,11 @@ const BUILT = { developmentBuild: false } as const;
 /** A leaf of one group holding `view`, as Dockview writes it. */
 function leaf(id: string, view: string): unknown {
   return { type: "leaf", data: { id, views: [view], activeView: view }, size: 400 };
+}
+
+/** SAVED with its grid's root holding `data`. */
+function withRootData(data: unknown): unknown {
+  return changed(SAVED, ["dockview", "grid", "root", "data"], data);
 }
 
 /** Why a layout is refused, or `read` where it is not. */
@@ -148,6 +159,63 @@ describe("the dock's saved layout", () => {
   });
 });
 
+describe("the layout's caps and hostile input", () => {
+  it("refuses a grid nested deeper than 32", () => {
+    let node: unknown = leaf(GROUPS.left, "test-pattern");
+    for (let depth = 0; depth < MAX_GRID_DEPTH; depth += 1) {
+      node = { type: "branch", data: [node], size: 100 };
+    }
+
+    expect(refusal(withRootData([node]))).toBe(
+      `its grid nests deeper than ${String(MAX_GRID_DEPTH)}`,
+    );
+  });
+
+  it("refuses a grid of more than 512 nodes", () => {
+    const leaves = Array.from({ length: MAX_LAYOUT_ENTRIES }, (_, n) =>
+      leaf(`group-${String(n)}`, `missing-${String(n)}`),
+    );
+
+    expect(refusal(withRootData(leaves))).toBe(
+      `its grid holds more than ${String(MAX_LAYOUT_ENTRIES)} nodes`,
+    );
+  });
+
+  it("drops a panel named __proto__ and keeps the places' prototype", () => {
+    const text = JSON.stringify(SAVED).replace(
+      '"panels":{',
+      '"panels":{"__proto__":{"id":"__proto__","contentComponent":"test-pattern","title":"X"},',
+    );
+    const layout: unknown = JSON.parse(
+      text.replace('"hiddenPlaces":{}', `"hiddenPlaces":{"__proto__":${JSON.stringify(PLACE)}}`),
+    );
+    const read = parseSavedLayout(layout, DEVELOPMENT);
+    const places = read.kind === "layout" ? read.layout.hiddenPlaces : null;
+
+    expect([
+      read.kind === "layout" ? read.dropped : read.kind,
+      places === null ? null : Object.getPrototypeOf(places) === Object.prototype,
+      places === null ? null : Object.keys(places),
+    ]).toEqual([["__proto__"], true, []]);
+  });
+
+  it("refuses a Map where an object stands", () => {
+    expect(refusal(changed(SAVED, ["dockview", "panels"], new Map()))).toBe(
+      "its panels are not an object",
+    );
+  });
+
+  it("names at most eight dropped instances for the log, quoted and cut, then a count", () => {
+    const dropped = ["x".repeat(80), ...Array.from({ length: 9 }, (_, n) => `copy-${String(n)}`)];
+
+    expect(describeDropped(dropped)).toEqual([
+      `"${"x".repeat(64)}…"`,
+      ...Array.from({ length: 7 }, (_, n) => `"copy-${String(n)}"`),
+      "2 more",
+    ]);
+  });
+});
+
 describe("the hidden places", () => {
   it("keeps a first copy's place and drops a further copy's, an unknown panel's and one out of shape", () => {
     expect(
@@ -164,6 +232,14 @@ describe("the hidden places", () => {
       kind: "places",
       places: { "list-test": PLACE },
       dropped: ["test-pattern:2", "no-such-panel", "test-pattern"],
+    });
+  });
+
+  it("reads none where the file has null", () => {
+    expect(parseHiddenPlaces(null, DEVELOPMENT)).toEqual({
+      kind: "places",
+      places: {},
+      dropped: [],
     });
   });
 });

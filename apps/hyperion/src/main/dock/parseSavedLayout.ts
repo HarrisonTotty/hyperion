@@ -11,7 +11,11 @@
  * popout and edge groups are left out (W03 adds the popouts). A panel unknown, unavailable in this
  * build or a further copy of a one-copy panel is dropped from the panels, the views and the hidden
  * places, groups and branches left empty are pruned, and each dropped instance is named in
- * `dropped`, which the store's notes log. Anything else out of shape refuses the dock part whole.
+ * `dropped`, which the store's notes log ({@link describeDropped}). Anything else out of shape
+ * refuses the dock part whole, as does a layout past the caps: deeper than
+ * {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES} nodes, views, panels or places.
+ * Only plain objects are read: a `Map` or a `Set`, which the bridge's structured clone carries, is
+ * out of shape.
  */
 
 import type {
@@ -37,14 +41,17 @@ export interface LayoutContext {
   readonly developmentBuild: boolean;
 }
 
-/** The deepest the grid may nest, branches and leaves counted, before it is refused. */
+/** The deepest the grid may nest, its root at 1, before it is refused. */
 export const MAX_GRID_DEPTH = 32;
 
-/** The most nodes the grid may hold, before it is refused. */
-export const MAX_GRID_NODES = 512;
+/** The most nodes in the grid, views in a group, panels or hidden places a layout may hold. */
+export const MAX_LAYOUT_ENTRIES = 512;
 
-/** The longest a group's ID, a preset's name or a title may be, characters. */
+/** The longest a group's ID, a preset's name or a panel's title may be, characters. */
 const MAX_NAME_LENGTH = 256;
+
+/** The most dropped instances {@link describeDropped} names one by one. */
+const NAMED_DROPPED = 8;
 
 /** A refusal: the dock part is out of shape. */
 export interface LayoutRefusal {
@@ -80,9 +87,19 @@ export type SavedLayoutRead =
   | { readonly kind: "none" }
   | LayoutRefusal;
 
-/** Whether `value` is an object whose members can be read by name. */
+/** A node of the grid read: kept, pruned as left empty, or refused. */
+type NodeRead =
+  | { readonly kind: "kept"; readonly node: DockviewNodeJson }
+  | { readonly kind: "pruned" }
+  | LayoutRefusal;
+
+/** Whether `value` is a plain object, as JSON makes one, whose members can be read by name. */
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 /** Whether `value` is a name the layout may hold: a string of 1 to 256 characters. */
@@ -90,17 +107,24 @@ function isName(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_NAME_LENGTH;
 }
 
-/** Text from the layout as a reason quotes it: at most 64 characters, in JSON's quotes. */
+/** Text from the layout as a log line quotes it: at most 64 characters, in JSON's quotes. */
 function quoted(text: string): string {
   return JSON.stringify(text.length > 64 ? `${text.slice(0, 64)}…` : text);
 }
 
+/** A refusal for `reason`. */
+function refused(reason: string): LayoutRefusal {
+  return { kind: "refused", reason };
+}
+
 /**
- * The walk's refusal, thrown at the first member out of shape and caught by {@link parseDockview},
- * which answers it as a {@link LayoutRefusal}: it never leaves this module.
+ * The log's words for the instances a layout dropped: each of the first eight quoted, at most 64
+ * characters, then a count of the rest, so that no layout writes more than nine lines.
  */
-class Refused extends Error {
-  override readonly name = "Refused";
+export function describeDropped(dropped: ReadonlyArray<string>): ReadonlyArray<string> {
+  const named = dropped.slice(0, NAMED_DROPPED).map((id) => quoted(id));
+  const rest = dropped.length - named.length;
+  return rest > 0 ? [...named, `${String(rest)} more`] : named;
 }
 
 /** Whether this build may hold the instance `id`: known, offered, and a copy its panel allows. */
@@ -124,27 +148,36 @@ function readPanels(
   value: unknown,
   context: LayoutContext,
   dropped: Set<string>,
-): Map<string, DockviewPanelJson> {
+): Map<string, DockviewPanelJson> | LayoutRefusal {
   if (!isRecord(value)) {
-    throw new Refused("its panels are not an object");
+    return refused("its panels are not an object");
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_LAYOUT_ENTRIES) {
+    return refused(`it holds more than ${String(MAX_LAYOUT_ENTRIES)} panels`);
   }
   const kept = new Map<string, DockviewPanelJson>();
-  for (const [key, panel] of Object.entries(value)) {
+  for (const [key, panel] of entries) {
     if (!isRecord(panel)) {
-      throw new Refused(`its panel ${quoted(key)} is not an object`);
+      return refused(`its panel ${quoted(key)} is not an object`);
     }
     const id = panel["id"];
     const contentComponent = panel["contentComponent"];
     const title = panel["title"];
-    if (id !== key || !isName(contentComponent) || typeof title !== "string") {
-      throw new Refused(`its panel ${quoted(key)} has not its ID, its component and its title`);
+    if (
+      id !== key ||
+      !isName(contentComponent) ||
+      typeof title !== "string" ||
+      title.length > MAX_NAME_LENGTH
+    ) {
+      return refused(`its panel ${quoted(key)} has not its ID, its component and its title`);
     }
     if (!heldInstance(key, context)) {
       dropped.add(key);
       continue;
     }
     if (parseInstanceId(key)?.panel !== contentComponent) {
-      throw new Refused(`its panel ${quoted(key)} names another panel's component`);
+      return refused(`its panel ${quoted(key)} names another panel's component`);
     }
     kept.set(key, { id: key, contentComponent, title });
   }
@@ -162,36 +195,41 @@ interface GridWalk {
   nodes: number;
 }
 
-/** A node's size and `visible`, refused out of shape. */
-function nodeFrame(node: Readonly<Record<string, unknown>>): {
-  readonly size: number;
-  readonly visible?: boolean;
-} {
+/** A node's size and `visible`, or a refusal. */
+function nodeFrame(
+  node: Readonly<Record<string, unknown>>,
+): { readonly size: number; readonly visible?: boolean } | LayoutRefusal {
   const size = node["size"];
   const visible = node["visible"];
   if (typeof size !== "number" || !Number.isFinite(size) || size < 0) {
-    throw new Refused("a node's size is not a finite length of at least 0");
+    return refused("a node's size is not a finite length of at least 0");
   }
   if (visible !== undefined && typeof visible !== "boolean") {
-    throw new Refused("a node's visible is not true or false");
+    return refused("a node's visible is not true or false");
   }
   return visible === undefined ? { size } : { size, visible };
 }
 
 /** A group's views as kept: those of panels kept, each placed once; dropped ones noted. */
-function readViews(group: Readonly<Record<string, unknown>>, walk: GridWalk): string[] {
+function readViews(
+  group: Readonly<Record<string, unknown>>,
+  walk: GridWalk,
+): string[] | LayoutRefusal {
   const given = group["views"];
   if (!Array.isArray(given)) {
-    throw new Refused("a group has no list of views");
+    return refused("a group has no list of views");
   }
   const views: ReadonlyArray<unknown> = given;
+  if (views.length > MAX_LAYOUT_ENTRIES) {
+    return refused(`a group holds more than ${String(MAX_LAYOUT_ENTRIES)} views`);
+  }
   const kept: string[] = [];
   for (const view of views) {
     if (typeof view !== "string") {
-      throw new Refused("a group's view is not a panel's ID");
+      return refused("a group's view is not a panel's ID");
     }
     if (walk.placed.has(view)) {
-      throw new Refused(`its panel ${quoted(view)} stands in two places`);
+      return refused(`its panel ${quoted(view)} stands in two places`);
     }
     walk.placed.add(view);
     if (walk.panels.has(view)) {
@@ -204,84 +242,124 @@ function readViews(group: Readonly<Record<string, unknown>>, walk: GridWalk): st
   return kept;
 }
 
-/** A leaf as kept, or `null` where none of its views is. */
-function readLeaf(
-  node: Readonly<Record<string, unknown>>,
-  walk: GridWalk,
-): DockviewNodeJson | null {
+/** A leaf read: kept, or pruned where none of its views is. */
+function readLeaf(node: Readonly<Record<string, unknown>>, walk: GridWalk): NodeRead {
   const frame = nodeFrame(node);
+  if ("kind" in frame) {
+    return frame;
+  }
   const group = node["data"];
   if (!isRecord(group)) {
-    throw new Refused("a leaf holds no group");
+    return refused("a leaf holds no group");
   }
   const id = group["id"];
   if (!isName(id)) {
-    throw new Refused("a group has no ID");
+    return refused("a group has no ID");
   }
   if (walk.groups.has(id)) {
-    throw new Refused(`its group ${quoted(id)} stands twice`);
+    return refused(`its group ${quoted(id)} stands twice`);
   }
   walk.groups.add(id);
   const views = readViews(group, walk);
-  if (views.length === 0) {
-    return null;
+  if ("kind" in views) {
+    return views;
+  }
+  const [first] = views;
+  if (first === undefined) {
+    return { kind: "pruned" };
   }
   const active = group["activeView"];
   if (active !== undefined && typeof active !== "string") {
-    throw new Refused(`its group ${quoted(id)}'s active view is not a panel's ID`);
+    return refused(`its group ${quoted(id)}'s active view is not a panel's ID`);
   }
   const data: DockviewGroupJson = {
     id,
     views,
     // The view shown where it is kept, else the first, so that every group shows one.
-    activeView: active !== undefined && views.includes(active) ? active : (views[0] ?? ""),
+    activeView: active !== undefined && views.includes(active) ? active : first,
   };
-  return { type: "leaf", data, ...frame };
+  return { kind: "kept", node: { type: "leaf", data, ...frame } };
 }
 
-/** A branch as kept, or `null` where none of its children is, unless it is the root. */
-function readBranch(
+/** A branch's children as kept, those left empty pruned, or a refusal. */
+function readChildren(
   node: Readonly<Record<string, unknown>>,
   walk: GridWalk,
   depth: number,
-  root: boolean,
-): DockviewBranchJson | null {
-  const frame = nodeFrame(node);
+): DockviewNodeJson[] | LayoutRefusal {
   const given = node["data"];
   if (!Array.isArray(given)) {
-    throw new Refused("a branch holds no list of nodes");
+    return refused("a branch holds no list of nodes");
   }
   const children: ReadonlyArray<unknown> = given;
   const kept: DockviewNodeJson[] = [];
   for (const child of children) {
     const read = readNode(child, walk, depth + 1);
-    if (read !== null) {
-      kept.push(read);
+    if (read.kind === "refused") {
+      return read;
+    }
+    if (read.kind === "kept") {
+      kept.push(read.node);
     }
   }
-  return kept.length === 0 && !root ? null : { type: "branch", data: kept, ...frame };
+  return kept;
 }
 
-/** A node as kept, or `null` where it is pruned. */
-function readNode(value: unknown, walk: GridWalk, depth: number): DockviewNodeJson | null {
+/** A branch below the root read: kept, or pruned where none of its children is. */
+function readBranch(
+  node: Readonly<Record<string, unknown>>,
+  walk: GridWalk,
+  depth: number,
+): NodeRead {
+  const frame = nodeFrame(node);
+  if ("kind" in frame) {
+    return frame;
+  }
+  const children = readChildren(node, walk, depth);
+  if ("kind" in children) {
+    return children;
+  }
+  return children.length === 0
+    ? { kind: "pruned" }
+    : { kind: "kept", node: { type: "branch", data: children, ...frame } };
+}
+
+/** A node read, within the caps of depth and count. */
+function readNode(value: unknown, walk: GridWalk, depth: number): NodeRead {
   walk.nodes += 1;
-  if (walk.nodes > MAX_GRID_NODES) {
-    throw new Refused(`its grid holds more than ${String(MAX_GRID_NODES)} nodes`);
+  if (walk.nodes > MAX_LAYOUT_ENTRIES) {
+    return refused(`its grid holds more than ${String(MAX_LAYOUT_ENTRIES)} nodes`);
   }
   if (depth > MAX_GRID_DEPTH) {
-    throw new Refused(`its grid nests deeper than ${String(MAX_GRID_DEPTH)}`);
+    return refused(`its grid nests deeper than ${String(MAX_GRID_DEPTH)}`);
   }
   if (!isRecord(value)) {
-    throw new Refused("a node of its grid is not an object");
+    return refused("a node of its grid is not an object");
   }
   const type = value["type"];
   if (type === "leaf") {
     return readLeaf(value, walk);
   }
   if (type === "branch") {
-    return readBranch(value, walk, depth, false);
+    return readBranch(value, walk, depth);
   }
-  throw new Refused("a node of its grid is neither a leaf nor a branch");
+  return refused("a node of its grid is neither a leaf nor a branch");
+}
+
+/** The grid's root read: a branch, kept even when its children are pruned, or a refusal. */
+function readRoot(value: unknown, walk: GridWalk): DockviewBranchJson | LayoutRefusal {
+  if (!isRecord(value) || value["type"] !== "branch") {
+    return refused("its grid's root is not a branch");
+  }
+  const frame = nodeFrame(value);
+  if ("kind" in frame) {
+    return frame;
+  }
+  const children = readChildren(value, walk, 1);
+  if ("kind" in children) {
+    return children;
+  }
+  return { type: "branch", data: children, ...frame };
 }
 
 /** Whether `value` is a length Dockview's grid can have: finite and more than 0. */
@@ -289,65 +367,54 @@ function isPositiveLength(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+/** The IDs of the groups `node` holds. */
+function groupsOf(node: DockviewNodeJson): ReadonlyArray<string> {
+  return node.type === "leaf" ? [node.data.id] : node.data.flatMap(groupsOf);
+}
+
 /** Reads Dockview's part, or refuses it with its reason (Design note 11). */
 export function parseDockview(value: unknown, context: LayoutContext): DockviewRead {
-  try {
-    if (!isRecord(value)) {
-      throw new Refused("its dock layout is not an object");
-    }
-    const grid = value["grid"];
-    if (!isRecord(grid)) {
-      throw new Refused("it has no grid");
-    }
-    const width = grid["width"];
-    const height = grid["height"];
-    const orientation = grid["orientation"];
-    if (!isPositiveLength(width) || !isPositiveLength(height)) {
-      throw new Refused("its grid's size is not finite and more than 0");
-    }
-    if (orientation !== "HORIZONTAL" && orientation !== "VERTICAL") {
-      throw new Refused("its grid's orientation is neither HORIZONTAL nor VERTICAL");
-    }
-    const root = grid["root"];
-    if (!isRecord(root) || root["type"] !== "branch") {
-      throw new Refused("its grid's root is not a branch");
-    }
-    const dropped = new Set<string>();
-    const panels = readPanels(value["panels"], context, dropped);
-    const walk: GridWalk = { panels, dropped, groups: new Set(), placed: new Set(), nodes: 1 };
-    const tree = readBranch(root, walk, 1, true);
-    if (tree === null) {
-      throw new Refused("its grid's root is not a branch");
-    }
-    // A panel in no group of the grid, a floating or an edge group's, is left out.
-    const kept = new Map([...panels].filter(([id]) => walk.placed.has(id)));
-    for (const id of panels.keys()) {
-      if (!kept.has(id)) {
-        dropped.add(id);
-      }
-    }
-    const keptGroups = new Set<string>();
-    const collect = (node: DockviewNodeJson): void => {
-      if (node.type === "leaf") {
-        keptGroups.add(node.data.id);
-      } else {
-        node.data.forEach(collect);
-      }
-    };
-    collect(tree);
-    const activeGroup = value["activeGroup"];
-    const dockview: DockviewLayoutJson = {
-      grid: { root: tree, width, height, orientation },
-      panels: Object.fromEntries(kept),
-      ...(typeof activeGroup === "string" && keptGroups.has(activeGroup) ? { activeGroup } : {}),
-    };
-    return { kind: "dockview", dockview, dropped: [...dropped] };
-  } catch (error: unknown) {
-    if (error instanceof Refused) {
-      return { kind: "refused", reason: error.message };
-    }
-    throw error;
+  if (!isRecord(value)) {
+    return refused("its dock layout is not an object");
   }
+  const grid = value["grid"];
+  if (!isRecord(grid)) {
+    return refused("it has no grid");
+  }
+  const width = grid["width"];
+  const height = grid["height"];
+  const orientation = grid["orientation"];
+  if (!isPositiveLength(width) || !isPositiveLength(height)) {
+    return refused("its grid's size is not finite and more than 0");
+  }
+  if (orientation !== "HORIZONTAL" && orientation !== "VERTICAL") {
+    return refused("its grid's orientation is neither HORIZONTAL nor VERTICAL");
+  }
+  const dropped = new Set<string>();
+  const panels = readPanels(value["panels"], context, dropped);
+  if ("kind" in panels) {
+    return panels;
+  }
+  const walk: GridWalk = { panels, dropped, groups: new Set(), placed: new Set(), nodes: 1 };
+  const root = readRoot(grid["root"], walk);
+  if ("kind" in root) {
+    return root;
+  }
+  // A panel in no group of the grid, a floating or an edge group's, is left out.
+  const kept = new Map([...panels].filter(([id]) => walk.placed.has(id)));
+  for (const id of panels.keys()) {
+    if (!kept.has(id)) {
+      dropped.add(id);
+    }
+  }
+  const groups = new Set(groupsOf(root));
+  const activeGroup = value["activeGroup"];
+  const dockview: DockviewLayoutJson = {
+    grid: { root, width, height, orientation },
+    panels: Object.fromEntries(kept),
+    ...(typeof activeGroup === "string" && groups.has(activeGroup) ? { activeGroup } : {}),
+  };
+  return { kind: "dockview", dockview, dropped: [...dropped] };
 }
 
 /** A neighbour read: `null` for none, `undefined` where it is out of shape. */
@@ -400,21 +467,26 @@ function readPlace(value: unknown): PanelPlace | undefined {
 }
 
 /**
- * Reads the hidden places: refused unless an object; a place of a panel this build can't hold, of a
- * further copy (whose state goes when it is hidden), or out of shape is dropped.
+ * Reads the hidden places: refused unless an object of at most {@link MAX_LAYOUT_ENTRIES}; a
+ * place of a panel this build can't hold, of a further copy (whose state goes when it is hidden),
+ * or out of shape is dropped.
  *
- * @param value - The places, or `undefined` for none.
+ * @param value - The places, or `undefined` or `null` for none.
  */
 export function parseHiddenPlaces(value: unknown, context: LayoutContext): HiddenPlacesRead {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     return { kind: "places", places: {}, dropped: [] };
   }
   if (!isRecord(value)) {
-    return { kind: "refused", reason: "its hidden places are not an object" };
+    return refused("its hidden places are not an object");
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_LAYOUT_ENTRIES) {
+    return refused(`it holds more than ${String(MAX_LAYOUT_ENTRIES)} hidden places`);
   }
   const places: Record<string, PanelPlace> = {};
   const dropped: string[] = [];
-  for (const [panel, given] of Object.entries(value)) {
+  for (const [panel, given] of entries) {
     const place = readPlace(given);
     if (isPanelId(panel) && heldInstance(panel, context) && place !== undefined) {
       places[panel] = place;
@@ -432,17 +504,15 @@ export function parseHiddenPlaces(value: unknown, context: LayoutContext): Hidde
  */
 export function parseSavedLayout(value: unknown, context: LayoutContext): SavedLayoutRead {
   if (!isRecord(value)) {
-    return { kind: "refused", reason: "it is not an object" };
+    return refused("it is not an object");
   }
   const version = value["version"];
   if (version !== 1) {
-    return {
-      kind: "refused",
-      reason:
-        typeof version === "number"
-          ? `its version is ${String(version)}, not 1`
-          : "it has no version number",
-    };
+    return refused(
+      typeof version === "number"
+        ? `its version is ${String(version)}, not 1`
+        : "it has no version number",
+    );
   }
   // None: W01's file, or one the store wrote before the dock saved a layout.
   if (value["dockview"] === undefined || value["dockview"] === null) {
@@ -458,7 +528,7 @@ export function parseSavedLayout(value: unknown, context: LayoutContext): SavedL
   }
   const activePreset = value["activePreset"] ?? null;
   if (activePreset !== null && !isName(activePreset)) {
-    return { kind: "refused", reason: "its active preset is not a name" };
+    return refused("its active preset is not a name");
   }
   return {
     kind: "layout",

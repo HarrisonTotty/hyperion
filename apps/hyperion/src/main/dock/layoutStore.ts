@@ -10,7 +10,7 @@
 
 import type { LayoutAnswer, SavedLayout } from "../../preload/api";
 import type { LayoutFile, ProfileStore } from "../profileStore";
-import { type LayoutContext, parseSavedLayout } from "./parseSavedLayout";
+import { describeDropped, type LayoutContext, parseSavedLayout } from "./parseSavedLayout";
 
 /** What a save is answered: kept, or refused with its reason. */
 export type LayoutSaveAnswer =
@@ -69,8 +69,8 @@ export class LayoutStore {
       this.#log(`dock: a layout to save is refused: ${reason}`);
       return { kind: "refused", reason };
     }
-    for (const panel of read.dropped) {
-      this.#log(`dock: a layout to save leaves out ${panel}, which this build doesn't show`);
+    for (const panel of describeDropped(read.dropped)) {
+      this.#log(`dock: a layout to save leaves out ${panel}`);
     }
     const { dockview, hiddenPlaces, activePreset } = read.layout;
     this.#accepted = read.layout;
