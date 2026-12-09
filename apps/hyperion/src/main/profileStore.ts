@@ -8,12 +8,23 @@
  * that fails to read or parse, or has another version, gives them with a log line, never a crash,
  * and stays on disk until a value is written. `layout.json` has one writer, this store, which keeps
  * the one in-memory copy: every part writes its own members through `updateLayout`, so no part
- * wipes another's (the coordinator's ruling, 2026-12-08). Each file is written whole, debounced
- * 500 ms, to a temporary file beside it renamed over it, and flushed synchronously at `will-quit`.
- * The files are the client's own, not server data, so they are read with `JSON.parse`.
+ * wipes another's (the coordinator's ruling, 2026-12-08), and the members its parser doesn't know,
+ * a newer build's, are kept as they were read and written back after its own. What the parser
+ * takes as none or drops, it notes, and the store logs each note. Each file is written whole,
+ * debounced 500 ms, to a temporary file beside it, synced, and renamed over it, as `stills.ts`'
+ * writer does, and flushed synchronously at `will-quit`. The files are the client's own, not
+ * server data, so they are read with `JSON.parse`.
  */
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
@@ -47,9 +58,16 @@ export type ProfileFile = "settings.json"; // W06 adds "presets.json"
 /** The profile's files other than `layout.json`, each read when the store opens. */
 const PROFILE_FILES: ReadonlyArray<ProfileFile> = ["settings.json"];
 
-/** A `layout.json` read: the file, or why it is taken as the defaults. */
+/**
+ * A `layout.json` read: the file, with a note of each part the parser took as none or dropped, which
+ * the store logs one line each; or why the whole file is taken as the defaults.
+ *
+ * @remarks
+ * W02's parser adds its notes there: a refused dock part, and each panel it drops (its Design note
+ * 11).
+ */
 export type LayoutFileRead<L extends LayoutBase = LayoutFile> =
-  | { readonly kind: "layout"; readonly layout: L }
+  | { readonly kind: "layout"; readonly layout: L; readonly notes: ReadonlyArray<string> }
   | { readonly kind: "refused"; readonly reason: string };
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -59,7 +77,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 /**
  * Reads `layout.json`'s parsed text: refused unless it is an object of version 1; a malformed
- * `mainWindow` reads as none, and members it doesn't know are dropped.
+ * `mainWindow` reads as none, with a note. Members it doesn't know are left out of its layout,
+ * which the store keeps beside it.
  */
 export function parseLayoutFile(value: unknown): LayoutFileRead {
   if (!isRecord(value)) {
@@ -75,13 +94,26 @@ export function parseLayoutFile(value: unknown): LayoutFileRead {
           : "it has no version number",
     };
   }
+  const given = value["mainWindow"];
+  const mainWindow = parseSavedWindowBounds(given);
   return {
     kind: "layout",
-    layout: { version: 1, mainWindow: parseSavedWindowBounds(value["mainWindow"]) },
+    layout: { version: 1, mainWindow },
+    notes:
+      mainWindow === null && given !== undefined && given !== null
+        ? ["its mainWindow record is malformed, so the window opens at its default box"]
+        : [],
   };
 }
 
-/** How the store reads a layout file: its defaults and its parser. */
+/**
+ * How the store reads a layout file: its defaults and its parser.
+ *
+ * @remarks
+ * A member counts as known when it is a key of the layout `parse` returns: each member the parser
+ * knows must stand there, `null` where it refuses the file's value, as `mainWindow` does. A member
+ * left out is taken as a newer build's, and the file's value is kept and written back.
+ */
 export interface LayoutSchema<L extends LayoutBase> {
   readonly defaults: L;
   readonly parse: (value: unknown) => LayoutFileRead<L>;
@@ -101,7 +133,10 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
   updateLayout(patch: Partial<L>): void;
   /** A file's parsed value, or `undefined` for a missing or unreadable file. */
   read(file: ProfileFile): unknown;
-  /** Replaces a file's value and writes it whole. */
+  /**
+   * Replaces a file's value and writes it whole; a value JSON can't hold (`undefined`, a function
+   * or a symbol) is refused with a log line.
+   */
   write(file: ProfileFile, value: unknown): void;
   /** Writes every pending file now, synchronously: at `will-quit`. */
   flushSync(): void;
@@ -127,6 +162,12 @@ export interface ProfileStoreIo {
    * @throws Error where it can't be renamed, which the store logs.
    */
   readonly rename: (from: string, to: string) => void;
+  /**
+   * Removes `path` where it exists: a temporary file left by a failed write.
+   *
+   * @throws Error where it can't be removed, which the store passes over.
+   */
+  readonly remove: (path: string) => void;
 }
 
 /** Whether `error` is Node's error for a missing file. */
@@ -134,7 +175,11 @@ function isMissingFile(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-/** The store's file system: Node's, synchronous. */
+/**
+ * The store's file system: Node's, synchronous. A file is written, then synced to the disk before
+ * the store renames it over the old, so that a crash or a power cut leaves the old file or the new
+ * one, whole.
+ */
 export const NODE_PROFILE_STORE_IO: ProfileStoreIo = {
   readText: (path) => {
     try {
@@ -147,10 +192,26 @@ export const NODE_PROFILE_STORE_IO: ProfileStoreIo = {
     }
   },
   writeText: (path, text) => {
-    writeFileSync(path, text, "utf8");
+    const file = openSync(path, "w");
+    try {
+      writeFileSync(file, text, "utf8");
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
   },
   rename: renameSync,
+  remove: (path) => {
+    rmSync(path, { force: true });
+  },
 };
+
+/** `value`'s members whose names `known` doesn't have. */
+function membersBeyond(value: unknown, known: object): Readonly<Record<string, unknown>> {
+  return isRecord(value)
+    ? Object.fromEntries(Object.entries(value).filter(([name]) => !Object.hasOwn(known, name)))
+    : {};
+}
 
 /** A file's text as the store writes it: indented, for a person to read, with a final newline. */
 function fileText(value: unknown): string {
@@ -214,10 +275,16 @@ export function createProfileStore<L extends LayoutBase>(
   const layoutPath = join(dir, LAYOUT_FILE_NAME);
   const parsed = readJson(io, layoutPath, LAYOUT_FILE_NAME, log);
   let layout = schema.defaults;
+  /** The members the parser doesn't know, a newer build's, as they were read. */
+  let kept: Readonly<Record<string, unknown>> = {};
   if (parsed !== undefined) {
     const read = schema.parse(parsed);
     if (read.kind === "layout") {
       layout = read.layout;
+      kept = membersBeyond(parsed, layout);
+      for (const note of read.notes) {
+        log(`profile store: ${LAYOUT_FILE_NAME}: ${note}`);
+      }
     } else {
       log(`profile store: ${LAYOUT_FILE_NAME} is taken as the defaults: ${read.reason}`);
     }
@@ -228,16 +295,21 @@ export function createProfileStore<L extends LayoutBase>(
   /** Each file waiting to be written, with its timer. */
   const pending = new Map<StoreFile, ReturnType<typeof setTimeout>>();
 
+  // The known members first; a kept one never stands for a member the store's layout has.
   const valueOf = (name: StoreFile): unknown =>
-    name === LAYOUT_FILE_NAME ? layout : values.get(name);
+    name === LAYOUT_FILE_NAME ? { ...layout, ...membersBeyond(kept, layout) } : values.get(name);
   const writeFile = (name: StoreFile): void => {
-    const value = valueOf(name);
     const path = join(dir, name);
     const temporary = `${path}.tmp`;
     try {
-      io.writeText(temporary, fileText(value));
+      io.writeText(temporary, fileText(valueOf(name)));
       io.rename(temporary, path);
     } catch (error: unknown) {
+      try {
+        io.remove(temporary);
+      } catch {
+        // The write's error is the one told; a leftover temporary file is overwritten next time.
+      }
       log(`profile store: ${name} could not be written: ${String(error)}`);
     }
   };
@@ -263,6 +335,10 @@ export function createProfileStore<L extends LayoutBase>(
     },
     read: (file) => values.get(file),
     write: (file, value) => {
+      if (value === undefined || typeof value === "function" || typeof value === "symbol") {
+        log(`profile store: ${file} was given nothing JSON can hold, so it is kept as it was`);
+        return;
+      }
       values.set(file, value);
       schedule(file);
     },

@@ -566,12 +566,13 @@ None: the plan is client-only and moves no generated output.
   - `ProfileStore<L extends LayoutBase = LayoutFile>` is generic over its layout, so that a test
     gives it a stand-in dock member: `createProfileStore(dir, io, log, { defaults, parse })` makes
     it and `openProfileStore` calls it with `DEFAULT_LAYOUT_FILE` and `parseLayoutFile`, to which
-    W02 adds its members. `parseLayoutFile` returns `{ kind: "layout", layout }` or
-    `{ kind: "refused", reason }`; a malformed `mainWindow` reads as `null` and unknown members are
-    dropped, so an older build on the profile drops W02's at its first write.
-  - The store writes synchronously through `ProfileStoreIo` (`readText`, `writeText`, `rename`;
-    `NODE_PROFILE_STORE_IO`), where W06's `writeNow` and `keepAside` go; the temporary file is
-    `<file>.tmp`, the debounce `WRITE_DEBOUNCE_MS`, and `main()` logs with `console.warn`.
+    W02 adds its members. `parseLayoutFile` returns `{ kind: "layout", layout, notes }` or
+    `{ kind: "refused", reason }`; a malformed `mainWindow` reads as `null`, with a note, and the
+    store keeps the members the parser doesn't know (W01.T6's validation fixes, below).
+  - The store writes synchronously through `ProfileStoreIo` (`readText`, `writeText`, `rename`,
+    `remove`; `NODE_PROFILE_STORE_IO`); W06's `writeNow` and `keepAside` join `ProfileStore`
+    itself, as W06's Provides has them. The temporary file is `<file>.tmp`, the debounce
+    `WRITE_DEBOUNCE_MS`, and `main()` logs with `console.warn`.
   - `displayId` is any whole number: Linux's EDID-built IDs can pass 2^53 and are the same double
     each launch. T5 shows the menu bar (`autoHideMenuBar: false`).
   - In a pod, headless on a 1920 × 1080 Ozone screen (`--ozone-override-screen-size`): no record
@@ -601,3 +602,16 @@ None: the plan is client-only and moves no generated output.
     one console and raises it after. Still to run: the checks by hand on the owner's Mac and the
     development machine, which also show whether the Linux menu bar flickers at focus changes and
     whether macOS's about panel names Electron's version beside `__APP_VERSION__`.
+- **Deviations in W01.T6, the validation's fixes (2026-12-09).**
+  - `LayoutFileRead`'s `layout` variant carries `notes`, one line each for what the parser took as
+    none or dropped, which the store logs as `profile store: layout.json: <note>`: W01's malformed
+    `mainWindow` record, and W02.T8.a's refused dock part and dropped panels (W02's Design note 11).
+  - The store keeps the members its parser doesn't know, a newer build's, as read, and writes them
+    back after the known ones, a known member always winning, so an older build on a profile keeps
+    W02's to W06's members at version 1. A member is known when it is a key of the parser's layout:
+    W02's parser keeps each of its members there, `null` where it refuses one, as `mainWindow` is,
+    or the file's value is kept and written back (`LayoutSchema`'s remarks).
+  - `NODE_PROFILE_STORE_IO.writeText` opens, writes, syncs and closes, as `stills.ts`' writer
+    does, and a failed write or rename removes the temporary file (`ProfileStoreIo.remove`), a
+    failed removal passed over. A value JSON can't hold (`undefined`, a function, a symbol) is
+    refused by `write` with a log line, and the file keeps its value.
