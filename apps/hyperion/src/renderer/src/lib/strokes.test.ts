@@ -322,6 +322,10 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
       // `--text-muted` text, 6.04:1 on `--surface-2`, with no stroke of these under them (R10.T12.d).
       ".view-place__tab:hover",
       ".view-place__reason",
+      // LIST TEST's rows, a development panel's (plan W02, W02.T3): `--text` alone there, and the
+      // selected row's rule in `--accent` (8.68:1 on `--surface-2`), no stroke of these under them.
+      ".list-test__row:hover",
+      '.list-test__row[aria-selected="true"]',
     ]);
   });
 

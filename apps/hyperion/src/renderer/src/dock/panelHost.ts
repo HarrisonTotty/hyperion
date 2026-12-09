@@ -9,6 +9,8 @@
  * listeners, so a host needs no disposal.
  */
 
+import { useSyncExternalStore } from "react";
+
 import type { PanelInstanceId } from "./catalogue";
 import type { PanelStore } from "./panelState";
 
@@ -113,6 +115,11 @@ export interface HostSource {
 export interface HostFeeds {
   /** The layout's lock: W04's, a fixed `false` until then. */
   readonly locked: HostValue<boolean>;
+}
+
+/** Reads a host value in a component, re-rendering it each time the value changes. */
+export function useHostValue<T>(value: HostValue<T>): T {
+  return useSyncExternalStore(value.watch, value.get);
 }
 
 /** A {@link HostValue} that never changes. */

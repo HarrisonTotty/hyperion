@@ -306,6 +306,9 @@ Size M. `dock/panelHost.ts`, `dock/panelState.ts`, `test/fakePanelHost.ts` and
 
 ### W02.T3 TEST PATTERN and LIST TEST
 
+**Built** (2026-12-09): see "Deviations in W02.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `TestPatternPanel` reads `WINDOW` (`MAIN` or `POPOUT`), `DISPLAY` (its window's `screen`),
 `PIXEL RATIO`, `REM`, `SIZE` (`—` before layout), `FOCUS` and `KEYS`, the last eight keys typed in
 it, heard on its host's document and kept in its store. `ListTestPanel` is a `listbox` of 200 rows
@@ -536,7 +539,7 @@ None: the plan is client-only and moves no generated output.
     `tactical`, `engineering`, `operations`, `miscellaneous`, `debug`; labels the brainstorm's).
   - `parseInstanceId` reads the grammar alone (a panel ID is `[a-z][a-z-]*`): a further copy of a
     one-copy panel parses, for the layout parser to drop. `nextCopy` is `null` for a one-copy panel.
-    Minimums: `TEST PATTERN` 20 × 16 rem, `LIST TEST` 16 × 12 rem.
+    Minimums: `TEST PATTERN` 20 × 16 rem (24 × 22 from T3), `LIST TEST` 16 × 12 rem.
   - For W02.T7.b: three category labels hold `&`, an Electron mnemonic on Windows and Linux, so
     `electronTemplate` must double it (`&&`). Their title case goes to W06's ruling on the labels.
   - For W02.T9 (the UX review's finding): `TEST PATTERN` and `LIST TEST` belong on the guide's
@@ -558,3 +561,18 @@ None: the plan is client-only and moves no generated output.
     stubbed) give a `TestWindow` with `runFrames`, `pendingFrames`, `setDevicePixelRatio` and
     `armedRatioQueries`, and no `close()` or `load`, which W03 and W05 add. `fakePanelHost(initial)`
     gives `{ host, set…, runFrames, pendingFrames }`.
+- **Deviations in W02.T3, as built (2026-12-09).**
+  - `TEST PATTERN`'s minimum is 24 × 22 rem, so that its readings, eight keys on as many lines at
+    B612's tallest line height, fit unscrolled; it clips below it. Below the floor (W03's scales)
+    it would need a readout's position and total, or parts held back.
+  - Added `useHostValue(value)` in `panelHost.ts`, `useSyncExternalStore` over a `HostValue`.
+  - Readings: `PIXEL RATIO` to 5 decimals, `REM` as `16.00 px`, `DISPLAY` and `SIZE` as
+    `W × H px`, each in an `output`, `DISPLAY` heard on its window's `resize` and `screen`
+    `change`; `FOCUS` is `IN PANEL`, `IN WINDOW` or `NOT IN WINDOW`; `KEYS` writes the space bar
+    `Space` and each code point B612 doesn't draw `U+XXXX`. `LIST TEST`'s rows read `ROW <n>`; a page key moves the rows in view
+    less one. W02.T9 adds these words to the nomenclature list with the panels.
+  - `ux_lint.py` skips every path with a `test` directory, so T3's acceptance over `dock` doesn't
+    read `dock/panels/test/`; the panels, linted as copies elsewhere, give no error. W03's contract
+    lint and W05's `GPU TEST` meet the same skip.
+  - `lib/strokes.test.ts` lists every rule that paints `--surface-2` (decision-thin-line-contrast);
+    `LIST TEST`'s hovered and selected rows joined it, and T4.c's hovered tab must too.

@@ -6133,3 +6133,71 @@ select.form-field__input:not([aria-disabled="true"]):hover {
 .view-instruments-panel__standing {
   margin-top: 0.25rem;
 }
+
+/*
+ * The development panels, TEST PATTERN and LIST TEST (plan W02, W02.T3): each fills its dock
+ * panel, whose group gives the surface. TEST PATTERN's readings fit its minimum in the catalogue,
+ * eight keys on as many lines included, so it never scrolls; LIST TEST scrolls its rows alone.
+ */
+.test-pattern {
+  height: 100%;
+  overflow: hidden;
+  padding: 1rem 1.25rem;
+}
+
+/* The panel takes the focus itself, to echo the keys typed in it. */
+.test-pattern:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.list-test {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1rem 1.25rem;
+}
+
+.list-test__rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.list-test__rows:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 2rem, as `ListTestPanel`'s row height reads it, and the guide's least pointer target. */
+.list-test__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+}
+
+.list-test__row:hover {
+  background: var(--surface-2);
+}
+
+/* The selected row carries a rule down its edge, a shape as well as its surface. */
+.list-test__row[aria-selected="true"] {
+  border-left: 2px solid var(--accent);
+  background: var(--surface-2);
+  padding-left: calc(0.5rem - 2px);
+}
+
+/* Right-aligned in a slot of the widest, 200, so that the rows' digits line up down the list. */
+.list-test__number {
+  display: inline-block;
+  min-width: 3ch;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-align: right;
+}

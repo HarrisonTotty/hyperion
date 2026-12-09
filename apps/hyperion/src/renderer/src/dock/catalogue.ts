@@ -78,7 +78,9 @@ const PANEL_ENTRIES: { readonly [P in PanelId]: PanelCatalogueEntry & { readonly
     id: "test-pattern",
     title: "TEST PATTERN",
     category: "debug",
-    minimum: { widthRem: 20, heightRem: 16 },
+    // Its seven readings, the last eight keys on as many lines at B612's tallest line height, the
+    // OS/2 metrics' 1.339 em (W02.T3).
+    minimum: { widthRem: 24, heightRem: 22 },
     draws: "dom",
     build: "development",
     // Several, to exercise the copies' path while no real panel allows them (plan W02, Design note 3).
