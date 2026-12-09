@@ -505,5 +505,7 @@ None: the plan is client-only and moves no generated output.
     by hand finds `layout.json` there.
   - Checks by hand: in a pod, headless, a second launch of a running profile exited 0,
     `--profile bridge` ran beside the default with its Chromium stores in `profiles/bridge/`, and
-    `just views-check --smoke --software` passed beside a client. The raise, the title and the
-    owner's Mac are still to run.
+    `just views-check --smoke --software` passed beside a client, and a validation pod saw the
+    raise and the title guard headless. Still to run: the raise and the title on screen, the
+    owner's Mac, and the development machine (`just views-check --smoke` on its GPU beside a
+    client).
