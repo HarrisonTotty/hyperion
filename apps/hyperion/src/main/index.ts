@@ -26,16 +26,10 @@ import type {
   ViewsCheckLaunch,
 } from "../preload/api";
 import { type CompileBudgetLaunch, compileBudgetSwitch } from "../preload/compileBudgetLaunch";
-import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { geometrySwitch, geometryText } from "../preload/geometryLaunch";
-import { type GraphicsLaunch, graphicsArguments } from "../preload/graphicsLaunch";
-import { performanceThreadsSwitch } from "../preload/machineLaunch";
-import { planetViewerSwitch } from "../preload/planetViewerLaunch";
-import { qualitySwitch } from "../preload/qualityLaunch";
-import { serverUrlSwitch } from "../preload/serverUrl";
+import type { GraphicsLaunch } from "../preload/graphicsLaunch";
 import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
-import { surfaceSwitch } from "../preload/surfaceLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { CdpTracing } from "./cdpTracing";
 import {
@@ -47,6 +41,7 @@ import {
   userArgs,
   type ViewsCheckPixelRatio,
 } from "./cli";
+import { DevConsole, devConsoleOffer } from "./devConsole";
 import { parseNvidiaSmi, readDrmMemory, readNvidiaSmi } from "./fdinfo";
 import { GpuClockReader } from "./gpuClocks";
 import {
@@ -59,15 +54,15 @@ import {
 } from "./graphics/switches";
 import { reduceProfileFile } from "./inspectionTiming";
 import { isOwnPage, isWindowsOwnPage } from "./ipcSender";
-import { PageProfiler } from "./pageProfile";
-import { DEFAULT_PROFILE, profileTitle } from "./profile";
 import {
-  applyProfile,
-  holdTitle,
-  type ProfileIo,
-  raiseWindow,
-  takeProfileLock,
-} from "./profileLaunch";
+  mainWindowOptions,
+  openMainWindow,
+  type WindowLaunch,
+  windowPreferences,
+} from "./mainWindow";
+import { PageProfiler } from "./pageProfile";
+import { DEFAULT_PROFILE } from "./profile";
+import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -100,10 +95,13 @@ import { SOFTWARE_WAIT_FACTOR, softwareModeRefusal } from "./graphics/softwareMo
 import { registerPerfHandlers } from "./perf/handlers";
 import { isLoopback, PERF_RUN_ENV, preparePerfSession } from "./perf/session";
 import { x11RelaunchArgs } from "./graphics/x11Relaunch";
-import { isSafeExternalUrl, isSameDocument } from "./navigation";
+import { guardWindow } from "./navigation";
 import { machinePerformanceThreads } from "./performanceThreads";
 import { perfGpuTiming, perfSwitches, perfSwitchesInForce, perfWindowSize } from "./perf/launch";
 import { denyPermissionRequests } from "./permissions";
+
+/** The preload script, beside this bundle in `out/`, which every client window takes. */
+const PRELOAD_PATH = join(__dirname, "../preload/index.js");
 
 function reportLoadFailure(error: unknown): void {
   console.error("failed to load the renderer:", error);
@@ -227,28 +225,27 @@ function createWindow(
     backgroundColor: "#05080d",
     autoHideMenuBar: true,
     webPreferences: {
-      preload: join(__dirname, "../preload/index.js"),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      // The sandboxed preload has no way to read the command line, so the URL, the graphics
-      // launch and the quality setting ride in its argv.
-      additionalArguments: [
-        serverUrlSwitch(serverUrl),
-        ...graphicsArguments(graphics.launchMode, graphics.gpuTiming),
-        qualitySwitch(setting),
-        framePacingSwitch(framePacing),
-        // Read at each window's making: once a launch, a few milliseconds on macOS, none elsewhere.
-        performanceThreadsSwitch(machinePerformanceThreads()),
-        planetViewerSwitch(planetViewer),
-        // Today's window is the development console's; W01.T4.b gives the main window its own.
-        surfaceSwitch("dev-console"),
-        ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
-        ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
-        ...(perf === null ? [] : [perfSwitch(perf.launch)]),
-        ...(run?.geometry === undefined ? [] : [geometrySwitch(run.geometry)]),
-        ...(run?.compileBudget === undefined ? [] : [compileBudgetSwitch(run.compileBudget)]),
-      ],
+      // The development console's window, which the check launches open alone (Design note 10).
+      ...windowPreferences(
+        {
+          preloadPath: PRELOAD_PATH,
+          serverUrl,
+          graphics,
+          setting,
+          framePacing,
+          // Read at each window's making: a few milliseconds on macOS, none elsewhere.
+          performanceThreads: machinePerformanceThreads(),
+          planetViewer,
+        },
+        "dev-console",
+        [
+          ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
+          ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
+          ...(perf === null ? [] : [perfSwitch(perf.launch)]),
+          ...(run?.geometry === undefined ? [] : [geometrySwitch(run.geometry)]),
+          ...(run?.compileBudget === undefined ? [] : [compileBudgetSwitch(run.compileBudget)]),
+        ],
+      ),
       // A hidden spike run renders offscreen, as the smoke harness's does: a hidden window on a
       // hardware adapter draws nothing otherwise, and headless Ozone's GPU process exits there.
       ...(run?.hidden === true ? { offscreen: true, backgroundThrottling: false } : {}),
@@ -271,26 +268,13 @@ function createWindow(
     });
   }
 
-  // Never open foreign pages inside the bridge; hand web links to the OS browser.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) {
-      shell.openExternal(url).catch((error: unknown) => {
-        console.error("failed to open external link:", error);
-      });
-    } else {
-      console.warn("blocked attempt to open unsafe url:", url);
-    }
-    return { action: "deny" };
-  });
+  guardWindow(window.webContents, (url) => shell.openExternal(url));
+  loadPage(window);
+  return window;
+}
 
-  // The bridge is a single page: anything but a reload would replace it with foreign content.
-  window.webContents.on("will-navigate", (event, url) => {
-    if (!isSameDocument(url, window.webContents.getURL())) {
-      event.preventDefault();
-      console.warn("blocked navigation to:", url);
-    }
-  });
-
+/** Loads the client's page into `window`, the main window's and the development console's alike. */
+function loadPage(window: BrowserWindow): void {
   // electron-vite serves the renderer over HTTP in dev and from disk in production.
   const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
   if (!app.isPackaged && devServerUrl !== undefined) {
@@ -298,7 +282,6 @@ function createWindow(
   } else {
     window.loadFile(join(__dirname, "../renderer/index.html")).catch(reportLoadFailure);
   }
-  return window;
 }
 
 /** A perf run's window (plan R12, R12.T4.b): its setting's size, shown unless hidden. */
@@ -829,9 +812,6 @@ function prepareGraphics(
   return { graphics: { launchMode: mode, gpuTiming }, switches };
 }
 
-/** The ordinary launch's window's title, before its profile's name (plan W01, Design note 8). */
-const WINDOW_TITLE = "HYPERION";
-
 /** Where the launch's profile writes: its directory, and its lines to stderr. */
 const PROFILE_IO: ProfileIo = {
   makeDirectory: (path) => {
@@ -979,42 +959,50 @@ async function main(): Promise<void> {
   }
   // The PLANET VIEWER, a development tool (plan R15), on a development build or where asked for.
   const planetViewer = !app.isPackaged || args.planetViewer === true;
-  const title = profileTitle(WINDOW_TITLE, profile);
-  const openWindow = (): BrowserWindow => {
-    const opened = createWindow(
-      serverUrl,
-      graphics,
-      args.setting,
-      args.framePacing,
-      null,
-      null,
-      planetViewer,
-    );
-    holdTitle(opened, title);
-    return opened;
+  const launch: WindowLaunch = {
+    preloadPath: PRELOAD_PATH,
+    serverUrl,
+    graphics,
+    setting: args.setting,
+    framePacing: args.framePacing,
+    // Read at each window's making: a few milliseconds on macOS, none elsewhere.
+    performanceThreads: machinePerformanceThreads(),
+    planetViewer,
   };
-  let window = openWindow();
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      window = openWindow();
-    }
+  // Closing it quits, on every platform (Design note 9, Decision 5).
+  const mainWindow = openMainWindow({
+    options: mainWindowOptions(launch),
+    create: (options) => new BrowserWindow(options),
+    load: loadPage,
+    profile,
+    openExternal: (url) => shell.openExternal(url),
+    quit: () => {
+      app.quit();
+    },
   });
-  // A second launch of this profile raises its window, its own options ignored (Design note 5);
-  // on macOS, where closing it leaves the app running, it opens one as `activate` does.
+  // The development console in a window of its own, beside it with `--dev-console` (Design note
+  // 10); closing it leaves the main window.
+  const devConsole = new DevConsole(
+    () =>
+      createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer),
+    profile,
+  );
+  if (devConsoleOffer(args, app.isPackaged).openAtLaunch) {
+    devConsole.show();
+  }
+  // A second launch of this profile raises the main window, its own options ignored (Design note
+  // 5); once the main window has closed the app is quitting.
   app.on("second-instance", () => {
-    if (window.isDestroyed()) {
-      window = openWindow();
-    } else {
-      raiseWindow(window);
+    if (!mainWindow.isDestroyed()) {
+      raiseWindow(mainWindow);
     }
   });
 }
 
+// Every launch ends once its windows have closed, on macOS too (plan W01, Design note 9): an
+// ordinary launch's main window quits as it closes, and a check window's `closed` fails its run.
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  app.quit();
 });
 
 main().catch((error: unknown) => {

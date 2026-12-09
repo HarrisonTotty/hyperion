@@ -20,6 +20,10 @@
  * own (plan W01, Design note 4); it is refused beside `--views-check`, `--descent-spike` and
  * `--perf-run`, whose scripts give each launch a fresh directory, so that they run beside a client.
  *
+ * `--dev-console` opens the development console's window beside the main window at launch, and
+ * offers it on a packaged client (plan W01, Design note 10); a development build offers it always.
+ * The check launches refuse it, since they open the console alone.
+ *
  * `--perf-run <SCENE>` runs one scene of `@hyperion/perf`'s catalogue (`PERF_SCENE_IDS`) in perf
  * mode in place of the consoles (plan R12, R12.T4; Design notes 7, 13 and 14), at its `--setting`:
  * the warm-up, then `--perf-reps` repetitions, each from the same state, and the run's record
@@ -318,6 +322,11 @@ export interface ClientArgs {
    * unless given, which is the `default` profile.
    */
   readonly profile?: string;
+  /**
+   * Whether `--dev-console` opens the development console at launch (plan W01, Design note 10), on
+   * an ordinary launch alone; absent unless given.
+   */
+  readonly devConsole?: true;
 }
 
 /** A hidden check's offscreen frame clock without `--frame-rate`, Hz: Electron's own, 60. */
@@ -615,6 +624,12 @@ export function buildCommand(version: string): Command {
         "--profile <NAME>",
         "the profile to run as, with a userData directory of its own, profiles/<NAME>/ (default: default)",
       ).argParser(parseProfile),
+    )
+    .addOption(
+      new Option(
+        "--dev-console",
+        "open the development console's window beside the main window, and offer it on a packaged client",
+      ),
     )
     .addOption(
       new Option("--descent-spike", "run the descent spike (plan R05) in place of the consoles"),
@@ -1064,6 +1079,12 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
       `error: --profile is an option of an ordinary launch, not ${checkLaunch[1]}, which keeps its script's directory`,
     );
   }
+  if (options["devConsole"] !== undefined && checkLaunch !== undefined) {
+    // A check launch opens the console alone, on today's options (Design note 10).
+    command.error(
+      `error: --dev-console is an option of an ordinary launch, not ${checkLaunch[1]}, which opens the console alone`,
+    );
+  }
   if (options["viewsCheck"] === true) {
     // Throws a CommanderError, as the parser's own refusals do (`exitOverride`).
     if (options["descentSpike"] === true) {
@@ -1114,6 +1135,8 @@ export function parseClientArgs(args: readonly string[], version: string): Clien
       ...(options["planetViewer"] === true ? { planetViewer: true } : {}),
       // Parsed by `parseProfile` where given, and refused above beside a perf run.
       ...(typeof profile === "string" ? { profile } : {}),
+      // Refused above beside a perf run.
+      ...(options["devConsole"] === true ? { devConsole: true } : {}),
     };
   }
   const spike = spikeLaunchOf(options);

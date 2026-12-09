@@ -6,14 +6,15 @@ generated system in `VIEW`, and every option of the server and of the client.
 ## Seeing a generated system in `VIEW`
 
 Until sessions exist, the ship is a stand-in that the server starts at the galactic centre, in no
-system, and no console moves it. So a plain `just server` and `just client` show `VIEW`'s kept
-test scene under `TRAINING`, with `SCENE NOT AVAILABLE: the ship is in no system`. To see the
-server's scene of a real system:
+system, and no console moves it. `VIEW` is a display of the development console, which
+`just client --dev-console` opens beside the main window. With a plain `just server`, `VIEW` shows
+its kept test scene under `TRAINING`, with `SCENE NOT AVAILABLE: the ship is in no system`. To see
+the server's scene of a real system:
 
 ```sh
-just server        # in one terminal
-just place-ship    # in another, once the server is up
-just client        # then F2, OPEN the universe place-ship names, and F4 for VIEW
+just server                # in one terminal
+just place-ship            # in another, once the server is up
+just client --dev-console  # in the console: F2, OPEN the universe place-ship names, F4 for VIEW
 ```
 
 `just place-ship` is a client of the running server, like the bridge. It opens the universe
@@ -129,19 +130,21 @@ server and remove its directory.
 
 ## Client configuration
 
-The client takes the server to link to, as an option or as its variable, and the profile it runs
-as. It links to `ws://<address>:<port>/ws`, so by default a server on this machine.
+The client takes the server to link to, as an option or as its variable, the profile it runs as,
+and whether it opens the development console. It links to `ws://<address>:<port>/ws`, so by
+default a server on this machine.
 
-| Option      | Variable               | Default     | What                                  |
-| ----------- | ---------------------- | ----------- | ------------------------------------- |
-| `--address` | `HYPERION_SERVER_ADDR` | `127.0.0.1` | IP address or host name of the server |
-| `--port`    | `HYPERION_SERVER_PORT` | `7878`      | Port the server listens on            |
-| `--profile` | none                   | `default`   | The profile to run as, by its name    |
+| Option          | Variable               | Default     | What                                  |
+| --------------- | ---------------------- | ----------- | ------------------------------------- |
+| `--address`     | `HYPERION_SERVER_ADDR` | `127.0.0.1` | IP address or host name of the server |
+| `--port`        | `HYPERION_SERVER_PORT` | `7878`      | Port the server listens on            |
+| `--profile`     | none                   | `default`   | The profile to run as, by its name    |
+| `--dev-console` | none                   | off         | Open the development console too      |
 
 The variables name the server, not the client, so they are deliberately not the server's own
 `HYPERION_ADDR` and `HYPERION_PORT`: an address to listen on and an address to connect to are not
 the same thing. Both options are read at launch, so no rebuild is needed to point the client
-somewhere else, and the `LINK` display shows the endpoint in use.
+somewhere else, and the development console's `LINK` display shows the endpoint in use.
 
 A profile keeps a client's own data: `default`, without `--profile`, in Electron's `userData`
 directory (for `just client`, `~/.config/hyperion` on Linux,
@@ -153,3 +156,8 @@ running one raises its window and exits with 0, while clients of different profi
 side, the window's title naming any profile but `default`. The check launches (`--views-check`,
 `--descent-spike`, `--perf-run`) refuse `--profile`, as an ordinary launch refuses it beside
 Chromium's `--user-data-dir`.
+
+An ordinary launch opens the main window, and closing it quits the client, on macOS too. The
+development console, the `LINK`, `GALAXY`, `SYSTEM`, `VIEW` and `PLANET VIEWER` displays on F1 to
+F5, opens in a window of its own beside it with `--dev-console`, and closing it leaves the main
+window. The check launches open the console alone and refuse `--dev-console`.

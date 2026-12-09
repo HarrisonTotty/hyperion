@@ -1743,3 +1743,39 @@ describe("the profile (plan W01, Design note 4)", () => {
     }
   });
 });
+
+describe("the development console (plan W01, Design note 10)", () => {
+  beforeEach(() => {
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation(() => true);
+    }
+    for (const name of [ENV_SERVER_ADDR, ENV_SERVER_PORT, ...PERF_ENV]) {
+      vi.stubEnv(name, undefined);
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("takes --dev-console on an ordinary launch", () => {
+    expect([
+      parse(["--dev-console"]).devConsole,
+      parse(["--dev-console", "--profile", "bridge", "--planet-viewer"]).devConsole,
+      parse([]).devConsole,
+    ]).toEqual([true, true, undefined]);
+  });
+
+  it("refuses it beside a check launch", () => {
+    for (const [args, flag] of [
+      [["--views-check", "--smoke"], "--views-check"],
+      [["--views-check", "--planet-viewer"], "--views-check"],
+      [["--descent-spike"], "--descent-spike"],
+      [["--perf-run", "cockpit-descent"], "--perf-run"],
+    ] as const) {
+      expect(refusal([...args, "--dev-console"]).message).toBe(
+        `error: --dev-console is an option of an ordinary launch, not ${flag}, which opens the console alone`,
+      );
+    }
+  });
+});

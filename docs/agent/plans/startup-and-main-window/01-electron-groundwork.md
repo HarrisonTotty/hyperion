@@ -509,3 +509,20 @@ None: the plan is client-only and moves no generated output.
     raise and the title guard headless. Still to run: the raise and the title on screen, the
     owner's Mac, and the development machine (`just views-check --smoke` on its GPU beside a
     client).
+- **Deviations in W01.T4.b, as built (2026-12-09).**
+  - `createWindow` stays in `index.ts` as the console's and the check launches' window (Design
+    note 10). It shares `mainWindow.ts`'s `windowPreferences(launch, surface, extra)` on a
+    `WindowLaunch` with `mainWindowOptions(launch)`; W02.T1's development-build switch joins both
+    there. `WindowLaunch.preloadPath` is `index.ts`'s `PRELOAD_PATH`.
+  - `openMainWindow({ options, create, load, profile, openExternal, quit })` returns `create`'s
+    window (`BrowserWindow` in `main()`), typed by the narrow `MainBrowserWindow`. W03.T1's handler
+    and zoom, and T6's maximize and full screen in place of its `show()`, widen that type.
+  - The page loads in `index.ts`'s `loadPage(window)`, which both windows take: T2's
+    `pageUrl("index")` replaces its body. `devConsoleOffer` returns `{ offered, openAtLaunch }`;
+    T5's `devConsoleOffered` is `offered`, and until T5 `--dev-console` alone opens the console.
+    `DevConsole.window` is `null` once its window has closed. `HYPERION` is `MAIN_WINDOW_TITLE`.
+  - In a pod: `just views-check --smoke --software` passed, the console alone. A headless built
+    run showed one window (`DEFAULT`, no navigation bar, an empty `<main>`), with `--dev-console`
+    the console beside it (F1 to F5). Closing the console left the main window, and closing the
+    main window exited 0. Still to run: the checks by hand on screen, the owner's Mac and the
+    development machine, with the crash-at-quit watch.

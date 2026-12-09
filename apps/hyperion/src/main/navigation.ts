@@ -32,3 +32,52 @@ export function isSameDocument(targetUrl: string, currentUrl: string): boolean {
   current.hash = "";
   return target.href === current.href;
 }
+
+/**
+ * The part of a window's `webContents` that {@link guardWindow} guards, which Electron's
+ * `WebContents` meets.
+ */
+export interface GuardedContents {
+  setWindowOpenHandler(handler: (details: { readonly url: string }) => { action: "deny" }): void;
+  on(
+    event: "will-navigate",
+    listener: (event: { preventDefault(): void }, url: string) => void,
+  ): unknown;
+  getURL(): string;
+}
+
+/**
+ * Keeps a window on its own page (plan W01, T4.b): every `window.open` is denied, a web link handed
+ * to the operating system's browser through `openExternal`, and every navigation but a reload or a
+ * fragment change is blocked.
+ *
+ * @remarks
+ * The main window and the development console both take it. W03 replaces the main window's
+ * window-open handler after it, for the popouts.
+ *
+ * @param openExternal - `shell.openExternal`; a failure is logged, never thrown.
+ */
+export function guardWindow(
+  contents: GuardedContents,
+  openExternal: (url: string) => Promise<void>,
+): void {
+  // Never open foreign pages inside the bridge; hand web links to the OS browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url)) {
+      openExternal(url).catch((error: unknown) => {
+        console.error("failed to open external link:", error);
+      });
+    } else {
+      console.warn("blocked attempt to open unsafe url:", url);
+    }
+    return { action: "deny" };
+  });
+
+  // The bridge is a single page: anything but a reload would replace it with foreign content.
+  contents.on("will-navigate", (event, url) => {
+    if (!isSameDocument(url, contents.getURL())) {
+      event.preventDefault();
+      console.warn("blocked navigation to:", url);
+    }
+  });
+}
