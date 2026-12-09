@@ -103,24 +103,28 @@ describe("the dock's channels in main", () => {
     ]);
   });
 
-  it("answers loadLayout from the layout store, and refuses a save it refuses", () => {
+  it("answers loadLayout from the layout store", () => {
     const main = { url: PAGE };
-    const saves: unknown[] = [];
     const dock = registered(main, {
       load: () => ({ kind: "default" }),
-      save: (value) => {
-        saves.push(value);
-        return { kind: "refused", reason: "its grid's root is not a branch" };
-      },
+      save: () => ({ kind: "saved" }),
     });
 
     expect(dock.call(DOCK_CHANNELS.loadLayout, { senderFrame: main })).toEqual({
       kind: "default",
     });
+  });
+
+  it("refuses a save the layout store refuses", () => {
+    const main = { url: PAGE };
+    const dock = registered(main, {
+      load: () => ({ kind: "default" }),
+      save: () => ({ kind: "refused", reason: "its grid's root is not a branch" }),
+    });
+
     expect(() =>
       dock.call(DOCK_CHANNELS.saveLayout, { senderFrame: main }, { version: 1 }),
     ).toThrow("hyperion:dock:save-layout refused: the layout is out of shape");
-    expect(saves).toEqual([{ version: 1 }]);
   });
 
   it("refuses the layout's calls from another frame, a save reaching no store", () => {

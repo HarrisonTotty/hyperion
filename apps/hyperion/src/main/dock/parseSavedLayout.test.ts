@@ -4,7 +4,7 @@ import { changed, DOCK_WROTE, GROUPS, PLACE, SAVED } from "../fixtures/dockLayou
 import { parseLayoutFile } from "../profileStore";
 import { LayoutStore } from "./layoutStore";
 import {
-  describeDropped,
+  describeLeftOut,
   MAX_GRID_DEPTH,
   MAX_LAYOUT_ENTRIES,
   parseHiddenPlaces,
@@ -39,6 +39,7 @@ describe("the dock's saved layout", () => {
       kind: "layout",
       layout: SAVED,
       dropped: [],
+      leftOut: 0,
     });
   });
 
@@ -56,6 +57,7 @@ describe("the dock's saved layout", () => {
         hiddenPlaces: {},
       },
       dropped: ["test-pattern", "list-test", "test-pattern:2"],
+      leftOut: 0,
     });
   });
 
@@ -71,6 +73,7 @@ describe("the dock's saved layout", () => {
       kind: "layout",
       layout: SAVED,
       dropped: ["list-test:2"],
+      leftOut: 0,
     });
   });
 
@@ -115,6 +118,7 @@ describe("the dock's saved layout", () => {
         },
       },
       dropped: ["list-test:2", "list-test:3"],
+      leftOut: 0,
     });
   });
 
@@ -141,21 +145,47 @@ describe("the dock's saved layout", () => {
   });
 
   it("gives the default for a file with no dock", () => {
-    const file = { version: 1, mainWindow: null };
-    const read = parseLayoutFile(file, DEVELOPMENT);
-    const layout = read.kind === "layout" ? read.layout : null;
-    const store =
-      layout === null
-        ? null
-        : new LayoutStore({ layout: () => layout, updateLayout: () => {} }, DEVELOPMENT, () => {});
+    const read = parseLayoutFile({ version: 1, mainWindow: null }, DEVELOPMENT);
+    if (read.kind !== "layout") {
+      throw new Error("W01's file reads");
+    }
+    const store = new LayoutStore(
+      { layout: () => read.layout, updateLayout: () => {} },
+      DEVELOPMENT,
+      () => {},
+    );
 
-    expect([parseSavedLayout(file, DEVELOPMENT), store?.load(), read]).toEqual([
-      { kind: "none" },
-      { kind: "default" },
-      expect.objectContaining({
-        notes: ["it has no dock layout, so the dock opens on its default"],
-      }),
-    ]);
+    expect(store.load()).toEqual({ kind: "default" });
+  });
+
+  it("reads a file with no dock as none, with a note", () => {
+    expect(parseLayoutFile({ version: 1, mainWindow: null }, DEVELOPMENT)).toEqual({
+      kind: "layout",
+      layout: {
+        version: 1,
+        mainWindow: null,
+        dockview: null,
+        hiddenPlaces: null,
+        activePreset: null,
+      },
+      notes: ["it has no dock layout, so the dock opens on its default"],
+    });
+  });
+
+  it("counts a view of no panel and a panel in no group as left out, not dropped", () => {
+    const right = ["dockview", "grid", "root", "data", 1, "data", 0, "data", "views"];
+    const strays = changed(
+      changed(SAVED, right, ["list-test", "no-panel-entry"]),
+      ["dockview", "panels", "test-pattern:3"],
+      { id: "test-pattern:3", contentComponent: "test-pattern", title: "TEST PATTERN 3" },
+    );
+
+    expect(parseSavedLayout(strays, DEVELOPMENT)).toEqual({
+      kind: "layout",
+      layout: SAVED,
+      dropped: [],
+      leftOut: 2,
+    });
   });
 });
 
@@ -205,19 +235,23 @@ describe("the layout's caps and hostile input", () => {
     );
   });
 
-  it("names at most eight dropped instances for the log, quoted and cut, then a count", () => {
+  it("names at most eight dropped panels for the log, quoted and cut, then counts the rest", () => {
     const dropped = ["x".repeat(80), ...Array.from({ length: 9 }, (_, n) => `copy-${String(n)}`)];
 
-    expect(describeDropped(dropped)).toEqual([
-      `"${"x".repeat(64)}…"`,
-      ...Array.from({ length: 7 }, (_, n) => `"copy-${String(n)}"`),
-      "2 more",
+    expect(describeLeftOut({ dropped, leftOut: 3 })).toEqual([
+      `the panel "${"x".repeat(64)}…", which this build doesn't hold`,
+      ...Array.from(
+        { length: 7 },
+        (_, n) => `the panel "copy-${String(n)}", which this build doesn't hold`,
+      ),
+      "2 more panels this build doesn't hold",
+      "3 entries out of the grid or out of shape",
     ]);
   });
 });
 
 describe("the hidden places", () => {
-  it("keeps a first copy's place and drops a further copy's, an unknown panel's and one out of shape", () => {
+  it("keeps a first copy's place, drops an unknown panel's, and counts a further copy's and one out of shape", () => {
     expect(
       parseHiddenPlaces(
         {
@@ -231,7 +265,8 @@ describe("the hidden places", () => {
     ).toEqual({
       kind: "places",
       places: { "list-test": PLACE },
-      dropped: ["test-pattern:2", "no-such-panel", "test-pattern"],
+      dropped: ["no-such-panel"],
+      leftOut: 2,
     });
   });
 
@@ -240,6 +275,7 @@ describe("the hidden places", () => {
       kind: "places",
       places: {},
       dropped: [],
+      leftOut: 0,
     });
   });
 });

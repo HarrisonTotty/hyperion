@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DOCK_CHANNELS } from "../main/dock/dockIpc";
-import type { DockReport, MenuCommand } from "./api";
+import type { DockReport, MenuCommand, SavedLayout } from "./api";
 import { DOCK_CHANNEL_NAMES, type DockApiDeps, dockMember, readLayoutAnswer } from "./dockApi";
 
-/** `ipcRenderer` as the functions reach it: invokes recorded, and main's messages sent on demand. */
-function fakeRenderer(): {
+/**
+ * `ipcRenderer` as the functions reach it: invokes recorded and answered by `answer`, and main's
+ * messages sent on demand.
+ */
+function fakeRenderer(answer: (channel: string) => Promise<unknown> = () => Promise.resolve()): {
   readonly deps: DockApiDeps;
   readonly invoked: unknown[][];
   readonly emit: (channel: string, message: unknown) => void;
@@ -17,7 +20,7 @@ function fakeRenderer(): {
     deps: {
       invoke: (channel, ...args) => {
         invoked.push([channel, ...args]);
-        return Promise.resolve(undefined);
+        return answer(channel);
       },
       on: (channel, listener) => {
         const set = listeners.get(channel) ?? new Set();
@@ -37,6 +40,22 @@ function fakeRenderer(): {
     listening: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
   };
 }
+
+/** An empty dock's layout, as the controller saves one. */
+const EMPTY_LAYOUT: SavedLayout = {
+  version: 1,
+  dockview: {
+    grid: {
+      root: { type: "branch", data: [], size: 100 },
+      width: 100,
+      height: 100,
+      orientation: "HORIZONTAL",
+    },
+    panels: {},
+  },
+  hiddenPlaces: {},
+  activePreset: null,
+};
 
 describe("the preload's dock functions", () => {
   it("uses the main process's channels", () => {
@@ -102,6 +121,32 @@ describe("the preload's dock functions", () => {
     renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "toggle-panel", panel: "list-test" });
 
     expect([heard.mock.calls.length, renderer.listening()]).toEqual([0, 0]);
+  });
+
+  it("loads the layout on its channel and hands back main's answer", async () => {
+    const layout = { version: 1, dockview: {}, hiddenPlaces: {}, activePreset: "DEFAULT" };
+    const renderer = fakeRenderer(() => Promise.resolve({ kind: "saved", layout }));
+    const answer = await dockMember("main", renderer.deps).dock?.loadLayout();
+
+    expect([answer, renderer.invoked]).toEqual([
+      { kind: "saved", layout },
+      [[DOCK_CHANNEL_NAMES.loadLayout]],
+    ]);
+  });
+
+  it("saves the layout on its channel", async () => {
+    const renderer = fakeRenderer();
+    await dockMember("main", renderer.deps).dock?.saveLayout(EMPTY_LAYOUT);
+
+    expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.saveLayout, EMPTY_LAYOUT]]);
+  });
+
+  it("hands back main's refusal of a save", async () => {
+    const refusal = new Error("hyperion:dock:save-layout refused: the layout is out of shape");
+    const renderer = fakeRenderer(() => Promise.reject(refusal));
+    const dock = dockMember("main", renderer.deps).dock;
+
+    await expect(dock?.saveLayout(EMPTY_LAYOUT)).rejects.toBe(refusal);
   });
 
   it("reads main's layout answer, and anything else as the default", () => {

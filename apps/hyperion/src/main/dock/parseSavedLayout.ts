@@ -11,7 +11,11 @@
  * popout and edge groups are left out (W03 adds the popouts). A panel unknown, unavailable in this
  * build or a further copy of a one-copy panel is dropped from the panels, the views and the hidden
  * places, groups and branches left empty are pruned, and each dropped instance is named in
- * `dropped`, which the store's notes log ({@link describeDropped}). Anything else out of shape
+ * `dropped`, which the store's notes log ({@link describeDropped}): `dropped` names the panels
+ * this build can't hold, and those alone. Entries left out though their panel is in this build, or
+ * for their shape, are counted in `leftOut`: a view naming no panel the layout holds, a panel in no
+ * group of the grid (a floating or an edge group's), and a hidden place of a further copy or out
+ * of shape. Anything else out of shape
  * refuses the dock part whole, as does a layout past the caps: deeper than
  * {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES} nodes, views, panels or places.
  * Only plain objects are read: a `Map` or a `Set`, which the bridge's structured clone carries, is
@@ -50,7 +54,7 @@ export const MAX_LAYOUT_ENTRIES = 512;
 /** The longest a group's ID, a preset's name or a panel's title may be, characters. */
 const MAX_NAME_LENGTH = 256;
 
-/** The most dropped instances {@link describeDropped} names one by one. */
+/** The most dropped instances {@link describeLeftOut} names one by one. */
 const NAMED_DROPPED = 8;
 
 /** A refusal: the dock part is out of shape. */
@@ -59,31 +63,26 @@ export interface LayoutRefusal {
   readonly reason: string;
 }
 
-/** Dockview's part read: what is kept, and the instances dropped from it. */
+/** What a read left out: the instances this build can't hold, and a count of the rest. */
+export interface LeftOut {
+  /** The instances this build can't hold (unknown, not offered, or a copy its panel doesn't allow). */
+  readonly dropped: ReadonlyArray<string>;
+  /** The entries left out though their panel is in this build, or for their shape. */
+  readonly leftOut: number;
+}
+
+/** Dockview's part read: what is kept, and what was left out of it. */
 export type DockviewRead =
-  | {
-      readonly kind: "dockview";
-      readonly dockview: DockviewLayoutJson;
-      readonly dropped: ReadonlyArray<string>;
-    }
-  | LayoutRefusal;
+  ({ readonly kind: "dockview"; readonly dockview: DockviewLayoutJson } & LeftOut) | LayoutRefusal;
 
-/** The hidden places read: those kept, and the panels dropped from them. */
+/** The hidden places read: those kept, and what was left out of them. */
 export type HiddenPlacesRead =
-  | {
-      readonly kind: "places";
-      readonly places: Readonly<Record<string, PanelPlace>>;
-      readonly dropped: ReadonlyArray<string>;
-    }
+  | ({ readonly kind: "places"; readonly places: Readonly<Record<string, PanelPlace>> } & LeftOut)
   | LayoutRefusal;
 
-/** A saved layout read: the layout and what was dropped, none (W01's file), or a refusal. */
+/** A saved layout read: the layout and what was left out, none (W01's file), or a refusal. */
 export type SavedLayoutRead =
-  | {
-      readonly kind: "layout";
-      readonly layout: SavedLayout;
-      readonly dropped: ReadonlyArray<string>;
-    }
+  | ({ readonly kind: "layout"; readonly layout: SavedLayout } & LeftOut)
   | { readonly kind: "none" }
   | LayoutRefusal;
 
@@ -118,13 +117,24 @@ function refused(reason: string): LayoutRefusal {
 }
 
 /**
- * The log's words for the instances a layout dropped: each of the first eight quoted, at most 64
- * characters, then a count of the rest, so that no layout writes more than nine lines.
+ * The log's words for what a layout left out: each of the first eight panels dropped quoted, at
+ * most 64 characters, then a count of the rest, then a count of the entries left out for their
+ * shape, so that no layout writes more than ten lines.
  */
-export function describeDropped(dropped: ReadonlyArray<string>): ReadonlyArray<string> {
-  const named = dropped.slice(0, NAMED_DROPPED).map((id) => quoted(id));
-  const rest = dropped.length - named.length;
-  return rest > 0 ? [...named, `${String(rest)} more`] : named;
+export function describeLeftOut(read: LeftOut): ReadonlyArray<string> {
+  const named = read.dropped
+    .slice(0, NAMED_DROPPED)
+    .map((id) => `the panel ${quoted(id)}, which this build doesn't hold`);
+  const rest = read.dropped.length - named.length;
+  return [
+    ...named,
+    ...(rest > 0 ? [`${String(rest)} more panels this build doesn't hold`] : []),
+    ...(read.leftOut > 0
+      ? [
+          `${String(read.leftOut)} ${read.leftOut === 1 ? "entry" : "entries"} out of the grid or out of shape`,
+        ]
+      : []),
+  ];
 }
 
 /** Whether this build may hold the instance `id`: known, offered, and a copy its panel allows. */
@@ -188,6 +198,8 @@ function readPanels(
 interface GridWalk {
   readonly panels: ReadonlyMap<string, DockviewPanelJson>;
   readonly dropped: Set<string>;
+  /** Views of no panel the layout holds, counted. */
+  missingViews: number;
   /** The groups met, by ID, to refuse one given twice. */
   readonly groups: Set<string>;
   /** The panels placed in a group, to refuse one placed twice and to find those in none. */
@@ -210,7 +222,7 @@ function nodeFrame(
   return visible === undefined ? { size } : { size, visible };
 }
 
-/** A group's views as kept: those of panels kept, each placed once; dropped ones noted. */
+/** A group's views as kept: those of panels kept, each placed once; one of no panel counted. */
 function readViews(
   group: Readonly<Record<string, unknown>>,
   walk: GridWalk,
@@ -234,9 +246,9 @@ function readViews(
     walk.placed.add(view);
     if (walk.panels.has(view)) {
       kept.push(view);
-    } else {
-      // A view of a panel dropped, or of none the layout holds.
-      walk.dropped.add(view);
+    } else if (!walk.dropped.has(view)) {
+      // A view of no panel the layout holds; one of a panel dropped goes with it, already named.
+      walk.missingViews += 1;
     }
   }
   return kept;
@@ -395,18 +407,20 @@ export function parseDockview(value: unknown, context: LayoutContext): DockviewR
   if ("kind" in panels) {
     return panels;
   }
-  const walk: GridWalk = { panels, dropped, groups: new Set(), placed: new Set(), nodes: 1 };
+  const walk: GridWalk = {
+    panels,
+    dropped,
+    missingViews: 0,
+    groups: new Set(),
+    placed: new Set(),
+    nodes: 1,
+  };
   const root = readRoot(grid["root"], walk);
   if ("kind" in root) {
     return root;
   }
-  // A panel in no group of the grid, a floating or an edge group's, is left out.
+  // A panel in no group of the grid, a floating or an edge group's, is left out, and counted.
   const kept = new Map([...panels].filter(([id]) => walk.placed.has(id)));
-  for (const id of panels.keys()) {
-    if (!kept.has(id)) {
-      dropped.add(id);
-    }
-  }
   const groups = new Set(groupsOf(root));
   const activeGroup = value["activeGroup"];
   const dockview: DockviewLayoutJson = {
@@ -414,7 +428,12 @@ export function parseDockview(value: unknown, context: LayoutContext): DockviewR
     panels: Object.fromEntries(kept),
     ...(typeof activeGroup === "string" && groups.has(activeGroup) ? { activeGroup } : {}),
   };
-  return { kind: "dockview", dockview, dropped: [...dropped] };
+  return {
+    kind: "dockview",
+    dockview,
+    dropped: [...dropped],
+    leftOut: walk.missingViews + (panels.size - kept.size),
+  };
 }
 
 /** A neighbour read: `null` for none, `undefined` where it is out of shape. */
@@ -468,14 +487,14 @@ function readPlace(value: unknown): PanelPlace | undefined {
 
 /**
  * Reads the hidden places: refused unless an object of at most {@link MAX_LAYOUT_ENTRIES}; a
- * place of a panel this build can't hold, of a further copy (whose state goes when it is hidden),
- * or out of shape is dropped.
+ * place of a panel this build can't hold is dropped, and one of a further copy (whose state goes
+ * when it is hidden) or out of shape is left out and counted.
  *
  * @param value - The places, or `undefined` or `null` for none.
  */
 export function parseHiddenPlaces(value: unknown, context: LayoutContext): HiddenPlacesRead {
   if (value === undefined || value === null) {
-    return { kind: "places", places: {}, dropped: [] };
+    return { kind: "places", places: {}, dropped: [], leftOut: 0 };
   }
   if (!isRecord(value)) {
     return refused("its hidden places are not an object");
@@ -486,15 +505,18 @@ export function parseHiddenPlaces(value: unknown, context: LayoutContext): Hidde
   }
   const places: Record<string, PanelPlace> = {};
   const dropped: string[] = [];
+  let leftOut = 0;
   for (const [panel, given] of entries) {
     const place = readPlace(given);
-    if (isPanelId(panel) && heldInstance(panel, context) && place !== undefined) {
+    if (!heldInstance(panel, context)) {
+      dropped.push(panel);
+    } else if (isPanelId(panel) && place !== undefined) {
       places[panel] = place;
     } else {
-      dropped.push(panel);
+      leftOut += 1;
     }
   }
-  return { kind: "places", places, dropped };
+  return { kind: "places", places, dropped, leftOut };
 }
 
 /**
@@ -534,5 +556,6 @@ export function parseSavedLayout(value: unknown, context: LayoutContext): SavedL
     kind: "layout",
     layout: { version: 1, dockview: dockview.dockview, hiddenPlaces: hidden.places, activePreset },
     dropped: [...new Set([...dockview.dropped, ...hidden.dropped])],
+    leftOut: dockview.leftOut + hidden.leftOut,
   };
 }

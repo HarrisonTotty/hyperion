@@ -99,52 +99,69 @@ describe("the layout store", () => {
     expect(onDisk()).toEqual({ ...SAVED, mainWindow: BOUNDS });
   });
 
-  it("answers the layout last accepted, and keeps it over a save it refuses", () => {
-    const { layouts, logged } = stores({ ...SAVED, mainWindow: null });
+  it("answers the layout last accepted", () => {
+    const { layouts } = stores({ ...SAVED, mainWindow: null });
     const opened = layouts.load();
     const customised = { ...SAVED, activePreset: null };
-    const answers = [
-      layouts.save(customised),
-      layouts.save(changed(SAVED, ["dockview", "grid", "width"], 0)),
-    ];
+    layouts.save(customised);
 
-    expect([opened, answers, layouts.load(), logged]).toEqual([
+    expect([opened, layouts.load()]).toEqual([
       { kind: "saved", layout: SAVED },
-      [
-        { kind: "saved" },
-        { kind: "refused", reason: "its grid's size is not finite and more than 0" },
-      ],
       { kind: "saved", layout: customised },
+    ]);
+  });
+
+  it("keeps the last layout over a save it refuses, with a log line", () => {
+    const { layouts, logged } = stores({ ...SAVED, mainWindow: null });
+    const answer = layouts.save(changed(SAVED, ["dockview", "grid", "width"], 0));
+
+    expect([answer, layouts.load(), logged]).toEqual([
+      { kind: "refused", reason: "its grid's size is not finite and more than 0" },
+      { kind: "saved", layout: SAVED },
       ["dock: a layout to save is refused: its grid's size is not finite and more than 0"],
     ]);
   });
 
-  it("notes a refused dock part with its reason, and writes it back as none", () => {
-    const { profile, layouts, onDisk, logged } = stores({
+  it("notes a refused dock part with its reason, and opens on the default", () => {
+    const { layouts, logged } = stores({
       version: 1,
       mainWindow: null,
       dockview: { grid: { orientation: "HORIZONTAL" } },
     });
-    const answer = layouts.load();
-    profile.updateLayout({ mainWindow: BOUNDS });
-    profile.flushSync();
 
-    expect([answer, logged, onDisk()]).toEqual([
+    expect([layouts.load(), logged]).toEqual([
       { kind: "default" },
       [
         "profile store: layout.json: its dock layout is refused, so the dock opens on its default: its grid's size is not finite and more than 0",
       ],
-      { version: 1, mainWindow: BOUNDS, dockview: null, hiddenPlaces: null, activePreset: null },
     ]);
+  });
+
+  it("writes a refused dock part back as none at the next write", () => {
+    const { profile, onDisk } = stores({
+      version: 1,
+      mainWindow: null,
+      dockview: { grid: { orientation: "HORIZONTAL" } },
+    });
+    profile.updateLayout({ mainWindow: BOUNDS });
+    profile.flushSync();
+
+    expect(onDisk()).toEqual({
+      version: 1,
+      mainWindow: BOUNDS,
+      dockview: null,
+      hiddenPlaces: null,
+      activePreset: null,
+    });
   });
 
   it("notes each panel a built run drops from the file", () => {
     const { logged } = stores({ ...SAVED, mainWindow: null }, { developmentBuild: false });
 
     expect(logged).toEqual([
-      'profile store: layout.json: its dock layout leaves out "test-pattern"',
-      'profile store: layout.json: its dock layout leaves out "list-test"',
-      'profile store: layout.json: its dock layout leaves out "test-pattern:2"',
+      'profile store: layout.json: its dock layout leaves out the panel "test-pattern", which this build doesn\'t hold',
+      'profile store: layout.json: its dock layout leaves out the panel "list-test", which this build doesn\'t hold',
+      'profile store: layout.json: its dock layout leaves out the panel "test-pattern:2", which this build doesn\'t hold',
     ]);
   });
 });

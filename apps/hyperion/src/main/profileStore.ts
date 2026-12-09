@@ -28,7 +28,7 @@ import {
 import { join } from "node:path";
 
 import type { DockviewLayoutJson, PanelPlace } from "../preload/api";
-import { describeDropped, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
+import { describeLeftOut, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
 /** `layout.json`'s name in the profile's directory. */
@@ -121,7 +121,7 @@ function dockMembers(
       const { dockview, hiddenPlaces, activePreset } = read.layout;
       dock = {
         members: { dockview, hiddenPlaces, activePreset },
-        notes: describeDropped(read.dropped).map((panel) => `its dock layout leaves out ${panel}`),
+        notes: describeLeftOut(read).map((what) => `its dock layout leaves out ${what}`),
       };
       break;
     }

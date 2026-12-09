@@ -686,7 +686,11 @@ None: the plan is client-only and moves no generated output.
     `MAX_LAYOUT_ENTRIES` (512) nodes, views a group, panels and places. A group keeps its
     `activeView` where it names a view kept, else shows its first; a panel in no group of the grid
     is dropped; a hidden place out of shape is dropped, not refused, and `null` places are none.
-    `describeDropped(dropped)` gives the log's words: eight IDs quoted and cut, then a count.
+    From the validation: a read's `dropped` names only the instances this build can't hold
+    (unknown, not offered, or a further copy of a one-copy panel), which W06's report may call
+    "not in this build"; `leftOut` counts the rest left out (a view of no panel, a panel in no
+    group of the grid, a further copy's place, a place out of shape). `describeLeftOut(read)` gives
+    the log's words: eight panels quoted and cut, a count of the rest, then `leftOut`.
     W03 widens `PanelPlace.window` (`PanelWindowPlace`) to a union.
   - `LayoutStore(file, context, log)` gives `load()` and `save(value)`; a refused save rejects
     `saveLayout` and is logged. `registerDockHandlers` takes `layouts`. The preload's
