@@ -258,6 +258,9 @@ export function pacingOf(intervalsMs: readonly number[], displayHz: number | nul
 
 ### W05.T1 The release rule where the client imports it
 
+**Built** (2026-12-09): see "Deviations in W05.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. Move `holdChildView`, `ClosingChild` (as `ClosingWindow`), `HeldChildView` and
 `ChildRelease` from `renderer/src/smoke/childWindow.ts` to `renderer/src/view/windowViews.ts`, and
 `PACING_TOLERANCE` to `lib/vsyncPacing.ts`. Add `windowViewsOf` and `isChildRelease`
@@ -469,3 +472,12 @@ None: the plan is client-only and moves no generated output.
   moved from R07.T21's scene); `dock/gpu/` (`DockGpuProvider`, `useDockEngine`, `panelRenderer`,
   `withRegistryRenderers`); `dock/panels/gpu/` (`GpuSurface`, `maySubmit`); `DockApi.displayAt`.
   W03's box parser (`parseScreenBox`) is W03's, which W05 consumes.
+- **Deviations in W05.T1, as built (2026-12-09).**
+  - `releaseIn` matches a canvas by its owner document, connected or not; a `null` canvas (the
+    smoke's child) never matches.
+  - `WindowViews.hold` throws once `dispose()` has run, which drops nothing: `closing`, `releaseIn`
+    and `release` still drop what it holds. A view held after the last one dropped, even after a
+    `pagehide`, listens again, so a closed window's `WindowViews` is never held in again (T2).
+  - `view/windowViews.test.ts` runs in the jsdom project (`DOM_TESTS` in `vitest.config.mts`), on
+    real documents. R01's T13 notes, R07's T21 records and the brainstorm still place the rule in
+    the smoke scene.

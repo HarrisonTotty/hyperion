@@ -9,17 +9,20 @@
  * as R01.T11's soak does. The child's own `requestAnimationFrame` is timed apart from the
  * opener's: on a second display Chromium should pace it from that display's vsync. Halfway a
  * shown child is resized (a hidden one never is); at the end the opener closes it under R01.T13's
- * rule as R07.T21 amended it ({@link holdChildView}): its view is dropped at the opener's
- * `close()`, and its `pagehide`, which can come a frame later, finds nothing left to drop (the
- * record says how many of the opener's frames came between; the main process counts any
- * uncaptured GPU error against the run). The opener draws on for {@link CLOSE_TAIL_MS}. Not part
- * of `just test-render`: it needs a display and a real GPU, and its figures are R07's record.
+ * rule as R07.T21 amended it ({@link holdChildView}, in `view/windowViews.ts` since W05.T1): its
+ * view is dropped at the opener's `close()`, and its `pagehide`, which can come a frame later,
+ * finds nothing left to drop (the record says how many of the opener's frames came between; the
+ * main process counts any uncaptured GPU error against the run). The opener draws on for
+ * {@link CLOSE_TAIL_MS}. Not part of `just test-render`: it needs a display and a real GPU, and its
+ * figures are R07's record.
  */
 
+import { PACING_TOLERANCE } from "../lib/vsyncPacing";
 import { loadRenderEngine } from "../view/engine/loadEngine";
 import { requestAdapterOutcome } from "../view/engine/platform";
 import type { GraphicsStatusStore } from "../view/engine/status";
 import type { PassTimes, RenderEngine, RenderView, ViewSize } from "../view/engine/types";
+import { type ChildRelease, holdChildView } from "../view/windowViews";
 import { type Checks, drawOf, flatSpec, frameOf, fullScreenMesh, triangleMesh } from "./harness";
 import { ownBeside, percentile, recordPassTimes } from "./soak";
 
@@ -28,9 +31,6 @@ export const CLOSE_TAIL_MS = 2_000;
 
 /** The child's size after its halfway resize, CSS px. */
 export const CHILD_RESIZED = { width: 800, height: 600 } as const;
-
-/** How far a median interval may stand from a display's period and still be paced by it. */
-export const PACING_TOLERANCE = 0.03;
 
 /**
  * What the main process tells the page: the displays' rates, whether the child is offscreen, and
@@ -77,66 +77,6 @@ export function childPacing(
   return {
     pass: childIntervalsMs.length > 0 && paced,
     detail: `${figures}; ${apart ? "the displays' rates differ, so the child's own display paces it" : "both displays run at one rate, so this cannot tell the child's display from the opener's"}`,
-  };
-}
-
-/** What dropped a child's view: the opener's own `close()` of it, or the child's `pagehide`. */
-export type ChildRelease = "close" | "pagehide";
-
-/** A child window as its view's release reads it. */
-export interface ClosingChild {
-  close(): void;
-  addEventListener(type: "pagehide", listener: () => void): void;
-  removeEventListener(type: "pagehide", listener: () => void): void;
-}
-
-/** A child window's view, held until the opener's `close()` of it or the child's `pagehide`. */
-export interface HeldChildView {
-  /** The view while the child may be drawn, `null` once it is dropped. */
-  view(): RenderView | null;
-  /** What dropped the view, `null` while it is held. */
-  releasedBy(): ChildRelease | null;
-  /** The opener's close of the child: drops the view, then closes the window. */
-  close(): void;
-}
-
-/**
- * Holds `view`, a view of the opener's engine on a canvas in `child`, under R01.T13's release
- * rule as R07.T21 amended it.
- *
- * @remarks
- * Where the opener closes the child itself, {@link HeldChildView.close} disposes of the view (its
- * context and attachments) before it closes the window: the child's `pagehide` can come one of
- * the opener's frames after the opener's `close()` (R07.T21's hidden smoke), and that frame would
- * submit to a closing context. Every other close, the user's among them, is met on the child's
- * `pagehide`. Whichever comes first disposes of the view; the other does nothing, so it is
- * disposed of once. The `pagehide` listener is removed with the view.
- */
-export function holdChildView(child: ClosingChild, view: RenderView): HeldChildView {
-  let held: RenderView | null = view;
-  let cause: ChildRelease | null = null;
-  const onPagehide = (): void => {
-    release("pagehide");
-  };
-  const release = (by: ChildRelease): void => {
-    if (held === null) {
-      return;
-    }
-    const dropped = held;
-    held = null;
-    cause = by;
-    child.removeEventListener("pagehide", onPagehide);
-    dropped.dispose();
-  };
-  child.addEventListener("pagehide", onPagehide);
-  return {
-    view: () => held,
-    releasedBy: () => cause,
-    close: () => {
-      // Dropped first, so that a `pagehide` that `close()` raises at once finds nothing to drop.
-      release("close");
-      child.close();
-    },
   };
 }
 

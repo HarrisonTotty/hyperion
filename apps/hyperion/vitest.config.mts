@@ -29,6 +29,7 @@ const DOM_TESTS = [
   "src/renderer/src/view/terrain/session.test.ts",
   "src/renderer/src/view/terrain/sessionContacts.test.ts",
   "src/renderer/src/view/terrain/sessionPasses.test.ts",
+  "src/renderer/src/view/windowViews.test.ts",
   "src/renderer/src/wasm/useSurfaceModuleCheck.test.ts",
 ];
 
