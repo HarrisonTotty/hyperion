@@ -159,3 +159,47 @@ export function machineSlugOf(
   }
   return `gpu-${hexId(gpu.vendorId)}-${hexId(gpu.deviceId)}`;
 }
+
+/** The part of a perf run's window its display is read from, which a `BrowserWindow` meets. */
+export interface DisplayedWindow<B> {
+  isDestroyed(): boolean;
+  getBounds(): B;
+}
+
+/**
+ * A perf run's window's display, the runner's `display` input: the display matching the window's
+ * bounds while it stands, and once it has been destroyed, the last one read.
+ *
+ * @remarks
+ * The runner reads it as it writes the record, which for a window closed early is after the
+ * window's destruction, where `getBounds()` throws Electron's "Object has been destroyed" and the
+ * record of the repetitions already run would be lost. Read as the window is attached, and again at
+ * its `close`, before its destruction, it keeps the display those repetitions ran on: a page's
+ * `window.close()` destroys the window with no `close` event, which the first read covers. `null`
+ * before any window.
+ */
+export class PerfWindowDisplay<B, D> {
+  readonly #matching: (bounds: B) => D;
+  #window: DisplayedWindow<B> | null = null;
+  #last: D | null = null;
+
+  /** @param matching - `screen.getDisplayMatching`. */
+  constructor(matching: (bounds: B) => D) {
+    this.#matching = matching;
+  }
+
+  /** Reads `window`'s display from now on, and at once. */
+  attach(window: DisplayedWindow<B>): void {
+    this.#window = window;
+    this.read();
+  }
+
+  /** The window's display, or the last one read once it has gone. */
+  read(): D | null {
+    const window = this.#window;
+    if (window !== null && !window.isDestroyed()) {
+      this.#last = this.#matching(window.getBounds());
+    }
+    return this.#last;
+  }
+}

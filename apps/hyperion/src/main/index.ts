@@ -11,6 +11,7 @@ import {
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
+  type Rectangle,
   Menu,
   screen,
   session,
@@ -103,7 +104,13 @@ import { isLoopback, PERF_RUN_ENV, preparePerfSession } from "./perf/session";
 import { x11RelaunchArgs } from "./graphics/x11Relaunch";
 import { guardWindow } from "./navigation";
 import { machinePerformanceThreads } from "./performanceThreads";
-import { perfGpuTiming, perfSwitches, perfSwitchesInForce, perfWindowSize } from "./perf/launch";
+import {
+  perfGpuTiming,
+  perfSwitches,
+  perfSwitchesInForce,
+  PerfWindowDisplay,
+  perfWindowSize,
+} from "./perf/launch";
 import { denyPermissionRequests } from "./permissions";
 
 /** The preload script, beside this bundle in `out/`, which every client window takes. */
@@ -526,7 +533,10 @@ async function startPerfRun(
     return;
   }
   const hidden = process.env[PERF_RUN_ENV.hidden] === "1";
-  let window: BrowserWindow | null = null;
+  // The runner reads it as it writes the record, which may be after the window has closed.
+  const windowDisplay = new PerfWindowDisplay((bounds: Rectangle) =>
+    screen.getDisplayMatching(bounds),
+  );
   const perfSession = await preparePerfSession({
     launch,
     graphics,
@@ -542,7 +552,7 @@ async function startPerfRun(
     appVersion: __APP_VERSION__,
     gpuInfo: (kind) => app.getGPUInfo(kind),
     appMetrics: () => app.getAppMetrics(),
-    display: () => (window === null ? null : screen.getDisplayMatching(window.getBounds())),
+    display: () => windowDisplay.read(),
     nvidiaBaselineBytes: nvidiaBaseline(PERF_RUN_ENV.nvidiaBaseline),
     log: logLine,
     exit: (code) => {
@@ -564,7 +574,11 @@ async function startPerfRun(
     false,
     { launch, hidden, geometry: undefined, compileBudget: undefined },
   );
-  window = opened;
+  windowDisplay.attach(opened);
+  // Before its destruction, so that a record written after an early close names its display.
+  opened.once("close", () => {
+    windowDisplay.read();
+  });
   perfSession.attachWindow(opened.webContents.debugger);
   // A perf run shows the renderer's console nowhere else: its warnings and errors go to the run's
   // log, so that a run that stalls is placed.
