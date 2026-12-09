@@ -377,6 +377,9 @@ Size M. `theme.ts` and `.dock-theme` in `styles.css`; `DockTab.tsx`, its title a
 
 ### W02.T5 The dock's keys
 
+**Built** (2026-12-09): see "Deviations in W02.T5, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/dockKeys.ts`, which the dock runs on the main document; `lib/textEntry.ts`'s
 `isTextEntry` by `localName` (Design note 2).
 
@@ -699,3 +702,11 @@ None: the plan is client-only and moves no generated output.
   - Seen in a pod's headless launch: the tabs 2rem high, the rule and surfaces as drafted, and the
     watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
     1280×720 on the development machine is pending.
+- **Deviations in W02.T5, as built (2026-12-09).**
+  - `watchDockKeys(document, api)` finds the grid's order from `toJSON()`'s nesting and the group
+    holding the focus by its element, else `api.activeGroup`; it shows the target and focuses its
+    tab (`[role="tab"][aria-selected="true"]` in the group's element). Ctrl+] and Ctrl+[ wrap
+    within the group, as F6 does across groups. The main grid alone: W03 adds the popouts' groups.
+  - `Dock` keeps Dockview's API in state from `onReady` and runs the keys on the main document in an
+    effect. `isTextEntry` reads an input's `type` attribute (no type is `text`) and editable content
+    through `isContentEditable` where the element has it.

@@ -18,6 +18,7 @@ const DOM_TESTS = [
   "src/renderer/src/displays/view/check/viewsProbe.test.ts",
   "src/renderer/src/lib/connection.test.ts",
   "src/renderer/src/lib/strokes.test.ts",
+  "src/renderer/src/lib/textEntry.test.ts",
   "src/renderer/src/smoke/spatial.test.ts",
   "src/renderer/src/spatial/paint.test.ts",
   "src/renderer/src/spatial/useThrottledValue.test.ts",
