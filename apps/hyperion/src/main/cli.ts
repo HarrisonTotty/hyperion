@@ -1506,3 +1506,17 @@ export function serverUrlOf({ address, port }: Pick<ClientArgs, "address" | "por
 export function isOrdinaryLaunch(args: Pick<ClientArgs, "spike" | "viewsCheck" | "perf">): boolean {
   return args.spike === undefined && args.viewsCheck === undefined && args.perf === undefined;
 }
+
+/**
+ * Whether the app quits once its last window has closed (plan W01, Design note 9): on every
+ * platform, except on a perf run.
+ *
+ * @remarks
+ * A perf run's runner ends the app itself, once it has stopped its samplers, its trace and its
+ * server and written its record, which a quit at the last window would cut short: a window closed
+ * early is a failed run with exit 1, not the quit's 0. The ordinary launch's main window quits as
+ * it closes, and a views check's or a descent spike's window, closed early, fails its run at once.
+ */
+export function quitsWithLastWindow(args: Pick<ClientArgs, "perf">): boolean {
+  return args.perf === undefined;
+}

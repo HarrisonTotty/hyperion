@@ -326,6 +326,8 @@ Acceptance:
 
 #### W01.T4.a The switch and the renderer's root
 
+**Built** (2026-12-08): see "W01.T4.a, as built" under [Risks](#risks-and-open-points).
+
 Size M. Design notes 13 and 14. The preload's `surface` (`surfaceLaunch.ts`, `api.ts`,
 `index.ts`), with `src/main/index.ts`'s `createWindow` passing `surfaceSwitch("dev-console")`, so
 nothing changes yet; `components/HeaderStrip.tsx` out of `ConsoleFrame.tsx`;
@@ -348,6 +350,9 @@ Acceptance:
 - `just ci`
 
 #### W01.T4.b Two windows, and quitting
+
+**Built** (2026-12-09): see "Deviations in W01.T4.b, as built" under
+[Risks](#risks-and-open-points).
 
 Size M. Design notes 9 and 10. `src/main/mainWindow.ts` (`mainWindowOptions`, today's window with
 `surfaceSwitch("main")` until T6, and `openMainWindow`) and `src/main/devConsole.ts`. An ordinary
@@ -528,6 +533,10 @@ None: the plan is client-only and moves no generated output.
     the console beside it (F1 to F5). Closing the console left the main window, and closing the
     main window exited 0. Still to run: the checks by hand on screen, the owner's Mac and the
     development machine, with the crash-at-quit watch.
+  - The validation's fix: `window-all-closed` quits except on a perf run (`cli.ts`'s
+    `quitsWithLastWindow`), whose runner ends the app once its record is written; a quit there cut
+    a window closed early to exit 0 with no record. The listener stands on every launch, since
+    Electron's default quits at the last window.
 - **W01.T2 as built: one `PAGES` row per entry.** `appScheme.ts` maps each `PageEntry` to its
   built file and its dev-server path (`index`: `index.html` and `""`, the server's root as
   before); W03's `"popout"` adds `{ file: "popout.html", devServerPath: "/popout.html" }`.

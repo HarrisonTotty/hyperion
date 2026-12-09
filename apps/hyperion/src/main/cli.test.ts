@@ -18,6 +18,7 @@ import {
   isOrdinaryLaunch,
   PERF_ENV,
   parseClientArgs,
+  quitsWithLastWindow,
   serverUrlOf,
   userArgs,
 } from "./cli";
@@ -1777,5 +1778,32 @@ describe("the development console (plan W01, Design note 10)", () => {
         `error: --dev-console is an option of an ordinary launch, not ${flag}, which opens the console alone`,
       );
     }
+  });
+});
+
+describe("quitting (plan W01, Design note 9)", () => {
+  beforeEach(() => {
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation(() => true);
+    }
+    for (const name of [ENV_SERVER_ADDR, ENV_SERVER_PORT, ...PERF_ENV]) {
+      vi.stubEnv(name, undefined);
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("quits with the last window but on a perf run, whose runner ends it once its record is written", () => {
+    expect(
+      [
+        [],
+        ["--dev-console"],
+        ["--views-check", "--smoke"],
+        ["--descent-spike"],
+        ["--perf-run", "cockpit-descent"],
+      ].map((args) => quitsWithLastWindow(parse(args))),
+    ).toEqual([true, true, true, true, false]);
   });
 });

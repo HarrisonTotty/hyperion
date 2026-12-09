@@ -37,6 +37,7 @@ import {
   DEFAULT_CHECK_FRAME_RATE_HZ,
   isOrdinaryLaunch,
   parseClientArgs,
+  quitsWithLastWindow,
   serverUrlOf,
   userArgs,
   type ViewsCheckPixelRatio,
@@ -815,6 +816,14 @@ async function main(): Promise<void> {
   if (args === undefined) {
     return;
   }
+  // A launch quits once its windows have closed, on macOS too, except a perf run, whose runner ends
+  // it once its record is written (plan W01, Design note 9). The listener stands on every launch,
+  // since without one Electron quits at the last window itself.
+  app.on("window-all-closed", () => {
+    if (quitsWithLastWindow(args)) {
+      app.quit();
+    }
+  });
   // The check-only software mode is a views check's or a descent spike's alone, never a player's
   // (plan R01, R01.T16; main's ruling for the spike, 2026-11-01).
   const softwareRefusal = softwareModeRefusal({
@@ -988,12 +997,6 @@ async function main(): Promise<void> {
     }
   });
 }
-
-// Every launch ends once its windows have closed, on macOS too (plan W01, Design note 9): an
-// ordinary launch's main window quits as it closes, and a check window's `closed` fails its run.
-app.on("window-all-closed", () => {
-  app.quit();
-});
 
 main().catch((error: unknown) => {
   console.error("failed to start:", error);
