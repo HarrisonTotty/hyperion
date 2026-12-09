@@ -55,10 +55,14 @@ function stepped<T>(
   return entries[(from + step + entries.length) % entries.length];
 }
 
+/** A step a key press asks of the dock: to the next or previous group, or tab of a group. */
+interface DockStep {
+  readonly of: "group" | "tab";
+  readonly step: 1 | -1;
+}
+
 /** The step a key press asks of the groups or the tabs, or `null` for a press the dock leaves. */
-function stepOf(
-  event: KeyboardEvent,
-): { readonly of: "group" | "tab"; readonly step: 1 | -1 } | null {
+function stepOf(event: KeyboardEvent): DockStep | null {
   if (event.altKey || event.metaKey) {
     return null;
   }

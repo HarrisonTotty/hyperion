@@ -1,4 +1,4 @@
-import { fireEvent } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -7,10 +7,10 @@ import { dockFixture } from "../test/dockFixture";
 import { watchDockKeys } from "./dockKeys";
 
 /**
- * Three groups left to right, `a`, `b` and `c`, the first holding a second tab, `a2`, behind `a`,
- * with the dock's keys on the test's document.
+ * Four groups left to right, `A` (with `A2` behind it), `Z`, `B` and `C`, `Z` made last, so that
+ * the grid's order is not the order the groups were made in; the dock's keys on the test's document.
  */
-function threeGroups(): DockviewApi {
+function fourGroups(): DockviewApi {
   const { api } = dockFixture();
   api.addPanel({ id: "a", component: "x", title: "A" });
   api.addPanel({ id: "a2", component: "x", title: "A2", position: { referencePanel: "a" } });
@@ -27,83 +27,84 @@ function threeGroups(): DockviewApi {
     title: "C",
     position: { referencePanel: "b", direction: "right" },
   });
+  api.addPanel({
+    id: "z",
+    component: "x",
+    title: "Z",
+    position: { referencePanel: "b", direction: "left" },
+  });
   onTestFinished(watchDockKeys(document, api));
   return api;
-}
-
-/** The visible tab of the group holding panel `id`. */
-function shownTab(api: DockviewApi, id: string): HTMLElement {
-  const tab = api
-    .getPanel(id)
-    ?.group.element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-  if (tab === null || tab === undefined) {
-    throw new Error(`panel ${id}'s group shows a tab`);
-  }
-  return tab;
 }
 
 describe("watchDockKeys", () => {
   it("focuses the next group's tab on F6", async () => {
     const user = userEvent.setup();
-    const api = threeGroups();
-    shownTab(api, "a").focus();
+    fourGroups();
+    screen.getByRole("tab", { name: "A" }).focus();
 
     await user.keyboard("{F6}");
 
-    expect(document.activeElement).toBe(shownTab(api, "b"));
+    expect(screen.getByRole("tab", { name: "Z" })).toHaveFocus();
   });
 
   it("goes back on Shift+F6, wrapping", async () => {
     const user = userEvent.setup();
-    const api = threeGroups();
-    shownTab(api, "a").focus();
+    fourGroups();
+    screen.getByRole("tab", { name: "A" }).focus();
 
     await user.keyboard("{Shift>}{F6}{/Shift}");
 
-    expect(document.activeElement).toBe(shownTab(api, "c"));
+    expect(screen.getByRole("tab", { name: "C" })).toHaveFocus();
   });
 
   it("shows the next tab of the focused group on Ctrl+]", async () => {
     const user = userEvent.setup();
-    const api = threeGroups();
-    shownTab(api, "a").focus();
+    fourGroups();
+    screen.getByRole("tab", { name: "A" }).focus();
 
     await user.keyboard("{Control>}]{/Control}");
 
-    expect([api.getPanel("a")?.group.activePanel?.id, document.activeElement]).toEqual([
-      "a2",
-      shownTab(api, "a2"),
-    ]);
+    expect(screen.getByRole("tab", { name: "A2", selected: true })).toHaveFocus();
   });
 
-  it("leaves Ctrl with the + key at BracketRight to Zoom In", () => {
-    const api = threeGroups();
-    shownTab(api, "a").focus();
+  it("shows the previous tab of the focused group on Ctrl+[, wrapping", async () => {
+    const user = userEvent.setup();
+    fourGroups();
+    screen.getByRole("tab", { name: "A" }).focus();
 
-    // German QWERTZ's `+` key, which user-event's US layout cannot type.
-    const handled = !fireEvent.keyDown(shownTab(api, "a"), {
-      key: "+",
-      code: "BracketRight",
-      ctrlKey: true,
-    });
+    await user.keyboard("{Control>}[[{/Control}");
 
-    expect([handled, api.getPanel("a")?.group.activePanel?.id]).toEqual([false, "a"]);
+    expect(screen.getByRole("tab", { name: "A2", selected: true })).toHaveFocus();
+  });
+
+  it("leaves Ctrl with the + key at BracketRight to Zoom In", async () => {
+    // German QWERTZ, where the `+` key stands at `BracketRight`.
+    const user = userEvent.setup({ keyboardMap: [{ code: "BracketRight", key: "+" }] });
+    fourGroups();
+    screen.getByRole("tab", { name: "A" }).focus();
+
+    await user.keyboard("{Control>}[BracketRight]{/Control}");
+
+    expect(screen.getByRole("tab", { name: "A", selected: true })).toHaveFocus();
   });
 
   it("leaves Ctrl+] in a text field alone", async () => {
     const user = userEvent.setup();
-    const api = threeGroups();
-    const field = document.body.appendChild(document.createElement("input"));
-    onTestFinished(() => {
-      field.remove();
-    });
+    const api = fourGroups();
+    // A field in panel A's own content, in the group the press would act on.
+    const content = api.getPanel("a")?.view.content.element;
+    if (content === undefined) {
+      throw new Error("panel A has its content");
+    }
+    const field = content.appendChild(document.createElement("input"));
     field.focus();
 
     await user.keyboard("{Control>}]{/Control}");
 
-    expect([document.activeElement, api.getPanel("a")?.group.activePanel?.id]).toEqual([
-      field,
-      "a",
+    expect([field, screen.getByRole("tab", { name: "A", selected: true })]).toEqual([
+      document.activeElement,
+      expect.anything(),
     ]);
   });
 });

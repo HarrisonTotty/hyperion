@@ -724,6 +724,10 @@ None: the plan is client-only and moves no generated output.
   - `Dock` keeps Dockview's API in state from `onReady` and runs the keys on the main document in an
     effect. `isTextEntry` reads an input's `type` attribute (no type is `text`) and editable content
     through `isContentEditable` where the element has it.
+  - F6 with Ctrl, Alt or Meta is left alone; with the focus in no group both keys start from the
+    active group; a held key repeats; Ctrl+] from a panel's content moves the focus to the tab.
+  - For W03: `GalaxyMapPanel.tsx` (`instanceof HTMLSelectElement`) and `PlanetViewerDisplay.tsx`
+    (`instanceof HTMLCanvasElement`) still test an event's target by its realm's class.
 - **Deviations in W02.T6, as built (2026-12-09).**
   - `placement.ts`: `PanelPlace` is `{ window: "main", group, index, neighbour }`, `neighbour`
     `{ kind: "tab", panel, side: "after" | "before" }` or `{ kind: "split", panel, side }` (`left`,

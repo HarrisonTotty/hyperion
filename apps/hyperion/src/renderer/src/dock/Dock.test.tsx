@@ -1,4 +1,5 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
@@ -29,6 +30,18 @@ function panelOf({ api }: DockReady, panel: string) {
   }
   return found;
 }
+
+describe("the dock's keys", () => {
+  it("moves to the next group on F6 in the main window", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    screen.getByRole("tab", { name: "TEST PATTERN" }).focus();
+
+    await user.keyboard("{F6}");
+
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
+  });
+});
 
 describe("the dock's station title", () => {
   it("titles the dock DEFAULT", async () => {
