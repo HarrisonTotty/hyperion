@@ -223,11 +223,74 @@ body {
   --dv-floating-titlebar-border-bottom: none;
 }
 
+/*
+ * The dock's ground, which Dockview's own shell paints in the groups' colour: the empty dock stands
+ * on --surface-0, as the application's background, not as one untitled panel.
+ */
+.dock-theme .dv-dockview {
+  background-color: var(--surface-0);
+}
+
+/*
+ * The drop's outline and the tab strip's scrollbar change at the guide's 100 ms: Dockview times
+ * them itself, on its drop targets (70 ms and 300 ms) and its scrollbar (1 s), past the theme.
+ */
+.dock-theme .dv-drop-target,
+.dock-theme .dv-drop-target-container {
+  --dv-transition-duration: 100ms;
+}
+
+.dock-theme .dv-scrollable .dv-scrollbar {
+  transition-duration: 100ms;
+  transition-timing-function: ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dock-theme {
     --dv-transition-duration: 0ms;
     --dv-active-sash-transition-duration: 0ms;
   }
+
+  .dock-theme .dv-drop-target,
+  .dock-theme .dv-drop-target-container {
+    --dv-transition-duration: 0ms;
+  }
+
+  .dock-theme .dv-scrollable .dv-scrollbar,
+  .dock-theme .dv-scrollable .dv-scrollbar-horizontal {
+    transition: none;
+  }
+}
+
+/*
+ * A splitter's sash is 4px wide; its hit area is the guide's least pointer target, 2rem across,
+ * as Dockview gives it under a coarse pointer alone. It overlaps 1rem of each group's edge, where a
+ * panel's own scrollbar may stand.
+ */
+.dock-theme .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+  content: "";
+  position: absolute;
+  background: transparent;
+}
+
+.dock-theme
+  .dv-split-view-container.dv-horizontal
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled)::before {
+  top: 0;
+  bottom: 0;
+  left: calc(2px - 1rem);
+  right: calc(2px - 1rem);
+}
+
+.dock-theme
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled)::before {
+  left: 0;
+  right: 0;
+  top: calc(2px - 1rem);
+  bottom: calc(2px - 1rem);
 }
 
 /*
@@ -248,11 +311,25 @@ body {
 }
 
 /*
- * A hidden tab under the pointer: as specific as Dockview's own tab colours and later than them, so
- * that it overrides them.
+ * A tab under the pointer, and pressed, as `.console__tab` is: as specific as Dockview's own tab
+ * colours and later than them, so that they override them.
  */
-.dock-theme .dv-groupview .dv-tabs-container .dv-tab.dv-inactive-tab:hover {
+.dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:hover {
   background: var(--surface-2);
+}
+
+.dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:active {
+  background: var(--surface-0);
+}
+
+/*
+ * Dockview's overflow control, where a strip holds more tabs than fit: its count and chevron in the
+ * hidden tabs' --text-muted, --text under the pointer. Pointer-only, as Dockview builds it; what an
+ * overflowing strip should be is the owner's call (the plan's Risks).
+ */
+.dock-theme .dv-tabs-overflow-dropdown-default:hover {
+  background-color: transparent;
+  color: var(--text);
 }
 
 /*

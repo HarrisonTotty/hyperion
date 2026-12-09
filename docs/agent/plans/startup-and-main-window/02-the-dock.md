@@ -706,7 +706,14 @@ None: the plan is client-only and moves no generated output.
   - Lengths: the drop's outline is `0.125rem` (Design note 14's 2px) in `.dock-theme`; the tab's
     rule and the focus ring stay `2px`, and the tab's spacing `0.15em`, in the rules beside it,
     which "gives every length in rem" doesn't read.
-  - Seen in a pod's headless launch: the tabs 2rem high, the rule and surfaces as drafted, and the
+  - From the UX review: every tab hovers on `--surface-2` and presses to `--surface-0`; the dock's
+    ground is `.dv-dockview`'s, set to `--surface-0`; the drop's outline and the strip's scrollbar
+    take 100 ms, none under reduced motion, over Dockview's own timings; a sash's hit area is 2rem
+    across, overlapping 1rem of each group's edge, where a panel's scrollbar may stand.
+  - Overflowing tab strip (lean, 2026-12-09): Dockview's dropdown stays, pointer-only, with a hover
+    colour; wrapping needs the commercial `MultiRowTabsModule`. A labelled, focusable control or a
+    cap on a group's tabs is the owner's call. Open too: a splitter moves by the pointer alone.
+  - Seen in a pod's headless launch: the tabs 2rem high, the rule and the surfaces, and the
     watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
     1280×720 on the development machine is pending.
 - **Deviations in W02.T5, as built (2026-12-09).**
