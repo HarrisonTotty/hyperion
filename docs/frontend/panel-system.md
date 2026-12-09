@@ -2,7 +2,6 @@
 
 Most spaceship bridge simulation games like Artemis divide their UI screens according to the ship position associated with the client. This locks players into choosing from a specific set of ship positions with little UI customization. HYPERION solves this with a dynamic, customizable docking system that redefines the traditional ship positions into presets of panel layouts. The look, feel, and behavior of these panels may be further customized through HYPERION's settings dialog.
 
-
 ## Instrument Panels
 
 The following lists in detail each available instrument panel, loosely categorized by purpose.
@@ -82,7 +81,6 @@ The survey camera that maps a planet or moon from orbit. It points straight down
 - **Bands.** Visible light needs a lit, clear surface. Thermal infrared also works on the night side. Radar sees through cloud, as Magellan mapped Venus.
 - **What it feeds.** Mapped surface fills in the Planetary Map and Local Map with surface detail.
 
-
 ### Navigation
 
 Every map in this section is oriented by the galaxy's own directions, as HYPERION's displays already are: `COREWARD` and `RIMWARD` (towards and away from the galactic axis), `SPINWARD` and `ANTISPINWARD` (with and against the galaxy's rotation), and `NORTH` and `SOUTH` (along the axis). This holds at every scale, around a planet as much as across the galaxy.
@@ -151,7 +149,6 @@ Plans the ship's sublight burns within a system, as Kerbal Space Program's manoe
 
 Planned burns are flown from the Flight Instruments.
 
-
 ### Scientific
 
 #### Discovery Catalog
@@ -166,7 +163,6 @@ A Hertzsprung–Russell diagram associated with the current local group of stars
 
 Provides a detailed overview of the selected object - be it a system selected from the Interstellar Map, a planet from the System Map, etc.
 
-
 ### Flight Instruments
 
 #### Primary Flight Display
@@ -177,7 +173,6 @@ The primary display used when the ship is operating in space. The display can be
 - **Space Flight** - Flight in outer space.
 - **NLS Flight** - Near-lightspeed (including up to lightspeed) flight in outer space.
 - **FTL FLight** - Faster-than-light flight.
-
 
 ### Communications & Diplomacy
 
@@ -193,11 +188,9 @@ The status of established communications links and their statistics.
 
 Displayed when trading or bartering has been initiatied with a space station, another ship, etc.
 
-
 ### Tactical & Military
 
 (not defined until combat gameplay is designed)
-
 
 ### Engineering
 
@@ -228,7 +221,6 @@ The status of onboard computers and data.
 #### Fault Log
 
 A log of tripped caution and warning messages and their recovery.
-
 
 ### Operations & Logistics
 
@@ -269,7 +261,6 @@ Essentially a Markdown-based journal for the captain or other crew members to or
 #### Photo Gallery
 
 A photo gallery for viewing photos taken by instruments that support it. Photos are saved with the session and shared by the whole crew, each with the time, position, instrument, and settings it was taken with.
-
 
 ### Debug / Cheating
 
