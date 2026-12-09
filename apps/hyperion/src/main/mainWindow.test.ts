@@ -205,10 +205,13 @@ describe("the main window", () => {
 
   it("hands a packaged client's preload a built run", () => {
     expect(
-      mainWindowOptions({
-        ...LAUNCH,
-        developmentBuild: false,
-      }).webPreferences?.additionalArguments?.at(-1),
+      mainWindowOptions(
+        {
+          ...LAUNCH,
+          developmentBuild: false,
+        },
+        BOX,
+      ).webPreferences?.additionalArguments?.at(-1),
     ).toBe(developmentBuildSwitch(false));
   });
 
