@@ -26,6 +26,12 @@ export interface FakeDock {
   readonly send: (command: MenuCommand) => void;
 }
 
+/** A refusal's message as the renderer gets it through Electron's `invoke`. */
+function refusal(call: string, why: string): string {
+  const channel = `hyperion:dock:${call}`;
+  return `Error invoking remote method '${channel}': DockCallRefused: ${channel} refused: ${why}`;
+}
+
 /** What the fake answers and refuses. */
 export interface FakeDockOptions {
   /** `loadLayout`'s answer: the default unless given. */
@@ -47,7 +53,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
       reportDock: (report) => {
         reports.push(report);
         return refuseReports
-          ? Promise.reject(new Error("hyperion:dock:report refused: the report is out of shape"))
+          ? Promise.reject(new Error(refusal("report", "the report is out of shape")))
           : Promise.resolve();
       },
       onMenuCommand: (listener) => {
@@ -64,9 +70,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
       saveLayout: (given) => {
         saved.push(given);
         return refuseSaves
-          ? Promise.reject(
-              new Error("hyperion:dock:save-layout refused: the layout is out of shape"),
-            )
+          ? Promise.reject(new Error(refusal("save-layout", "the layout is out of shape")))
           : Promise.resolve();
       },
     },

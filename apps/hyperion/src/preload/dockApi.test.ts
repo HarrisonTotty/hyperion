@@ -2,13 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DOCK_CHANNELS } from "../main/dock/dockIpc";
 import type { DockReport, MenuCommand } from "./api";
-import {
-  DOCK_CHANNEL_NAMES,
-  type DockApiDeps,
-  dockMember,
-  readLayoutAnswer,
-  readMenuCommand,
-} from "./dockApi";
+import { DOCK_CHANNEL_NAMES, type DockApiDeps, dockMember, readLayoutAnswer } from "./dockApi";
 
 /** `ipcRenderer` as the functions reach it: invokes recorded, and main's messages sent on demand. */
 function fakeRenderer(): {
@@ -59,6 +53,8 @@ describe("the preload's dock functions", () => {
       { kind: "toggle-panel", panel: "test-pattern:3" },
       { kind: "new-copy", panel: "test-pattern" },
       { kind: "focus-panel", panel: "list-test" },
+      // A member it doesn't know, left out:
+      { kind: "toggle-panel", panel: "list-test", extra: 1 },
       // Out of the set or out of shape:
       { kind: "new-copy", panel: "test-pattern:2" },
       { kind: "toggle-panel", panel: "no-such-panel" },
@@ -77,11 +73,8 @@ describe("the preload's dock functions", () => {
       [{ kind: "toggle-panel", panel: "test-pattern:3" }],
       [{ kind: "new-copy", panel: "test-pattern" }],
       [{ kind: "focus-panel", panel: "list-test" }],
+      [{ kind: "toggle-panel", panel: "list-test" }],
     ]);
-    expect(readMenuCommand({ kind: "toggle-panel", panel: "list-test", extra: 1 })).toEqual({
-      kind: "toggle-panel",
-      panel: "list-test",
-    });
   });
 
   it("gives the development console no dock", () => {
@@ -93,20 +86,22 @@ describe("the preload's dock functions", () => {
     ]).toEqual([false, true]);
   });
 
-  it("sends a report on its own channel, and stops hearing commands when asked", async () => {
+  it("sends a report on its own channel", async () => {
     const renderer = fakeRenderer();
-    const dock = dockMember("main", renderer.deps).dock;
     const report: DockReport = { panels: [{ id: "list-test", shown: false, available: true }] };
-    await dock?.reportDock(report);
-    const stop = dock?.onMenuCommand(() => {});
-    const whileListening = renderer.listening();
-    stop?.();
+    await dockMember("main", renderer.deps).dock?.reportDock(report);
 
-    expect([renderer.invoked, whileListening, renderer.listening()]).toEqual([
-      [[DOCK_CHANNEL_NAMES.report, report]],
-      1,
-      0,
-    ]);
+    expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.report, report]]);
+  });
+
+  it("stops hearing commands once stopped", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    const stop = dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    stop?.();
+    renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "toggle-panel", panel: "list-test" });
+
+    expect([heard.mock.calls.length, renderer.listening()]).toEqual([0, 0]);
   });
 
   it("reads main's layout answer, and anything else as the default", () => {

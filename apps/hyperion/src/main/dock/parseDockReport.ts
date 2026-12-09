@@ -40,27 +40,32 @@ function quoted(text: string): string {
 function parsePanel(
   value: unknown,
   index: number,
-): { readonly panel: DockReportPanel } | { readonly reason: string } {
+):
+  | { readonly kind: "panel"; readonly panel: DockReportPanel }
+  | { readonly kind: "refused"; readonly reason: string } {
   if (!isRecord(value)) {
-    return { reason: `panel ${String(index)} is not an object` };
+    return { kind: "refused", reason: `panel ${String(index)} is not an object` };
   }
   const id = value["id"];
   const shown = value["shown"];
   const available = value["available"];
   if (typeof id !== "string") {
-    return { reason: `panel ${String(index)} has no ID` };
+    return { kind: "refused", reason: `panel ${String(index)} has no ID` };
   }
   const instance = parseInstanceId(id);
   if (instance === null) {
-    return { reason: `panel ${String(index)}'s ID ${quoted(id)} names no panel's copy` };
+    return {
+      kind: "refused",
+      reason: `panel ${String(index)}'s ID ${quoted(id)} names no panel's copy`,
+    };
   }
   if (instance.copy > 1 && catalogueEntry(instance.panel).copies === "one") {
-    return { reason: `${id} is a further copy of a panel that allows one` };
+    return { kind: "refused", reason: `${id} is a further copy of a panel that allows one` };
   }
   if (typeof shown !== "boolean" || typeof available !== "boolean") {
-    return { reason: `${id}'s shown and available are not both true or false` };
+    return { kind: "refused", reason: `${id}'s shown and available are not both true or false` };
   }
-  return { panel: { id, shown, available } };
+  return { kind: "panel", panel: { id, shown, available } };
 }
 
 /** Reads the dock's report, refusing it whole at the first member out of shape. */
@@ -83,8 +88,8 @@ export function parseDockReport(value: unknown): DockReportRead {
   const seen = new Set<string>();
   for (const [index, each] of panels.entries()) {
     const parsed = parsePanel(each, index);
-    if ("reason" in parsed) {
-      return { kind: "refused", reason: parsed.reason };
+    if (parsed.kind === "refused") {
+      return parsed;
     }
     if (seen.has(parsed.panel.id)) {
       return { kind: "refused", reason: `it lists ${parsed.panel.id} twice` };

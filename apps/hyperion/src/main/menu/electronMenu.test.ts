@@ -248,7 +248,7 @@ describe("the installed application menu", () => {
     ]);
   });
 
-  it("draws from the dock's last report, again once a new one stands", () => {
+  it("draws again once a new report stands, and not for the same one", () => {
     const { focus, main, drawn, report } = installed();
     focus(main);
     report({ panels: [{ id: "test-pattern", shown: true, available: true }] });

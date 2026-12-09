@@ -623,11 +623,28 @@ export interface PanelWindowPlace {
   readonly kind: "main";
 }
 
-/** A command main's menu sends the dock: the closed set the preload hands on. */
+/**
+ * A command main's menu sends the dock: the closed set the preload hands on.
+ *
+ * @remarks
+ * `focus-panel` has no binding yet: the real panels' keys bring one (W02's Risks).
+ */
 export type MenuCommand =
-  | { readonly kind: "toggle-panel"; readonly panel: string } // an instance ID
-  | { readonly kind: "new-copy"; readonly panel: string } // a panel ID
-  | { readonly kind: "focus-panel"; readonly panel: string }; // an instance ID; no binding yet
+  | {
+      readonly kind: "toggle-panel";
+      /** The instance to show or hide: a panel's ID, or `<panel id>:<n>` for a further copy. */
+      readonly panel: string;
+    }
+  | {
+      readonly kind: "new-copy";
+      /** The panel a further copy is opened of: a panel's ID. */
+      readonly panel: string;
+    }
+  | {
+      readonly kind: "focus-panel";
+      /** The instance whose tab is brought forward and focused. */
+      readonly panel: string;
+    };
 
 /**
  * An instant on the universe clock as the wire gives it (`@hyperion/protocol`'s `UniverseTime`):
