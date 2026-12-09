@@ -12,13 +12,14 @@ import { surfaceSwitch } from "../preload/surfaceLaunch";
 import {
   type BoundsEvent,
   type MainBrowserWindow,
+  type MainContents,
   type MainWindowBounds,
   type MainWindowLaunch,
   mainWindowOptions,
   openMainWindow,
   windowPreferences,
 } from "./mainWindow";
-import type { GuardedContents } from "./navigation";
+import type { OpenAnswer, OpenDetails, PopoutContext, TrackedWindow } from "./popouts";
 import type { DipRect, SavedWindowBounds } from "./windowBounds";
 
 /** A development build's launch on the safe mode at the low setting, with the PLANET VIEWER offered. */
@@ -36,12 +37,71 @@ const LAUNCH: MainWindowLaunch = {
 /** The box a launch with no record opens at: 1600 × 900, centred on a 1920 × 1080 primary. */
 const BOX: DipRect = { x: 160, y: 106, width: 1600, height: 900 };
 
+/** The popout page and a 1920 × 1080 primary display, 7, with a 40 DIP task bar. */
+const CONTEXT: PopoutContext = {
+  popoutUrl: "app://hyperion/popout.html",
+  displays: [{ id: 7, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }],
+  primaryId: 7,
+};
+
+/** Dockview's request for a popout under its name, at a box on the primary display. */
+const POPOUT_REQUEST: OpenDetails = {
+  url: "app://hyperion/popout.html",
+  frameName: "1-9b2e4f60-3c1d-4a8e-b5f7-0d6c2a1e8f43",
+  features: "top=100,left=200,width=800,height=600",
+};
+
+type NavigateListener = (event: { preventDefault(): void }, url: string) => void;
+type CreatedListener = (window: TrackedWindow, details: { readonly frameName: string }) => void;
+
+/** The main window's `webContents`, recording each step on its window's list. */
+class FakeContents implements MainContents {
+  /** Each window-open handler set, the latest last: Electron answers by the latest. */
+  readonly openHandlers: Array<(details: OpenDetails) => OpenAnswer> = [];
+  #created: CreatedListener | null = null;
+
+  constructor(readonly done: string[]) {}
+
+  setWindowOpenHandler(handler: (details: OpenDetails) => OpenAnswer): void {
+    this.openHandlers.push(handler);
+    this.done.push(this.openHandlers.length === 1 ? "guarded window.open" : "decides popouts");
+  }
+
+  on(event: "will-navigate", listener: NavigateListener): this;
+  on(event: "did-create-window", listener: CreatedListener): this;
+  on(
+    event: "will-navigate" | "did-create-window",
+    listener: NavigateListener & CreatedListener,
+  ): this {
+    if (event === "did-create-window") {
+      this.#created = listener;
+      this.done.push("tracks its page's windows");
+    } else {
+      this.done.push("guarded navigation");
+    }
+    return this;
+  }
+
+  getURL(): string {
+    return "app://hyperion/index.html";
+  }
+
+  setZoomMode(mode: "disabled"): void {
+    this.done.push(`zoom ${mode}`);
+  }
+
+  /** Emits `did-create-window` as Electron would for a window the page opened under `name`. */
+  created(window: TrackedWindow, name: string): void {
+    this.#created?.(window, { frameName: name });
+  }
+}
+
 /** A main window as `openMainWindow` sees it, recording what was done to it in order. */
 class FakeWindow implements MainBrowserWindow {
   readonly done: string[] = [];
   readonly #once = new Map<string, () => void>();
   readonly #bounds = new Map<BoundsEvent, (event: { preventDefault(): void }) => void>();
-  readonly webContents: GuardedContents;
+  readonly webContents: FakeContents;
   /** Its normal bounds, its outer size less its content's, and its state, which a test sets. */
   normal: DipRect = BOX;
   frame = { width: 0, height: 25 };
@@ -49,16 +109,7 @@ class FakeWindow implements MainBrowserWindow {
   fullScreen = false;
 
   constructor(readonly options: BrowserWindowConstructorOptions) {
-    this.webContents = {
-      setWindowOpenHandler: () => {
-        this.done.push("guarded window.open");
-      },
-      on: () => {
-        this.done.push("guarded navigation");
-        return this.webContents;
-      },
-      getURL: () => "file:///opt/hyperion/renderer/index.html",
-    };
+    this.webContents = new FakeContents(this.done);
   }
 
   setTitle(title: string): void {
@@ -149,11 +200,15 @@ function boundsInto(
   };
 }
 
-/** The main window `openMainWindow` opens over a fake, of `profile`, quitting through `quit`. */
+/**
+ * The main window `openMainWindow` opens over a fake, of `profile`, quitting through `quit`, its
+ * popouts tracked by `track`.
+ */
 function opened(
   profile = "default",
   quit: () => void = () => {},
   bounds: MainWindowBounds = boundsInto([]),
+  track: (window: TrackedWindow, name: string) => void = () => {},
 ): FakeWindow {
   return openMainWindow({
     options: mainWindowOptions(LAUNCH, BOX),
@@ -165,6 +220,8 @@ function opened(
     profile,
     openExternal: () => Promise.resolve(),
     quit,
+    popouts: { track },
+    popoutContext: () => CONTEXT,
   });
 }
 
@@ -227,10 +284,63 @@ describe("the main window", () => {
     expect(opened("bridge").done).toEqual([
       "guarded window.open",
       "guarded navigation",
+      "decides popouts",
+      "tracks its page's windows",
+      "zoom disabled",
       "titled HYPERION — bridge",
       "held its title",
       "loaded",
     ]);
+  });
+
+  it("holds the main window's zoom", () => {
+    expect(opened().done).toContain("zoom disabled");
+  });
+
+  it("does not throttle the main window in the background", () => {
+    expect(mainWindowOptions(LAUNCH, BOX).webPreferences?.backgroundThrottling).toBe(false);
+  });
+
+  it("answers window.open by the popout decision, not guardWindow's", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handlers = opened().webContents.openHandlers;
+    const answer = handlers.at(-1);
+    const main = { ...POPOUT_REQUEST, url: "app://hyperion/index.html" };
+
+    expect([handlers.length, answer?.(POPOUT_REQUEST).action, answer?.(main).action]).toEqual([
+      2,
+      "allow",
+      "deny",
+    ]);
+    // guardWindow's, set first, would have denied the popout.
+    expect(handlers[0]?.(POPOUT_REQUEST).action).toBe("deny");
+  });
+
+  it("tracks each window its page opens, under the name it was opened with", () => {
+    const tracked: Array<[number, string]> = [];
+    const window = opened(
+      "default",
+      () => {},
+      boundsInto([]),
+      (child, name) => {
+        tracked.push([child.id, name]);
+      },
+    );
+    const child: TrackedWindow = {
+      id: 12,
+      webContents: {
+        setZoomMode: () => {},
+        setBackgroundThrottling: () => {},
+        setWindowOpenHandler: () => {},
+        on: () => child,
+      },
+      getBounds: () => ({ x: 200, y: 100, width: 800, height: 625 }),
+      setBounds: () => {},
+      once: () => child,
+    };
+    window.webContents.created(child, POPOUT_REQUEST.frameName);
+
+    expect(tracked).toEqual([[12, POPOUT_REQUEST.frameName]]);
   });
 
   it("quits the app when it closes, and not before", () => {

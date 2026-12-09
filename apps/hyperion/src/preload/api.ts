@@ -26,6 +26,17 @@ export type GraphicsLaunchMode = "default" | "vulkan" | "safe" | "software";
  */
 export type Surface = "main" | "dev-console";
 
+/**
+ * A box on the desktop in DIP, as Dockview's `Box` (plan W03): the window frame's top left, and
+ * its content's width and height.
+ */
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** A GPU-process crash, as the main process reports it to the renderer. */
 export interface GpuProcessGoneReport {
   /** Electron's reason for the exit, such as `crashed` or `killed`. */

@@ -22,6 +22,17 @@ import { qualitySwitch } from "../preload/qualityLaunch";
 import { serverUrlSwitch } from "../preload/serverUrl";
 import { surfaceSwitch } from "../preload/surfaceLaunch";
 import { type GuardedContents, guardWindow } from "./navigation";
+import {
+  holdZoom,
+  type OpenAnswer,
+  openAnswer,
+  type OpenDetails,
+  type PopoutContext,
+  popoutOpenDecision,
+  type PopoutWindows,
+  type TrackedWindow,
+  type ZoomedContents,
+} from "./popouts";
 import { profileTitle } from "./profile";
 import { holdTitle, type TitledWindow } from "./profileLaunch";
 import {
@@ -92,11 +103,13 @@ export function windowPreferences(
 
 /**
  * The main window's options: at `box`, its restored bounds, hidden until its first frame on the
- * console background, on the `main` surface.
+ * console background, on the `main` surface, and never throttled in the background.
  *
  * @remarks
  * Its minimum, the console floor with its frame, is set at `ready-to-show`, once the frame can be
- * measured ({@link openMainWindow}).
+ * measured ({@link openMainWindow}). A popout's script, its timers among them, runs in the main
+ * window's context, and Dockview lays popouts out from its animation frames, so a minimized main
+ * window's throttling would slow every popout (plan W03, Design note 6).
  *
  * @param box - The box it opens at, DIP: `openingBox`'s.
  */
@@ -112,9 +125,10 @@ export function mainWindowOptions(
     show: false,
     backgroundColor: "#05080d",
     autoHideMenuBar: false,
-    webPreferences: windowPreferences(launch, "main", [
-      developmentBuildSwitch(launch.developmentBuild),
-    ]),
+    webPreferences: {
+      ...windowPreferences(launch, "main", [developmentBuildSwitch(launch.developmentBuild)]),
+      backgroundThrottling: false,
+    },
   };
 }
 
@@ -132,9 +146,22 @@ const BOUNDS_EVENTS = [
 /** One of {@link BOUNDS_EVENTS}. */
 export type BoundsEvent = (typeof BOUNDS_EVENTS)[number];
 
+/** The part of the main window's `webContents` that {@link openMainWindow} reaches. */
+export interface MainContents extends GuardedContents, ZoomedContents {
+  setWindowOpenHandler(handler: (details: OpenDetails) => OpenAnswer): void;
+  on(
+    event: "will-navigate",
+    listener: (event: { preventDefault(): void }, url: string) => void,
+  ): unknown;
+  on(
+    event: "did-create-window",
+    listener: (window: TrackedWindow, details: { readonly frameName: string }) => void,
+  ): unknown;
+}
+
 /** The part of a `BrowserWindow` that {@link openMainWindow} reaches. */
 export interface MainBrowserWindow extends TitledWindow {
-  readonly webContents: GuardedContents;
+  readonly webContents: MainContents;
   show(): void;
   focus(): void;
   maximize(): void;
@@ -176,6 +203,10 @@ export interface MainWindowOpening<W extends MainBrowserWindow> {
   readonly openExternal: (url: string) => Promise<void>;
   /** `app.quit`. */
   readonly quit: () => void;
+  /** The popouts' windows, which track each window the page opens (plan W03, Design note 4). */
+  readonly popouts: Pick<PopoutWindows, "track">;
+  /** The popout page and the desktop now, which each `window.open` is decided on. */
+  readonly popoutContext: () => PopoutContext;
 }
 
 /**
@@ -227,6 +258,10 @@ export function recordWindowBounds(window: MainBrowserWindow, bounds: MainWindow
  * kept on its page, titled `HYPERION` with its profile, recording its bounds, and loaded.
  *
  * @remarks
+ * Its `window.open` opens a popout where `popoutOpenDecision` allows one (plan W03, Design note 2),
+ * a handler that replaces `guardWindow`'s, and each window it opens is tracked, clamped once its
+ * frame is known. Its zoom is held at 100% (Design note 5).
+ *
  * Its `closed` quits the app, on every platform (Design note 9, Decision 5): its popouts can't
  * outlive it, and a bridge client has nothing to show without it. The development console's
  * closing never quits.
@@ -237,6 +272,14 @@ export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowO
     revealMainWindow(window, opening.bounds.saved);
   });
   guardWindow(window.webContents, opening.openExternal);
+  // After guardWindow, whose handler this replaces: setWindowOpenHandler keeps the last.
+  window.webContents.setWindowOpenHandler((details) =>
+    openAnswer(popoutOpenDecision(details, opening.popoutContext()), details, opening.openExternal),
+  );
+  window.webContents.on("did-create-window", (child, details) => {
+    opening.popouts.track(child, details.frameName);
+  });
+  holdZoom(window.webContents);
   holdTitle(window, profileTitle(MAIN_WINDOW_TITLE, opening.profile));
   recordWindowBounds(window, opening.bounds);
   window.once("closed", () => {

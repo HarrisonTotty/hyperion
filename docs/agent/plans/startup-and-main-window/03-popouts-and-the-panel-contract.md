@@ -344,6 +344,9 @@ and `dock/tearOut.test.ts` join the list, where `lib/strokes.test.ts` already st
 
 ### W03.T1 The popout page and the popout windows in main
 
+**Built** (2026-12-09): see "Deviations in W03.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `src/renderer/public/popout.html` and `PageEntry`'s `"popout"` (Design note 1);
 `src/main/popouts.ts` (notes 2 to 5). In `mainWindowOptions` and `openMainWindow`: after
 `guardWindow`, the window-open handler answers by `popoutOpenDecision`; `did-create-window` clamps
@@ -601,12 +604,11 @@ None: the plan is client-only and moves no generated output.
   `document` and tests `instanceof HTMLElement`, so it isn't popout-safe; the status line takes
   only the status area's components. The lint reaches `dock/panels/` and two helpers, and a
   helper bound to the opener added elsewhere needs its line.
-- **Facts not verified by running:** `setZoomMode("disabled")` on a `window.open` child; the chain
-  from a tab's `onDragStart` to `onWillDragPanel` being synchronous (read in parts; the text-editor
-  drop checks it); `POP OUT` of a tab already in a popout; `getPopouts()`'s fields, read from the
-  event's fire site; oxlint's skip of type references, read on oxc's main (T5 checks it at 1.83);
-  the public directory served untransformed under electron-vite's dev server (T1's look at a
-  popout's elements in development); Chromium firing `contextmenu` on Shift+F10 at a focused tab.
+- **Facts not verified by running:** the chain from a tab's `onDragStart` to `onWillDragPanel`
+  being synchronous (read in parts; the text-editor drop checks it); `POP OUT` of a tab already in
+  a popout; `getPopouts()`'s fields, read from the event's fire site; a popout's elements under the
+  dev server (T2's look by hand); Chromium firing `contextmenu` on Shift+F10 at a focused tab. T1
+  and T5 settled the rest (their records).
 - **Deviations in W03.T5, as built (2026-12-09).** The override sits in the root `.oxlintrc.json`,
   whose globs oxlint matches from the config's directory, so its `files` is
   `apps/hyperion/src/renderer/src/dock/panels/**`, with `excludeFiles` `**/*.test.ts` and
@@ -617,3 +619,29 @@ None: the plan is client-only and moves no generated output.
   - Not covered, for the plan that builds the first real panel: `lib/useScrollMetrics` and
     `lib/textEntry`'s `isTextEntry` (its `instanceof HTMLInputElement`) are bound to the opener
     too, and components that wrap a bound helper (`SpatialView`, `LegendSymbol`) pass the lint.
+- **Deviations in W03.T1, as built (2026-12-09).**
+  - `PopoutWindows` has T1's `track`, `get`, `nameOf` and `all`; T2 adds `close` and `raise`, and
+    note 10's task `setMinimumSizes`. `TrackedWindow` holds T1's calls alone (`id`, `getBounds`,
+    `setBounds`, `once`, and `webContents`' `setZoomMode`, `setBackgroundThrottling`,
+    `setWindowOpenHandler` and `on`), narrow interfaces as `navigation.ts`'s, which later tasks
+    widen. `PopoutWindows` takes `{ context, openExternal }`, `context()` being `index.ts`'s
+    `popoutContext()`, read at each `track`, as `openMainWindow`'s `popoutContext` is at each
+    request. The frame's clamp of Design note 4 is `track`'s first step.
+  - A popout request is also denied when its features give no box `parseScreenBox` takes (all four
+    values finite, its size positive and at most 16,384 DIP): Dockview always writes all four, and
+    logs the denial as `blocked`.
+  - Electron 45 doesn't apply a `window.open` child's `backgroundThrottling: false` from the
+    handler's options: a built run's popout read `getBackgroundThrottling()` `true`, so `track`
+    calls `setBackgroundThrottling(false)`, and the option stays.
+  - `openMainWindow`'s opening gains `popouts` and `popoutContext`.
+    `openAnswer(decision, details, openExternal)` turns a decision into Electron's response,
+    logging a denial. `navigation.ts`'s `externalLinksOnly(openExternal)` is the deny-but-web-links
+    handler that `guardWindow` and a popout's guard share; `openAnswer` hands web links to it.
+  - In a pod, headless on the built run: `out/renderer/popout.html` is the source's bytes. A
+    `window.open` of `/popout.html` under a popout name opened, clamped from (5000, 5000) to the
+    primary's centre, zoom held, unthrottled, with no `window.hyperion`, its own `window.open` and
+    navigation off the page refused. The page under another name, and `index.html` and
+    `smoke.html` under popout names, were denied. That settles `setZoomMode("disabled")` on a
+    `window.open` child. Vite 8.3.0, serving `src/renderer` as electron-vite's renderer server
+    does, gave `/popout.html` as the source's bytes, with no script, where `/` carries
+    `/@vite/client`.

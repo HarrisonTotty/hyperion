@@ -69,6 +69,7 @@ import {
   windowPreferences,
 } from "./mainWindow";
 import { PageProfiler } from "./pageProfile";
+import { POPOUT_PAGE, type PopoutContext, PopoutWindows } from "./popouts";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
@@ -857,6 +858,15 @@ const PROFILE_IO: ProfileIo = {
   },
 };
 
+/** The popout page and the desktop as they are at a popout's request (plan W03, Design note 4). */
+function popoutContext(): PopoutContext {
+  return {
+    popoutUrl: pageUrl(POPOUT_PAGE),
+    displays: screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+    primaryId: screen.getPrimaryDisplay().id,
+  };
+}
+
 async function main(): Promise<void> {
   // Before the app is ready, so that `--help` and a usage error answer without a window appearing.
   const args = resolveArgs();
@@ -1035,6 +1045,10 @@ async function main(): Promise<void> {
   const displays: ReadonlyArray<DisplayArea> = screen
     .getAllDisplays()
     .map(({ id, workArea }) => ({ id, workArea }));
+  const popouts = new PopoutWindows({
+    context: popoutContext,
+    openExternal: (url) => shell.openExternal(url),
+  });
   // Closing it quits, on every platform (Design note 9, Decision 5).
   const mainWindow = openMainWindow({
     options: mainWindowOptions(launch, openingBox(saved, displays, screen.getPrimaryDisplay().id)),
@@ -1052,6 +1066,8 @@ async function main(): Promise<void> {
     quit: () => {
       app.quit();
     },
+    popouts,
+    popoutContext,
   });
   // The development console in a window of its own, beside it with `--dev-console` (Design note
   // 10); closing it leaves the main window.

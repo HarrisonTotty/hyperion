@@ -47,6 +47,27 @@ export interface GuardedContents {
 }
 
 /**
+ * A window-open handler that denies every window, handing a web link to the operating system's
+ * browser through `openExternal` and logging anything else (plan W01, T4.b; a popout's, W03).
+ *
+ * @param openExternal - `shell.openExternal`; a failure is logged, never thrown.
+ */
+export function externalLinksOnly(
+  openExternal: (url: string) => Promise<void>,
+): (details: { readonly url: string }) => { action: "deny" } {
+  return ({ url }) => {
+    if (isSafeExternalUrl(url)) {
+      void openExternal(url).catch((error: unknown) => {
+        console.error("failed to open external link:", error);
+      });
+    } else {
+      console.warn("blocked attempt to open unsafe url:", url);
+    }
+    return { action: "deny" };
+  };
+}
+
+/**
  * Keeps a window on its own page (plan W01, T4.b): every `window.open` is denied, a web link handed
  * to the operating system's browser through `openExternal`, and every navigation but a reload or a
  * fragment change is blocked.
@@ -62,16 +83,7 @@ export function guardWindow(
   openExternal: (url: string) => Promise<void>,
 ): void {
   // Never open foreign pages inside the bridge; hand web links to the OS browser.
-  contents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) {
-      openExternal(url).catch((error: unknown) => {
-        console.error("failed to open external link:", error);
-      });
-    } else {
-      console.warn("blocked attempt to open unsafe url:", url);
-    }
-    return { action: "deny" };
-  });
+  contents.setWindowOpenHandler(externalLinksOnly(openExternal));
 
   // The bridge is a single page: anything but a reload would replace it with foreign content.
   contents.on("will-navigate", (event, url) => {

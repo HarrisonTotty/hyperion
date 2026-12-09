@@ -33,7 +33,7 @@ export const APP_HOST = "hyperion";
 export const APP_ORIGIN = "app://hyperion";
 
 /** A page the renderer's build makes, by its entry. */
-export type PageEntry = "index"; // W03 adds "popout"
+export type PageEntry = "index" | "popout";
 
 /**
  * The scheme's privileges: the brainstorm's four and V8's code cache (Design note 1).
@@ -114,6 +114,9 @@ interface PagePlace {
 const PAGES: Readonly<Record<PageEntry, PagePlace>> = {
   // electron-vite's server serves the index at its root, as the launches before W01.T2 loaded it.
   index: { file: "index.html", devServerPath: "" },
+  // Dockview's popout page (plan W03, Design note 1), a static file of the renderer's public
+  // directory, which the dev server serves and the build copies as it is.
+  popout: { file: "popout.html", devServerPath: "/popout.html" },
 };
 
 /**

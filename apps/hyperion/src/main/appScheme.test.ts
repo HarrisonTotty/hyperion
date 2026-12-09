@@ -217,4 +217,18 @@ describe("the scheme's registration and pages", () => {
       "app://hyperion/index.html",
     ]);
   });
+
+  it("gives the popout page at its path on the dev server, and as the scheme's file", () => {
+    expect([
+      pageUrlOf("popout", "http://localhost:5173", false),
+      pageUrlOf("popout", undefined, false),
+      pageUrlOf("popout", "http://localhost:5173", true),
+      pageUrlOf("popout", undefined, true),
+    ]).toEqual([
+      "http://localhost:5173/popout.html",
+      "app://hyperion/popout.html",
+      "app://hyperion/popout.html",
+      "app://hyperion/popout.html",
+    ]);
+  });
 });

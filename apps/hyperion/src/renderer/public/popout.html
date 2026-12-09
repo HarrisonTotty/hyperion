@@ -1,0 +1,17 @@
+<!doctype html>
+<!--
+  Dockview's popout page (plan W03, Design note 1): a static file, served and copied as it is, with
+  the main page's policy and no script. Dockview moves a popout's grid into its body, and copies the
+  opener's stylesheets into its head.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
+    />
+    <title>HYPERION</title>
+  </head>
+  <body></body>
+</html>
