@@ -37,9 +37,6 @@ describe("the panel catalogue", () => {
     for (const entry of PANEL_CATALOGUE) {
       expect(parseInstanceId(entry.id)).toEqual({ panel: entry.id, copy: 1 });
     }
-    for (const copy of [0, MAX_PANEL_COPIES + 1, 2.5]) {
-      expect(() => instanceId("test-pattern", copy)).toThrow(RangeError);
-    }
     for (const text of [
       "",
       "test-pattern:1",
@@ -56,6 +53,12 @@ describe("the panel catalogue", () => {
       "__proto__",
     ]) {
       expect({ text, parsed: parseInstanceId(text) }).toEqual({ text, parsed: null });
+    }
+  });
+
+  it("refuses a copy outside 1 to 9", () => {
+    for (const copy of [0, MAX_PANEL_COPIES + 1, 2.5]) {
+      expect(() => instanceId("test-pattern", copy)).toThrow(RangeError);
     }
   });
 
