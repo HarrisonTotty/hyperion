@@ -11,6 +11,7 @@ import {
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
+  Menu,
   screen,
   session,
   shell,
@@ -31,6 +32,8 @@ import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
+import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
+import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
 import {
   type ClientArgs,
@@ -280,6 +283,29 @@ function createWindow(
 function loadPage(window: BrowserWindow): void {
   // electron-vite's dev server in development, the app://hyperion/ scheme in every other run.
   window.loadURL(pageUrl("index")).catch(reportLoadFailure);
+}
+
+/**
+ * Sets HYPERION's application menu, and its about panel, on an ordinary launch (plan W01, T5;
+ * Design notes 11 and 12). The check launches keep Electron's default menu.
+ */
+function setApplicationMenu(
+  devConsoleOffered: boolean,
+  dispatch: (action: MenuAction) => void,
+): ApplicationMenu {
+  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
+  return installApplicationMenu({
+    app,
+    windows: () => BrowserWindow.getAllWindows(),
+    focusedWindow: () => BrowserWindow.getFocusedWindow(),
+    platform: process.platform,
+    developmentBuild: !app.isPackaged,
+    devConsoleOffered,
+    setMenu: (template) => {
+      Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    },
+    dispatch,
+  });
 }
 
 /** A perf run's window (plan R12, R12.T4.b): its setting's size, shown unless hidden. */
@@ -1005,6 +1031,19 @@ async function main(): Promise<void> {
     () =>
       createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer),
     profile,
+  );
+  // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
+  setApplicationMenu(
+    devConsoleOffer(args, app.isPackaged).offered,
+    menuDispatch({
+      showDevConsole: () => {
+        devConsole.show();
+      },
+      openExternal: (url) => shell.openExternal(url),
+      logError: (message, detail) => {
+        console.error(message, detail);
+      },
+    }),
   );
   if (devConsoleOffer(args, app.isPackaged).openAtLaunch) {
     devConsole.show();

@@ -285,6 +285,10 @@ describe("the main window", () => {
     ]);
   });
 
+  it("shows the main window's menu bar", () => {
+    expect(mainWindowOptions(LAUNCH, BOX).autoHideMenuBar).toBe(false);
+  });
+
   it("hands the preload the script index.ts resolves", () => {
     expect(mainWindowOptions(LAUNCH, BOX).webPreferences?.preload).toBe(
       "/opt/hyperion/out/preload/index.js",

@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+
+import { isSafeExternalUrl } from "../navigation";
+import { HELP_LINKS } from "./links";
+import {
+  type MenuActionItem,
+  type MenuEntry,
+  type MenuState,
+  type MenuSubmenu,
+  menuTemplate,
+} from "./template";
+
+/** A packaged build launched without `--dev-console`, its focused window not full screen. */
+const PACKAGED: MenuState = {
+  developmentBuild: false,
+  devConsoleOffered: false,
+  fullScreen: false,
+};
+
+/** A development build, which offers the console. */
+const DEVELOPMENT: MenuState = {
+  developmentBuild: true,
+  devConsoleOffered: true,
+  fullScreen: false,
+};
+
+/** The platforms that share Windows' and Linux's menus. */
+const NOT_MACOS = ["win32", "linux"] as const;
+
+/** An entry as one line: its kind, and its role, label and action where it has them. */
+function described(entry: MenuEntry): string {
+  let line: string;
+  switch (entry.kind) {
+    case "submenu":
+      line = `${entry.label} ▸`;
+      break;
+    case "role":
+      line = entry.label === undefined ? `(${entry.role})` : `${entry.label} (${entry.role})`;
+      break;
+    case "action":
+      line = `${entry.label} [${entry.action.kind}${entry.enabled ? "" : ", disabled"}]`;
+      break;
+    case "separator":
+      line = "—";
+      break;
+  }
+  return line;
+}
+
+/** The bar's menus by label. */
+function menus(entries: readonly MenuEntry[]): readonly MenuSubmenu[] {
+  return entries.filter((entry): entry is MenuSubmenu => entry.kind === "submenu");
+}
+
+/** The menu labelled `label`, or a failure naming it. */
+function menu(entries: readonly MenuEntry[], label: string): MenuSubmenu {
+  const found = menus(entries).find((each) => each.label === label);
+  if (found === undefined) {
+    throw new Error(`no ${label} menu`);
+  }
+  return found;
+}
+
+describe("the application menu's template", () => {
+  it("puts the HYPERION menu first on macOS alone, in the brainstorm's order", () => {
+    const macOS = menuTemplate(PACKAGED, "darwin");
+    const others = NOT_MACOS.map((platform) => menus(menuTemplate(PACKAGED, platform)));
+
+    expect(menus(macOS).map((each) => each.label)).toEqual(["HYPERION", "Edit", "View", "Help"]);
+    expect(menu(macOS, "HYPERION").entries.map(described)).toEqual([
+      "About HYPERION (about)",
+      "—",
+      "Settings… [open-settings, disabled]",
+      "—",
+      "(services)",
+      "—",
+      "Hide HYPERION (hide)",
+      "(hideOthers)",
+      "(unhide)",
+      "—",
+      "Quit HYPERION (quit)",
+    ]);
+    expect(others.map((bar) => bar.map((each) => each.label))).toEqual([
+      ["File", "Edit", "View", "Help"],
+      ["File", "Edit", "View", "Help"],
+    ]);
+  });
+
+  it("holds Settings… disabled, in File beside Exit on Windows and Linux", () => {
+    const files = NOT_MACOS.map((platform) => menu(menuTemplate(DEVELOPMENT, platform), "File"));
+    const settings = menu(menuTemplate(PACKAGED, "darwin"), "HYPERION").entries.find(
+      (entry): entry is MenuActionItem => entry.kind === "action",
+    );
+
+    expect(files.map((file) => file.entries.map(described))).toEqual([
+      ["Settings… [open-settings, disabled]", "—", "Exit (quit)"],
+      ["Settings… [open-settings, disabled]", "—", "Exit (quit)"],
+    ]);
+    expect(settings?.accelerator).toBe("CmdOrCtrl+,");
+    expect(files[0]?.entries[0]).toEqual(settings);
+  });
+
+  it("gives Edit its seven roles", () => {
+    const edits = (["darwin", ...NOT_MACOS] as const).map((platform) =>
+      menu(menuTemplate(PACKAGED, platform), "Edit").entries.flatMap((entry) =>
+        entry.kind === "role" ? [entry.role] : [],
+      ),
+    );
+
+    expect(edits).toEqual([
+      ["undo", "redo", "cut", "copy", "paste", "delete", "selectAll"],
+      ["undo", "redo", "cut", "copy", "paste", "delete", "selectAll"],
+      ["undo", "redo", "cut", "copy", "paste", "delete", "selectAll"],
+    ]);
+  });
+
+  it("offers Developer's three items on a development build, the console alone with --dev-console on a packaged one, and nothing otherwise", () => {
+    const developer = (state: MenuState): readonly string[] | null => {
+      const view = menu(menuTemplate(state, "linux"), "View");
+      const found = menus(view.entries).find((each) => each.label === "Developer");
+      return found === undefined ? null : found.entries.map(described);
+    };
+
+    expect([
+      developer(DEVELOPMENT),
+      developer({ ...PACKAGED, devConsoleOffered: true }),
+      developer(PACKAGED),
+    ]).toEqual([
+      [
+        "Development Console [open-dev-console]",
+        "Reload (reload)",
+        "Toggle Developer Tools (toggleDevTools)",
+      ],
+      ["Development Console [open-dev-console]"],
+      null,
+    ]);
+    expect(menu(menuTemplate(PACKAGED, "linux"), "View").entries.map(described)).toEqual([
+      "Enter Full Screen (togglefullscreen)",
+    ]);
+  });
+
+  it("labels the full-screen item by the focused window's state", () => {
+    const item = (fullScreen: boolean): string | undefined =>
+      menu(menuTemplate({ ...DEVELOPMENT, fullScreen }, "darwin"), "View").entries.map(
+        described,
+      )[0];
+
+    expect([item(false), item(true)]).toEqual([
+      "Enter Full Screen (togglefullscreen)",
+      "Exit Full Screen (togglefullscreen)",
+    ]);
+  });
+
+  it("puts About in Help on Windows and Linux", () => {
+    const helps = (["darwin", ...NOT_MACOS] as const).map((platform) =>
+      menu(menuTemplate(PACKAGED, platform), "Help"),
+    );
+
+    expect(helps.map((help) => [help.role, help.entries.map(described)])).toEqual([
+      [
+        "help",
+        [
+          "HYPERION Help [open-link]",
+          "Keyboard Shortcuts [open-link]",
+          "Report an Issue [open-link]",
+        ],
+      ],
+      [
+        "help",
+        [
+          "HYPERION Help [open-link]",
+          "Keyboard Shortcuts [open-link]",
+          "Report an Issue [open-link]",
+          "—",
+          "About HYPERION (about)",
+        ],
+      ],
+      [
+        "help",
+        [
+          "HYPERION Help [open-link]",
+          "Keyboard Shortcuts [open-link]",
+          "Report an Issue [open-link]",
+          "—",
+          "About HYPERION (about)",
+        ],
+      ],
+    ]);
+  });
+
+  it("links Help's items to https pages that pass the external-link check", () => {
+    const links = menu(menuTemplate(PACKAGED, "linux"), "Help").entries.flatMap((entry) =>
+      entry.kind === "action" && entry.action.kind === "open-link" ? [entry.action.link] : [],
+    );
+    const urls = links.map((link) => HELP_LINKS[link]);
+
+    expect(links).toEqual(["help", "keyboard-shortcuts", "report-issue"]);
+    expect(urls.map((url) => [new URL(url).protocol, isSafeExternalUrl(url)])).toEqual([
+      ["https:", true],
+      ["https:", true],
+      ["https:", true],
+    ]);
+    expect(HELP_LINKS["keyboard-shortcuts"]).toMatch(/ux-guidelines\.md#controls-and-commanding$/u);
+  });
+});

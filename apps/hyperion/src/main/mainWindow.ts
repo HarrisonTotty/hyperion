@@ -7,7 +7,7 @@
  * window's options and its opening are tested on fakes: the options are data, and
  * {@link openMainWindow} is handed the window's maker, the page's load and the app's quit. It opens at
  * its restored box (T6), no smaller than the console floor, maximized or in full screen as it was
- * left, and records its bounds as they change; until T5 its menu bar hides.
+ * left, and records its bounds as they change. Its menu bar shows (T5).
  */
 
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
@@ -101,7 +101,7 @@ export function mainWindowOptions(
     height: box.height,
     show: false,
     backgroundColor: "#05080d",
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences: windowPreferences(launch, "main"),
   };
 }

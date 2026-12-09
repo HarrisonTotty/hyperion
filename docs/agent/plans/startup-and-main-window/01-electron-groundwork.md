@@ -409,6 +409,8 @@ Acceptance:
   full-screen item; Help's links opening in the browser; Quit. On the development machine the same
   with Ctrl, the main window's menu bar shown and Alt revealing the console's.
 
+_Built 2026-12-09._
+
 ### W01.T6 The main window's frame and its bounds
 
 **Built** (2026-12-09): see "Deviations in W01.T6, as built" under
@@ -571,10 +573,31 @@ None: the plan is client-only and moves no generated output.
     `NODE_PROFILE_STORE_IO`), where W06's `writeNow` and `keepAside` go; the temporary file is
     `<file>.tmp`, the debounce `WRITE_DEBOUNCE_MS`, and `main()` logs with `console.warn`.
   - `displayId` is any whole number: Linux's EDID-built IDs can pass 2^53 and are the same double
-    each launch. The menu bar still hides until T5 (`autoHideMenuBar: true`).
+    each launch. T5 shows the menu bar (`autoHideMenuBar: false`).
   - In a pod, headless on a 1920 × 1080 Ozone screen (`--ozone-override-screen-size`): no record
     opens 1600 × 900 centred with a 1280 × 720 minimum; moved, resized and closed, `layout.json`
     has the box and a relaunch puts it back; closed maximized, it comes back maximized; a
     hand-broken file gives 1600 × 900 centred and one log line, and stays until the close rewrites
     it; on a 1280 × 800 screen the record is capped to it. Still to run: the floor and full screen
     under a window manager, i3 on the development machine and the owner's Mac.
+- **Deviations in W01.T5, as built (2026-12-09).**
+  - `MenuEntry` is `kind`-tagged: `submenu` (`label`, `role?: "help"`, `entries`), `role` (`role`
+    of `template.ts`'s closed `MenuRole` union, which a new role joins; `label?`), `action`
+    (`label`, `action`, `accelerator?`, `enabled` required) and `separator`. W02's checkbox and
+    radio items are new kinds in `electronMenu.ts`'s `electronItem` switch, which returns
+    `ElectronMenuItem` (Electron's options with a click taking nothing). `APP_NAME` is exported.
+  - The dispatch is `electronMenu.ts`'s `menuDispatch(handlers, links = HELP_LINKS)`; W02's
+    `command` and W03's `close-dev-console` join its switch. `open-settings` does nothing.
+  - `electronMenu.ts`'s `installApplicationMenu(host)` draws the menu at once and again on focus,
+    blur and any window's full-screen change, skipping a state equal to the last drawn
+    (`sameMenuState`, which a new `MenuState` member joins), and returns `{ redraw() }`, which
+    always draws, for W02's rebuild after a command. `index.ts`'s `setApplicationMenu` hands it
+    Electron and sets the about panel (the name and `__APP_VERSION__`).
+  - Help's pages hang off `links.ts`'s `REPOSITORY_URL`, `https://github.com/HarrisonTotty/hyperion`
+    (the repository's own remote, confirmed by main 2026-12-09), the guide's page under
+    `blob/HEAD/`.
+  - In a pod, headless: a built run's menu on Linux is File, Edit, View and Help as the template
+    gives it, the main window's bar shown and the console's hidden, and Development Console opens
+    one console and raises it after. Still to run: the checks by hand on the owner's Mac and the
+    development machine, which also show whether the Linux menu bar flickers at focus changes and
+    whether macOS's about panel names Electron's version beside `__APP_VERSION__`.
