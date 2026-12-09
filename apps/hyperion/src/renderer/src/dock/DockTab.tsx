@@ -1,18 +1,33 @@
 import type { IDockviewPanelHeaderProps } from "dockview-react";
+import { useCallback, useSyncExternalStore } from "react";
 
-import { instanceTitle, parseInstanceId } from "./catalogue";
+/** The panel's Dockview title, heard on its changes, or its ID where it has none. */
+function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
+  const subscribe = useCallback(
+    (onChange: () => void): (() => void) => {
+      const disposable = api.onDidTitleChange(() => {
+        onChange();
+      });
+      return () => {
+        disposable.dispose();
+      };
+    },
+    [api],
+  );
+  return useSyncExternalStore(subscribe, () => api.title ?? api.id);
+}
 
 /**
- * A dock panel's tab (plan W02, Design note 14): its title, with a further copy's number
- * (`TEST PATTERN 2`), from the registry.
+ * A dock panel's tab (plan W02, Design note 14): its title, a further copy's with its number
+ * (`TEST PATTERN 2`).
  *
  * @remarks
- * Dockview's own tab around it is the `tab` of the strip's `tablist`, named by the panel's
- * Dockview title, which the controller sets from the registry too. T6 adds its `HIDE` button.
+ * The title is the panel's Dockview title, which also names Dockview's own tab around it, the `tab`
+ * of the strip's `tablist`, so that what it reads and what it is called are one. The controller
+ * sets it from the registry at each load and each panel it adds. T6 adds the tab's `HIDE`.
  */
 export function DockTab({ api }: IDockviewPanelHeaderProps) {
-  const parsed = parseInstanceId(api.id);
-  const title = parsed === null ? (api.title ?? api.id) : instanceTitle(parsed.panel, parsed.copy);
+  const title = useTitle(api);
   return (
     <span className="dock-tab">
       <span className="dock-tab__title">{title}</span>

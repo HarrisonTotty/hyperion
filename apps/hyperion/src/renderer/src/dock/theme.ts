@@ -7,7 +7,7 @@
 import type { DockviewTheme } from "dockview-react";
 
 /** HYPERION's dock theme: no gap between groups, and a line where a dragged tab will drop. */
-export const HYPERION_DOCK_THEME: DockviewTheme = {
+export const HYPERION_DOCK_THEME: Readonly<DockviewTheme> = {
   name: "hyperion",
   className: "dock-theme",
   colorScheme: "dark",

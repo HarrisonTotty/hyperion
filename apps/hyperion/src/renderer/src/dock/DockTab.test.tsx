@@ -14,19 +14,19 @@ describe("DockTab", () => {
       throw new Error("the dock is ready once it has rendered");
     }
 
-    act(() => {
+    // A layout holding copy 2 under a stale title, which the load titles from the registry.
+    await act(async () => {
       ready.api.addPanel({
         id: "test-pattern:2",
         component: "test-pattern",
+        title: "OLD NAME",
         position: { referencePanel: "test-pattern" },
       });
+      ready.controller.restore(ready.api.toJSON(), null);
     });
 
-    // A further copy added with no title of Dockview's own still reads its number.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "TEST PATTERN",
-      "TEST PATTERN 2",
-      "LIST TEST",
-    ]);
+    expect(screen.getByRole("tab", { name: "TEST PATTERN 2" })).toHaveTextContent(
+      /^TEST PATTERN 2$/u,
+    );
   });
 });

@@ -696,9 +696,13 @@ None: the plan is client-only and moves no generated output.
     `--accent` on each group's visible tab), the hovered hidden tab on `--surface-2` (as specific as
     Dockview's own tab colours, and in `lib/strokes.test.ts`'s inventory), and the focus ring, 2px
     `--accent`, over Dockview's `!important` one.
-  - `DockTab` titles itself from its instance ID through the registry, so a copy added with no
-    Dockview title still reads `TEST PATTERN 2`; T6's `addPanel` sets the title for the tab's name.
-    `DockWatermark` reads `DockFrameContext.anyAvailable`. Both tests render `Dock`.
+  - `DockTab` reads the panel's Dockview title, heard on its changes, which also names the tab, so
+    the two are one; the controller sets it from the registry at each load and each panel it adds.
+    `DockWatermark` reads `DockFrameContext.anyAvailable`, and adds a test, "says where to show one
+    once none is shown". Both files' tests render `Dock`. Until T6 the tab has no pointer close.
+  - Lengths: the drop's outline is `0.125rem` (Design note 14's 2px) in `.dock-theme`; the tab's
+    rule and the focus ring stay `2px`, and the tab's spacing `0.15em`, in the rules beside it,
+    which "gives every length in rem" doesn't read.
   - Seen in a pod's headless launch: the tabs 2rem high, the rule and surfaces as drafted, and the
     watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
     1280×720 on the development machine is pending.

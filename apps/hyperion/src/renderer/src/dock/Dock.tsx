@@ -1,7 +1,7 @@
 import { DockviewReact } from "dockview-react";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
@@ -48,11 +48,17 @@ interface DockProps {
  * document ({@link watchDockKeys}, W02.T5). T8.b restores the saved layout in the default's place.
  */
 export function Dock({ developmentBuild, onReady }: DockProps) {
-  const [frame] = useState<DockFrameContext>(() => ({
+  // Made once for the dock's life: the stores outlive every frame, and the lock's feed is fixed.
+  const [stores] = useState(() => ({
     states: new PanelStates(),
     feeds: { locked: fixedValue(false) },
-    anyAvailable: PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild)),
   }));
+  const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
+  // One value while its parts hold, so that the frames reading it render only when it changes.
+  const frame = useMemo<DockFrameContext>(
+    () => ({ ...stores, anyAvailable }),
+    [stores, anyAvailable],
+  );
   const [api, setApi] = useState<DockviewApi | null>(null);
   // The dock's own keys on the main document while the dock stands; W03 adds each popout's.
   useEffect(() => (api === null ? undefined : watchDockKeys(document, api)), [api]);
