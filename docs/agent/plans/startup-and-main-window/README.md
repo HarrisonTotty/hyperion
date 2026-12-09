@@ -142,8 +142,8 @@ Paths are under `apps/hyperion/src/`.
 | `LockMark`                                                                                                 | `renderer/src/components/LockMark.tsx`    | W04                                  |
 | `PanelId`, `PanelCategory`, `PanelCatalogueEntry`, `PANEL_CATALOGUE`, instance IDs (pure; main imports it) | `renderer/src/dock/catalogue.ts`          | W02; W05                             |
 | `PanelDefinition`, `PANELS`                                                                                | `renderer/src/dock/registry.ts`           | W02; W05                             |
-| `PanelProps`, `PanelHost`, `HostValue`, `HostFeeds`, `createPanelHost`                                     | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                        |
-| `PanelStore`, `usePanelState`                                                                              | `renderer/src/dock/panelState.ts`         | W02                                  |
+| `PanelProps`, `PanelHost`, `HostValue`, `HostWindow`, `HostFeeds`, `createPanelHost`                       | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                        |
+| `PanelStore`, `PanelStateKey`, `PanelStates`, `usePanelState`                                              | `renderer/src/dock/panelState.ts`         | W02                                  |
 | `DockController` (`restore`, `run`, `report`, `saved`, `flush`, `focus`, `station`)                        | `renderer/src/dock/dockController.ts`     | W02; W03, W04, W05, W06              |
 | `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`, `tabMenuItems`, `HYPERION_DOCK_THEME`                    | `renderer/src/dock/`                      | W02; W03, W04, W05                   |
 | The kept form of Dockview's layout                                                                         | `renderer/src/dock/savedDockview.ts`      | W02; W05                             |
@@ -166,7 +166,7 @@ Paths are under `apps/hyperion/src/`.
 | `GpuSurface`, `maySubmit`                                                                                  | `renderer/src/dock/panels/gpu/`           | W05                                  |
 | `windowViewsOf`, `holdChildView` (moved from the smoke scene)                                              | `renderer/src/view/windowViews.ts`        | W05                                  |
 | `TEST PATTERN`, `LIST TEST`, `GPU TEST`                                                                    | `renderer/src/dock/panels/test/`          | W02; W05 (`GPU TEST`)                |
-| `dockFixture`, `fakePanelHost`, `secondWindow`, `fakeDock`                                                 | `renderer/src/test/`                      | W02                                  |
+| `dockFixture`, `fakePanelHost`, `secondWindow`, `openerWindow`, `fakeDock`                                 | `renderer/src/test/`                      | W02                                  |
 
 The renderer imports from the preload only `api.ts`, and only its types
 (`.claude/rules/typescript-dev.md`), so every shape that crosses the bridge is typed there and

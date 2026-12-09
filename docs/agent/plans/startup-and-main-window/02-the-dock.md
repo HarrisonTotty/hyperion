@@ -292,6 +292,9 @@ the switch from main's `!app.isPackaged` to `HyperionApi.developmentBuild`, on t
 
 ### W02.T2 The panel host and the state stores
 
+**Built** (2026-12-09): see "Deviations in W02.T2, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/panelHost.ts`, `dock/panelState.ts`, `test/fakePanelHost.ts` and
 `test/secondWindow.ts` (Design notes 4 and 5).
 
@@ -538,3 +541,20 @@ None: the plan is client-only and moves no generated output.
     `electronTemplate` must double it (`&&`). Their title case goes to W06's ruling on the labels.
   - For W02.T9 (the UX review's finding): `TEST PATTERN` and `LIST TEST` belong on the guide's
     nomenclature list as panels, development builds only.
+- **Deviations in W02.T2, as built (2026-12-09).**
+  - `HostValue`'s `get` and `watch` are function properties, not methods, so they pass unbound to
+    `useSyncExternalStore`; W04's `ViewLock` and W05's `GpuViewStore` keep them free of `this`.
+  - Added in `panelHost.ts`: `HostWindow`, `PanelSize`, `HostEvent`, `HostDisposable`, `HostFeeds`
+    (`{ locked }`), `fixedValue(value)` (T4.a's lock until W04), and `HostSource`, the part of
+    8.11.1's `DockviewPanelApi` read (`getWindow`, `location.type`, `onDidLocationChange`,
+    `isVisible`, `onDidVisibilityChange`, `width`, `height`, `onDidDimensionsChange`), first met
+    by Dockview's own type at T4.a's `PanelFrame`. `kind` is `popout` where `location.type` is.
+  - `size` reads `null` where either side is 0, not only at 0 × 0: a panel with no area draws
+    nothing. A watched `remPx` changes a microtask after the root's style.
+  - `panelState.ts`: `new PanelStateKey(name, initial)`; `PanelStore`'s `read`, `write` and
+    `watch(key, onChange(value))`; `PanelStates.of(instance)`, and `hidden(instance)`, which
+    drops a further copy's store, for T6 to call.
+  - Helpers: `secondWindow()` (an iframe's realm) and `openerWindow()` (the test's own window,
+    stubbed) give a `TestWindow` with `runFrames`, `pendingFrames`, `setDevicePixelRatio` and
+    `armedRatioQueries`, and no `close()` or `load`, which W03 and W05 add. `fakePanelHost(initial)`
+    gives `{ host, set…, runFrames, pendingFrames }`.
