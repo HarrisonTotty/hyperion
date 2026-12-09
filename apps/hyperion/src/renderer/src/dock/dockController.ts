@@ -170,14 +170,18 @@ export class DockController {
     if (!this.available.includes(panel)) {
       return null;
     }
-    const shown = this.#api.panels.map((each) => parseInstanceId(each.id));
     const copy = nextCopy(panel, new Set(this.#api.panels.map((each) => each.id)));
     if (copy === null) {
       return null;
     }
-    const last = shown
-      .filter((each) => each !== null && each.panel === panel)
-      .reduce<number | null>((highest, each) => Math.max(highest ?? 0, each?.copy ?? 0), null);
+    // The last shown copy: the highest-numbered one of this panel standing in the dock.
+    let last: number | null = null;
+    for (const each of this.#api.panels) {
+      const parsed = parseInstanceId(each.id);
+      if (parsed !== null && parsed.panel === panel && parsed.copy > (last ?? 0)) {
+        last = parsed.copy;
+      }
+    }
     this.#addCopy(
       panel,
       copy,

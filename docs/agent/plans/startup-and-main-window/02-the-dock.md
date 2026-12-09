@@ -740,3 +740,14 @@ None: the plan is client-only and moves no generated output.
   - `HIDE` on the tab and `tabMenuItems` (`dock/tabMenu.ts`, `HIDE` alone) close the panel through
     its API, as Delete does, and the next read records its place. `focusTab` is `dockKeys.ts`'s.
   - `ux_lint.py` reads a private name such as `#add` as a hex colour; the controller's is `#addCopy`.
+  - `restore` doesn't suspend the tracking (Design note 6): it reads the places from the loaded
+    layout, and Dockview's late change then finds nothing gone. It records no place and discards no
+    state for the panels a load drops, so a dropped copy 2 reopens with its old state: W06 decides.
+  - The places and the shape read `grid.root` alone: W03 reads `popoutGroups` and sets `window`, or
+    a popped-out panel reads as hidden. `PanelNeighbour` and `SplitSide` move into `api.ts` with
+    `PanelPlace` at T8.a; the three functions take `SerializedDockview` until T8.b.
+  - `HIDE` and the tab's menu call `panel.api.close()`, as Delete does, not `hide`, so W04's lock
+    guards Dockview's close itself. T7.b's `run` parses its command's `panel` first; `toggle` on a
+    further copy not shown does nothing. With copy 1 hidden, New opens copy 2 on the main grid's right.
+  - Tests beyond the list: "a tab's menu" (`tabMenu.test.tsx`), "shows in its group at its index,
+    held to the strip", and the fallback test's cases one each under its name.

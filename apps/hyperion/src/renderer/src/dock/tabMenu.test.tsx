@@ -1,22 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
-import { dockFixture } from "../test/dockFixture";
-import { tabMenuItems } from "./tabMenu";
+import { Dock } from "./Dock";
+import type { DockReady } from "./Dock";
 
-describe("tabMenuItems", () => {
-  it("offers HIDE alone, which hides the tab's panel", () => {
-    const { api } = dockFixture();
-    const panel = api.addPanel({ id: "list-test", component: "list-test", title: "LIST TEST" });
+describe("a tab's menu", () => {
+  it("offers HIDE, which hides the panel at its place", async () => {
+    const user = userEvent.setup();
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    render(<Dock developmentBuild onReady={onReady} />);
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    if (ready === undefined) {
+      throw new Error("the dock is ready once it has rendered");
+    }
 
-    const items = tabMenuItems({
-      panel,
-      group: panel.group,
-      api,
-      event: new MouseEvent("contextmenu"),
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
     });
-    const [hide] = items;
-    hide?.action?.();
+    await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
 
-    expect([items.length, hide?.label, api.getPanel("list-test")]).toEqual([1, "HIDE", undefined]);
+    expect([
+      screen.queryByRole("tab", { name: "LIST TEST" }),
+      ready.controller.hiddenPlaces.has("list-test"),
+    ]).toEqual([null, true]);
   });
 });

@@ -23,10 +23,7 @@ describe("DockTab", () => {
     const dock = await readyDock();
 
     await user.click(
-      within(screen.getByRole("tab", { name: "LIST TEST" })).getByRole("button", {
-        name: "HIDE",
-        hidden: true,
-      }),
+      within(screen.getByRole("tab", { name: "LIST TEST" })).getByRole("button", { name: "HIDE" }),
     );
 
     expect([

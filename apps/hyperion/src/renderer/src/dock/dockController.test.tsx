@@ -297,10 +297,17 @@ describe("DockController", () => {
 
   it("focuses a shown panel's tab", async () => {
     const dock = await defaultDock();
+    // LIST TEST behind TEST PATTERN in one group, its tab not shown.
+    const group = dock.fixture.api.getPanel("test-pattern")?.group;
+    if (group === undefined) {
+      throw new Error("the default layout holds TEST PATTERN");
+    }
+    dock.fixture.api.getPanel("list-test")?.api.moveTo({ group, index: 0 });
+    dock.fixture.api.getPanel("test-pattern")?.api.setActive();
 
     dock.controller.focus("list-test");
 
-    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "LIST TEST", selected: true })).toHaveFocus();
   });
 
   it("answers defaulted when Dockview refuses the layout", () => {

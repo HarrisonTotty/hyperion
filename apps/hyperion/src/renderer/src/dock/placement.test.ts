@@ -3,6 +3,7 @@ import type { SerializedDockview } from "dockview-react";
 import { describe, expect, it } from "vitest";
 
 import { dockShapeOf, placesOf, showPosition } from "./placement";
+import type { PanelNeighbour, PanelPlace, ShowPosition } from "./placement";
 
 type GridNode = SerializedDockview["grid"]["root"];
 
@@ -22,6 +23,11 @@ function layout(root: GridNode): SerializedDockview {
     grid: { root, width: 1000, height: 600, orientation: Orientation.HORIZONTAL },
     panels: {},
   };
+}
+
+/** The place of a panel whose group is gone, with `neighbour`. */
+function gone(neighbour: PanelNeighbour | null): PanelPlace {
+  return { window: "main", group: "gone", index: 0, neighbour };
 }
 
 /** `a` and `a2` in `g1`, beside a column of `b` over `c`. */
@@ -56,45 +62,40 @@ describe("placesOf and showPosition", () => {
     ]);
   });
 
-  it("falls back to its neighbour, then to the right of the main grid", () => {
+  it("shows in its group at its index, held to the strip", () => {
     const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
 
-    expect([
-      showPosition({ window: "main", group: "g1", index: 9, neighbour: null }, shape),
-      showPosition(
-        {
-          window: "main",
-          group: "gone",
-          index: 1,
-          neighbour: { kind: "tab", panel: "a2", side: "after" },
-        },
-        shape,
-      ),
-      showPosition(
-        {
-          window: "main",
-          group: "gone",
-          index: 0,
-          neighbour: { kind: "split", panel: "a", side: "below" },
-        },
-        shape,
-      ),
-      showPosition(
-        {
-          window: "main",
-          group: "gone",
-          index: 0,
-          neighbour: { kind: "split", panel: "x", side: "left" },
-        },
-        shape,
-      ),
-      showPosition(undefined, shape),
-    ]).toEqual([
+    expect(showPosition({ window: "main", group: "g1", index: 9, neighbour: null }, shape)).toEqual(
+      {
+        kind: "group",
+        group: "g1",
+        index: 2,
+      },
+    );
+  });
+});
+
+describe("falls back to its neighbour, then to the right of the main grid", () => {
+  const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
+
+  it.each<[string, PanelPlace | undefined, ShowPosition]>([
+    [
+      "beside its tab neighbour",
+      gone({ kind: "tab", panel: "a2", side: "after" }),
       { kind: "group", group: "g1", index: 2 },
-      { kind: "group", group: "g1", index: 2 },
+    ],
+    [
+      "on its split neighbour's side",
+      gone({ kind: "split", panel: "a", side: "below" }),
       { kind: "split", panel: "a", side: "below" },
+    ],
+    [
+      "on the right where its neighbour is gone too",
+      gone({ kind: "split", panel: "x", side: "left" }),
       { kind: "main-right" },
-      { kind: "main-right" },
-    ]);
+    ],
+    ["on the right with no place", undefined, { kind: "main-right" }],
+  ])("%s", (_case, place, position) => {
+    expect(showPosition(place, shape)).toEqual(position);
   });
 });
