@@ -676,8 +676,8 @@ None: the plan is client-only and moves no generated output.
     (`width`, `height`), so it loads with `fromJSON` as it stands. `PanelPlace` holds `group`,
     `index`, `neighbour` (`PanelNeighbour` or `null`) and `window` (`{ kind: "main" }`). A
     `PanelNeighbour` is a `tab` with `side` `before` or `after`, or a `split` with `side` `left`,
-    `right`, `above` or `below`, beside its `panel` (lean, 2026-12-09: T6's `placement.ts` was built
-    beside it, and where its shape differs one gives way at the merge).
+    `right`, `above` or `below`, beside its `panel`; T6's `placement.ts` records and reads it from
+    the refactor after T6 (one type, `window` the object).
   - The parsers answer `{ …, dropped }`, `{ kind: "none" }` or `{ kind: "refused", reason }`, read
     plain objects alone (a `Map` is out of shape) and cap the grid at `MAX_GRID_DEPTH` (32) deep and
     `MAX_LAYOUT_ENTRIES` (512) nodes, views a group, panels and places. A group keeps its
@@ -732,7 +732,8 @@ None: the plan is client-only and moves no generated output.
   - `placement.ts`: `PanelPlace` is `{ window: "main", group, index, neighbour }`, `neighbour`
     `{ kind: "tab", panel, side: "after" | "before" }` or `{ kind: "split", panel, side }` (`left`,
     `right`, `above`, `below`) or `null`; with `dockShapeOf`, `DockShape` and `ShowPosition`
-    (`group`, `split`, `main-right`). T8.a's `PanelPlace` in `api.ts` takes this shape.
+    (`group`, `split`, `main-right`). A refactor after T6 makes it `api.ts`'s `PanelPlace` and
+    `PanelNeighbour`, `window` becoming `{ kind: "main" }`; `SplitSide` is derived from the latter.
   - The controller takes `states` in its options and gains `hiddenPlaces` (first copies, by panel
     ID), `isShown`, `toggle(instance)`, `hide(instance)`, `newCopy(panel)` and `focus(instance)`,
     T7.b's `run` to call them. It reads places at each `structure` change and at once after its own
@@ -744,8 +745,7 @@ None: the plan is client-only and moves no generated output.
     layout, and Dockview's late change then finds nothing gone. It records no place and discards no
     state for the panels a load drops, so a dropped copy 2 reopens with its old state: W06 decides.
   - The places and the shape read `grid.root` alone: W03 reads `popoutGroups` and sets `window`, or
-    a popped-out panel reads as hidden. `PanelNeighbour` and `SplitSide` move into `api.ts` with
-    `PanelPlace` at T8.a; the three functions take `SerializedDockview` until T8.b.
+    a popped-out panel reads as hidden. The three functions take `SerializedDockview` until T8.b.
   - `HIDE` and the tab's menu call `panel.api.close()`, as Delete does, not `hide`, so W04's lock
     guards Dockview's close itself. T7.b's `run` parses its command's `panel` first; `toggle` on a
     further copy not shown does nothing. With copy 1 hidden, New opens copy 2 on the main grid's right.

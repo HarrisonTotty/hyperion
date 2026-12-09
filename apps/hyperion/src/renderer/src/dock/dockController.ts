@@ -11,6 +11,7 @@ import type {
   SerializedDockview,
 } from "dockview-react";
 
+import type { PanelPlace } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 import {
   PANEL_CATALOGUE,
@@ -26,8 +27,7 @@ import { defaultLayout } from "./defaultLayout";
 import { focusTab } from "./dockKeys";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
-import { dockShapeOf, placesOf, showPosition } from "./placement";
-import type { PanelPlace, ShowPosition } from "./placement";
+import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 
 /** A place to show a panel, as Dockview's `addPanel` takes it. */

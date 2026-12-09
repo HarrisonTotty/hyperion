@@ -208,7 +208,7 @@ describe("DockController", () => {
     await user.keyboard("{Delete}");
 
     expect(dock.controller.hiddenPlaces.get("list-test")).toEqual({
-      window: "main",
+      window: { kind: "main" },
       group: expect.any(String),
       index: 0,
       neighbour: { kind: "split", panel: "test-pattern", side: "right" },

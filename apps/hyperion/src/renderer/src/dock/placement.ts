@@ -10,28 +10,15 @@
 import { Orientation } from "dockview-react";
 import type { SerializedDockview } from "dockview-react";
 
+import type { PanelNeighbour, PanelPlace } from "../../../preload/api";
+
 type GridNode = SerializedDockview["grid"]["root"];
 
-/** A side of a panel's group, where a split puts a group beside it. */
-export type SplitSide = "left" | "right" | "above" | "below";
-
 /**
- * A panel a hidden panel stood beside, for when its group is gone: a tab of its strip, which it
- * stood `after` or `before`, or, where it stood alone, a sibling group's panel and the side of it
- * its group stood on.
+ * A side of a panel's group, where a split puts a group beside it: a `split` neighbour's side
+ * (`api.ts`'s {@link PanelNeighbour}, which the saved layout carries).
  */
-export type PanelNeighbour =
-  | { readonly kind: "tab"; readonly panel: string; readonly side: "after" | "before" }
-  | { readonly kind: "split"; readonly panel: string; readonly side: SplitSide };
-
-/** Where a panel stood: its window, its group, its index in the tab strip, and its neighbour. */
-export interface PanelPlace {
-  /** The window: the main window's until W03 adds a popout's. */
-  readonly window: "main";
-  readonly group: string;
-  readonly index: number;
-  readonly neighbour: PanelNeighbour | null;
-}
+export type SplitSide = Extract<PanelNeighbour, { readonly kind: "split" }>["side"];
 
 /** The dock as showing reads it: each group's panels, in tab order, by group ID. */
 export interface DockShape {
@@ -114,7 +101,7 @@ export function placesOf(layout: SerializedDockview): ReadonlyMap<string, PanelP
       } else if (afterLeaf?.views[0] !== undefined) {
         neighbour = { kind: "split", panel: afterLeaf.views[0], side: side.before };
       }
-      places.set(panel, { window: "main", group, index, neighbour });
+      places.set(panel, { window: { kind: "main" }, group, index, neighbour });
     });
   };
   visitBranch(

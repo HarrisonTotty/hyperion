@@ -3,7 +3,8 @@ import type { SerializedDockview } from "dockview-react";
 import { describe, expect, it } from "vitest";
 
 import { dockShapeOf, placesOf, showPosition } from "./placement";
-import type { PanelNeighbour, PanelPlace, ShowPosition } from "./placement";
+import type { PanelNeighbour, PanelPlace } from "../../../preload/api";
+import type { ShowPosition } from "./placement";
 
 type GridNode = SerializedDockview["grid"]["root"];
 
@@ -27,7 +28,7 @@ function layout(root: GridNode): SerializedDockview {
 
 /** The place of a panel whose group is gone, with `neighbour`. */
 function gone(neighbour: PanelNeighbour | null): PanelPlace {
-  return { window: "main", group: "gone", index: 0, neighbour };
+  return { window: { kind: "main" }, group: "gone", index: 0, neighbour };
 }
 
 /** `a` and `a2` in `g1`, beside a column of `b` over `c`. */
@@ -42,19 +43,19 @@ describe("placesOf and showPosition", () => {
 
     expect([beside.get("b"), nested.get("b"), nested.get("c")]).toEqual([
       {
-        window: "main",
+        window: { kind: "main" },
         group: "g2",
         index: 0,
         neighbour: { kind: "split", panel: "a", side: "right" },
       },
       {
-        window: "main",
+        window: { kind: "main" },
         group: "g2",
         index: 0,
         neighbour: { kind: "split", panel: "c", side: "above" },
       },
       {
-        window: "main",
+        window: { kind: "main" },
         group: "g3",
         index: 0,
         neighbour: { kind: "split", panel: "b", side: "below" },
@@ -65,13 +66,13 @@ describe("placesOf and showPosition", () => {
   it("shows in its group at its index, held to the strip", () => {
     const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
 
-    expect(showPosition({ window: "main", group: "g1", index: 9, neighbour: null }, shape)).toEqual(
-      {
-        kind: "group",
-        group: "g1",
-        index: 2,
-      },
-    );
+    expect(
+      showPosition({ window: { kind: "main" }, group: "g1", index: 9, neighbour: null }, shape),
+    ).toEqual({
+      kind: "group",
+      group: "g1",
+      index: 2,
+    });
   });
 });
 
