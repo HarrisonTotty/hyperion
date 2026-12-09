@@ -8,7 +8,7 @@ import {
   menuDispatch,
   type MenuWindow,
 } from "./electronMenu";
-import type { DockReport } from "../../preload/api";
+import type { DockReport, MenuCommand } from "../../preload/api";
 import { HELP_LINKS } from "./links";
 import { type MenuAction, type MenuEntry, menuTemplate } from "./template";
 
@@ -42,6 +42,39 @@ describe("Electron's template of the menu", () => {
       [{ kind: "open-dev-console" }],
       [{ kind: "open-link", link: "report-issue" }],
     ]);
+  });
+
+  it("dispatches a checkbox's command on its click", () => {
+    const dispatch = vi.fn<(action: MenuAction) => void>();
+    const command = { kind: "toggle-panel", panel: "list-test" } as const;
+    const [item] = electronTemplate(
+      [
+        {
+          kind: "checkbox",
+          label: "LIST TEST",
+          checked: true,
+          enabled: true,
+          action: { kind: "command", command },
+        },
+      ],
+      dispatch,
+    );
+    item?.click?.();
+
+    expect([item?.type, item?.checked, dispatch.mock.calls]).toEqual([
+      "checkbox",
+      true,
+      [[{ kind: "command", command }]],
+    ]);
+  });
+
+  it("doubles an ampersand, which Electron reads as a mnemonic's mark", () => {
+    const [item] = electronTemplate(
+      [{ kind: "submenu", label: "Tactical & Military", entries: [] }],
+      () => {},
+    );
+
+    expect(item?.label).toBe("Tactical && Military");
   });
 
   it("keeps roles, labels, accelerators and enabled as given", () => {
@@ -86,10 +119,27 @@ describe("Electron's template of the menu", () => {
 });
 
 describe("the menu's dispatch", () => {
+  it("sends a command for the dock", () => {
+    const sendCommand = vi.fn<(command: MenuCommand) => void>();
+    menuDispatch({
+      showDevConsole: () => {},
+      openExternal: () => Promise.resolve(),
+      sendCommand,
+      logError: () => {},
+    })({ kind: "command", command: { kind: "new-copy", panel: "test-pattern" } });
+
+    expect(sendCommand.mock.calls).toEqual([[{ kind: "new-copy", panel: "test-pattern" }]]);
+  });
+
   it("opens the console, Help's pages in the browser, and nothing for Settings…", () => {
     const showDevConsole = vi.fn<() => void>();
     const openExternal = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve());
-    const dispatch = menuDispatch({ showDevConsole, openExternal, logError: () => {} });
+    const dispatch = menuDispatch({
+      showDevConsole,
+      openExternal,
+      sendCommand: () => {},
+      logError: () => {},
+    });
     dispatch({ kind: "open-dev-console" });
     dispatch({ kind: "open-settings" });
     dispatch({ kind: "open-link", link: "help" });
@@ -106,6 +156,7 @@ describe("the menu's dispatch", () => {
     menuDispatch({
       showDevConsole: () => {},
       openExternal: () => Promise.reject(failure),
+      sendCommand: () => {},
       logError,
     })({ kind: "open-link", link: "keyboard-shortcuts" });
     await vi.waitFor(() => {
@@ -123,7 +174,7 @@ describe("the menu's dispatch, refusing", () => {
     const logError = vi.fn<(message: string, detail: unknown) => void>();
     const openExternal = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve());
     menuDispatch(
-      { showDevConsole: () => {}, openExternal, logError },
+      { showDevConsole: () => {}, openExternal, sendCommand: () => {}, logError },
       { ...HELP_LINKS, help: "file:///etc/passwd" },
     )({ kind: "open-link", link: "help" });
 
@@ -209,7 +260,8 @@ function installed(): {
     devConsoleOffered: true,
     dock: () => dock,
     setMenu: (template) => {
-      drawn.push(String(itemAt(template, ["View"]).submenu?.[0]?.label));
+      const view = itemAt(template, ["View"]).submenu ?? [];
+      drawn.push(String(view.find((item) => item.role === "togglefullscreen")?.label));
     },
     dispatch: () => {},
   });

@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fakeDock } from "../test/fakeDock";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
 import { stubHyperionApi, TEST_GRAPHICS, TEST_SERVER_URL } from "../test/stubHyperionApi";
@@ -41,6 +42,23 @@ describe("MainWindow", () => {
     await user.keyboard("{Delete}");
 
     expect([before, heading.textContent]).toEqual(["DEFAULT", "CUSTOM"]);
+  });
+
+  it("hides a panel on the menu's toggle", async () => {
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    const work = within(screen.getByRole("main"));
+    await work.findByRole("tab", { name: "LIST TEST" });
+
+    act(() => {
+      main.send({ kind: "toggle-panel", panel: "list-test" });
+    });
+
+    expect([
+      work.queryByRole("tab", { name: "LIST TEST" }),
+      work.getByRole("tab", { name: "TEST PATTERN" }).textContent,
+    ]).toEqual([null, expect.stringContaining("TEST PATTERN")]);
   });
 
   it("links to the launch's server", () => {

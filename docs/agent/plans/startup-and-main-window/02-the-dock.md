@@ -429,6 +429,9 @@ Size M. `api.ts`'s `DockApi`, `DockReport` and `MenuCommand`; `preload/dockApi.t
 
 #### W02.T7.b The menu and the renderer's side
 
+**Built** (2026-12-09): see "Deviations in W02.T7.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `main/menu/instrumentPanels.ts` in `menuTemplate`'s View menu; the `command` action, the
 checkbox and radio items and their conversion in `electronTemplate`; main's rebuild after each
 dispatched command; the controller's `report` and `run`; `MainWindow` subscribes to
@@ -751,3 +754,20 @@ None: the plan is client-only and moves no generated output.
     further copy not shown does nothing. With copy 1 hidden, New opens copy 2 on the main grid's right.
   - Tests beyond the list: "a tab's menu" (`tabMenu.test.tsx`), "shows in its group at its index,
     held to the strip", and the fallback test's cases one each under its name.
+- **Deviations in W02.T7.b, as built (2026-12-09).**
+  - `MenuEntry` gains `checkbox` and `radio` items (`label`, `checked`, `enabled`, `action`) and
+    `MenuSubmenu` an optional `enabled`; `MenuAction` gains `command`. `menuDispatch`'s handlers
+    gain `sendCommand`, which `main()` gives `dockIpc.ts`'s `dispatchMenuCommand`: it sends the
+    command, then redraws from the last report. `electronTemplate` doubles every `&` in a label,
+    Electron's mnemonic mark, read alike on every platform.
+  - `instrumentPanelsMenu(dock, developmentBuild)` (`INSTRUMENT_PANELS_LABEL`) stands first in
+    View, before the full-screen item, disabled before the first report and where no category
+    has a panel to offer.
+  - The controller takes `bridge: DockBridge | null` (`Pick<DockApi, "reportDock">`; T8.b adds
+    `saveLayout`) and gains `report()` and `run(command)`. It reports at each `structure` change,
+    each command and each restore, where the report differs from the last sent, and logs a
+    refusal. `Dock` takes an optional `bridge`; `MainWindow` passes `window.hyperion.dock` and runs
+    `onMenuCommand`'s commands once the dock is ready.
+  - In a pod, headless: Debug lists both test panels checked; LIST TEST's checkbox hides it and
+    shows it back in its group; New TEST PATTERN adds TEST PATTERN 2 with its own checkbox, the
+    title turning `CUSTOM`. Still to run: the development machine and the owner's Mac.

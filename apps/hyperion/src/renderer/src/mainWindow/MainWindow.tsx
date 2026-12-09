@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { HeaderStrip } from "../components/HeaderStrip";
 import { Dock } from "../dock/Dock";
@@ -38,13 +38,26 @@ export function MainWindow() {
   const link = useServerLinkValue(connection);
   const [dock, setDock] = useState<DockReady | null>(null);
   const station = useHostValue(dock?.controller.station ?? LOADING_STATION);
+  // The menu's commands run on the dock once it is ready (plan W02, W02.T7.b).
+  useEffect(() => {
+    const bridge = window.hyperion.dock;
+    return dock === null || bridge === undefined
+      ? undefined
+      : bridge.onMenuCommand((command) => {
+          dock.controller.run(command);
+        });
+  }, [dock]);
   return (
     <GraphicsStatusProvider graphics={window.hyperion.graphics} gpu={navigatorGpu()}>
       <ServerLinkContext value={link}>
         <div className="main-window">
           <HeaderStrip title={station} linkStatus={connection.status} modeBanner={null} />
           <main className="main-window__work">
-            <Dock developmentBuild={window.hyperion.developmentBuild} onReady={setDock} />
+            <Dock
+              developmentBuild={window.hyperion.developmentBuild}
+              bridge={window.hyperion.dock}
+              onReady={setDock}
+            />
           </main>
         </div>
       </ServerLinkContext>

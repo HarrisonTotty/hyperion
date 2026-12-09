@@ -92,3 +92,19 @@ export function sendMenuCommand(contents: MenuCommandTarget, command: MenuComman
     contents.send(DOCK_CHANNELS.menuCommand, command);
   }
 }
+
+/**
+ * Sends the dock a command from the menu, then has the menu drawn again from the last report
+ * (Design note 9): Electron flips a checkbox's mark on its click, and a command that changes
+ * nothing, one W04's lock refuses, sends no new report to draw it back.
+ *
+ * @param redraw - The application menu's `redraw`, from the dock's last report.
+ */
+export function dispatchMenuCommand(
+  contents: MenuCommandTarget,
+  command: MenuCommand,
+  redraw: () => void,
+): void {
+  sendMenuCommand(contents, command);
+  redraw();
+}

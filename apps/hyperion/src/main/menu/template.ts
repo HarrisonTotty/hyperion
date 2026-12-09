@@ -11,7 +11,8 @@
  * roles, View's full-screen item and Developer ▸, and Help.
  */
 
-import type { DockReport } from "../../preload/api";
+import type { DockReport, MenuCommand } from "../../preload/api";
+import { instrumentPanelsMenu } from "./instrumentPanels";
 import type { HelpLink } from "./links";
 
 /** The application's name, which the labels give: the roles' own read `app.name`, `hyperion`. */
@@ -36,7 +37,9 @@ export interface MenuState {
 export type MenuAction =
   | { readonly kind: "open-dev-console" }
   | { readonly kind: "open-settings" }
-  | { readonly kind: "open-link"; readonly link: HelpLink };
+  | { readonly kind: "open-link"; readonly link: HelpLink }
+  /** A command for the dock, which main sends to the main window (plan W02, W02.T7.b). */
+  | { readonly kind: "command"; readonly command: MenuCommand };
 
 /** The Electron roles the menu's items take. */
 export type MenuRole =
@@ -61,6 +64,8 @@ export type MenuRole =
 export interface MenuSubmenu {
   readonly kind: "submenu";
   readonly label: string;
+  /** `false` greys it with its items, as Instrument Panels before the first report; else shown. */
+  readonly enabled?: boolean;
   /** `help` for Help, which macOS gives its search field. */
   readonly role?: "help";
   readonly entries: readonly MenuEntry[];
@@ -89,8 +94,30 @@ export interface MenuSeparator {
   readonly kind: "separator";
 }
 
+/**
+ * An item checked or not, which dispatches its action (plan W02, W02.T7.b): a panel's, checked
+ * while it is shown. Main draws it from the state, so its click asks and the next draw answers.
+ */
+export interface MenuCheckboxItem {
+  readonly kind: "checkbox";
+  readonly label: string;
+  readonly checked: boolean;
+  readonly enabled: boolean;
+  readonly action: MenuAction;
+}
+
+/** One of a group of items of which one is checked (W06's presets), which dispatches its action. */
+export interface MenuRadioItem {
+  readonly kind: "radio";
+  readonly label: string;
+  readonly checked: boolean;
+  readonly enabled: boolean;
+  readonly action: MenuAction;
+}
+
 /** One entry of the menu. */
-export type MenuEntry = MenuSubmenu | MenuRoleItem | MenuActionItem | MenuSeparator;
+export type MenuEntry =
+  MenuSubmenu | MenuRoleItem | MenuActionItem | MenuCheckboxItem | MenuRadioItem | MenuSeparator;
 
 const SEPARATOR: MenuSeparator = { kind: "separator" };
 
@@ -191,7 +218,10 @@ function developerEntries(state: MenuState): readonly MenuEntry[] {
   ];
 }
 
-/** View: the full-screen item, labelled by the focused window's state, then Developer ▸. */
+/**
+ * View: Instrument Panels ▸ (plan W02, W02.T7.b), then the full-screen item, labelled by the focused
+ * window's state, then Developer ▸.
+ */
 function viewMenu(state: MenuState): MenuSubmenu {
   const developer: MenuSubmenu = {
     kind: "submenu",
@@ -202,6 +232,8 @@ function viewMenu(state: MenuState): MenuSubmenu {
     kind: "submenu",
     label: "View",
     entries: [
+      instrumentPanelsMenu(state.dock, state.developmentBuild),
+      SEPARATOR,
       roleItem("togglefullscreen", state.fullScreen ? "Exit Full Screen" : "Enter Full Screen"),
       ...(developer.entries.length > 0 ? [SEPARATOR, developer] : []),
     ],

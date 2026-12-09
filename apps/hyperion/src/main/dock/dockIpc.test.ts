@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DockReport } from "../../preload/api";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
+  dispatchMenuCommand,
   DOCK_CHANNELS,
   type DockHandlerDeps,
   registerDockHandlers,
@@ -149,6 +150,26 @@ describe("the dock's channels in main", () => {
         "hyperion:dock:save-layout refused: not the main window's page",
       ],
       [],
+    ]);
+  });
+
+  it("rebuilds the menu from the last report after it dispatches a command", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    dock.call(DOCK_CHANNELS.report, { senderFrame: main }, REPORT);
+    const sent: unknown[][] = [];
+    const drawnFrom: Array<DockReport | undefined> = [];
+    dispatchMenuCommand(
+      { isDestroyed: () => false, send: (...args) => sent.push(args) },
+      { kind: "toggle-panel", panel: "test-pattern" },
+      () => {
+        drawnFrom.push(dock.reports.at(-1));
+      },
+    );
+
+    expect([sent, drawnFrom]).toEqual([
+      [[DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "test-pattern" }]],
+      [REPORT],
     ]);
   });
 

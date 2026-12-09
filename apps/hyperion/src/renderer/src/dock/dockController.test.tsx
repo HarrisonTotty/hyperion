@@ -5,11 +5,15 @@ import type { DockviewApi, SerializedDockview } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
-import { DockController } from "./dockController";
+import { fakeDock } from "../test/fakeDock";
+import { type DockBridge, DockController } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
 
-/** A controller of a development build over a fresh fixture, at 20 px to the rem. */
-function controlled(): {
+/**
+ * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
+ * `bridge` where one is given.
+ */
+function controlled(bridge: DockBridge | null = null): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
   readonly states: PanelStates;
@@ -21,6 +25,7 @@ function controlled(): {
     remPx: () => 20,
     newGroupId: () => crypto.randomUUID(),
     states,
+    bridge,
   });
   return { controller, fixture, states };
 }
@@ -34,8 +39,10 @@ function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
 }
 
 /** A dock on the default layout, as `DEFAULT`, its load's late layout change told. */
-async function defaultDock(): Promise<ReturnType<typeof controlled>> {
-  const dock = controlled();
+async function defaultDock(
+  bridge: DockBridge | null = null,
+): Promise<ReturnType<typeof controlled>> {
+  const dock = controlled(bridge);
   dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
   await Promise.resolve();
   return dock;
@@ -308,6 +315,56 @@ describe("DockController", () => {
     dock.controller.focus("list-test");
 
     expect(screen.getByRole("tab", { name: "LIST TEST", selected: true })).toHaveFocus();
+  });
+
+  it("reports every first copy and each shown further copy", async () => {
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    dock.controller.newCopy("test-pattern");
+    dock.controller.hide("list-test");
+    await Promise.resolve();
+
+    expect(main.reports.at(-1)).toEqual({
+      panels: [
+        { id: "test-pattern", shown: true, available: true },
+        { id: "list-test", shown: false, available: true },
+        { id: "test-pattern:2", shown: true, available: true },
+      ],
+    });
+  });
+
+  it("sends no report after a resize or a tab switch", async () => {
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    const group = dock.fixture.api.getPanel("test-pattern")?.group;
+    if (group === undefined) {
+      throw new Error("the default layout holds TEST PATTERN");
+    }
+    dock.fixture.api.getPanel("list-test")?.api.moveTo({ group });
+    await Promise.resolve();
+    const sent = main.reports.length;
+
+    dock.fixture.api.layout(900, 700);
+    dock.fixture.api.getPanel("test-pattern")?.api.setActive();
+    await Promise.resolve();
+
+    expect(main.reports.length).toBe(sent);
+  });
+
+  it("runs the menu's commands, refusing a panel it doesn't know", async () => {
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
+    dock.controller.run({ kind: "new-copy", panel: "test-pattern" });
+    dock.controller.run({ kind: "toggle-panel", panel: "no-such-panel" });
+    dock.controller.run({ kind: "new-copy", panel: "test-pattern:2" });
+    const shown = dock.fixture.api.panels.map((panel) => panel.id);
+    dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
+
+    expect([shown, dock.fixture.api.panels.map((panel) => panel.id)]).toEqual([
+      ["test-pattern", "test-pattern:2"],
+      ["test-pattern", "test-pattern:2", "list-test"],
+    ]);
   });
 
   it("answers defaulted when Dockview refuses the layout", () => {

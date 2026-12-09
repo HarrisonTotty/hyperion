@@ -37,6 +37,10 @@ function described(entry: MenuEntry): string {
     case "action":
       line = `${entry.label} [${entry.action.kind}${entry.enabled ? "" : ", disabled"}]`;
       break;
+    case "checkbox":
+    case "radio":
+      line = `${entry.checked ? "☑" : "☐"} ${entry.label} [${entry.action.kind}]`;
+      break;
     case "separator":
       line = "—";
       break;
@@ -132,15 +136,17 @@ describe("the application menu's template", () => {
       null,
     ]);
     expect(menu(menuTemplate(PACKAGED, "linux"), "View").entries.map(described)).toEqual([
+      "Instrument Panels ▸",
+      "—",
       "Enter Full Screen (togglefullscreen)",
     ]);
   });
 
   it("labels the full-screen item by the focused window's state", () => {
     const item = (fullScreen: boolean): string | undefined =>
-      menu(menuTemplate({ ...DEVELOPMENT, fullScreen }, "darwin"), "View").entries.map(
-        described,
-      )[0];
+      menu(menuTemplate({ ...DEVELOPMENT, fullScreen }, "darwin"), "View")
+        .entries.map(described)
+        .find((each) => each.includes("Full Screen"));
 
     expect([item(false), item(true)]).toEqual([
       "Enter Full Screen (togglefullscreen)",

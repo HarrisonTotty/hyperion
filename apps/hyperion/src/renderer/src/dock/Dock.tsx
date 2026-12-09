@@ -7,7 +7,7 @@ import { rootRemPx } from "../lib/useElementSize";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext } from "./dockContext";
 import type { DockFrameContext } from "./dockContext";
-import { DockController } from "./dockController";
+import { type DockBridge, DockController } from "./dockController";
 import { watchDockKeys } from "./dockKeys";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
@@ -32,6 +32,8 @@ export interface DockReady {
 interface DockProps {
   /** `HyperionApi.developmentBuild`: whether the development panels are offered. */
   readonly developmentBuild: boolean;
+  /** `HyperionApi.dock`, the bridge the dock reports to main through; none in a test's dock. */
+  readonly bridge?: DockBridge | undefined;
   /** Called once Dockview is ready and the default layout loaded, as `DEFAULT`. */
   readonly onReady: (ready: DockReady) => void;
 }
@@ -48,7 +50,7 @@ interface DockProps {
  * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys on the main
  * document ({@link watchDockKeys}, W02.T5). T8.b restores the saved layout in the default's place.
  */
-export function Dock({ developmentBuild, onReady }: DockProps) {
+export function Dock({ developmentBuild, bridge, onReady }: DockProps) {
   // Made once for the dock's life: the stores outlive every frame, and the lock's feed is fixed.
   const [stores] = useState(() => ({
     states: new PanelStates(),
@@ -69,6 +71,7 @@ export function Dock({ developmentBuild, onReady }: DockProps) {
       remPx: rootRemPx,
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
       states: stores.states,
+      bridge: bridge ?? null,
     });
     controller.restore(controller.defaultLayout(), DEFAULT_PRESET);
     setApi(event.api);

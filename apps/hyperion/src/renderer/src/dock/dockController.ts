@@ -1,7 +1,7 @@
 /**
- * The dock's logic over Dockview's API (plan W02, Design notes 3, 5, 6, 7, 8 and 12): what the dock
- * does to its layout, kept out of its component, so that the tests drive it on Dockview's vanilla
- * dock.
+ * The dock's logic over Dockview's API (plan W02, Design notes 3, 5, 6, 7, 8, 9 and 12): what the
+ * dock does to its layout, kept out of its component, so that the tests drive it on Dockview's
+ * vanilla dock.
  */
 
 import type {
@@ -11,13 +11,14 @@ import type {
   SerializedDockview,
 } from "dockview-react";
 
-import type { PanelPlace } from "../../../preload/api";
+import type { DockApi, DockReport, MenuCommand, PanelPlace } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 import {
   PANEL_CATALOGUE,
   catalogueEntry,
   instanceId,
   instanceTitle,
+  isPanelId,
   nextCopy,
   panelAvailable,
   parseInstanceId,
@@ -47,6 +48,9 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
   return options;
 }
 
+/** The part of the dock's bridge to main the controller calls (`HyperionApi.dock`). */
+export type DockBridge = Pick<DockApi, "reportDock">;
+
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
   /** `HyperionApi.developmentBuild`: whether the development panels are offered. */
@@ -57,6 +61,24 @@ export interface DockControllerOptions {
   readonly newGroupId: () => string;
   /** The panels' state stores, which a further copy's hiding discards from (Decision 8). */
   readonly states: PanelStates;
+  /** The bridge to main, or `null` in a window that has none: a test's dock, never the console. */
+  readonly bridge: DockBridge | null;
+}
+
+/** Whether two reports list the same panels, in the same order, shown and available alike. */
+function sameReport(a: DockReport, b: DockReport): boolean {
+  return (
+    a.panels.length === b.panels.length &&
+    a.panels.every((panel, index) => {
+      const other = b.panels[index];
+      return (
+        other !== undefined &&
+        other.id === panel.id &&
+        other.shown === panel.shown &&
+        other.available === panel.available
+      );
+    })
+  );
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -79,6 +101,8 @@ export class DockController {
   #places: ReadonlyMap<string, PanelPlace> = new Map();
   // Each hidden first copy's place, by panel ID (Design note 6).
   readonly #hiddenPlaces = new Map<PanelId, PanelPlace>();
+  // The report last sent, so that one that tells nothing new is not sent again (Design note 9).
+  #reported: DockReport | null = null;
 
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
@@ -203,6 +227,69 @@ export class DockController {
     }
   }
 
+  /**
+   * The dock as it stands, for View > Instrument Panels: every panel's first copy in the catalogue's
+   * order, then each shown further copy, by panel and copy, each with whether this build offers it.
+   */
+  report(): DockReport {
+    const developmentBuild = this.#options.developmentBuild;
+    const standing = new Set(this.#api.panels.map((panel) => panel.id));
+    const further = PANEL_CATALOGUE.flatMap((entry) =>
+      [...standing]
+        .flatMap((id) => {
+          const parsed = parseInstanceId(id);
+          return parsed !== null && parsed.panel === entry.id && parsed.copy > 1
+            ? [parsed.copy]
+            : [];
+        })
+        .toSorted((a, b) => a - b)
+        .map((copy) => ({
+          id: instanceId(entry.id, copy),
+          shown: true,
+          available: panelAvailable(entry, developmentBuild),
+        })),
+    );
+    return {
+      panels: [
+        ...PANEL_CATALOGUE.map((entry) => ({
+          id: entry.id,
+          shown: standing.has(entry.id),
+          available: panelAvailable(entry, developmentBuild),
+        })),
+        ...further,
+      ],
+    };
+  }
+
+  /**
+   * Runs a command from main's menu (`onMenuCommand`), its panel read first: one this build or the
+   * instance grammar doesn't know does nothing. The report follows.
+   */
+  run(command: MenuCommand): void {
+    switch (command.kind) {
+      case "toggle-panel": {
+        const instance = this.#instanceOf(command.panel);
+        if (instance !== null) {
+          this.toggle(instance);
+        }
+        break;
+      }
+      case "new-copy":
+        if (isPanelId(command.panel)) {
+          this.newCopy(command.panel);
+        }
+        break;
+      case "focus-panel": {
+        const instance = this.#instanceOf(command.panel);
+        if (instance !== null) {
+          this.focus(instance);
+        }
+        break;
+      }
+    }
+    this.#sendReport();
+  }
+
   /** The default layout of this build, in fresh groups. */
   defaultLayout(): SerializedDockview {
     return defaultLayout(this.available, this.#options.newGroupId);
@@ -238,6 +325,7 @@ export class DockController {
     this.#places = placesOf(this.#baseline);
     this.#hiddenPlaces.clear();
     this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : activePreset);
+    this.#sendReport();
     return answer;
   }
 
@@ -267,6 +355,7 @@ export class DockController {
   #layoutChanged(reasons: ReadonlySet<LayoutChangeReason>): void {
     if (reasons.has("structure")) {
       this.#readPlaces();
+      this.#sendReport();
     }
     if (
       this.#activePreset !== null &&
@@ -301,6 +390,31 @@ export class DockController {
       }
     }
     this.#places = now;
+  }
+
+  /** The instance a command's panel names, or `null` where it names none. */
+  #instanceOf(text: string): PanelInstanceId | null {
+    const parsed = parseInstanceId(text);
+    return parsed === null ? null : instanceId(parsed.panel, parsed.copy);
+  }
+
+  /**
+   * Sends main the report where it differs from the last sent, with no timer: the menu lags one
+   * round trip at most, and a change that alters no panel's standing sends nothing.
+   */
+  #sendReport(): void {
+    const bridge = this.#options.bridge;
+    if (bridge === null) {
+      return;
+    }
+    const report = this.report();
+    if (this.#reported !== null && sameReport(this.#reported, report)) {
+      return;
+    }
+    this.#reported = report;
+    void bridge.reportDock(report).catch((error: unknown) => {
+      console.warn("dock: main refused the dock's report", error);
+    });
   }
 
   /** Adds a copy of `panel` at `position`, titled and sized from the registry. */

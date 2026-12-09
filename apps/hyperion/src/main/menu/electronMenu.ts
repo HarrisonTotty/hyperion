@@ -11,7 +11,7 @@
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import type { DockReport } from "../../preload/api";
+import type { DockReport, MenuCommand } from "../../preload/api";
 
 import { isSafeExternalUrl } from "../navigation";
 import { HELP_LINKS, type HelpLink } from "./links";
@@ -26,26 +26,54 @@ export interface ElectronMenuItem extends Omit<MenuItemConstructorOptions, "clic
   readonly submenu?: ElectronMenuItem[];
 }
 
+/**
+ * A label as Electron shows it: `&` doubled, since Electron reads one as a mnemonic's mark on
+ * Windows and Linux and takes `&&` for the character itself everywhere (three of the panel
+ * system's categories hold one).
+ */
+function shownLabel(label: string): string {
+  return label.replaceAll("&", "&&");
+}
+
 /** One entry in Electron's form. */
 function electronItem(entry: MenuEntry, dispatch: (action: MenuAction) => void): ElectronMenuItem {
   let item: ElectronMenuItem;
   switch (entry.kind) {
     case "submenu":
       item = {
-        label: entry.label,
+        label: shownLabel(entry.label),
         ...(entry.role === undefined ? {} : { role: entry.role }),
+        ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
         submenu: electronTemplate(entry.entries, dispatch),
       };
       break;
     case "role":
-      item = { role: entry.role, ...(entry.label === undefined ? {} : { label: entry.label }) };
+      item = {
+        role: entry.role,
+        ...(entry.label === undefined ? {} : { label: shownLabel(entry.label) }),
+      };
       break;
     case "action": {
       const { action } = entry;
       item = {
-        label: entry.label,
+        label: shownLabel(entry.label),
         ...(entry.accelerator === undefined ? {} : { accelerator: entry.accelerator }),
         enabled: entry.enabled,
+        click: () => {
+          dispatch(action);
+        },
+      };
+      break;
+    }
+    case "checkbox":
+    case "radio": {
+      const { action } = entry;
+      item = {
+        type: entry.kind,
+        label: shownLabel(entry.label),
+        checked: entry.checked,
+        enabled: entry.enabled,
+        // Electron flips the mark on the click; main draws the menu again from its state after.
         click: () => {
           dispatch(action);
         },
@@ -76,6 +104,11 @@ export interface MenuActionHandlers {
   readonly showDevConsole: () => void;
   /** `shell.openExternal`. */
   readonly openExternal: (url: string) => Promise<void>;
+  /**
+   * Sends the dock a command, then draws the menu again from the last report (plan W02, W02.T7.b):
+   * `dockIpc.ts`'s `dispatchMenuCommand`.
+   */
+  readonly sendCommand: (command: MenuCommand) => void;
   /** Reports a link the browser could not be given, with the link or the error. */
   readonly logError: (message: string, detail: unknown) => void;
 }
@@ -99,6 +132,9 @@ export function menuDispatch(
         handlers.showDevConsole();
         return;
       case "open-settings":
+        return;
+      case "command":
+        handlers.sendCommand(action.command);
         return;
       case "open-link": {
         const url = links[action.link];

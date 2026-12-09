@@ -34,7 +34,7 @@ import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
-import { registerDockHandlers } from "./dock/dockIpc";
+import { dispatchMenuCommand, registerDockHandlers } from "./dock/dockIpc";
 import { LayoutStore } from "./dock/layoutStore";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { APP_NAME, type MenuAction } from "./menu/template";
@@ -1086,6 +1086,14 @@ async function main(): Promise<void> {
         devConsole.show();
       },
       openExternal: (url) => shell.openExternal(url),
+      // A command for the dock goes to the main window, the menu drawn again after (W02.T7.b).
+      sendCommand: (command) => {
+        if (!mainWindow.isDestroyed()) {
+          dispatchMenuCommand(mainWindow.webContents, command, () => {
+            menu.redraw();
+          });
+        }
+      },
       logError: (message, detail) => {
         console.error(message, detail);
       },
