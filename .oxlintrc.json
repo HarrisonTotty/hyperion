@@ -34,5 +34,197 @@
     "typescript/no-unnecessary-condition": "error",
     "typescript/strict-boolean-expressions": "error"
   },
+  "overrides": [
+    {
+      "files": ["apps/hyperion/src/renderer/src/dock/panels/**"],
+      "excludeFiles": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "window",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "document",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "self",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "globalThis",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "top",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "parent",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "opener",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "frames",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "location",
+            "message": "A panel may stand in a popout, whose window and document aren't the opener's: read them from props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "requestAnimationFrame",
+            "message": "A panel's frames are its own window's: schedule them with props.host.requestFrame, or on props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "cancelAnimationFrame",
+            "message": "A panel's frames are its own window's: schedule them with props.host.requestFrame, or on props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "requestIdleCallback",
+            "message": "A panel's frames are its own window's: schedule them with props.host.requestFrame, or on props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "performance",
+            "message": "A popout's frame times count from its own time origin: read the performance of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "devicePixelRatio",
+            "message": "The ratio is the panel's window's, which changes as it moves between displays: read props.host.devicePixelRatio (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "matchMedia",
+            "message": "The global matchMedia is the opener's window's: call that of props.host.window, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "getComputedStyle",
+            "message": "The global getComputedStyle is the opener's window's: call that of props.host.window, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "getSelection",
+            "message": "The global getSelection is the opener's window's: call that of props.host.window, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "innerWidth",
+            "message": "The global innerWidth is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "innerHeight",
+            "message": "The global innerHeight is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "screen",
+            "message": "The global screen is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "screenX",
+            "message": "The global screenX is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "screenY",
+            "message": "The global screenY is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "visualViewport",
+            "message": "The global visualViewport is the opener's window's: read that of props.host.window, the panel's own, or props.host.size for the panel's size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "addEventListener",
+            "message": "The global addEventListener is the opener's window's: call that of props.host.window, or of its document, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "removeEventListener",
+            "message": "The global removeEventListener is the opener's window's: call that of props.host.window, or of its document, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "dispatchEvent",
+            "message": "The global dispatchEvent is the opener's window's: call that of props.host.window, or of its document, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "focus",
+            "message": "The global focus is the opener's window's: call that of props.host.window, or of its document, the panel's own (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "Node",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's Node: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "Element",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's Element: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "HTMLElement",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's HTMLElement: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "SVGElement",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's SVGElement: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "HTMLCanvasElement",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's HTMLCanvasElement: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "Event",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's Event: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "KeyboardEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's KeyboardEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "MouseEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's MouseEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "PointerEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's PointerEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "DragEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's DragEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "FocusEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's FocusEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "WheelEvent",
+            "message": "An object of a popout belongs to its own realm, so it is no instance of the opener's WheelEvent: test it by its members, or by the class of props.host.window (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "ResizeObserver",
+            "message": "An observer follows its maker's window's rendering: make the ResizeObserver of props.host.window, or read props.host.size (the panel contract, PanelHost in dock/panelHost.ts)."
+          },
+          {
+            "name": "IntersectionObserver",
+            "message": "An observer follows its maker's window's rendering: make the IntersectionObserver of props.host.window, or read props.host.size (the panel contract, PanelHost in dock/panelHost.ts)."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)lib/useElementSize$",
+                "allowTypeImports": true,
+                "message": "useElementSize is bound to the opener's window: read props.host.size, and props.host.remPx for the rem (the panel contract, PanelHost in dock/panelHost.ts)."
+              },
+              {
+                "regex": "(^|/)lib/strokes$",
+                "importNames": ["useStrokeMetrics"],
+                "message": "useStrokeMetrics reads the opener's ratio and rem: read props.host.devicePixelRatio and props.host.remPx with useHostValue (the panel contract, PanelHost in dock/panelHost.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "ignorePatterns": ["**/out/**", "**/dist/**", "**/generated/**", "target/**", ".lc-inbox/**"]
 }

@@ -438,6 +438,9 @@ the minimums.
 
 ### W03.T5 The panel contract's lint
 
+**Built** (2026-12-09): see "Deviations in W03.T5, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `.oxlintrc.json`'s override (note 16); `PanelHost`'s TSDoc states the contract; any test
 panel brought under it.
 
@@ -604,3 +607,13 @@ None: the plan is client-only and moves no generated output.
   event's fire site; oxlint's skip of type references, read on oxc's main (T5 checks it at 1.83);
   the public directory served untransformed under electron-vite's dev server (T1's look at a
   popout's elements in development); Chromium firing `contextmenu` on Shift+F10 at a focused tab.
+- **Deviations in W03.T5, as built (2026-12-09).** The override sits in the root `.oxlintrc.json`,
+  whose globs oxlint matches from the config's directory, so its `files` is
+  `apps/hyperion/src/renderer/src/dock/panels/**`, with `excludeFiles` `**/*.test.ts` and
+  `**/*.test.tsx`. At oxlint 1.83.0 a type-only reference to a restricted name passes (the panels'
+  `Element`, `HTMLElement` and `KeyboardEvent` annotations), and `TEST PATTERN` and `LIST TEST`
+  passed as built, so no panel changed. The `useElementSize` pattern takes `allowTypeImports`, so
+  `ElementSize` imports as a type. The lane check behaved as the Acceptance says.
+  - Not covered, for the plan that builds the first real panel: `lib/useScrollMetrics` and
+    `lib/textEntry`'s `isTextEntry` (its `instanceof HTMLInputElement`) are bound to the opener
+    too, and components that wrap a bound helper (`SpatialView`, `LegendSymbol`) pass the lint.

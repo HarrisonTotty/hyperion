@@ -46,8 +46,26 @@ export interface PanelSize {
  * What a dock panel is given of the window it stands in, each part following it into any window.
  *
  * @remarks
- * Listeners go on `window.get().document`, and portals and overlays into it; focus, key handling
- * and pointer capture follow it.
+ * The panel contract (the brainstorm's "The panel contract"; plan W03, Design note 16): a panel
+ * can be moved into a popout at any time, so its code reads its window from here and never from
+ * the opener's globals.
+ *
+ * - Its window and document are `window`'s, its frames `requestFrame`'s, its device-pixel ratio,
+ *   rem and size `devicePixelRatio`, `remPx` and `size`, each watched for changes.
+ * - Listeners go on `window.get().document` and its window, and portals and overlays into that
+ *   document; focus, key handling and pointer capture follow it. Frame times count from that
+ *   window's own `performance`.
+ * - An object of a popout belongs to its own realm, so no `instanceof` tests it against the
+ *   opener's `HTMLElement` or `Event`: it is tested by its members. An observer follows its maker's
+ *   window, so a `ResizeObserver` or `IntersectionObserver` is that window's.
+ * - `lib/useElementSize` and `lib/strokes`' `useStrokeMetrics` are bound to the opener's window:
+ *   a panel reads `size`, `remPx` and `devicePixelRatio` here.
+ * - Its state lives in its {@link PanelProps.store}, outside its component.
+ *
+ * `.oxlintrc.json`'s override holds `dock/panels/**`, tests aside, to it: the opener's globals are
+ * `no-restricted-globals` there (a type-only reference such as `useState<HTMLElement | null>`
+ * passes), and the two bound helpers `no-restricted-imports` (a type-only import passes). A helper
+ * bound to the opener that a panel comes to import needs its line there.
  */
 export interface PanelHost {
   /** The panel's window, rebound when the panel moves to another. */
