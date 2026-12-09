@@ -302,6 +302,9 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
   it("paints --surface-2 only on hovered or selected tabs, controls and rows, and inputs", () => {
     expect(surface2Rules()).toEqual([
       ".console__tab:hover",
+      // The dock's hidden tabs under the pointer (plan W02, W02.T4.c): `--text-muted` text alone,
+      // 6.04:1, with no stroke of these under them.
+      ".dock-theme .dv-groupview .dv-tabs-container .dv-tab.dv-inactive-tab:hover",
       ".control:hover",
       ".command:hover",
       ".form-field__input",

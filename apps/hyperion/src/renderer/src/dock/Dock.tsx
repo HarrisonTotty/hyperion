@@ -4,15 +4,18 @@ import type { FunctionComponent } from "react";
 import { useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
-import { PANEL_CATALOGUE } from "./catalogue";
+import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext } from "./dockContext";
 import type { DockFrameContext } from "./dockContext";
 import { DockController } from "./dockController";
 import { DOCK_OPTIONS } from "./dockOptions";
+import { DockTab } from "./DockTab";
+import { DockWatermark } from "./DockWatermark";
 import { fixedValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { DEFAULT_PRESET } from "./presets";
+import { HYPERION_DOCK_THEME } from "./theme";
 
 // Each panel's Dockview component key is its panel ID; every one is rendered by the one frame.
 const COMPONENTS: Readonly<Record<string, FunctionComponent<IDockviewPanelProps>>> =
@@ -39,12 +42,15 @@ interface DockProps {
  * It owns the panels' state stores and the hosts' feeds, which its frames read through
  * {@link DockContext}; the lock's feed is a fixed `false` until W04. Its logic is the
  * {@link DockController}'s, made once Dockview is ready, with the main document's rem for the
- * panels' minimums. T8.b restores the saved layout in the default's place.
+ * panels' minimums. It wears {@link HYPERION_DOCK_THEME}, with {@link DockTab} for every tab and
+ * {@link DockWatermark} while it holds no panel (W02.T4.c). T8.b restores the saved layout in the
+ * default's place.
  */
 export function Dock({ developmentBuild, onReady }: DockProps) {
   const [frame] = useState<DockFrameContext>(() => ({
     states: new PanelStates(),
     feeds: { locked: fixedValue(false) },
+    anyAvailable: PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild)),
   }));
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
@@ -57,7 +63,15 @@ export function Dock({ developmentBuild, onReady }: DockProps) {
   };
   return (
     <DockContext value={frame}>
-      <DockviewReact className="dock" components={COMPONENTS} onReady={ready} {...DOCK_OPTIONS} />
+      <DockviewReact
+        className="dock"
+        theme={HYPERION_DOCK_THEME}
+        components={COMPONENTS}
+        defaultTabComponent={DockTab}
+        watermarkComponent={DockWatermark}
+        onReady={ready}
+        {...DOCK_OPTIONS}
+      />
     </DockContext>
   );
 }

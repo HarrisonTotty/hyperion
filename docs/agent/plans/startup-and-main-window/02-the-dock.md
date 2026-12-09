@@ -360,6 +360,9 @@ from it (Design note 7).
 
 #### W02.T4.c The theme, the tab and the watermark
 
+**Built** (2026-12-09): see "Deviations in W02.T4.c, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `theme.ts` and `.dock-theme` in `styles.css`; `DockTab.tsx`, its title alone until T6;
 `DockWatermark.tsx` (Design note 14).
 
@@ -683,3 +686,16 @@ None: the plan is client-only and moves no generated output.
   - In a pod, headless: a layout saved through the main window's `dock` stands in `layout.json`
     beside the bounds and loads after a relaunch; a report and a layout out of shape are refused;
     the console has no `dock`.
+- **Deviations in W02.T4.c, as built (2026-12-09).**
+  - `.dock-theme` sets 8.11.1's `--dv-*` variables (read from its `dockview.css`) to the tokens,
+    lengths in rem, and leaves out `--dv-floating-box-shadow`, which `ux_lint.py` refuses by name
+    and no floating group needs. Rules beside it: the tab's type and its 2px top rule (`--surface-0`,
+    `--accent` on each group's visible tab), the hovered hidden tab on `--surface-2` (as specific as
+    Dockview's own tab colours, and in `lib/strokes.test.ts`'s inventory), and the focus ring, 2px
+    `--accent`, over Dockview's `!important` one.
+  - `DockTab` titles itself from its instance ID through the registry, so a copy added with no
+    Dockview title still reads `TEST PATTERN 2`; T6's `addPanel` sets the title for the tab's name.
+    `DockWatermark` reads `DockFrameContext.anyAvailable`. Both tests render `Dock`.
+  - Seen in a pod's headless launch: the tabs 2rem high, the rule and surfaces as drafted, and the
+    watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
+    1280×720 on the development machine is pending.

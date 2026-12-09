@@ -169,6 +169,118 @@ body {
   overflow: hidden;
 }
 
+/*
+ * The dock's look (plan W02, Design note 14; W02.T9's draft): Dockview's variables mapped onto the
+ * tokens, every length in rem, so that the tabs scale with the panels (Decision 9). The dock's
+ * ground and its tab strips stand on --surface-0, its groups on --surface-1 between --line
+ * separators, square. A drop shows as a --accent outline with no fill and no status colour.
+ */
+.dock-theme {
+  color-scheme: dark;
+  background-color: var(--surface-0);
+  --dv-group-view-background-color: var(--surface-1);
+  --dv-tabs-and-actions-container-background-color: var(--surface-0);
+  --dv-tabs-and-actions-container-height: 2rem;
+  --dv-tabs-and-actions-container-font-size: 0.875rem;
+  --dv-tab-font-size: 0.875rem;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface-1);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface-1);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--surface-0);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface-0);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tab-divider-color: var(--line);
+  --dv-separator-border: var(--line);
+  --dv-paneview-header-border-color: var(--line);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tabs-container-scrollbar-color: var(--line-strong);
+  --dv-scrollbar-background-color: var(--line-strong);
+  --dv-drag-over-background-color: transparent;
+  --dv-drag-over-border-color: var(--accent);
+  --dv-drag-over-border: 0.125rem solid var(--accent);
+  --dv-edge-dock-indicator-color: var(--accent);
+  --dv-edge-drop-strip-size: 0.5rem;
+  --dv-border-radius: 0;
+  --dv-tab-border-radius: 0;
+  --dv-sash-border-radius: 0;
+  --dv-dropdown-border-radius: 0;
+  --dv-tab-margin: 0;
+  --dv-spacing-padding: 0;
+  --dv-tab-close-icon-size: 0.875rem;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--line-strong);
+  --dv-active-sash-transition-duration: 100ms;
+  --dv-active-sash-transition-delay: 0ms;
+  --dv-transition-duration: 100ms;
+  --dv-overlay-z-index: 999;
+  --dv-floating-border: none;
+  --dv-floating-group-border: none;
+  --dv-floating-group-dragging-opacity: 1;
+  --dv-floating-titlebar-height: 2rem;
+  --dv-floating-titlebar-background-color: var(--surface-1);
+  --dv-floating-titlebar-border-bottom: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-theme {
+    --dv-transition-duration: 0ms;
+    --dv-active-sash-transition-duration: 0ms;
+  }
+}
+
+/*
+ * A tab: 2rem high in B612 at 0.875rem, upper case with an annunciation's spacing. Its top rule is
+ * the ground's colour but on each group's visible tab, where it is --accent: with that tab's
+ * --surface-1 and --text, a shape as well as a colour. The active group is marked by nothing else.
+ */
+.dock-theme .dv-tab {
+  padding: 0 0.75rem;
+  border-top: 2px solid var(--surface-0);
+  font-family: var(--font-sans);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.dock-theme .dv-tab.dv-active-tab {
+  border-top-color: var(--accent);
+}
+
+/*
+ * A hidden tab under the pointer: as specific as Dockview's own tab colours and later than them, so
+ * that it overrides them.
+ */
+.dock-theme .dv-groupview .dv-tabs-container .dv-tab.dv-inactive-tab:hover {
+  background: var(--surface-2);
+}
+
+/*
+ * The guide's focus ring, 2px --accent, in place of Dockview's 1px divider-coloured one, which it
+ * sets !important, so that only a more specific !important replaces it.
+ */
+.dock-theme .dv-tab:focus-visible::after,
+.dock-theme .dv-tab:has(:focus-visible)::after {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+}
+
+.dock-tab {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  white-space: nowrap;
+}
+
+/* The empty dock's statement, centred on its ground. */
+.dock-watermark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 1rem;
+}
+
 /* A labelled value outside a readout list, such as the clock in the header strip. */
 .field {
   display: flex;

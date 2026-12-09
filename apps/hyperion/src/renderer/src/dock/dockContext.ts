@@ -12,6 +12,8 @@ import type { PanelStates } from "./panelState";
 export interface DockFrameContext {
   readonly states: PanelStates;
   readonly feeds: HostFeeds;
+  /** Whether this build offers any panel to show, which the empty dock's watermark says. */
+  readonly anyAvailable: boolean;
 }
 
 /** The dock's {@link DockFrameContext}, which `Dock` provides. */
