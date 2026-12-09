@@ -55,10 +55,17 @@ describe("MainWindow", () => {
       main.send({ kind: "toggle-panel", panel: "list-test" });
     });
 
-    expect([
-      work.queryByRole("tab", { name: "LIST TEST" }),
-      work.getByRole("tab", { name: "TEST PATTERN" }).textContent,
-    ]).toEqual([null, expect.stringContaining("TEST PATTERN")]);
+    expect(work.queryByRole("tab", { name: "LIST TEST" })).toBeNull();
+  });
+
+  it("lets the menu's commands go once it is gone", async () => {
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    const { unmount } = render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    unmount();
+
+    expect(main.listeners()).toBe(0);
   });
 
   it("links to the launch's server", () => {

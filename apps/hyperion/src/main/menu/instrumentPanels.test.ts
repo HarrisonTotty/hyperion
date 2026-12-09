@@ -14,6 +14,14 @@ const REPORT: DockReport = {
   ],
 };
 
+/** A built run's dock: neither test panel offered. */
+const NONE_AVAILABLE: DockReport = {
+  panels: [
+    { id: "test-pattern", shown: false, available: false },
+    { id: "list-test", shown: false, available: false },
+  ],
+};
+
 /** An entry as one line: a submenu's label, or a checkbox's mark, label and command. */
 function line(entry: MenuEntry): string {
   let text: string;
@@ -70,10 +78,22 @@ describe("View > Instrument Panels", () => {
     });
   });
 
-  it("unchecks a hidden panel and disables New at the cap", () => {
-    const full: DockReport = {
+  it("unchecks a hidden panel", () => {
+    const hidden: DockReport = {
       panels: [
         { id: "test-pattern", shown: false, available: true },
+        { id: "list-test", shown: true, available: true },
+      ],
+    };
+    const debug = submenus(instrumentPanelsMenu(hidden, true))[0];
+
+    expect(debug?.entries.map(line)[0]).toMatch(/^☐ TEST PATTERN \{/u);
+  });
+
+  it("disables New at the cap", () => {
+    const full: DockReport = {
+      panels: [
+        { id: "test-pattern", shown: true, available: true },
         { id: "list-test", shown: true, available: true },
         ...[2, 3, 4, 5, 6, 7, 8, 9].map((copy) => ({
           id: `test-pattern:${String(copy)}`,
@@ -83,27 +103,17 @@ describe("View > Instrument Panels", () => {
       ],
     };
     const debug = submenus(instrumentPanelsMenu(full, true))[0];
-    const lines = debug?.entries.map(line) ?? [];
 
-    expect([
-      lines[0]?.startsWith("☐ TEST PATTERN "),
-      lines.at(-2)?.startsWith("New TEST PATTERN (disabled)"),
-    ]).toEqual([true, true]);
+    expect(debug?.entries.map(line).find((each) => each.startsWith("New"))).toMatch(
+      /^New TEST PATTERN \(disabled\)/u,
+    );
   });
 
-  it("leaves out a category with no available panel, and stands disabled with none", () => {
-    const none: DockReport = {
-      panels: [
-        { id: "test-pattern", shown: false, available: false },
-        { id: "list-test", shown: false, available: false },
-      ],
-    };
+  it("leaves out a category with no available panel", () => {
+    expect(instrumentPanelsMenu(NONE_AVAILABLE, true).entries).toEqual([]);
+  });
 
-    expect(instrumentPanelsMenu(none, true)).toEqual({
-      kind: "submenu",
-      label: INSTRUMENT_PANELS_LABEL,
-      enabled: false,
-      entries: [],
-    });
+  it("stands disabled where no panel can be shown", () => {
+    expect(instrumentPanelsMenu(NONE_AVAILABLE, true).enabled).toBe(false);
   });
 });

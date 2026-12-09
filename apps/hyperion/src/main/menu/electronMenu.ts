@@ -88,8 +88,9 @@ function electronItem(entry: MenuEntry, dispatch: (action: MenuAction) => void):
 }
 
 /**
- * Electron's template for `entries`: roles, labels, accelerators and `enabled` as given, and each
- * action item's click dispatching its action.
+ * Electron's template for `entries`: roles, accelerators, `enabled` and `checked` as given, each
+ * label with its `&` doubled, and each action, checkbox and radio item's click dispatching its
+ * action.
  */
 export function electronTemplate(
   entries: readonly MenuEntry[],

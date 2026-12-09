@@ -351,20 +351,56 @@ describe("DockController", () => {
     expect(main.reports.length).toBe(sent);
   });
 
-  it("runs the menu's commands, refusing a panel it doesn't know", async () => {
-    const main = fakeDock();
-    const dock = await defaultDock(main.api);
-    dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
-    dock.controller.run({ kind: "new-copy", panel: "test-pattern" });
-    dock.controller.run({ kind: "toggle-panel", panel: "no-such-panel" });
-    dock.controller.run({ kind: "new-copy", panel: "test-pattern:2" });
-    const shown = dock.fixture.api.panels.map((panel) => panel.id);
+  it("hides a shown panel on toggle-panel", async () => {
+    const dock = await defaultDock();
     dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
 
-    expect([shown, dock.fixture.api.panels.map((panel) => panel.id)]).toEqual([
-      ["test-pattern", "test-pattern:2"],
-      ["test-pattern", "test-pattern:2", "list-test"],
-    ]);
+    expect(dock.fixture.api.panels.map((panel) => panel.id)).toEqual(["test-pattern"]);
+  });
+
+  it("shows a hidden panel again on toggle-panel", async () => {
+    const dock = await defaultDock();
+    dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
+    dock.controller.run({ kind: "toggle-panel", panel: "list-test" });
+
+    expect(dock.fixture.api.panels.map((panel) => panel.id)).toEqual(["test-pattern", "list-test"]);
+  });
+
+  it("opens a further copy on new-copy", async () => {
+    const dock = await defaultDock();
+    dock.controller.run({ kind: "new-copy", panel: "test-pattern" });
+
+    expect(dock.fixture.api.panels.map((panel) => panel.id)).toContain("test-pattern:2");
+  });
+
+  it("ignores toggle-panel for a panel it doesn't know", async () => {
+    const dock = await defaultDock();
+    dock.controller.run({ kind: "toggle-panel", panel: "no-such-panel" });
+
+    expect(dock.fixture.api.panels.map((panel) => panel.id)).toEqual(["test-pattern", "list-test"]);
+  });
+
+  it("ignores new-copy given an instance ID", async () => {
+    const dock = await defaultDock();
+    dock.controller.run({ kind: "new-copy", panel: "test-pattern:2" });
+
+    expect(dock.fixture.api.panels.map((panel) => panel.id)).toEqual(["test-pattern", "list-test"]);
+  });
+
+  it("focuses a shown panel's tab on focus-panel", async () => {
+    const dock = await defaultDock();
+    dock.controller.run({ kind: "focus-panel", panel: "list-test" });
+
+    expect(screen.getByRole("tab", { name: "LIST TEST", selected: true })).toHaveFocus();
+  });
+
+  it("warns when main refuses the report", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await defaultDock(fakeDock({ refuseReports: true }).api);
+
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith("dock: main refused the dock's report", expect.any(Error));
+    });
   });
 
   it("answers defaulted when Dockview refuses the layout", () => {
