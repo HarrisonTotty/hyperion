@@ -1,6 +1,6 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fakePanelHost } from "../../../test/fakePanelHost";
 import { secondWindow } from "../../../test/secondWindow";
@@ -36,6 +36,54 @@ function renderInPopout(popout: TestWindow): { readonly container: HTMLElement }
 }
 
 describe("TestPatternPanel", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads NONE before the first key", () => {
+    const fake = fakePanelHost();
+    render(
+      <TestPatternPanel
+        instance="test-pattern"
+        copy={1}
+        host={fake.host}
+        store={new PanelStates().of("test-pattern")}
+      />,
+    );
+
+    expect(readings(screen.getByRole("region", { name: "Test pattern" }))["KEYS"]).toBe("NONE");
+  });
+
+  it("shows its size at about 4 Hz, coming to rest on the last", () => {
+    vi.useFakeTimers();
+    const fake = fakePanelHost({ size: { widthPx: 600, heightPx: 400 } });
+    render(
+      <TestPatternPanel
+        instance="test-pattern"
+        copy={1}
+        host={fake.host}
+        store={new PanelStates().of("test-pattern")}
+      />,
+    );
+    const panel = screen.getByRole("region", { name: "Test pattern" });
+    const sizeNow = (): string | undefined => readings(panel)["SIZE"];
+
+    act(() => {
+      fake.setSize({ widthPx: 610, heightPx: 400 });
+    });
+    const first = sizeNow();
+    act(() => {
+      fake.setSize({ widthPx: 620, heightPx: 400 });
+      fake.setSize({ widthPx: 630, heightPx: 400 });
+    });
+    const held = sizeNow();
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect([first, held, sizeNow()]).toEqual(["610 × 400 px", "610 × 400 px", "630 × 400 px"]);
+  });
+
   it("shows its window, ratio, rem and size from its host", () => {
     const fake = fakePanelHost({ devicePixelRatio: 0.78125, remPx: 20 });
     render(
@@ -88,6 +136,17 @@ describe("TestPatternPanel", () => {
     await user.keyboard("\u0142\u00a0 é");
 
     expect(readings(panel)["KEYS"]).toBe("U+0142 U+00A0 Space é");
+  });
+
+  it("names a key that comes with no name", () => {
+    const popout = secondWindow();
+    const { container } = renderInPopout(popout);
+    const panel = within(container).getByRole("region", { name: "Test pattern" });
+
+    // user-event types no key without a value; an input method's can arrive so.
+    fireEvent.keyDown(panel, { key: "" });
+
+    expect(readings(panel)["KEYS"]).toBe("Unidentified");
   });
 
   it("reads where the focus is in its own window", async () => {

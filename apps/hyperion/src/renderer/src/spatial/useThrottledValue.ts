@@ -21,8 +21,14 @@ interface Throttle<T> {
  * timeout: nothing runs while the value is still.
  *
  * @param intervalMs - The shortest time between two changes of what is shown, in milliseconds.
+ * @param timers - Whose timers time the holds: a dock panel's own window's (plan W02, W02.T3), the
+ *   page's by default.
  */
-export function useThrottledValue<T>(value: T, intervalMs: number): T {
+export function useThrottledValue<T>(
+  value: T,
+  intervalMs: number,
+  timers: Pick<Window, "setTimeout" | "clearTimeout"> = window,
+): T {
   const [throttle, setThrottle] = useState<Throttle<T>>({ shown: value, holding: false, holds: 0 });
 
   // Outside a hold a change is shown at once, and starts a hold: the state is adjusted during
@@ -40,14 +46,14 @@ export function useThrottledValue<T>(value: T, intervalMs: number): T {
       return undefined;
     }
     const hold = throttle.holds;
-    const timer = window.setTimeout(() => {
+    const timer = timers.setTimeout(() => {
       // Ends this hold alone: a later one is timed by its own timeout.
       setThrottle((current) => (current.holds === hold ? { ...current, holding: false } : current));
     }, intervalMs);
     return () => {
-      window.clearTimeout(timer);
+      timers.clearTimeout(timer);
     };
-  }, [throttle.holding, throttle.holds, intervalMs]);
+  }, [throttle.holding, throttle.holds, intervalMs, timers]);
 
   return throttle.shown;
 }

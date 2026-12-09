@@ -548,8 +548,10 @@ None: the plan is client-only and moves no generated output.
     Minimums: `TEST PATTERN` 20 × 16 rem (24 × 22 from T3), `LIST TEST` 16 × 12 rem.
   - For W02.T7.b: three category labels hold `&`, an Electron mnemonic on Windows and Linux, so
     `electronTemplate` must double it (`&&`). Their title case goes to W06's ruling on the labels.
-  - For W02.T9 (the UX review's finding): `TEST PATTERN` and `LIST TEST` belong on the guide's
-    nomenclature list as panels, development builds only.
+  - For W02.T9, the UX ruling of 2026-12-09: every test-panel word stays as built, and T9's draft
+    lists each, development builds only: `TEST PATTERN` (`TEST PATTERN <n>`), `LIST TEST`, `WINDOW`
+    (`MAIN`, `POPOUT`), `DISPLAY`, `SIZE`, `PIXEL RATIO`, `REM`, `px`, `FOCUS` (`IN PANEL`,
+    `IN WINDOW`, `NOT IN WINDOW`), `KEYS` (`NONE` before the first), `U+<hex>`, `ROW`.
 - **Deviations in W02.T2, as built (2026-12-09).**
   - `HostValue`'s `get` and `watch` are function properties, not methods, so they pass unbound to
     `useSyncExternalStore`; W04's `ViewLock` and W05's `GpuViewStore` keep them free of `this`.
@@ -580,6 +582,10 @@ None: the plan is client-only and moves no generated output.
   - `ux_lint.py` skips every path with a `test` directory, so T3's acceptance over `dock` doesn't
     read `dock/panels/test/`; the panels, linted as copies elsewhere, give no error. W03's contract
     lint and W05's `GPU TEST` meet the same skip.
+  - From the validation: `KEYS` reads `NONE` before the first key and `Unidentified` for a key with
+    no value; `SIZE` shows at 4 Hz (`useThrottledValue`, which takes the host window's timers), and
+    `SIZE` and `DISPLAY` stand in right-aligned fields; the selected row keeps an inset outline
+    while the list has the focus.
   - `lib/strokes.test.ts` lists every rule that paints `--surface-2` (decision-thin-line-contrast);
     `LIST TEST`'s hovered and selected rows joined it, and T4.c's hovered tab must too.
 - **Deviations in W02.T4.a, as built (2026-12-09).**

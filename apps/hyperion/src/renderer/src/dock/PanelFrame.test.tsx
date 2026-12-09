@@ -40,7 +40,7 @@ describe("PanelFrame", () => {
     expect([
       within(first).getByText("KEYS").nextElementSibling?.textContent,
       within(copy).getByText("KEYS").nextElementSibling?.textContent,
-    ]).toEqual(["—", "q"]);
+    ]).toEqual(["NONE", "q"]);
   });
 
   it("renders nothing for an ID outside the instance-ID grammar", async () => {

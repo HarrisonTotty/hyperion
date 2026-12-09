@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { formatNumber } from "../../../lib/format";
+import { useThrottledValue } from "../../../spatial/useThrottledValue";
 import type { HostWindow, PanelProps } from "../../panelHost";
 import { useHostValue } from "../../panelHost";
 import { PanelStateKey, usePanelState } from "../../panelState";
 
 /** The keys `KEYS` shows, the latest last. */
 const KEYS_SHOWN = 8;
+
+/** How often `SIZE` may change while a splitter is dragged: the guide's readouts' 4 Hz. */
+const SIZE_READOUT_MS = 250;
+
+/** `WINDOW`'s words for each kind of window. */
+const WINDOW_WORDS: Readonly<Record<HostWindow["kind"], string>> = {
+  main: "MAIN",
+  popout: "POPOUT",
+};
 
 /** The last keys typed in the panel, kept in its store so that a move or a hide keeps them. */
 const TYPED_KEYS = new PanelStateKey<ReadonlyArray<string>>("typed keys", []);
@@ -33,6 +43,10 @@ function drawn(codePoint: number): boolean {
 function keyName(key: string): string {
   if (key === " ") {
     return "Space";
+  }
+  // A key the platform gives no value, as an input method's can be: the DOM's own word for it.
+  if (key.length === 0) {
+    return "Unidentified";
   }
   return Array.from(key, (character) => {
     const codePoint = character.codePointAt(0) ?? 0;
@@ -79,21 +93,16 @@ function isEventTarget(value: object): value is EventTarget {
   );
 }
 
-/** The host window's display, `W × H px`, as `DISPLAY` reads it. */
-function displayReading(host: HostWindow): string {
-  const { width, height } = host.window.screen;
-  return `${formatNumber(width, 0)} × ${formatNumber(height, 0)} px`;
-}
-
 /**
- * The host window's display, heard on that window's `screen` and its `resize`.
+ * The host window's display's width and height, px, heard on that window's `screen` and its
+ * `resize`.
  *
  * @remarks
  * Chromium fires `change` at a window's `screen` as its attributes change, as when the window moves
  * to another display (the Window Management API's `Screen.onchange`); TypeScript's DOM types don't
  * make `Screen` an event target, so it is listened to where it is one.
  */
-function useDisplayReading(host: HostWindow): string {
+function useDisplaySize(host: HostWindow): { readonly widthPx: number; readonly heightPx: number } {
   const subscribe = useCallback(
     (onChange: () => void): (() => void) => {
       const screen = host.window.screen;
@@ -110,7 +119,27 @@ function useDisplayReading(host: HostWindow): string {
     },
     [host],
   );
-  return useSyncExternalStore(subscribe, () => displayReading(host));
+  // Two numbers, each its own snapshot, so that an unchanged display keeps them.
+  const widthPx = useSyncExternalStore(subscribe, () => host.window.screen.width);
+  const heightPx = useSyncExternalStore(subscribe, () => host.window.screen.height);
+  return { widthPx, heightPx };
+}
+
+interface DimensionsProps {
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/** `W × H px`, each number right-aligned in a field of its own, so that neither moves the other. */
+function Dimensions({ widthPx, heightPx }: DimensionsProps) {
+  return (
+    <>
+      <span className="test-pattern__number">{formatNumber(widthPx, 0)}</span>
+      {" × "}
+      <span className="test-pattern__number">{formatNumber(heightPx, 0)}</span>
+      {" px"}
+    </>
+  );
 }
 
 /**
@@ -125,11 +154,13 @@ export function TestPatternPanel({ host, store }: PanelProps) {
   const hostWindow = useHostValue(host.window);
   const devicePixelRatio = useHostValue(host.devicePixelRatio);
   const remPx = useHostValue(host.remPx);
-  const size = useHostValue(host.size);
+  const hostSize = useHostValue(host.size);
   const [keys] = usePanelState(store, TYPED_KEYS);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const focus = useFocusPlace(hostWindow, root);
-  const display = useDisplayReading(hostWindow);
+  const display = useDisplaySize(hostWindow);
+  // At the readouts' rate, coming to rest on the last size within 250 ms of a drag's end.
+  const size = useThrottledValue(hostSize, SIZE_READOUT_MS, hostWindow.window);
 
   useEffect(() => {
     if (root === null) {
@@ -160,11 +191,13 @@ export function TestPatternPanel({ host, store }: PanelProps) {
       <dl className="readout">
         <dt>WINDOW</dt>
         <dd>
-          <output>{hostWindow.kind === "main" ? "MAIN" : "POPOUT"}</output>
+          <output>{WINDOW_WORDS[hostWindow.kind]}</output>
         </dd>
         <dt>DISPLAY</dt>
         <dd>
-          <output>{display}</output>
+          <output>
+            <Dimensions widthPx={display.widthPx} heightPx={display.heightPx} />
+          </output>
         </dd>
         <dt>PIXEL RATIO</dt>
         <dd>
@@ -179,9 +212,9 @@ export function TestPatternPanel({ host, store }: PanelProps) {
           <dd className="readout__missing">—</dd>
         ) : (
           <dd>
-            {/* Not announced: it changes at the frame rate while a splitter is dragged. */}
+            {/* Not announced: it changes at the readouts' rate while a splitter is dragged. */}
             <output aria-live="off">
-              {`${formatNumber(size.widthPx, 0)} × ${formatNumber(size.heightPx, 0)} px`}
+              <Dimensions widthPx={size.widthPx} heightPx={size.heightPx} />
             </output>
           </dd>
         )}
@@ -190,13 +223,10 @@ export function TestPatternPanel({ host, store }: PanelProps) {
           <output>{focus}</output>
         </dd>
         <dt>KEYS</dt>
-        {keys.length === 0 ? (
-          <dd className="readout__missing">—</dd>
-        ) : (
-          <dd>
-            <output>{keys.join(" ")}</output>
-          </dd>
-        )}
+        <dd>
+          {/* No key typed yet is a value, NONE, not a missing reading. */}
+          <output>{keys.length === 0 ? "NONE" : keys.join(" ")}</output>
+        </dd>
       </dl>
     </section>
   );
