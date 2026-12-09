@@ -305,6 +305,8 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
       // The dock's tabs under the pointer (plan W02, W02.T4.c): `--text-muted` (6.04:1) or `--text`
       // text and a hidden `HIDE`'s `--text-muted`, with no stroke of these under them.
       ".dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:hover",
+      // The tab's menu's items under the pointer: `--accent` text alone (8.68:1).
+      ".dock-theme .dv-context-menu-item:hover",
       ".control:hover",
       ".command:hover",
       ".form-field__input",

@@ -263,9 +263,11 @@ body {
 }
 
 /*
- * A splitter's sash is 4px wide; its hit area is the guide's least pointer target, 2rem across,
- * as Dockview gives it under a coarse pointer alone. It overlaps 1rem of each group's edge, where a
- * panel's own scrollbar may stand.
+ * A splitter's sash is 4px wide; its hit area is the guide's least pointer target, 2rem across, as
+ * Dockview gives it under a coarse pointer alone, taken from the groups' content and never from a
+ * tab strip: a side-by-side splitter's starts below the strips, and a stacked one's reaches up into
+ * the group above, whose content ends there, not down into the strip below. It overlaps 1rem of a
+ * group's edge beside it, where a panel's own scrollbar may stand.
  */
 .dock-theme .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
   content: "";
@@ -277,7 +279,7 @@ body {
   .dv-split-view-container.dv-horizontal
   > .dv-sash-container
   > .dv-sash:not(.dv-disabled)::before {
-  top: 0;
+  top: 2rem;
   bottom: 0;
   left: calc(2px - 1rem);
   right: calc(2px - 1rem);
@@ -289,8 +291,26 @@ body {
   > .dv-sash:not(.dv-disabled)::before {
   left: 0;
   right: 0;
-  top: calc(2px - 1rem);
-  bottom: calc(2px - 1rem);
+  top: -1.75rem;
+  bottom: 0;
+}
+
+/*
+ * The splitter's states: a --line-strong band under the pointer (the theme's active sash colour),
+ * an --accent one while it is dragged, each eased out.
+ */
+.dock-theme .dv-split-view-container .dv-sash-container .dv-sash:not(.disabled):hover {
+  transition-timing-function: ease-out;
+}
+
+.dock-theme .dv-split-view-container .dv-sash-container .dv-sash:not(.disabled):active {
+  background-color: var(--accent);
+  transition-timing-function: ease-out;
+}
+
+/* The drop's outline fades and moves eased out, where Dockview eases its fade in. */
+.dock-theme .dv-drop-target-container .dv-drop-target-anchor {
+  transition-timing-function: ease-out;
 }
 
 /*
@@ -351,8 +371,8 @@ body {
 }
 
 /*
- * A tab's HIDE, a text label as the guide asks: the tab's full 2rem height and at least 2rem wide,
- * the guide's least pointer target, in the tab's own type.
+ * A tab's HIDE, a button labelled in text in a control's --accent: the tab's full 2rem height and
+ * at least 2rem wide, the guide's least pointer target, in the tab's own type.
  */
 .dock-tab__hide {
   min-width: 2rem;
@@ -361,15 +381,48 @@ body {
   padding: 0 0.5rem;
   border: none;
   background: none;
-  color: var(--text-muted);
+  color: var(--accent);
   font: inherit;
   letter-spacing: inherit;
   text-transform: inherit;
   cursor: pointer;
 }
 
+/* Under the pointer its text turns --text, a state its tab's own hover doesn't give it. */
 .dock-tab__hide:hover {
   color: var(--text);
+}
+
+.dock-tab__hide:active {
+  background: var(--surface-0);
+}
+
+/*
+ * The tab's menu, which offers HIDE: its items 2rem high in the tab's type and --accent, a
+ * control's, under the pointer on --surface-2 and pressed on --surface-0, its sizes in rem.
+ */
+.dock-theme .dv-context-menu {
+  min-width: 10rem;
+  padding: 0.25rem 0;
+  font-family: var(--font-sans);
+}
+
+.dock-theme .dv-context-menu-item {
+  height: auto;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  color: var(--accent);
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.dock-theme .dv-context-menu-item:hover {
+  background: var(--surface-2);
+}
+
+.dock-theme .dv-context-menu-item:active {
+  background: var(--surface-0);
 }
 
 /* The empty dock's statement, centred on its ground. */
