@@ -100,7 +100,8 @@ export type HostEvent<E> = (listener: (event: E) => void) => HostDisposable;
 export interface HostSource {
   /** The window the panel's group stands in: a popout's, or the opener's. */
   getWindow(): Window;
-  readonly location: { readonly type: "grid" | "floating" | "popout" };
+  /** Where its group stands: the grid's, a floating or an edge group stand in the opener too. */
+  readonly location: { readonly type: "grid" | "floating" | "popout" | "edge" };
   readonly onDidLocationChange: HostEvent<unknown>;
   readonly isVisible: boolean;
   readonly onDidVisibilityChange: HostEvent<{ readonly isVisible: boolean }>;

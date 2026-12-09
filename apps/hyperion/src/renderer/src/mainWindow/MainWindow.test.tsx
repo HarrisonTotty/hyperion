@@ -66,10 +66,22 @@ describe("MainWindow", () => {
     );
   });
 
-  it("has no navigation bar and an empty work area", () => {
+  it("has no navigation bar", () => {
     render(<MainWindow />);
 
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
-    expect(screen.getByRole("main")).toBeEmptyDOMElement();
+  });
+
+  it("mounts the dock in its work area", () => {
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true });
+    render(<MainWindow />);
+
+    // Each panel's tab, and the panel its frame renders from the registry.
+    const work = within(screen.getByRole("main"));
+    expect([
+      work.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label")),
+      work.getByRole("region", { name: "Test pattern" }),
+      work.getByRole("listbox", { name: "Rows" }),
+    ]).toEqual([["TEST PATTERN", "LIST TEST"], expect.anything(), expect.anything()]);
   });
 });

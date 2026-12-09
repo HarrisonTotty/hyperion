@@ -16,6 +16,9 @@ import "@fontsource/b612/400.css";
 import "@fontsource/b612/700.css";
 import "@fontsource/b612-mono/400.css";
 import "@fontsource/b612-mono/700.css";
+// Dockview's own stylesheet before the client's, whose `.dock-theme` maps its variables onto the
+// guide's tokens (plan W02, Design note 1).
+import "dockview-react/dist/styles/dockview.css";
 import "./styles.css";
 
 const container = document.getElementById("root");

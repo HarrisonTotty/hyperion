@@ -130,6 +130,15 @@ export function instanceId(panel: PanelId, copy: number): PanelInstanceId {
   return copy === 1 ? panel : `${panel}:${copy}`;
 }
 
+/**
+ * A copy's tab title: the panel's title for the first, `<TITLE> <copy>` for a further one
+ * (`TEST PATTERN 2`).
+ */
+export function instanceTitle(panel: PanelId, copy: number): string {
+  const title = catalogueEntry(panel).title;
+  return copy === 1 ? title : `${title} ${copy}`;
+}
+
 const INSTANCE_ID = /^(?<panel>[a-z][a-z-]*)(?::(?<copy>[1-9][0-9]*))?$/u;
 
 /**

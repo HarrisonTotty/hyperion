@@ -1,4 +1,5 @@
 import { HeaderStrip } from "../components/HeaderStrip";
+import { Dock } from "../dock/Dock";
 import { useServerConnection } from "../lib/connection";
 import { openLinkSocket } from "../lib/linkSocket";
 import { ServerLinkContext, useServerLinkValue } from "../lib/serverLink";
@@ -21,9 +22,9 @@ const STATION_TITLE = "DEFAULT";
  * It holds its window's server connection, its socket read on a worker as the development
  * console's is, the link's context, the window's one graphics status store, and the surface
  * module's check, whose `data-surface-module` attribute shows the module's worker compiling under
- * the page's scheme. The work area is an empty `<main>` until the dock, since the guide's "Never"
- * rules out "Loading…". There is no navigation bar and there are no display keys: the panels and
- * presets take the place of the station's fixed displays.
+ * the page's scheme. The work area holds the dock (plan W02, W02.T4.a), on the default layout until
+ * W02.T8.b restores the saved one. There is no navigation bar and there are no display keys: the
+ * panels and presets take the place of the station's fixed displays.
  */
 export function MainWindow() {
   const connection = useServerConnection(
@@ -38,7 +39,9 @@ export function MainWindow() {
       <ServerLinkContext value={link}>
         <div className="main-window">
           <HeaderStrip title={STATION_TITLE} linkStatus={connection.status} modeBanner={null} />
-          <main className="main-window__work" />
+          <main className="main-window__work">
+            <Dock developmentBuild={window.hyperion.developmentBuild} />
+          </main>
         </div>
       </ServerLinkContext>
     </GraphicsStatusProvider>

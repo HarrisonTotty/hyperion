@@ -327,6 +327,9 @@ global `window` or `document`.
 
 #### W02.T4.a The dock, the registry and the default layout
 
+**Built** (2026-12-09): see "Deviations in W02.T4.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dockview-react` and the overrides (Design note 1); `registry.ts`, `PanelFrame.tsx`,
 `Dock.tsx` (`groupIdGenerator: () => crypto.randomUUID()`, `disableFloatingGroups: true`),
 `defaultLayout.ts`, and the controller with `restore`; `MainWindow` mounts the dock on the default
@@ -576,3 +579,19 @@ None: the plan is client-only and moves no generated output.
     lint and W05's `GPU TEST` meet the same skip.
   - `lib/strokes.test.ts` lists every rule that paints `--surface-2` (decision-thin-line-contrast);
     `LIST TEST`'s hovered and selected rows joined it, and T4.c's hovered tab must too.
+- **Deviations in W02.T4.a, as built (2026-12-09).**
+  - Until T8.a's `SavedLayout`, `DockController.restore` and `defaultLayout` take and give
+    Dockview's own `SerializedDockview`; the controller also has `available` and `defaultLayout()`.
+  - 8.11.1's `DockviewPanel` ignores its API's `setConstraints` (no listener) and takes its minimum
+    from its options or its state alone, so each load resets every panel's title and minimum by
+    `panel.updateFromStateModel({ ...panel.toJSON(), title, minimumWidth, minimumHeight })`.
+    W03's rescale takes that path, and T6's `addPanel` passes the minimums in its options.
+  - 8.11.1's `DockviewGroupLocation` has an `edge` member too: `HostSource.location.type` takes it,
+    read as the main window.
+  - Added: `dock/dockOptions.ts` (`DOCK_OPTIONS`, shared by `Dock` and `dockFixture`),
+    `dock/dockContext.ts` (`DockContext`, `useDockContext`: the stores and the hosts' feeds),
+    `panelDefinition(panel)` beside `PANELS`, `instanceTitle(panel, copy)` in the catalogue, and
+    `FIXTURE_SIZE_PX` (1200 × 800) where `dockFixture()` lays out. `Dock` takes
+    `developmentBuild`; the theme and watermark are Dockview's own until T4.c.
+  - W01's `MainWindow` test "has no navigation bar and an empty work area" is now "has no
+    navigation bar", the work area the dock's.
