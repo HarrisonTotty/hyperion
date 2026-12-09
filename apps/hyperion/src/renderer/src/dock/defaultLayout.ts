@@ -1,11 +1,10 @@
 /**
- * The default layout (plan W02, Design note 8), in Dockview's saved form, so that a first launch, a
- * refused file and W06's Reset to Default all load through `fromJSON`.
+ * The default layout (plan W02, Design note 8), in the kept form of Dockview's saved layout
+ * (`savedDockview.ts`), so that a first launch, a refused file and W06's Reset to Default all load
+ * through `fromJSON`.
  */
 
-import { Orientation } from "dockview-react";
-import type { SerializedDockview } from "dockview-react";
-
+import type { DockviewLayoutJson } from "../../../preload/api";
 import { catalogueEntry, instanceTitle } from "./catalogue";
 import type { PanelId } from "./catalogue";
 
@@ -26,7 +25,7 @@ const GRID_PX = 1000;
 export function defaultLayout(
   available: ReadonlyArray<PanelId>,
   newId: () => string,
-): SerializedDockview {
+): DockviewLayoutJson {
   const shown = DEFAULT_PANELS.filter((panel) => available.includes(panel));
   const groups = shown.map((panel) => ({ panel, group: newId() }));
   const widthPx = groups.length === 0 ? GRID_PX : GRID_PX / groups.length;
@@ -43,7 +42,7 @@ export function defaultLayout(
       },
       width: GRID_PX,
       height: GRID_PX,
-      orientation: Orientation.HORIZONTAL,
+      orientation: "HORIZONTAL",
     },
     panels: Object.fromEntries(
       shown.map((panel) => [

@@ -4,14 +4,16 @@
  * vanilla dock.
  */
 
-import type {
-  AddPanelPositionOptions,
-  DockviewApi,
-  LayoutChangeReason,
-  SerializedDockview,
-} from "dockview-react";
+import type { AddPanelPositionOptions, DockviewApi, LayoutChangeReason } from "dockview-react";
 
-import type { DockApi, DockReport, MenuCommand, PanelPlace } from "../../../preload/api";
+import type {
+  DockApi,
+  DockReport,
+  DockviewLayoutJson,
+  MenuCommand,
+  PanelPlace,
+  SavedLayout,
+} from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 import {
   PANEL_CATALOGUE,
@@ -30,6 +32,10 @@ import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
 import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
+import { dockviewLayout, keptLayout } from "./savedDockview";
+
+/** How long the dock waits after its last layout change before it saves the layout, ms. */
+export const SAVE_DEBOUNCE_MS = 250;
 
 /** A place to show a panel, as Dockview's `addPanel` takes it. */
 function positionOf(position: ShowPosition): AddPanelPositionOptions {
@@ -49,7 +55,7 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
 }
 
 /** The part of the dock's bridge to main the controller calls (`HyperionApi.dock`). */
-export type DockBridge = Pick<DockApi, "reportDock">;
+export type DockBridge = Pick<DockApi, "reportDock" | "saveLayout">;
 
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
@@ -63,6 +69,11 @@ export interface DockControllerOptions {
   readonly states: PanelStates;
   /** The bridge to main, or `null` in a window that has none: a test's dock, never the console. */
   readonly bridge: DockBridge | null;
+  /**
+   * The main window, whose `pagehide` saves the layout at once (Design note 10), or `null` in a
+   * test's dock that hears none.
+   */
+  readonly page: Pick<Window, "addEventListener" | "removeEventListener"> | null;
 }
 
 /** Whether two reports list the same panels, in the same order, shown and available alike. */
@@ -94,7 +105,7 @@ export class DockController {
   // The preset last applied, `null` once the arrangement differs from it (Design note 7).
   #activePreset: string | null = null;
   // The arrangement read back after the last load, which `#activePreset` holds while it stands.
-  #baseline: SerializedDockview | null = null;
+  #baseline: DockviewLayoutJson | null = null;
   readonly #stationWatchers = new Set<() => void>();
   readonly #layoutChange: HostDisposable;
   // Where each shown panel stood at the last read, so that one gone since is hidden at its place.
@@ -103,6 +114,13 @@ export class DockController {
   readonly #hiddenPlaces = new Map<PanelId, PanelPlace>();
   // The report last sent, so that one that tells nothing new is not sent again (Design note 9).
   #reported: DockReport | null = null;
+  // The layout last saved or restored, as JSON's text, so that one that changes nothing is not
+  // written again (Design note 10).
+  #savedText: string | null = null;
+  #saveTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #pageHidden = (): void => {
+    this.flush();
+  };
 
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
@@ -110,6 +128,7 @@ export class DockController {
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
+    options.page?.addEventListener("pagehide", this.#pageHidden);
   }
 
   /**
@@ -162,10 +181,7 @@ export class DockController {
     if (parsed === null || parsed.copy !== 1 || !this.available.includes(parsed.panel)) {
       return;
     }
-    const position = showPosition(
-      this.#hiddenPlaces.get(parsed.panel),
-      dockShapeOf(this.#api.toJSON()),
-    );
+    const position = showPosition(this.#hiddenPlaces.get(parsed.panel), dockShapeOf(this.#kept()));
     this.#addCopy(parsed.panel, 1, position);
   }
 
@@ -291,23 +307,59 @@ export class DockController {
   }
 
   /** The default layout of this build, in fresh groups. */
-  defaultLayout(): SerializedDockview {
+  defaultLayout(): DockviewLayoutJson {
     return defaultLayout(this.available, this.#options.newGroupId);
+  }
+
+  /** The default layout as a saved one, as `DEFAULT` with no hidden place: the first launch's. */
+  defaultSaved(): SavedLayout {
+    return {
+      version: 1,
+      dockview: this.defaultLayout(),
+      hiddenPlaces: {},
+      activePreset: DEFAULT_PRESET,
+    };
+  }
+
+  /**
+   * The layout as it stands (Design note 10): the kept part of Dockview's, each hidden first copy's
+   * place, and the active preset, `null` while the title reads `CUSTOM`.
+   */
+  saved(): SavedLayout {
+    return {
+      version: 1,
+      dockview: this.#kept(),
+      hiddenPlaces: Object.fromEntries(this.#hiddenPlaces),
+      activePreset: this.#activePreset,
+    };
+  }
+
+  /**
+   * Reports and saves at once, a save pending or not: the main window's `pagehide`, and W03's
+   * freeze at the quit.
+   */
+  flush(): void {
+    this.#cancelSave();
+    this.#sendReport();
+    this.#save();
   }
 
   /**
    * Loads `layout` whole, the path of every wholesale load (W06's too), then sets each panel's
    * title and minimum from the registry again, since either may have changed since it was saved,
-   * and takes `activePreset` (`null` for `CUSTOM`) as the title while the arrangement stands.
+   * takes its hidden places, and takes its `activePreset` (`null` for `CUSTOM`) as the title while
+   * the arrangement stands.
    *
    * @remarks
    * Dockview checks little of a layout and throws after emptying the dock on one it can't build,
-   * so a refused layout gives the default in its place, with a warning.
+   * so a refused layout gives the default in its place, with a warning. A place is taken only for
+   * a first copy this build offers that the layout doesn't show. The layout loaded counts as
+   * saved: its own load writes nothing back, so a refused file stays until the arrangement changes.
    */
-  restore(layout: SerializedDockview, activePreset: string | null): RestoreAnswer {
+  restore(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";
     try {
-      this.#api.fromJSON(layout);
+      this.#api.fromJSON(dockviewLayout(layout.dockview));
     } catch (error: unknown) {
       console.warn("dock: the layout could not be built, so the default layout stands", error);
       this.#loadDefault();
@@ -319,12 +371,20 @@ export class DockController {
     this.#api.layout(this.#api.width, this.#api.height, true);
     // A layout is its own baseline, as it was saved still matching its preset. Dockview tells its
     // layout's changes a microtask late, the load's own among them, and those match it: the places
-    // read now are the ones the late change finds, so the load hides nothing. A restore brings no
-    // hidden places until T8.b's saved layout carries them.
-    this.#baseline = this.#api.toJSON();
+    // read now are the ones the late change finds, so the load hides nothing.
+    this.#baseline = this.#kept();
     this.#places = placesOf(this.#baseline);
     this.#hiddenPlaces.clear();
-    this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : activePreset);
+    if (answer === "restored") {
+      for (const [panel, place] of Object.entries(layout.hiddenPlaces)) {
+        if (isPanelId(panel) && this.available.includes(panel) && !this.isShown(panel)) {
+          this.#hiddenPlaces.set(panel, place);
+        }
+      }
+    }
+    this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : layout.activePreset);
+    this.#cancelSave();
+    this.#savedText = JSON.stringify(this.saved());
     this.#sendReport();
     return answer;
   }
@@ -336,16 +396,18 @@ export class DockController {
    */
   #loadDefault(): void {
     try {
-      this.#api.fromJSON(this.defaultLayout());
+      this.#api.fromJSON(dockviewLayout(this.defaultLayout()));
     } catch (error: unknown) {
       throw new Error("dock: Dockview refused the default layout", { cause: error });
     }
   }
 
-  /** Lets Dockview's events go; the dock's disposal lets them go too. */
+  /** Lets Dockview's events, the page's and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
     this.#layoutChange.dispose();
     this.#stationWatchers.clear();
+    this.#options.page?.removeEventListener("pagehide", this.#pageHidden);
+    this.#cancelSave();
   }
 
   /**
@@ -357,11 +419,13 @@ export class DockController {
       this.#readPlaces();
       this.#sendReport();
     }
+    // Any change, a splitter's drag among them, saves once the layout rests (Design note 10).
+    this.#scheduleSave();
     if (
       this.#activePreset !== null &&
       this.#baseline !== null &&
       (reasons.has("structure") || reasons.has("geometry")) &&
-      !sameArrangement(this.#baseline, this.#api.toJSON())
+      !sameArrangement(this.#baseline, this.#kept())
     ) {
       this.#setActivePreset(null);
     }
@@ -373,7 +437,7 @@ export class DockController {
    * hidden place.
    */
   #readPlaces(): void {
-    const now = placesOf(this.#api.toJSON());
+    const now = placesOf(this.#kept());
     for (const [id, place] of this.#places) {
       const parsed = parseInstanceId(id);
       if (!now.has(id) && parsed !== null) {
@@ -390,6 +454,47 @@ export class DockController {
       }
     }
     this.#places = now;
+  }
+
+  /** The kept part of Dockview's layout as it stands. */
+  #kept(): DockviewLayoutJson {
+    return keptLayout(this.#api.toJSON());
+  }
+
+  /** Saves the layout {@link SAVE_DEBOUNCE_MS} after the last change, a pending save restarted. */
+  #scheduleSave(): void {
+    if (this.#options.bridge === null) {
+      return;
+    }
+    this.#cancelSave();
+    this.#saveTimer = setTimeout(() => {
+      this.#saveTimer = null;
+      this.#save();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  #cancelSave(): void {
+    if (this.#saveTimer !== null) {
+      clearTimeout(this.#saveTimer);
+      this.#saveTimer = null;
+    }
+  }
+
+  /** Hands main the layout as it stands where it differs from the last saved or restored. */
+  #save(): void {
+    const bridge = this.#options.bridge;
+    if (bridge === null) {
+      return;
+    }
+    const layout = this.saved();
+    const text = JSON.stringify(layout);
+    if (text === this.#savedText) {
+      return;
+    }
+    this.#savedText = text;
+    void bridge.saveLayout(layout).catch((error: unknown) => {
+      console.warn("dock: main refused the dock's layout", error);
+    });
   }
 
   /** The instance a command's panel names, or `null` where it names none. */

@@ -6,6 +6,7 @@ import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { DEFAULT_PRESET } from "./presets";
+import { keptLayout } from "./savedDockview";
 
 /**
  * A development build's dock, rendered, once Dockview is ready and the load's own layout changes,
@@ -73,7 +74,12 @@ describe("the dock's station title", () => {
         component: "test-pattern",
         position: { referencePanel: "test-pattern" },
       });
-      dock.controller.restore(dock.api.toJSON(), DEFAULT_PRESET);
+      dock.controller.restore({
+        version: 1,
+        dockview: keptLayout(dock.api.toJSON()),
+        hiddenPlaces: {},
+        activePreset: DEFAULT_PRESET,
+      });
     });
 
     await act(async () => {
@@ -87,7 +93,7 @@ describe("the dock's station title", () => {
     const dock = await readyDock();
     await act(async () => {
       dock.api.layout(FIXTURE_SIZE_PX.width, FIXTURE_SIZE_PX.height);
-      dock.controller.restore(dock.controller.defaultLayout(), DEFAULT_PRESET);
+      dock.controller.restore(dock.controller.defaultSaved());
     });
 
     // 8.11.1 tells no layout change for a resize alone, so a panel added and closed at once is

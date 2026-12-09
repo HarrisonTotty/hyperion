@@ -2,11 +2,38 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { LayoutAnswer, SavedLayout } from "../../../preload/api";
 import { fakeDock } from "../test/fakeDock";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
 import { stubHyperionApi, TEST_GRAPHICS, TEST_SERVER_URL } from "../test/stubHyperionApi";
 import { MainWindow } from "./MainWindow";
+
+/** A layout main kept: LIST TEST alone, under CUSTOM. */
+const LIST_TEST_ALONE: SavedLayout = {
+  version: 1,
+  dockview: {
+    grid: {
+      root: {
+        type: "branch",
+        data: [
+          {
+            type: "leaf",
+            data: { id: "alone", views: ["list-test"], activeView: "list-test" },
+            size: 1000,
+          },
+        ],
+        size: 1000,
+      },
+      width: 1000,
+      height: 1000,
+      orientation: "HORIZONTAL",
+    },
+    panels: { "list-test": { id: "list-test", contentComponent: "list-test", title: "LIST TEST" } },
+  },
+  hiddenPlaces: {},
+  activePreset: null,
+};
 
 /** The header strip, which must stand. */
 function headerStrip(): ReturnType<typeof within> {
@@ -66,6 +93,25 @@ describe("MainWindow", () => {
     unmount();
 
     expect(main.listeners()).toBe(0);
+  });
+
+  it("mounts the dock once the layout is loaded", async () => {
+    let answer: ((layout: LayoutAnswer) => void) | undefined;
+    const main = fakeDock({
+      layout: new Promise<LayoutAnswer>((resolve) => {
+        answer = resolve;
+      }),
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    const work = within(screen.getByRole("main"));
+    const before = work.queryAllByRole("tab").length;
+    answer?.({ kind: "saved", layout: LIST_TEST_ALONE });
+
+    expect([
+      before,
+      (await work.findAllByRole("tab")).map((tab) => tab.getAttribute("aria-label")),
+    ]).toEqual([0, ["LIST TEST"]]);
   });
 
   it("links to the launch's server", () => {

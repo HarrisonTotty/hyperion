@@ -1,4 +1,3 @@
-import { Orientation } from "dockview-react";
 import { describe, expect, it } from "vitest";
 
 import { defaultLayout } from "./defaultLayout";
@@ -36,7 +35,7 @@ describe("defaultLayout", () => {
         },
         width: 1000,
         height: 1000,
-        orientation: Orientation.HORIZONTAL,
+        orientation: "HORIZONTAL",
       },
       panels: {
         "test-pattern": {

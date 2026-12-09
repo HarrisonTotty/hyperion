@@ -1,10 +1,13 @@
-import { Orientation } from "dockview-react";
-import type { SerializedDockview } from "dockview-react";
 import { describe, expect, it } from "vitest";
 
+import type {
+  DockviewBranchJson,
+  DockviewLayoutJson,
+  DockviewNodeJson,
+} from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 
-type GridNode = SerializedDockview["grid"]["root"];
+type GridNode = DockviewNodeJson;
 
 /** A group of `views`, `sizePx` CSS px along its branch. */
 function group(
@@ -21,14 +24,14 @@ function group(
 }
 
 /** A branch of `children`, `sizePx` CSS px across them. */
-function split(children: ReadonlyArray<GridNode>, sizePx: number): GridNode {
+function split(children: ReadonlyArray<GridNode>, sizePx: number): DockviewBranchJson {
   return { type: "branch", data: [...children], size: sizePx };
 }
 
 /** A layout of `root` in a grid of `widthPx` × `heightPx`, CSS px. */
-function layout(root: GridNode, widthPx = 1000, heightPx = 600): SerializedDockview {
+function layout(root: DockviewBranchJson, widthPx = 1000, heightPx = 600): DockviewLayoutJson {
   return {
-    grid: { root, width: widthPx, height: heightPx, orientation: Orientation.HORIZONTAL },
+    grid: { root, width: widthPx, height: heightPx, orientation: "HORIZONTAL" },
     panels: {},
   };
 }
@@ -37,7 +40,7 @@ function layout(root: GridNode, widthPx = 1000, heightPx = 600): SerializedDockv
  * `TEST PATTERN` and `TEST PATTERN 2` in one group, beside `LIST TEST`, the first group at `share`
  * of a grid `widthPx` CSS px wide.
  */
-function twoGroups(share: number, widthPx = 1000): SerializedDockview {
+function twoGroups(share: number, widthPx = 1000): DockviewLayoutJson {
   return layout(
     split(
       [

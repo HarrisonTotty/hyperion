@@ -470,6 +470,9 @@ Size M. `api.ts`'s `SavedLayout`, `DockviewLayoutJson`, `PanelPlace` and `Layout
 
 #### W02.T8.b Restoring and saving in the renderer
 
+**Built** (2026-12-09): see "Deviations in W02.T8.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/savedDockview.ts` (Dockview's `toJSON` to the kept part and back, with the one
 documented cast where Dockview's types use its enums); `MainWindow`'s wait for `loadLayout`; the
 controller's `saved`, its save after 250 ms and at `pagehide` (Design notes 7, 10 and 12).
@@ -775,3 +778,20 @@ None: the plan is client-only and moves no generated output.
   - In a pod, headless: Debug lists both test panels checked; LIST TEST's checkbox hides it and
     shows it back in its group; New TEST PATTERN adds TEST PATTERN 2 with its own checkbox, the
     title turning `CUSTOM`. Still to run: the development machine and the owner's Mac.
+- **Deviations in W02.T8.b, as built (2026-12-09).**
+  - `dock/savedDockview.ts`: `keptLayout(json)` and `dockviewLayout(kept)`, the orientation mapped
+    by comparison, so no cast is needed. `defaultLayout`, `sameArrangement`, `placesOf` and
+    `dockShapeOf` take the kept form, and the controller reads `keptLayout(api.toJSON())`.
+  - `restore(layout: SavedLayout)`, which W06's wholesale loads take, beside `defaultSaved()`,
+    `saved()`, `flush()` and `SAVE_DEBOUNCE_MS` (250). The options gain `page`, the window whose
+    `pagehide` flushes; `DockBridge` gains `saveLayout`. A restore takes a hidden place only for an
+    offered first copy it doesn't show, and counts its layout as saved: a load writes nothing back,
+    so a refused file stays until the arrangement changes, and a save that changes nothing isn't
+    sent.
+  - `MainWindow` keeps its work area empty until `loadLayout` answers (a rejection reads as the
+    default), then mounts `Dock` with `layout`; a window with no bridge opens on the default.
+    `fakeDock`'s `layout` may be a promise, answered later.
+  - In a pod, headless: a layout with LIST TEST hidden and TEST PATTERN 2 added came back after a
+    relaunch under `CUSTOM`, LIST TEST showing back beside TEST PATTERN; a broken `layout.json`
+    gave `DEFAULT` and one log line. Still to run: the development machine, and the drag kept more
+    than 250 ms before a quit, which waits for W03's freeze.

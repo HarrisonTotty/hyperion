@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import type { LayoutAnswer } from "../../../preload/api";
+
 import { HeaderStrip } from "../components/HeaderStrip";
 import { Dock } from "../dock/Dock";
 import type { DockReady } from "../dock/Dock";
@@ -23,8 +25,9 @@ const LOADING_STATION = fixedValue(DEFAULT_PRESET);
  * It holds its window's server connection, its socket read on a worker as the development
  * console's is, the link's context, the window's one graphics status store, and the surface
  * module's check, whose `data-surface-module` attribute shows the module's worker compiling under
- * the page's scheme. The work area holds the dock (plan W02, W02.T4.a), on the default layout until
- * W02.T8.b restores the saved one, and the strip's station title is the dock's: the active preset's
+ * the page's scheme. The work area holds the dock (plan W02, W02.T4.a), mounted once main has
+ * answered `loadLayout` with the layout it kept or the default (W02.T8.b), the work area empty
+ * meanwhile, with no "Loading…". The strip's station title is the dock's: the active preset's
  * name, or `CUSTOM` once the arrangement changes (W02.T4.b). There is no navigation bar and there
  * are no display keys: the panels and presets take the place of the station's fixed displays.
  */
@@ -36,6 +39,35 @@ export function MainWindow() {
   );
   useSurfaceModuleCheck(connection.serverGeneratorVersion);
   const link = useServerLinkValue(connection);
+  // The layout main kept, `null` while it answers; a window with no bridge opens on the default.
+  const [layout, setLayout] = useState<LayoutAnswer | null>(() =>
+    window.hyperion.dock === undefined ? { kind: "default" } : null,
+  );
+  useEffect(() => {
+    const bridge = window.hyperion.dock;
+    if (bridge === undefined) {
+      return undefined;
+    }
+    let ignore = false;
+    const load = async (): Promise<void> => {
+      let answer: LayoutAnswer;
+      try {
+        answer = await bridge.loadLayout();
+      } catch (error: unknown) {
+        console.warn("dock: main gave no layout, so the default layout stands", error);
+        answer = { kind: "default" };
+      }
+      if (!ignore) {
+        setLayout(answer);
+      }
+    };
+    void load().catch((error: unknown) => {
+      console.error("dock: the layout could not be taken", error);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
   const [dock, setDock] = useState<DockReady | null>(null);
   const station = useHostValue(dock?.controller.station ?? LOADING_STATION);
   // The menu's commands run on the dock once it is ready (plan W02, W02.T7.b).
@@ -53,11 +85,14 @@ export function MainWindow() {
         <div className="main-window">
           <HeaderStrip title={station} linkStatus={connection.status} modeBanner={null} />
           <main className="main-window__work">
-            <Dock
-              developmentBuild={window.hyperion.developmentBuild}
-              bridge={window.hyperion.dock}
-              onReady={setDock}
-            />
+            {layout === null ? null : (
+              <Dock
+                developmentBuild={window.hyperion.developmentBuild}
+                bridge={window.hyperion.dock}
+                layout={layout.kind === "saved" ? layout.layout : undefined}
+                onReady={setDock}
+              />
+            )}
           </main>
         </div>
       </ServerLinkContext>

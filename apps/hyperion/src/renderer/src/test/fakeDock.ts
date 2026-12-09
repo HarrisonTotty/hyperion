@@ -34,8 +34,8 @@ function refusal(call: string, why: string): string {
 
 /** What the fake answers and refuses. */
 export interface FakeDockOptions {
-  /** `loadLayout`'s answer: the default unless given. */
-  readonly layout?: LayoutAnswer;
+  /** `loadLayout`'s answer, or a promise of it to answer later: the default unless given. */
+  readonly layout?: LayoutAnswer | Promise<LayoutAnswer>;
   /** Whether `reportDock` rejects, as main does a report it refuses. */
   readonly refuseReports?: boolean;
   /** Whether `saveLayout` rejects, as main does a layout it refuses. */

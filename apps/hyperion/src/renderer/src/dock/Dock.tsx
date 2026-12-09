@@ -1,4 +1,5 @@
 import { DockviewReact } from "dockview-react";
+import type { SavedLayout } from "../../../preload/api";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -15,7 +16,6 @@ import { DockWatermark } from "./DockWatermark";
 import { fixedValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
-import { DEFAULT_PRESET } from "./presets";
 import { tabMenuItems } from "./tabMenu";
 import { HYPERION_DOCK_THEME } from "./theme";
 
@@ -34,13 +34,15 @@ interface DockProps {
   readonly developmentBuild: boolean;
   /** `HyperionApi.dock`, the bridge the dock reports to main through; none in a test's dock. */
   readonly bridge?: DockBridge | undefined;
-  /** Called once Dockview is ready and the default layout loaded, as `DEFAULT`. */
+  /** The layout main kept (`loadLayout`, plan W02, W02.T8.b), or none for the default. */
+  readonly layout?: SavedLayout | undefined;
+  /** Called once Dockview is ready and the layout loaded, the default's title `DEFAULT`. */
   readonly onReady: (ready: DockReady) => void;
 }
 
 /**
  * The main window's dock (plan W02, W02.T4.a): Dockview's React dock over the registry's panels,
- * loaded with the default layout.
+ * loaded with the layout main kept, or the default.
  *
  * @remarks
  * It owns the panels' state stores and the hosts' feeds, which its frames read through
@@ -48,9 +50,10 @@ interface DockProps {
  * {@link DockController}'s, made once Dockview is ready, with the main document's rem for the
  * panels' minimums. It wears {@link HYPERION_DOCK_THEME}, with {@link DockTab} for every tab and
  * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys on the main
- * document ({@link watchDockKeys}, W02.T5). T8.b restores the saved layout in the default's place.
+ * document ({@link watchDockKeys}, W02.T5). It reports to main and saves its layout through
+ * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`.
  */
-export function Dock({ developmentBuild, bridge, onReady }: DockProps) {
+export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
   // Made once for the dock's life: the stores outlive every frame, and the lock's feed is fixed.
   const [stores] = useState(() => ({
     states: new PanelStates(),
@@ -72,8 +75,10 @@ export function Dock({ developmentBuild, bridge, onReady }: DockProps) {
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
       states: stores.states,
       bridge: bridge ?? null,
+      // The main document's window, whose pagehide saves the layout at once (Design note 10).
+      page: window,
     });
-    controller.restore(controller.defaultLayout(), DEFAULT_PRESET);
+    controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);
     onReady({ controller, api: event.api });
   };

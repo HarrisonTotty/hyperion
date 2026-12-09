@@ -1,19 +1,23 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Orientation } from "dockview-react";
-import type { DockviewApi, SerializedDockview } from "dockview-react";
+import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { DockviewLayoutJson, PanelPlace, SavedLayout } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { type DockBridge, DockController } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
+import { dockviewLayout, keptLayout } from "./savedDockview";
 
 /**
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
- * `bridge` where one is given.
+ * `bridge` where one is given and hearing `page`'s pagehide where one is.
  */
-function controlled(bridge: DockBridge | null = null): {
+function controlled(
+  bridge: DockBridge | null = null,
+  page: Pick<Window, "addEventListener" | "removeEventListener"> | null = null,
+): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
   readonly states: PanelStates;
@@ -26,6 +30,7 @@ function controlled(bridge: DockBridge | null = null): {
     newGroupId: () => crypto.randomUUID(),
     states,
     bridge,
+    page,
   });
   return { controller, fixture, states };
 }
@@ -43,7 +48,7 @@ async function defaultDock(
   bridge: DockBridge | null = null,
 ): Promise<ReturnType<typeof controlled>> {
   const dock = controlled(bridge);
-  dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+  dock.controller.restore(dock.controller.defaultSaved());
   await Promise.resolve();
   return dock;
 }
@@ -52,7 +57,7 @@ async function defaultDock(
  * A layout as a dock wrote it, its titles stale: `TEST PATTERN` and its copy 2 in one group, and
  * `LIST TEST` to their right.
  */
-function staleLayout(): SerializedDockview {
+function staleLayout(): DockviewLayoutJson {
   const { api } = dockFixture();
   api.addPanel({ id: "test-pattern", component: "test-pattern", title: "STALE" });
   api.addPanel({
@@ -66,7 +71,48 @@ function staleLayout(): SerializedDockview {
     component: "list-test",
     position: { referencePanel: "test-pattern", direction: "right" },
   });
-  return api.toJSON();
+  return keptLayout(api.toJSON());
+}
+
+/** Where LIST TEST stood beside TEST PATTERN, to its right, its group gone. */
+const LIST_TEST_PLACE: PanelPlace = {
+  group: "gone",
+  index: 0,
+  neighbour: { kind: "split", panel: "test-pattern", side: "right" },
+  window: { kind: "main" },
+};
+
+/** A layout of TEST PATTERN alone, in one group, from an empty dock's kept form. */
+function changed(empty: DockviewLayoutJson): DockviewLayoutJson {
+  return {
+    ...empty,
+    grid: {
+      ...empty.grid,
+      root: {
+        type: "branch",
+        data: [
+          {
+            type: "leaf",
+            data: { id: "alone", views: ["test-pattern"], activeView: "test-pattern" },
+            size: 1000,
+          },
+        ],
+        size: 1000,
+      },
+    },
+    panels: {
+      "test-pattern": {
+        id: "test-pattern",
+        contentComponent: "test-pattern",
+        title: "TEST PATTERN",
+      },
+    },
+  };
+}
+
+/** `dockview` as a layout main kept, with no hidden place, under `activePreset`. */
+function saved(dockview: DockviewLayoutJson, activePreset: string | null = null): SavedLayout {
+  return { version: 1, dockview, hiddenPlaces: {}, activePreset };
 }
 
 /** Each panel's ID with what `read` gives of it, in the dock's order. */
@@ -83,7 +129,7 @@ describe("DockController", () => {
   it("titles each panel from the registry after a load", () => {
     const dock = controlled();
 
-    dock.controller.restore(staleLayout(), null);
+    dock.controller.restore(saved(staleLayout()));
 
     expect(eachPanel(dock, (id) => dock.fixture.api.getPanel(id)?.title)).toEqual({
       "test-pattern": "TEST PATTERN",
@@ -95,7 +141,7 @@ describe("DockController", () => {
   it("sets each panel's minimum from the registry at the main document's rem", () => {
     const dock = controlled();
 
-    dock.controller.restore(staleLayout(), null);
+    dock.controller.restore(saved(staleLayout()));
 
     expect(
       eachPanel(dock, (id) => {
@@ -111,16 +157,27 @@ describe("DockController", () => {
 
   it("lays a restored group out at its new minimum at once", () => {
     const dock = controlled();
-    const narrow = dock.controller.defaultLayout();
-    const [first, second] = Array.isArray(narrow.grid.root.data) ? narrow.grid.root.data : [];
+    const wide = dock.controller.defaultLayout();
+    const [first, second] = wide.grid.root.data;
     if (first === undefined || second === undefined) {
       throw new Error("the default layout of a development build holds two groups");
     }
     // LIST TEST at 5% of the width, under its 16rem minimum.
-    first.size = 950;
-    second.size = 50;
+    const narrow: DockviewLayoutJson = {
+      ...wide,
+      grid: {
+        ...wide.grid,
+        root: {
+          ...wide.grid.root,
+          data: [
+            { ...first, size: 950 },
+            { ...second, size: 50 },
+          ],
+        },
+      },
+    };
 
-    dock.controller.restore(narrow, null);
+    dock.controller.restore(saved(narrow));
 
     expect(dock.fixture.api.getPanel("list-test")?.group.api.width).toBe(320);
   });
@@ -128,8 +185,8 @@ describe("DockController", () => {
   it("puts the default in place of a layout Dockview fails after emptying the dock", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const dock = controlled();
-    dock.controller.restore(staleLayout(), null);
-    const corrupt: SerializedDockview = {
+    dock.controller.restore(saved(staleLayout()));
+    const corrupt: DockviewLayoutJson = {
       grid: {
         root: {
           type: "branch",
@@ -140,13 +197,15 @@ describe("DockController", () => {
         },
         width: 1,
         height: 1,
-        orientation: Orientation.HORIZONTAL,
+        orientation: "HORIZONTAL",
       },
-      panels: { "list-test": { id: "list-test", contentComponent: "list-test" } },
+      panels: {
+        "list-test": { id: "list-test", contentComponent: "list-test", title: "LIST TEST" },
+      },
     };
 
     expect([
-      dock.controller.restore(corrupt, null),
+      dock.controller.restore(saved(corrupt)),
       dock.fixture.api.panels.map((panel) => panel.id),
     ]).toEqual(["defaulted", ["test-pattern", "list-test"]]);
   });
@@ -154,7 +213,7 @@ describe("DockController", () => {
   it("reads CUSTOM after a restore with no preset", () => {
     const dock = controlled();
 
-    dock.controller.restore(staleLayout(), null);
+    dock.controller.restore(saved(staleLayout()));
 
     expect(dock.controller.station.get()).toBe("CUSTOM");
   });
@@ -162,37 +221,39 @@ describe("DockController", () => {
   it("reads DEFAULT after a defaulted load, whatever preset it was given", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const dock = controlled();
-    const refused: SerializedDockview = {
+    const refused: DockviewLayoutJson = {
       grid: {
+        // @ts-expect-error -- a root that is a group, as a corrupt file holds, which Dockview
+        // refuses.
         root: { type: "leaf", data: { id: "g", views: [] }, size: 1 },
         width: 1,
         height: 1,
-        orientation: Orientation.HORIZONTAL,
+        orientation: "HORIZONTAL",
       },
       panels: {},
     };
 
-    dock.controller.restore(refused, "HELM");
+    dock.controller.restore(saved(refused, "HELM"));
 
     expect(dock.controller.station.get()).toBe("DEFAULT");
   });
 
   it("takes the preset again at a restore after CUSTOM, telling its watchers once", () => {
     const dock = controlled();
-    dock.controller.restore(staleLayout(), null);
+    dock.controller.restore(saved(staleLayout()));
     let told = 0;
     dock.controller.station.watch(() => {
       told += 1;
     });
 
-    dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+    dock.controller.restore(dock.controller.defaultSaved());
 
     expect([dock.controller.station.get(), told]).toEqual(["DEFAULT", 1]);
   });
 
   it("stops tracking the title once disposed", async () => {
     const dock = controlled();
-    dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+    dock.controller.restore(dock.controller.defaultSaved());
 
     dock.controller.dispose();
     const listTest = dock.fixture.api.getPanel("list-test");
@@ -288,7 +349,7 @@ describe("DockController", () => {
     const dock = await defaultDock();
     const onlyTestPattern = staleLayout();
     const { api } = dockFixture();
-    api.fromJSON(onlyTestPattern);
+    api.fromJSON(dockviewLayout(onlyTestPattern));
     for (const id of ["test-pattern:2", "list-test"]) {
       const panel = api.getPanel(id);
       if (panel !== undefined) {
@@ -296,7 +357,7 @@ describe("DockController", () => {
       }
     }
 
-    dock.controller.restore(api.toJSON(), null);
+    dock.controller.restore(saved(keptLayout(api.toJSON())));
     await Promise.resolve();
 
     expect([...dock.controller.hiddenPlaces.keys()]).toEqual([]);
@@ -403,20 +464,85 @@ describe("DockController", () => {
     });
   });
 
+  it("restores the layout and its hidden places", () => {
+    const dock = controlled();
+    const onlyTestPattern = keptLayout(dockFixture().api.toJSON());
+    const withTestPattern = changed(onlyTestPattern);
+    const answer = dock.controller.restore({
+      version: 1,
+      dockview: withTestPattern,
+      hiddenPlaces: { "list-test": LIST_TEST_PLACE },
+      activePreset: null,
+    });
+
+    expect([
+      answer,
+      dock.fixture.api.panels.map((panel) => panel.id),
+      Object.fromEntries(dock.controller.hiddenPlaces),
+    ]).toEqual(["restored", ["test-pattern"], { "list-test": LIST_TEST_PLACE }]);
+  });
+
+  it("gives the layout as it stands, with its hidden places and active preset", async () => {
+    const dock = await defaultDock();
+    dock.controller.hide("list-test");
+    await Promise.resolve();
+    const layout = dock.controller.saved();
+
+    expect([
+      Object.keys(layout.dockview.panels),
+      Object.keys(layout.hiddenPlaces),
+      layout.activePreset,
+      layout.version,
+    ]).toEqual([["test-pattern"], ["list-test"], null, 1]);
+  });
+
+  it("saves 250 ms after the last change and at once on pagehide", async () => {
+    vi.useFakeTimers();
+    const main = fakeDock();
+    const dock = controlled(main.api, window);
+    dock.controller.restore(dock.controller.defaultSaved());
+    await Promise.resolve();
+    dock.controller.hide("list-test");
+    await Promise.resolve();
+    vi.advanceTimersByTime(249);
+    const beforeRest = main.saved.length;
+    vi.advanceTimersByTime(1);
+    const atRest = main.saved.length;
+    dock.controller.newCopy("test-pattern");
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect([beforeRest, atRest, main.saved.length]).toEqual([0, 1, 2]);
+    vi.useRealTimers();
+  });
+
+  it("stays CUSTOM across a restore", async () => {
+    const dock = await defaultDock();
+    dock.controller.hide("list-test");
+    await Promise.resolve();
+    const layout = dock.controller.saved();
+    const again = controlled();
+    again.controller.restore(layout);
+    await Promise.resolve();
+
+    expect([layout.activePreset, again.controller.station.get()]).toEqual([null, "CUSTOM"]);
+  });
+
   it("answers defaulted when Dockview refuses the layout", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const dock = controlled();
-    const refused: SerializedDockview = {
+    const refused: DockviewLayoutJson = {
       grid: {
+        // @ts-expect-error -- a root that is a group, as a corrupt file holds, which Dockview
+        // refuses.
         root: { type: "leaf", data: { id: "g", views: [] }, size: 1 },
         width: 1,
         height: 1,
-        orientation: Orientation.HORIZONTAL,
+        orientation: "HORIZONTAL",
       },
       panels: {},
     };
 
-    const answer = dock.controller.restore(refused, null);
+    const answer = dock.controller.restore(saved(refused));
 
     expect({
       answer,

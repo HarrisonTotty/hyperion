@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { keptLayout } from "./savedDockview";
 
 /** A development build's dock, rendered and ready. */
 async function readyDock(): Promise<DockReady> {
@@ -49,7 +50,12 @@ describe("DockTab", () => {
         title: "OLD NAME",
         position: { referencePanel: "test-pattern" },
       });
-      ready.controller.restore(ready.api.toJSON(), null);
+      ready.controller.restore({
+        version: 1,
+        dockview: keptLayout(ready.api.toJSON()),
+        hiddenPlaces: {},
+        activePreset: null,
+      });
     });
 
     expect(

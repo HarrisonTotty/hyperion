@@ -3,21 +3,21 @@
  * `CUSTOM` at the first difference from.
  */
 
-import type { SerializedDockview } from "dockview-react";
+import type { DockviewLayoutJson, DockviewNodeJson } from "../../../preload/api";
 
-type GridNode = SerializedDockview["grid"]["root"];
+type GridNode = DockviewNodeJson;
 
 /** How far a split's share may move, as a fraction of its branch, and still be the same: a point. */
 const SHARE_TOLERANCE = 0.01;
 
 /** The node's children, or `null` for a group. */
 function childrenOf(node: GridNode): ReadonlyArray<GridNode> | null {
-  return Array.isArray(node.data) ? node.data : null;
+  return node.type === "branch" ? node.data : null;
 }
 
 /** The group's panels in their tab order, or `null` for a branch. */
 function viewsOf(node: GridNode): ReadonlyArray<string> | null {
-  return Array.isArray(node.data) ? null : node.data.views;
+  return node.type === "leaf" ? node.data.views : null;
 }
 
 /**
@@ -25,7 +25,7 @@ function viewsOf(node: GridNode): ReadonlyArray<string> | null {
  * at no size reads.
  */
 function sharesOf(children: ReadonlyArray<GridNode>): ReadonlyArray<number> {
-  const sizes = children.map((child) => child.size ?? 0);
+  const sizes = children.map((child) => child.size);
   const total = sizes.reduce((sum, size) => sum + size, 0);
   return sizes.map((size) => (total > 0 ? size / total : 1 / sizes.length));
 }
@@ -67,6 +67,6 @@ function sameNode(a: GridNode, b: GridNode): boolean {
  * It ignores the tab shown (Decision 4), the group IDs, the active group and the grid's size, so
  * that switching a tab or resizing the window leaves the station title. W06 adds the popouts.
  */
-export function sameArrangement(a: SerializedDockview, b: SerializedDockview): boolean {
+export function sameArrangement(a: DockviewLayoutJson, b: DockviewLayoutJson): boolean {
   return a.grid.orientation === b.grid.orientation && sameNode(a.grid.root, b.grid.root);
 }

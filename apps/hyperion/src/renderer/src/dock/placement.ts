@@ -3,16 +3,18 @@
  * and where showing it again puts it.
  *
  * @remarks
- * Pure, over Dockview's saved form. A group's ID is a UUID never reused (`DOCK_OPTIONS`), so a
+ * Pure, over the kept form of Dockview's layout (`savedDockview.ts`). A group's ID is a UUID never reused (`DOCK_OPTIONS`), so a
  * group found again is the one the panel left.
  */
 
-import { Orientation } from "dockview-react";
-import type { SerializedDockview } from "dockview-react";
+import type {
+  DockviewLayoutJson,
+  DockviewNodeJson,
+  PanelNeighbour,
+  PanelPlace,
+} from "../../../preload/api";
 
-import type { PanelNeighbour, PanelPlace } from "../../../preload/api";
-
-type GridNode = SerializedDockview["grid"]["root"];
+type GridNode = DockviewNodeJson;
 
 /**
  * A side of a panel's group, where a split puts a group beside it: a `split` neighbour's side
@@ -37,16 +39,15 @@ interface Leaf {
 }
 
 function childrenOf(node: GridNode): ReadonlyArray<GridNode> | null {
-  return Array.isArray(node.data) ? node.data : null;
+  return node.type === "branch" ? node.data : null;
 }
 
 /** The first or the last group under `node`, the one nearest a sibling on that end. */
 function endLeaf(node: GridNode, end: "first" | "last"): Leaf | null {
-  const children = childrenOf(node);
-  if (children === null) {
-    return Array.isArray(node.data) ? null : { group: node.data.id, views: node.data.views };
+  if (node.type === "leaf") {
+    return { group: node.data.id, views: node.data.views };
   }
-  const child = end === "first" ? children[0] : children.at(-1);
+  const child = end === "first" ? node.data[0] : node.data.at(-1);
   return child === undefined ? null : endLeaf(child, end);
 }
 
@@ -63,16 +64,15 @@ function sides(horizontal: boolean): { readonly after: SplitSide; readonly befor
  * nearest sibling group's first panel, the one before it else the one after, with the side its
  * group stands on. Orientation alternates with each level of nesting.
  */
-export function placesOf(layout: SerializedDockview): ReadonlyMap<string, PanelPlace> {
+export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelPlace> {
   const places = new Map<string, PanelPlace>();
   // A branch's children, laid out left to right where `horizontal`, else top to bottom; a nested
   // branch lays its own out the other way.
   const visitBranch = (children: ReadonlyArray<GridNode>, horizontal: boolean): void => {
     children.forEach((child, at) => {
-      const nested = childrenOf(child);
-      if (nested !== null) {
-        visitBranch(nested, !horizontal);
-      } else if (!Array.isArray(child.data)) {
+      if (child.type === "branch") {
+        visitBranch(child.data, !horizontal);
+      } else {
         placeGroup(child.data.id, child.data.views, children, at, sides(horizontal));
       }
     });
@@ -104,15 +104,12 @@ export function placesOf(layout: SerializedDockview): ReadonlyMap<string, PanelP
       places.set(panel, { window: { kind: "main" }, group, index, neighbour });
     });
   };
-  visitBranch(
-    childrenOf(layout.grid.root) ?? [],
-    layout.grid.orientation === Orientation.HORIZONTAL,
-  );
+  visitBranch(layout.grid.root.data, layout.grid.orientation === "HORIZONTAL");
   return places;
 }
 
 /** The dock's groups and their panels, from its saved form. */
-export function dockShapeOf(layout: SerializedDockview): DockShape {
+export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
   const groups = new Map<string, ReadonlyArray<string>>();
   const visit = (node: GridNode): void => {
     const children = childrenOf(node);
@@ -120,7 +117,7 @@ export function dockShapeOf(layout: SerializedDockview): DockShape {
       for (const child of children) {
         visit(child);
       }
-    } else if (!Array.isArray(node.data)) {
+    } else if (node.type === "leaf") {
       groups.set(node.data.id, node.data.views);
     }
   };

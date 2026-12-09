@@ -1,12 +1,16 @@
-import { Orientation } from "dockview-react";
-import type { SerializedDockview } from "dockview-react";
 import { describe, expect, it } from "vitest";
 
 import { dockShapeOf, placesOf, showPosition } from "./placement";
-import type { PanelNeighbour, PanelPlace } from "../../../preload/api";
+import type {
+  DockviewBranchJson,
+  DockviewLayoutJson,
+  DockviewNodeJson,
+  PanelNeighbour,
+  PanelPlace,
+} from "../../../preload/api";
 import type { ShowPosition } from "./placement";
 
-type GridNode = SerializedDockview["grid"]["root"];
+type GridNode = DockviewNodeJson;
 
 /** A group of `views`, `sizePx` CSS px along its branch. */
 function group(id: string, views: ReadonlyArray<string>, sizePx = 500): GridNode {
@@ -14,14 +18,14 @@ function group(id: string, views: ReadonlyArray<string>, sizePx = 500): GridNode
 }
 
 /** A branch of `children`, `sizePx` CSS px across them. */
-function split(children: ReadonlyArray<GridNode>, sizePx = 600): GridNode {
+function split(children: ReadonlyArray<GridNode>, sizePx = 600): DockviewBranchJson {
   return { type: "branch", data: [...children], size: sizePx };
 }
 
 /** A layout of `root`, its children laid out left to right. */
-function layout(root: GridNode): SerializedDockview {
+function layout(root: DockviewBranchJson): DockviewLayoutJson {
   return {
-    grid: { root, width: 1000, height: 600, orientation: Orientation.HORIZONTAL },
+    grid: { root, width: 1000, height: 600, orientation: "HORIZONTAL" },
     panels: {},
   };
 }
