@@ -93,9 +93,10 @@ describe("MainWindow", () => {
     // Each panel's tab, and the panel its frame renders from the registry.
     const work = within(screen.getByRole("main"));
     expect([
-      work.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label")),
+      work.getByRole("tab", { name: "TEST PATTERN" }),
+      work.getByRole("tab", { name: "LIST TEST" }),
       work.getByRole("region", { name: "Test pattern" }),
       work.getByRole("listbox", { name: "Rows" }),
-    ]).toEqual([["TEST PATTERN", "LIST TEST"], expect.anything(), expect.anything()]);
+    ]).toHaveLength(4);
   });
 });

@@ -2,9 +2,38 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useState } from "react";
 
 import { instanceId, parseInstanceId } from "./catalogue";
+import type { PanelId, PanelInstanceId } from "./catalogue";
 import { useDockContext } from "./dockContext";
+import type { DockFrameContext } from "./dockContext";
 import { createPanelHost } from "./panelHost";
+import type { PanelHost } from "./panelHost";
+import type { PanelStore } from "./panelState";
 import { panelDefinition } from "./registry";
+
+/** What a frame holds for its life: its panel's instance, host and store. */
+interface FramedPanel {
+  readonly panel: PanelId;
+  readonly instance: PanelInstanceId;
+  readonly copy: number;
+  readonly host: PanelHost;
+  readonly store: PanelStore;
+}
+
+/** The frame's panel, or `null` for an ID outside the grammar. */
+function framedPanel(api: IDockviewPanelProps["api"], dock: DockFrameContext): FramedPanel | null {
+  const parsed = parseInstanceId(api.id);
+  if (parsed === null) {
+    return null;
+  }
+  const instance = instanceId(parsed.panel, parsed.copy);
+  return {
+    panel: parsed.panel,
+    instance,
+    copy: parsed.copy,
+    host: createPanelHost(api, dock.feeds),
+    store: dock.states.of(instance),
+  };
+}
 
 /**
  * The frame Dockview renders for every panel (plan W02, W02.T4.a): it makes the panel's host over
@@ -17,15 +46,14 @@ import { panelDefinition } from "./registry";
  */
 export function PanelFrame({ api }: IDockviewPanelProps) {
   const dock = useDockContext();
-  // One host for the frame's life: it follows the panel into any window, and needs no disposal.
-  const [host] = useState(() => createPanelHost(api, dock.feeds));
-  const parsed = parseInstanceId(api.id);
-  if (parsed === null) {
+  // Taken once, for the frame's life: the host follows the panel into any window and needs no
+  // disposal, and the store is the instance's while it is shown, whatever the dock does to its map.
+  const [framed] = useState(() => framedPanel(api, dock));
+  if (framed === null) {
     return null;
   }
-  const instance = instanceId(parsed.panel, parsed.copy);
-  const Panel = panelDefinition(parsed.panel).component;
+  const Panel = panelDefinition(framed.panel).component;
   return (
-    <Panel instance={instance} copy={parsed.copy} host={host} store={dock.states.of(instance)} />
+    <Panel instance={framed.instance} copy={framed.copy} host={framed.host} store={framed.store} />
   );
 }

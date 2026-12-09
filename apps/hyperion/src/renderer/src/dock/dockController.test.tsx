@@ -80,6 +80,48 @@ describe("DockController", () => {
     });
   });
 
+  it("lays a restored group out at its new minimum at once", () => {
+    const dock = controlled();
+    const narrow = dock.controller.defaultLayout();
+    const [first, second] = Array.isArray(narrow.grid.root.data) ? narrow.grid.root.data : [];
+    if (first === undefined || second === undefined) {
+      throw new Error("the default layout of a development build holds two groups");
+    }
+    // LIST TEST at 5% of the width, under its 16rem minimum.
+    first.size = 950;
+    second.size = 50;
+
+    dock.controller.restore(narrow, null);
+
+    expect(dock.fixture.api.getPanel("list-test")?.group.api.width).toBe(320);
+  });
+
+  it("puts the default in place of a layout Dockview fails after emptying the dock", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const dock = controlled();
+    dock.controller.restore(staleLayout(), null);
+    const corrupt: SerializedDockview = {
+      grid: {
+        root: {
+          type: "branch",
+          // @ts-expect-error -- a group ID that is no string, as a corrupt file holds, which
+          // Dockview refuses only once it has cleared the dock.
+          data: [{ type: "leaf", data: { id: 5, views: ["list-test"] }, size: 1 }],
+          size: 1,
+        },
+        width: 1,
+        height: 1,
+        orientation: Orientation.HORIZONTAL,
+      },
+      panels: { "list-test": { id: "list-test", contentComponent: "list-test" } },
+    };
+
+    expect([
+      dock.controller.restore(corrupt, null),
+      dock.fixture.api.panels.map((panel) => panel.id),
+    ]).toEqual(["defaulted", ["test-pattern", "list-test"]]);
+  });
+
   it("answers defaulted when Dockview refuses the layout", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const dock = controlled();

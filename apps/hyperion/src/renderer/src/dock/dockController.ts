@@ -98,15 +98,31 @@ export class DockController {
       this.#api.fromJSON(layout);
     } catch (error: unknown) {
       console.warn("dock: the layout could not be built, so the default layout stands", error);
-      this.#api.fromJSON(this.defaultLayout());
+      this.#loadDefault();
       answer = "defaulted";
     }
     this.#applyRegistry();
+    // Laid out again at its size, forced, since the load laid it out before the minimums were set
+    // and Dockview skips a layout at the size it stands at.
+    this.#api.layout(this.#api.width, this.#api.height, true);
     // A layout is its own baseline, as it was saved still matching its preset. Dockview tells its
     // layout's changes a microtask late, the load's own among them, and those match it.
     this.#baseline = this.#api.toJSON();
     this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : activePreset);
     return answer;
+  }
+
+  /**
+   * Loads the default layout in place of a refused one.
+   *
+   * @throws Error where Dockview refuses the default too, a broken invariant.
+   */
+  #loadDefault(): void {
+    try {
+      this.#api.fromJSON(this.defaultLayout());
+    } catch (error: unknown) {
+      throw new Error("dock: Dockview refused the default layout", { cause: error });
+    }
   }
 
   /** Lets Dockview's events go; the dock's disposal lets them go too. */
