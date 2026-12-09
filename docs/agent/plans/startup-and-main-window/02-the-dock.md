@@ -489,6 +489,8 @@ controller's `saved`, its save after 250 ms and at `pagehide` (Design notes 7, 1
 
 ### W02.T9 The guide's Layout and the dock's look, as drafts
 
+**Drafted** (2026-12-09), the UX review's ruling under Risks: "W02.T9's ruling".
+
 Size S. In `docs/frontend/ux-guidelines.md`'s "Layout": the frame becomes the header strip and the
 dock, with no navigation bar (the development console keeps its own); "Each display has a unique
 title in the same place" becomes each panel's unique tab title; and the dock's look as Design note
@@ -801,3 +803,17 @@ None: the plan is client-only and moves no generated output.
     relaunch under `CUSTOM`, LIST TEST showing back beside TEST PATTERN; a broken `layout.json`
     gave `DEFAULT` and one log line. Still to run: the development machine, and the drag kept more
     than 250 ms before a quit, which waits for W03's freeze.
+- **W02.T9's ruling (the UX review agent, 2026-12-09): accepted with changes**, which the draft
+  and the client now carry.
+  - In the guide: the frame stays "fixed", its work area the dock in the main window and panels
+    on a grid in the development console, whose navigation bar is a third part; "each display has
+    a unique title in the same place, and each instrument panel a unique title on its tab"; Delete
+    is the keyboard's way to hide and the tab's menu the pointer's; the splitter's bands and its
+    hit area off the tab strips; state changes eased out, a tab switch instant; the drop's outline
+    `0.125rem`; the `DISPLAY` row's added rename removed.
+  - In the client (`fix(client): W02.T4.c The guide's ruling`): `HIDE` in `--accent`, `--text`
+    under the pointer; the tab's menu's items `2rem` high in the tab's type and `--accent`,
+    hovered and pressed, sizes in rem; the splitter's hit area taken from the groups' content,
+    `--accent` while dragged; the splitter's band and the drop's outline eased out.
+  - Open, for the owner with keyboard docking: no key resizes a split. Considered and left: a grip
+    marking a splitter at rest. The overflowing tab strip waits on its own ruling (W02.T4.c).
