@@ -1,10 +1,40 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 
+/** A development build's dock, rendered and ready. */
+async function readyDock(): Promise<DockReady> {
+  const onReady = vi.fn<(dock: DockReady) => void>();
+  render(<Dock developmentBuild onReady={onReady} />);
+  await act(async () => undefined);
+  const ready = onReady.mock.calls[0]?.[0];
+  if (ready === undefined) {
+    throw new Error("the dock is ready once it has rendered");
+  }
+  return ready;
+}
+
 describe("DockTab", () => {
+  it("hides its panel by HIDE", async () => {
+    const user = userEvent.setup();
+    const dock = await readyDock();
+
+    await user.click(
+      within(screen.getByRole("tab", { name: "LIST TEST" })).getByRole("button", {
+        name: "HIDE",
+        hidden: true,
+      }),
+    );
+
+    expect([
+      screen.queryByRole("tab", { name: "LIST TEST" }),
+      dock.controller.hiddenPlaces.has("list-test"),
+    ]).toEqual([null, true]);
+  });
+
   it("shows its title with its copy's number", async () => {
     const onReady = vi.fn<(dock: DockReady) => void>();
     render(<Dock developmentBuild onReady={onReady} />);
@@ -25,8 +55,8 @@ describe("DockTab", () => {
       ready.controller.restore(ready.api.toJSON(), null);
     });
 
-    expect(screen.getByRole("tab", { name: "TEST PATTERN 2" })).toHaveTextContent(
-      /^TEST PATTERN 2$/u,
-    );
+    expect(
+      within(screen.getByRole("tab", { name: "TEST PATTERN 2" })).getByText("TEST PATTERN 2"),
+    ).toBeInTheDocument();
   });
 });

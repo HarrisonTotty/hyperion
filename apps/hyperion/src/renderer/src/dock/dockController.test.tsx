@@ -1,22 +1,44 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Orientation } from "dockview-react";
-import type { SerializedDockview } from "dockview-react";
+import type { DockviewApi, SerializedDockview } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { DockController } from "./dockController";
+import { PanelStateKey, PanelStates } from "./panelState";
 
 /** A controller of a development build over a fresh fixture, at 20 px to the rem. */
 function controlled(): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
+  readonly states: PanelStates;
 } {
   const fixture = dockFixture();
+  const states = new PanelStates();
   const controller = new DockController(fixture.api, {
     developmentBuild: true,
     remPx: () => 20,
     newGroupId: () => crypto.randomUUID(),
+    states,
   });
-  return { controller, fixture };
+  return { controller, fixture, states };
+}
+
+/** The main grid's groups left to right, each its panels in tab order. */
+function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
+  const root = api.toJSON().grid.root;
+  return (Array.isArray(root.data) ? root.data : []).map((node) =>
+    Array.isArray(node.data) ? [] : node.data.views,
+  );
+}
+
+/** A dock on the default layout, as `DEFAULT`, its load's late layout change told. */
+async function defaultDock(): Promise<ReturnType<typeof controlled>> {
+  const dock = controlled();
+  dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+  await Promise.resolve();
+  return dock;
 }
 
 /**
@@ -175,6 +197,110 @@ describe("DockController", () => {
     await Promise.resolve();
 
     expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+
+  it("remembers a panel closed in its tab strip", async () => {
+    const user = userEvent.setup();
+    const dock = await defaultDock();
+    const testPatternGroup = dock.fixture.api.getPanel("test-pattern")?.group.id;
+
+    screen.getByRole("tab", { name: "LIST TEST" }).focus();
+    await user.keyboard("{Delete}");
+
+    expect(dock.controller.hiddenPlaces.get("list-test")).toEqual({
+      window: "main",
+      group: expect.any(String),
+      index: 0,
+      neighbour: { kind: "split", panel: "test-pattern", side: "right" },
+    });
+    expect(dock.controller.hiddenPlaces.get("list-test")?.group).not.toBe(testPatternGroup);
+  });
+
+  it("shows a hidden panel where it was", async () => {
+    const dock = await defaultDock();
+    const copy = dock.controller.newCopy("test-pattern");
+    // LIST TEST between TEST PATTERN and its copy, in one group.
+    const listTest = dock.fixture.api.getPanel("list-test");
+    const group = dock.fixture.api.getPanel("test-pattern")?.group;
+    if (copy === null || listTest === undefined || group === undefined) {
+      throw new Error("the default layout holds both test panels, and a copy opens");
+    }
+    listTest.api.moveTo({ group, index: 1 });
+    dock.fixture.api.getPanel(copy)?.api.moveTo({ group, index: 2 });
+    await Promise.resolve();
+
+    dock.controller.hide("list-test");
+    const hidden = columns(dock.fixture.api);
+    dock.controller.toggle("list-test");
+
+    expect([hidden, columns(dock.fixture.api)]).toEqual([
+      [["test-pattern", "test-pattern:2"]],
+      [["test-pattern", "list-test", "test-pattern:2"]],
+    ]);
+  });
+
+  it("opens copy 2 to the right of copy 1", async () => {
+    const dock = await defaultDock();
+
+    const copy = dock.controller.newCopy("test-pattern");
+
+    expect([copy, columns(dock.fixture.api)]).toEqual([
+      "test-pattern:2",
+      [["test-pattern"], ["test-pattern:2"], ["list-test"]],
+    ]);
+  });
+
+  it("opens a copy on the right of the main grid when no copy is shown", async () => {
+    const dock = await defaultDock();
+    dock.controller.hide("test-pattern");
+
+    dock.controller.newCopy("test-pattern");
+
+    expect(columns(dock.fixture.api)).toEqual([["list-test"], ["test-pattern:2"]]);
+  });
+
+  it("discards copy 2 and its state when hidden", async () => {
+    const dock = await defaultDock();
+    const marks = new PanelStateKey("marks", 0);
+    const copy = dock.controller.newCopy("test-pattern");
+    if (copy === null) {
+      throw new Error("TEST PATTERN opens a further copy");
+    }
+    dock.states.of(copy).write(marks, 7);
+
+    dock.controller.hide(copy);
+
+    expect([
+      dock.controller.isShown(copy),
+      dock.states.of(copy).read(marks),
+      [...dock.controller.hiddenPlaces.keys()],
+    ]).toEqual([false, 0, []]);
+  });
+
+  it("reads no hide while it restores", async () => {
+    const dock = await defaultDock();
+    const onlyTestPattern = staleLayout();
+    const { api } = dockFixture();
+    api.fromJSON(onlyTestPattern);
+    for (const id of ["test-pattern:2", "list-test"]) {
+      const panel = api.getPanel(id);
+      if (panel !== undefined) {
+        api.removePanel(panel);
+      }
+    }
+
+    dock.controller.restore(api.toJSON(), null);
+    await Promise.resolve();
+
+    expect([...dock.controller.hiddenPlaces.keys()]).toEqual([]);
+  });
+
+  it("focuses a shown panel's tab", async () => {
+    const dock = await defaultDock();
+
+    dock.controller.focus("list-test");
+
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
   });
 
   it("answers defaulted when Dockview refuses the layout", () => {

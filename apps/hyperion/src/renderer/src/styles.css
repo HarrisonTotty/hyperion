@@ -268,8 +268,31 @@ body {
 .dock-tab {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   height: 100%;
   white-space: nowrap;
+}
+
+/*
+ * A tab's HIDE, a text label as the guide asks: the tab's full 2rem height and at least 2rem wide,
+ * the guide's least pointer target, in the tab's own type.
+ */
+.dock-tab__hide {
+  min-width: 2rem;
+  height: 2rem;
+  margin-right: -0.75rem;
+  padding: 0 0.5rem;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.dock-tab__hide:hover {
+  color: var(--text);
 }
 
 /* The empty dock's statement, centred on its ground. */

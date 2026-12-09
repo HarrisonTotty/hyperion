@@ -16,6 +16,7 @@ import { fixedValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { DEFAULT_PRESET } from "./presets";
+import { tabMenuItems } from "./tabMenu";
 import { HYPERION_DOCK_THEME } from "./theme";
 
 // Each panel's Dockview component key is its panel ID; every one is rendered by the one frame.
@@ -67,6 +68,7 @@ export function Dock({ developmentBuild, onReady }: DockProps) {
       developmentBuild,
       remPx: rootRemPx,
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
+      states: stores.states,
     });
     controller.restore(controller.defaultLayout(), DEFAULT_PRESET);
     setApi(event.api);
@@ -80,6 +82,7 @@ export function Dock({ developmentBuild, onReady }: DockProps) {
         components={COMPONENTS}
         defaultTabComponent={DockTab}
         watermarkComponent={DockWatermark}
+        getTabContextMenuItems={tabMenuItems}
         onReady={ready}
         {...DOCK_OPTIONS}
       />

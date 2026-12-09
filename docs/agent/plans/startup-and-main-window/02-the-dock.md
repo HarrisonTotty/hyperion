@@ -393,6 +393,9 @@ Size S. `dock/dockKeys.ts`, which the dock runs on the main document; `lib/textE
 
 ### W02.T6 Showing and hiding, with the remembered place
 
+**Built** (2026-12-09): see "Deviations in W02.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/placement.ts`; the controller's show, hide, copies, `focus` and places; `HIDE` on
 the tab and in `tabMenuItems` (Design notes 3, 5 and 6).
 
@@ -714,3 +717,15 @@ None: the plan is client-only and moves no generated output.
   - `Dock` keeps Dockview's API in state from `onReady` and runs the keys on the main document in an
     effect. `isTextEntry` reads an input's `type` attribute (no type is `text`) and editable content
     through `isContentEditable` where the element has it.
+- **Deviations in W02.T6, as built (2026-12-09).**
+  - `placement.ts`: `PanelPlace` is `{ window: "main", group, index, neighbour }`, `neighbour`
+    `{ kind: "tab", panel, side: "after" | "before" }` or `{ kind: "split", panel, side }` (`left`,
+    `right`, `above`, `below`) or `null`; with `dockShapeOf`, `DockShape` and `ShowPosition`
+    (`group`, `split`, `main-right`). T8.a's `PanelPlace` in `api.ts` takes this shape.
+  - The controller takes `states` in its options and gains `hiddenPlaces` (first copies, by panel
+    ID), `isShown`, `toggle(instance)`, `hide(instance)`, `newCopy(panel)` and `focus(instance)`,
+    T7.b's `run` to call them. It reads places at each `structure` change and at once after its own
+    hides and adds; `restore` reads them afresh and clears the hidden places until T8.b brings them.
+  - `HIDE` on the tab and `tabMenuItems` (`dock/tabMenu.ts`, `HIDE` alone) close the panel through
+    its API, as Delete does, and the next read records its place. `focusTab` is `dockKeys.ts`'s.
+  - `ux_lint.py` reads a private name such as `#add` as a hex colour; the controller's is `#addCopy`.

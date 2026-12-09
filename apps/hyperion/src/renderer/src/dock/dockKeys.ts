@@ -35,7 +35,7 @@ function focusedGroup(api: DockviewApi, document: Document): DockviewGroupPanel 
 }
 
 /** Shows `panel` and puts the focus on its tab, in its group's own document. */
-function focusTab(panel: IDockviewPanel): void {
+export function focusTab(panel: IDockviewPanel): void {
   panel.api.setActive();
   const tab = panel.group.element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
   tab?.focus();

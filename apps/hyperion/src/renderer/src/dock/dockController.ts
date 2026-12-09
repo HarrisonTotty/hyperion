@@ -1,23 +1,51 @@
 /**
- * The dock's logic over Dockview's API (plan W02, Design notes 7, 8 and 12): what the dock does to
- * its layout, kept out of its component, so that the tests drive it on Dockview's vanilla dock.
+ * The dock's logic over Dockview's API (plan W02, Design notes 3, 5, 6, 7, 8 and 12): what the dock
+ * does to its layout, kept out of its component, so that the tests drive it on Dockview's vanilla
+ * dock.
  */
 
-import type { DockviewApi, LayoutChangeReason, SerializedDockview } from "dockview-react";
+import type {
+  AddPanelPositionOptions,
+  DockviewApi,
+  LayoutChangeReason,
+  SerializedDockview,
+} from "dockview-react";
 
 import { sameArrangement } from "./arrangement";
-
 import {
   PANEL_CATALOGUE,
   catalogueEntry,
+  instanceId,
   instanceTitle,
+  nextCopy,
   panelAvailable,
   parseInstanceId,
 } from "./catalogue";
-import type { PanelId } from "./catalogue";
+import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
+import { focusTab } from "./dockKeys";
 import type { HostDisposable, HostValue } from "./panelHost";
+import type { PanelStates } from "./panelState";
+import { dockShapeOf, placesOf, showPosition } from "./placement";
+import type { PanelPlace, ShowPosition } from "./placement";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
+
+/** A place to show a panel, as Dockview's `addPanel` takes it. */
+function positionOf(position: ShowPosition): AddPanelPositionOptions {
+  let options: AddPanelPositionOptions;
+  switch (position.kind) {
+    case "group":
+      options = { referenceGroup: position.group, index: position.index };
+      break;
+    case "split":
+      options = { referencePanel: position.panel, direction: position.side };
+      break;
+    case "main-right":
+      options = { direction: "right" };
+      break;
+  }
+  return options;
+}
 
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
@@ -27,14 +55,16 @@ export interface DockControllerOptions {
   readonly remPx: () => number;
   /** A fresh group ID: the dock's `groupIdGenerator`. */
   readonly newGroupId: () => string;
+  /** The panels' state stores, which a further copy's hiding discards from (Decision 8). */
+  readonly states: PanelStates;
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
 export type RestoreAnswer = "restored" | "defaulted";
 
 /**
- * The dock's logic over its Dockview API: loading a layout, the panels' registry data, and the
- * station title.
+ * The dock's logic over its Dockview API: loading a layout, the panels' registry data, the station
+ * title, and showing and hiding panels with the places they leave.
  */
 export class DockController {
   readonly #api: DockviewApi;
@@ -45,6 +75,10 @@ export class DockController {
   #baseline: SerializedDockview | null = null;
   readonly #stationWatchers = new Set<() => void>();
   readonly #layoutChange: HostDisposable;
+  // Where each shown panel stood at the last read, so that one gone since is hidden at its place.
+  #places: ReadonlyMap<string, PanelPlace> = new Map();
+  // Each hidden first copy's place, by panel ID (Design note 6).
+  readonly #hiddenPlaces = new Map<PanelId, PanelPlace>();
 
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
@@ -78,6 +112,93 @@ export class DockController {
     ).map((entry) => entry.id);
   }
 
+  /** Each hidden first copy's place, by panel ID: where showing it puts it back. */
+  get hiddenPlaces(): ReadonlyMap<PanelId, PanelPlace> {
+    return this.#hiddenPlaces;
+  }
+
+  /** Whether the instance stands in the dock, in any group. */
+  isShown(instance: PanelInstanceId): boolean {
+    return this.#api.getPanel(instance) !== undefined;
+  }
+
+  /**
+   * Hides a shown instance, or shows a hidden first copy where it was (Design note 6): a panel's
+   * checkbox under View > Instrument Panels.
+   *
+   * @remarks
+   * A further copy is never hidden, its hiding discarding it, so one not shown has nothing to show.
+   */
+  toggle(instance: PanelInstanceId): void {
+    if (this.isShown(instance)) {
+      this.hide(instance);
+      return;
+    }
+    const parsed = parseInstanceId(instance);
+    if (parsed === null || parsed.copy !== 1 || !this.available.includes(parsed.panel)) {
+      return;
+    }
+    const position = showPosition(
+      this.#hiddenPlaces.get(parsed.panel),
+      dockShapeOf(this.#api.toJSON()),
+    );
+    this.#addCopy(parsed.panel, 1, position);
+  }
+
+  /**
+   * Hides a shown instance, as its tab's `HIDE`, Delete in its tab strip and the menu do: a first
+   * copy at its place, a further copy discarded with its state.
+   */
+  hide(instance: PanelInstanceId): void {
+    const panel = this.#api.getPanel(instance);
+    if (panel !== undefined) {
+      panel.api.close();
+      // Read at once, rather than at Dockview's late layout change, so that a show that follows
+      // finds the place.
+      this.#readPlaces();
+    }
+  }
+
+  /**
+   * Opens the panel's next copy (Decision 8), the lowest free number, split to the right of its
+   * last shown copy, or on the right of the main grid where none is shown.
+   *
+   * @returns The copy's instance ID, or `null` at the cap, for a one-copy panel, or one this build
+   *   does not offer.
+   */
+  newCopy(panel: PanelId): PanelInstanceId | null {
+    if (!this.available.includes(panel)) {
+      return null;
+    }
+    const shown = this.#api.panels.map((each) => parseInstanceId(each.id));
+    const copy = nextCopy(panel, new Set(this.#api.panels.map((each) => each.id)));
+    if (copy === null) {
+      return null;
+    }
+    const last = shown
+      .filter((each) => each !== null && each.panel === panel)
+      .reduce<number | null>((highest, each) => Math.max(highest ?? 0, each?.copy ?? 0), null);
+    this.#addCopy(
+      panel,
+      copy,
+      last === null
+        ? { kind: "main-right" }
+        : { kind: "split", panel: instanceId(panel, last), side: "right" },
+    );
+    return instanceId(panel, copy);
+  }
+
+  /**
+   * Brings a shown instance's tab forward and focuses it: the focus command, which no key binds
+   * yet (the plan's Risks).
+   */
+  focus(instance: PanelInstanceId): void {
+    const panel = this.#api.getPanel(instance);
+    if (panel !== undefined) {
+      focusTab(panel);
+    }
+  }
+
   /** The default layout of this build, in fresh groups. */
   defaultLayout(): SerializedDockview {
     return defaultLayout(this.available, this.#options.newGroupId);
@@ -106,8 +227,12 @@ export class DockController {
     // and Dockview skips a layout at the size it stands at.
     this.#api.layout(this.#api.width, this.#api.height, true);
     // A layout is its own baseline, as it was saved still matching its preset. Dockview tells its
-    // layout's changes a microtask late, the load's own among them, and those match it.
+    // layout's changes a microtask late, the load's own among them, and those match it: the places
+    // read now are the ones the late change finds, so the load hides nothing. A restore brings no
+    // hidden places until T8.b's saved layout carries them.
     this.#baseline = this.#api.toJSON();
+    this.#places = placesOf(this.#baseline);
+    this.#hiddenPlaces.clear();
     this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : activePreset);
     return answer;
   }
@@ -131,8 +256,14 @@ export class DockController {
     this.#stationWatchers.clear();
   }
 
-  /** Turns the title `CUSTOM` at the first change of arrangement since the last load. */
+  /**
+   * Reads the places after a structural change, whatever made it, and turns the title `CUSTOM` at
+   * the first change of arrangement since the last load.
+   */
   #layoutChanged(reasons: ReadonlySet<LayoutChangeReason>): void {
+    if (reasons.has("structure")) {
+      this.#readPlaces();
+    }
     if (
       this.#activePreset !== null &&
       this.#baseline !== null &&
@@ -141,6 +272,46 @@ export class DockController {
     ) {
       this.#setActivePreset(null);
     }
+  }
+
+  /**
+   * Reads where each shown panel stands: a first copy gone since the last read is hidden at the
+   * place it had, a further copy gone is discarded with its state, and a panel shown again has no
+   * hidden place.
+   */
+  #readPlaces(): void {
+    const now = placesOf(this.#api.toJSON());
+    for (const [id, place] of this.#places) {
+      const parsed = parseInstanceId(id);
+      if (!now.has(id) && parsed !== null) {
+        if (parsed.copy === 1) {
+          this.#hiddenPlaces.set(parsed.panel, place);
+        }
+        this.#options.states.hidden(instanceId(parsed.panel, parsed.copy));
+      }
+    }
+    for (const id of now.keys()) {
+      const parsed = parseInstanceId(id);
+      if (parsed !== null && parsed.copy === 1) {
+        this.#hiddenPlaces.delete(parsed.panel);
+      }
+    }
+    this.#places = now;
+  }
+
+  /** Adds a copy of `panel` at `position`, titled and sized from the registry. */
+  #addCopy(panel: PanelId, copy: number, position: ShowPosition): void {
+    const { minimum } = catalogueEntry(panel);
+    const remPx = this.#options.remPx();
+    this.#api.addPanel({
+      id: instanceId(panel, copy),
+      component: panel,
+      title: instanceTitle(panel, copy),
+      minimumWidth: minimum.widthRem * remPx,
+      minimumHeight: minimum.heightRem * remPx,
+      position: positionOf(position),
+    });
+    this.#readPlaces();
   }
 
   #setActivePreset(next: string | null): void {
