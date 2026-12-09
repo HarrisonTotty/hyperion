@@ -6,29 +6,37 @@ import { sameArrangement } from "./arrangement";
 
 type GridNode = SerializedDockview["grid"]["root"];
 
+/** A group of `views`, `sizePx` CSS px along its branch. */
 function group(
   id: string,
   views: ReadonlyArray<string>,
-  size: number,
+  sizePx: number,
   activeView?: string,
 ): GridNode {
   return {
     type: "leaf",
     data: { id, views: [...views], ...(activeView === undefined ? {} : { activeView }) },
-    size,
+    size: sizePx,
   };
 }
 
-function split(children: ReadonlyArray<GridNode>, size: number): GridNode {
-  return { type: "branch", data: [...children], size };
+/** A branch of `children`, `sizePx` CSS px across them. */
+function split(children: ReadonlyArray<GridNode>, sizePx: number): GridNode {
+  return { type: "branch", data: [...children], size: sizePx };
 }
 
-/** A layout of `root` in a grid of `width` × `height`. */
-function layout(root: GridNode, width = 1000, height = 600): SerializedDockview {
-  return { grid: { root, width, height, orientation: Orientation.HORIZONTAL }, panels: {} };
+/** A layout of `root` in a grid of `widthPx` × `heightPx`, CSS px. */
+function layout(root: GridNode, widthPx = 1000, heightPx = 600): SerializedDockview {
+  return {
+    grid: { root, width: widthPx, height: heightPx, orientation: Orientation.HORIZONTAL },
+    panels: {},
+  };
 }
 
-/** `TEST PATTERN` and `TEST PATTERN 2` in one group, beside `LIST TEST`, at `share` of the width. */
+/**
+ * `TEST PATTERN` and `TEST PATTERN 2` in one group, beside `LIST TEST`, the first group at `share`
+ * of a grid `widthPx` CSS px wide.
+ */
 function twoGroups(share: number, widthPx = 1000): SerializedDockview {
   return layout(
     split(
@@ -57,8 +65,8 @@ describe("sameArrangement", () => {
 
     expect([
       sameArrangement(base, otherTabAndIds),
-      // A smaller window, its sizes rounded half a point off.
-      sameArrangement(base, twoGroups(0.505, 640)),
+      // A smaller window, its sizes rounded nine tenths of a point off.
+      sameArrangement(base, twoGroups(0.509, 640)),
     ]).toEqual([true, true]);
   });
 
@@ -80,7 +88,8 @@ describe("sameArrangement", () => {
     expect([
       sameArrangement(base, movedGroup),
       sameArrangement(base, reordered),
-      sameArrangement(base, twoGroups(0.515)),
+      // A point and a tenth.
+      sameArrangement(base, twoGroups(0.511)),
     ]).toEqual([false, false, false]);
   });
 });

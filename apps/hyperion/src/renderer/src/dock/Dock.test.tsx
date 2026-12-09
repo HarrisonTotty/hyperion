@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { DEFAULT_PRESET } from "./presets";
@@ -20,9 +21,9 @@ async function readyDock(): Promise<DockReady> {
   return ready;
 }
 
-/** The group a panel stands in. */
-function groupOf({ api }: DockReady, panel: string) {
-  const found = api.getPanel(panel)?.group;
+/** A panel the dock shows. */
+function panelOf({ api }: DockReady, panel: string) {
+  const found = api.getPanel(panel);
   if (found === undefined) {
     throw new Error(`the dock shows ${panel}`);
   }
@@ -44,22 +45,48 @@ describe("the dock's station title", () => {
     });
 
     await act(async () => {
-      dock.api.getPanel("list-test")?.api.moveTo({ group: groupOf(dock, "test-pattern") });
+      panelOf(dock, "list-test").api.moveTo({ group: panelOf(dock, "test-pattern").group });
     });
 
     expect([dock.controller.station.get(), told]).toEqual(["CUSTOM", 1]);
   });
 
-  it("keeps the title when a tab is switched or the main window resizes", async () => {
+  it("keeps the title when a tab is switched", async () => {
     const dock = await readyDock();
-    // A station of two tabs in one group, applied as the preset.
-    dock.api.getPanel("list-test")?.api.moveTo({ group: groupOf(dock, "test-pattern") });
-    dock.controller.restore(dock.api.toJSON(), DEFAULT_PRESET);
-    await act(async () => undefined);
+    // A station whose first group holds two tabs, applied as the preset.
+    await act(async () => {
+      dock.api.addPanel({
+        id: "test-pattern:2",
+        component: "test-pattern",
+        position: { referencePanel: "test-pattern" },
+      });
+      dock.controller.restore(dock.api.toJSON(), DEFAULT_PRESET);
+    });
 
     await act(async () => {
-      dock.api.getPanel("test-pattern")?.api.setActive();
+      panelOf(dock, "test-pattern").api.setActive();
+    });
+
+    expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+
+  it("keeps the title when the main window resizes", async () => {
+    const dock = await readyDock();
+    await act(async () => {
+      dock.api.layout(FIXTURE_SIZE_PX.width, FIXTURE_SIZE_PX.height);
+      dock.controller.restore(dock.controller.defaultLayout(), DEFAULT_PRESET);
+    });
+
+    // 8.11.1 tells no layout change for a resize alone, so a panel added and closed at once is
+    // what has the title compare the resized grid, its split's share kept, with the one it loaded.
+    await act(async () => {
       dock.api.layout(900, 600);
+      dock.api.addPanel({
+        id: "test-pattern:2",
+        component: "test-pattern",
+        position: { referencePanel: "list-test", direction: "right" },
+      });
+      panelOf(dock, "test-pattern:2").api.close();
     });
 
     expect(dock.controller.station.get()).toBe("DEFAULT");

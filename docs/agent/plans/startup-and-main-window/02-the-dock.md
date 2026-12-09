@@ -620,6 +620,16 @@ None: the plan is client-only and moves no generated output.
   - `Dock`'s `onReady(ready)` gives `{ controller, api }` (`DockReady`), which `MainWindow` keeps
     for the strip's title (`DEFAULT` until it is ready) and W06's `createWholesale` takes. A dock
     laid out at no size reads even shares, which `sameArrangement` matches.
-  - `Dock.test.tsx`'s tests move panels through that API, since jsdom drags no tab;
+  - `Dock.test.tsx`'s tests move panels through that API, since jsdom drags no tab; "keeps the
+    title when a tab is switched or the main window resizes" is two tests, one reason each.
     `MainWindow.test.tsx` adds "titles the header strip CUSTOM once a panel is closed in its tab
     strip" (Delete on a focused tab).
+  - Answered from the source: in 8.11.1 a resize of the dock's container fires no layout change (its
+    `layout` reaches the splitviews without the grid's `onDidChange`); the title compares at the next
+    structural change. Limit: a resize that clamps a group at its minimum keeps the clamped sizes in
+    `toJSON`, so that next change reads `CUSTOM`; W06's presets meet it at the floor.
+  - The UX decision of 2026-12-08 (val-w01-t4a) keeps `DEFAULT` beside the graphics `DEFAULT`;
+    W06's Risks, which still call the clash open, are to carry it.
+  - Checks by hand on the development machine (a drag turns the strip `CUSTOM`, a resize at the
+    floor): pending. In a pod, a headless built launch reads `DEFAULT` over the test panels side by
+    side, half the width each.

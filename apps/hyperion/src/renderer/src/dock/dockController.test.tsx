@@ -122,6 +122,61 @@ describe("DockController", () => {
     ]).toEqual(["defaulted", ["test-pattern", "list-test"]]);
   });
 
+  it("reads CUSTOM after a restore with no preset", () => {
+    const dock = controlled();
+
+    dock.controller.restore(staleLayout(), null);
+
+    expect(dock.controller.station.get()).toBe("CUSTOM");
+  });
+
+  it("reads DEFAULT after a defaulted load, whatever preset it was given", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const dock = controlled();
+    const refused: SerializedDockview = {
+      grid: {
+        root: { type: "leaf", data: { id: "g", views: [] }, size: 1 },
+        width: 1,
+        height: 1,
+        orientation: Orientation.HORIZONTAL,
+      },
+      panels: {},
+    };
+
+    dock.controller.restore(refused, "HELM");
+
+    expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+
+  it("takes the preset again at a restore after CUSTOM, telling its watchers once", () => {
+    const dock = controlled();
+    dock.controller.restore(staleLayout(), null);
+    let told = 0;
+    dock.controller.station.watch(() => {
+      told += 1;
+    });
+
+    dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+
+    expect([dock.controller.station.get(), told]).toEqual(["DEFAULT", 1]);
+  });
+
+  it("stops tracking the title once disposed", async () => {
+    const dock = controlled();
+    dock.controller.restore(dock.controller.defaultLayout(), "DEFAULT");
+
+    dock.controller.dispose();
+    const listTest = dock.fixture.api.getPanel("list-test");
+    const target = dock.fixture.api.getPanel("test-pattern")?.group;
+    if (listTest === undefined || target === undefined) {
+      throw new Error("the default layout holds both test panels");
+    }
+    listTest.api.moveTo({ group: target });
+    await Promise.resolve();
+
+    expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+
   it("answers defaulted when Dockview refuses the layout", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const dock = controlled();
