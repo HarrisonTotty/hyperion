@@ -22,6 +22,20 @@ const DIR = join("/home", "pilot", ".config", "hyperion", "profiles", "bridge");
 const LAYOUT = join(DIR, "layout.json");
 const SETTINGS = join(DIR, "settings.json");
 
+/** A development build, whose dock may hold the development panels. */
+const CONTEXT = { developmentBuild: true } as const;
+
+/** An empty dock's layout, which a built run with no panel saves. */
+const EMPTY_DOCK = {
+  grid: {
+    root: { type: "branch", data: [], size: 1000 },
+    width: 1000,
+    height: 1000,
+    orientation: "HORIZONTAL",
+  },
+  panels: {},
+} as const;
+
 /** A main window's record. */
 const BOUNDS: SavedWindowBounds = {
   normal: { x: 160, y: 106, width: 1600, height: 900 },
@@ -37,7 +51,7 @@ interface DockedLayout extends LayoutFile {
 
 /** Reads {@link DockedLayout}: W01's members, and the stand-in where it is a string. */
 function parseDockedLayout(value: unknown): LayoutFileRead<DockedLayout> {
-  const read = parseLayoutFile(value);
+  const read = parseLayoutFile(value, CONTEXT);
   if (read.kind === "refused") {
     return read;
   }
@@ -56,7 +70,7 @@ interface OptionalDockLayout extends LayoutFile {
 
 /** Reads {@link OptionalDockLayout}: W01's members, and the dock part only where it is a string. */
 function parseOptionalDockLayout(value: unknown): LayoutFileRead<OptionalDockLayout> {
-  const read = parseLayoutFile(value);
+  const read = parseLayoutFile(value, CONTEXT);
   if (read.kind === "refused") {
     return read;
   }
@@ -116,7 +130,7 @@ describe("the profile's store", () => {
 
   it("reads a missing file as none", () => {
     const lines: string[] = [];
-    const store = openProfileStore(DIR, fakeIo().io, (line) => lines.push(line));
+    const store = openProfileStore(DIR, fakeIo().io, (line) => lines.push(line), CONTEXT);
 
     expect([store.layout(), store.read("settings.json"), lines]).toEqual([
       DEFAULT_LAYOUT_FILE,
@@ -129,7 +143,7 @@ describe("the profile's store", () => {
     for (const broken of ['{"version": 1, "mainWindow": ', '{"version": 2, "mainWindow": null}']) {
       const { io, files, done } = fakeIo({ [LAYOUT]: broken });
       const lines: string[] = [];
-      const store = openProfileStore(DIR, io, (line) => lines.push(line));
+      const store = openProfileStore(DIR, io, (line) => lines.push(line), CONTEXT);
       vi.advanceTimersByTime(10 * WRITE_DEBOUNCE_MS);
 
       expect([store.layout(), lines.length, files.get(LAYOUT), done]).toEqual([
@@ -141,7 +155,7 @@ describe("the profile's store", () => {
       store.updateLayout({ mainWindow: BOUNDS });
       store.flushSync();
 
-      expect(jsonOf(files, LAYOUT)).toEqual({ version: 1, mainWindow: BOUNDS });
+      expect(jsonOf(files, LAYOUT)).toEqual({ ...DEFAULT_LAYOUT_FILE, mainWindow: BOUNDS });
     }
   });
 
@@ -160,6 +174,7 @@ describe("the profile's store", () => {
         },
       },
       (line) => lines.push(line),
+      CONTEXT,
     );
     vi.advanceTimersByTime(10 * WRITE_DEBOUNCE_MS);
 
@@ -178,12 +193,16 @@ describe("the profile's store", () => {
     store.updateLayout({ mainWindow: BOUNDS });
     vi.advanceTimersByTime(WRITE_DEBOUNCE_MS);
 
-    expect(jsonOf(files, LAYOUT)).toEqual({ version: 1, mainWindow: BOUNDS, dock: "two groups" });
+    expect(jsonOf(files, LAYOUT)).toEqual({
+      ...DEFAULT_LAYOUT_FILE,
+      mainWindow: BOUNDS,
+      dock: "two groups",
+    });
   });
 
   it("writes the whole file once a debounce, through a temporary file renamed over the old", () => {
     const { io, files, done } = fakeIo({ [LAYOUT]: JSON.stringify(DEFAULT_LAYOUT_FILE) });
-    const store = openProfileStore(DIR, io, () => {});
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
     const moved = { ...BOUNDS, normal: { ...BOUNDS.normal, x: 400 } };
 
     store.updateLayout({ mainWindow: BOUNDS });
@@ -196,14 +215,14 @@ describe("the profile's store", () => {
     expect(early).toEqual([]);
     expect(done).toEqual([`write ${LAYOUT}.tmp`, `rename ${LAYOUT}.tmp ${LAYOUT}`]);
     expect([jsonOf(files, LAYOUT), files.has(`${LAYOUT}.tmp`)]).toEqual([
-      { version: 1, mainWindow: moved },
+      { ...DEFAULT_LAYOUT_FILE, mainWindow: moved },
       false,
     ]);
   });
 
   it("flushes a pending write at quit", () => {
     const { io, files, done } = fakeIo();
-    const store = openProfileStore(DIR, io, () => {});
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
 
     store.updateLayout({ mainWindow: BOUNDS });
     store.write("settings.json", { interfaceScale: 125 });
@@ -212,7 +231,7 @@ describe("the profile's store", () => {
     vi.advanceTimersByTime(10 * WRITE_DEBOUNCE_MS);
 
     expect([jsonOf(files, LAYOUT), jsonOf(files, SETTINGS)]).toEqual([
-      { version: 1, mainWindow: BOUNDS },
+      { ...DEFAULT_LAYOUT_FILE, mainWindow: BOUNDS },
       { interfaceScale: 125 },
     ]);
     expect([flushed, done.length]).toEqual([4, 4]);
@@ -224,9 +243,13 @@ describe("the profile's store", () => {
       DIR,
       fakeIo({ [SETTINGS]: '{"interfaceScale": 110}' }).io,
       () => {},
+      CONTEXT,
     );
-    const broken = openProfileStore(DIR, fakeIo({ [SETTINGS]: "{" }).io, (line) =>
-      lines.push(line),
+    const broken = openProfileStore(
+      DIR,
+      fakeIo({ [SETTINGS]: "{" }).io,
+      (line) => lines.push(line),
+      CONTEXT,
     );
 
     expect([good.read("settings.json"), broken.read("settings.json"), lines.length]).toEqual([
@@ -248,6 +271,7 @@ describe("the profile's store", () => {
         },
       },
       (line) => lines.push(line),
+      CONTEXT,
     );
 
     store.updateLayout({ mainWindow: BOUNDS });
@@ -265,12 +289,14 @@ describe("the profile's store", () => {
     const lines: string[] = [];
     const store = openProfileStore(
       DIR,
-      fakeIo({ [LAYOUT]: JSON.stringify({ version: 1, mainWindow: broken }) }).io,
+      fakeIo({ [LAYOUT]: JSON.stringify({ version: 1, mainWindow: broken, dockview: EMPTY_DOCK }) })
+        .io,
       (line) => lines.push(line),
+      CONTEXT,
     );
 
     expect([store.layout(), lines]).toEqual([
-      DEFAULT_LAYOUT_FILE,
+      { ...DEFAULT_LAYOUT_FILE, dockview: EMPTY_DOCK, hiddenPlaces: {} },
       [
         "profile store: layout.json: its mainWindow record is malformed, so the window opens at its default box",
       ],
@@ -281,25 +307,33 @@ describe("the profile's store", () => {
     const newer = {
       locked: true,
       version: 1,
-      dockview: { grid: { orientation: "HORIZONTAL" } },
+      popoutBoxes: { a: { x: 0 } },
       mainWindow: null,
     };
     const { io, files } = fakeIo({ [LAYOUT]: JSON.stringify(newer) });
-    const store = openProfileStore(DIR, io, () => {});
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
 
     store.updateLayout({ mainWindow: BOUNDS });
     vi.advanceTimersByTime(WRITE_DEBOUNCE_MS);
     const written = jsonOf(files, LAYOUT);
 
-    expect(store.layout()).toEqual({ version: 1, mainWindow: BOUNDS });
-    expect(written).toEqual({ ...newer, mainWindow: BOUNDS });
-    expect(Object.keys(written ?? {})).toEqual(["version", "mainWindow", "locked", "dockview"]);
+    expect(store.layout()).toEqual({ ...DEFAULT_LAYOUT_FILE, mainWindow: BOUNDS });
+    expect(written).toEqual({ ...DEFAULT_LAYOUT_FILE, ...newer, mainWindow: BOUNDS });
+    expect(Object.keys(written ?? {})).toEqual([
+      "version",
+      "mainWindow",
+      "dockview",
+      "hiddenPlaces",
+      "activePreset",
+      "locked",
+      "popoutBoxes",
+    ]);
   });
 
   it("refuses to write what JSON can't hold to a file, keeping it as it was", () => {
     const lines: string[] = [];
     const { io, done } = fakeIo({ [SETTINGS]: '{"interfaceScale": 110}' });
-    const store = openProfileStore(DIR, io, (line) => lines.push(line));
+    const store = openProfileStore(DIR, io, (line) => lines.push(line), CONTEXT);
 
     for (const nothing of [undefined, () => 110, Symbol("scale")]) {
       store.write("settings.json", nothing);
@@ -332,8 +366,8 @@ describe("the profile's store", () => {
     store.flushSync();
 
     expect([kept, jsonOf(files, LAYOUT)]).toEqual([
-      { version: 1, mainWindow: BOUNDS, dock: 7 },
-      { version: 1, mainWindow: BOUNDS, dock: "two groups" },
+      { ...DEFAULT_LAYOUT_FILE, mainWindow: BOUNDS, dock: 7 },
+      { ...DEFAULT_LAYOUT_FILE, mainWindow: BOUNDS, dock: "two groups" },
     ]);
   });
 
@@ -350,6 +384,7 @@ describe("the profile's store", () => {
         },
       },
       (line) => lines.push(line),
+      CONTEXT,
     );
 
     store.updateLayout({ mainWindow: BOUNDS });
@@ -380,6 +415,7 @@ describe("the profile's store", () => {
         },
       },
       (line) => lines.push(line),
+      CONTEXT,
     );
 
     store.updateLayout({ mainWindow: BOUNDS });
@@ -407,13 +443,13 @@ describe("the store on the disk", () => {
   });
 
   it("writes a file whole and leaves no temporary file beside it", () => {
-    const store = openProfileStore(dir, NODE_PROFILE_STORE_IO, () => {});
+    const store = openProfileStore(dir, NODE_PROFILE_STORE_IO, () => {}, CONTEXT);
 
     store.updateLayout({ mainWindow: BOUNDS });
     store.flushSync();
 
     expect(JSON.parse(readFileSync(join(dir, "layout.json"), "utf8"))).toEqual({
-      version: 1,
+      ...DEFAULT_LAYOUT_FILE,
       mainWindow: BOUNDS,
     });
     expect(readdirSync(dir)).toEqual(["layout.json"]);
@@ -423,7 +459,7 @@ describe("the store on the disk", () => {
     // A directory where the file should be: the rename over it fails.
     mkdirSync(join(dir, "layout.json"));
     const lines: string[] = [];
-    const store = openProfileStore(dir, NODE_PROFILE_STORE_IO, (line) => lines.push(line));
+    const store = openProfileStore(dir, NODE_PROFILE_STORE_IO, (line) => lines.push(line), CONTEXT);
 
     store.updateLayout({ mainWindow: BOUNDS });
     store.flushSync();
@@ -439,18 +475,26 @@ describe("the store on the disk", () => {
 
 describe("layout.json's reading", () => {
   it("notes a malformed main window's record and leaves out the members it doesn't know", () => {
-    expect(parseLayoutFile({ version: 1, mainWindow: { normal: "x" }, dock: {} })).toEqual({
+    expect(
+      parseLayoutFile(
+        { version: 1, mainWindow: { normal: "x" }, dockview: EMPTY_DOCK, dock: {} },
+        CONTEXT,
+      ),
+    ).toEqual({
       kind: "layout",
-      layout: { version: 1, mainWindow: null },
+      layout: { ...DEFAULT_LAYOUT_FILE, dockview: EMPTY_DOCK, hiddenPlaces: {} },
       notes: ["its mainWindow record is malformed, so the window opens at its default box"],
     });
   });
 
   it("notes nothing for a main window with no record yet", () => {
-    for (const value of [{ version: 1, mainWindow: null }, { version: 1 }]) {
-      expect(parseLayoutFile(value)).toEqual({
+    for (const value of [
+      { version: 1, mainWindow: null, dockview: EMPTY_DOCK },
+      { version: 1, dockview: EMPTY_DOCK },
+    ]) {
+      expect(parseLayoutFile(value, CONTEXT)).toEqual({
         kind: "layout",
-        layout: { version: 1, mainWindow: null },
+        layout: { ...DEFAULT_LAYOUT_FILE, dockview: EMPTY_DOCK, hiddenPlaces: {} },
         notes: [],
       });
     }
@@ -458,7 +502,7 @@ describe("layout.json's reading", () => {
 
   it("refuses anything but an object of version 1", () => {
     for (const value of [null, [], "layout", { mainWindow: null }, { version: "1" }]) {
-      expect(parseLayoutFile(value)).toMatchObject({ kind: "refused" });
+      expect(parseLayoutFile(value, CONTEXT)).toMatchObject({ kind: "refused" });
     }
   });
 });

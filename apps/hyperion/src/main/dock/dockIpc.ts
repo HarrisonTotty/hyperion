@@ -7,16 +7,19 @@
  * development console, which loads the same page, nor a frame inside the main window reaches it,
  * and reads its arguments as `unknown`. The preload repeats the channels' names
  * (`preload/dockApi.ts`'s `DOCK_CHANNEL_NAMES`), since it is bundled apart; `dockApi.test.ts`
- * holds them equal. T8.a adds the layout's two.
+ * holds them equal.
  */
 
-import type { DockReport, MenuCommand } from "../../preload/api";
+import type { DockReport, LayoutAnswer, MenuCommand } from "../../preload/api";
+import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
 
 /** The dock's channels. */
 export const DOCK_CHANNELS = {
   report: "hyperion:dock:report",
   menuCommand: "hyperion:dock:menu-command",
+  loadLayout: "hyperion:dock:load-layout",
+  saveLayout: "hyperion:dock:save-layout",
 } as const;
 
 /** A dock call refused: from another frame than the main window's, or out of shape. */
@@ -31,27 +34,48 @@ export interface DockHandlerDeps<E> {
   readonly isSender: (event: E) => boolean;
   /** Takes a report main has accepted: kept as the menu's, and the menu drawn again. */
   readonly onReport: (report: DockReport) => void;
+  /** The layout store's (`layoutStore.ts`): the last layout accepted, and a save checked. */
+  readonly layouts: {
+    load(): LayoutAnswer;
+    save(value: unknown): LayoutSaveAnswer;
+  };
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
 
 /**
  * Registers the dock's handlers, once a process: each refuses a call from any frame but the main
- * window's main frame, and a report out of shape, with a log line here and a refusal there that
- * names the channel alone.
+ * window's main frame, and a report or a layout out of shape, with a log line here and a refusal
+ * there that names the channel alone.
  */
 export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
-  deps.handle(DOCK_CHANNELS.report, (event, report) => {
-    if (!deps.isSender(event)) {
-      deps.log(`dock: ${DOCK_CHANNELS.report} refused: not the main window's page`);
-      throw new DockCallRefused(`${DOCK_CHANNELS.report} refused: not the main window's page`);
-    }
+  const guarded = (
+    channel: (typeof DOCK_CHANNELS)[keyof typeof DOCK_CHANNELS],
+    run: (args: ReadonlyArray<unknown>) => unknown,
+  ): void => {
+    deps.handle(channel, (event, ...args) => {
+      if (!deps.isSender(event)) {
+        deps.log(`dock: ${channel} refused: not the main window's page`);
+        throw new DockCallRefused(`${channel} refused: not the main window's page`);
+      }
+      return run(args);
+    });
+  };
+  guarded(DOCK_CHANNELS.report, ([report]) => {
     const read = parseDockReport(report);
     if (read.kind === "refused") {
       deps.log(`dock: a report is refused: ${read.reason}`);
       throw new DockCallRefused(`${DOCK_CHANNELS.report} refused: the report is out of shape`);
     }
     deps.onReport(read.report);
+    return undefined;
+  });
+  guarded(DOCK_CHANNELS.loadLayout, () => deps.layouts.load());
+  guarded(DOCK_CHANNELS.saveLayout, ([layout]) => {
+    // The store logs why it refused one.
+    if (deps.layouts.save(layout).kind === "refused") {
+      throw new DockCallRefused(`${DOCK_CHANNELS.saveLayout} refused: the layout is out of shape`);
+    }
     return undefined;
   });
 }

@@ -1,9 +1,16 @@
 /**
- * A fake of the preload's dock functions (plan W02, W02.T7.a), for the renderer's tests: it keeps
- * every report, sends commands as main's menu would, and answers nothing it isn't told to.
+ * A fake of the preload's dock functions (plan W02, W02.T7.a and T8.a), for the renderer's tests:
+ * it keeps every report and every layout saved, sends commands as main's menu would, and answers
+ * `loadLayout` with the layout it is given.
  */
 
-import type { DockApi, DockReport, MenuCommand } from "../../../preload/api";
+import type {
+  DockApi,
+  DockReport,
+  LayoutAnswer,
+  MenuCommand,
+  SavedLayout,
+} from "../../../preload/api";
 
 /** The fake dock functions, with what the renderer sent through them and a way to send it commands. */
 export interface FakeDock {
@@ -11,19 +18,29 @@ export interface FakeDock {
   readonly api: DockApi;
   /** Every report the renderer sent, oldest first. */
   readonly reports: ReadonlyArray<DockReport>;
+  /** Every layout the renderer saved, oldest first. */
+  readonly saved: ReadonlyArray<SavedLayout>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
   readonly send: (command: MenuCommand) => void;
 }
 
-/**
- * The fake dock functions.
- *
- * @param refuseReports - Whether `reportDock` rejects, as main does a report it refuses.
- */
-export function fakeDock(refuseReports = false): FakeDock {
+/** What the fake answers and refuses. */
+export interface FakeDockOptions {
+  /** `loadLayout`'s answer: the default unless given. */
+  readonly layout?: LayoutAnswer;
+  /** Whether `reportDock` rejects, as main does a report it refuses. */
+  readonly refuseReports?: boolean;
+  /** Whether `saveLayout` rejects, as main does a layout it refuses. */
+  readonly refuseSaves?: boolean;
+}
+
+/** The fake dock functions. */
+export function fakeDock(options: FakeDockOptions = {}): FakeDock {
+  const { layout = { kind: "default" }, refuseReports = false, refuseSaves = false } = options;
   const reports: DockReport[] = [];
+  const saved: SavedLayout[] = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -43,8 +60,18 @@ export function fakeDock(refuseReports = false): FakeDock {
           listeners.delete(subscribed);
         };
       },
+      loadLayout: () => Promise.resolve(layout),
+      saveLayout: (given) => {
+        saved.push(given);
+        return refuseSaves
+          ? Promise.reject(
+              new Error("hyperion:dock:save-layout refused: the layout is out of shape"),
+            )
+          : Promise.resolve();
+      },
     },
     reports,
+    saved,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

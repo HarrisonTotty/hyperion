@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DockReport } from "../../preload/api";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
-import { DOCK_CHANNELS, registerDockHandlers, sendMenuCommand } from "./dockIpc";
+import {
+  DOCK_CHANNELS,
+  type DockHandlerDeps,
+  registerDockHandlers,
+  sendMenuCommand,
+} from "./dockIpc";
 
 const PAGE = "app://hyperion/index.html";
 
@@ -11,8 +16,14 @@ interface FakeEvent {
   readonly senderFrame: SenderFrame | null;
 }
 
-/** The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`. */
-function registered(main: SenderFrame): {
+/**
+ * The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`, over
+ * `layouts` or a store that keeps nothing.
+ */
+function registered(
+  main: SenderFrame,
+  layouts?: DockHandlerDeps<FakeEvent>["layouts"],
+): {
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
   readonly logged: string[];
@@ -27,6 +38,10 @@ function registered(main: SenderFrame): {
     isSender: (event) => isOwnPage(event.senderFrame, PAGE, main),
     onReport: (report) => {
       reports.push(report);
+    },
+    layouts: layouts ?? {
+      load: () => ({ kind: "default" }),
+      save: () => ({ kind: "saved" }),
     },
     log: (line) => {
       logged.push(line);
@@ -85,6 +100,34 @@ describe("the dock's channels in main", () => {
       [],
       ["dock: a report is refused: panel 0's ID \"x:y\" names no panel's copy"],
     ]);
+  });
+
+  it("answers loadLayout from the layout store, and refuses a save it refuses", () => {
+    const main = { url: PAGE };
+    const saves: unknown[] = [];
+    const dock = registered(main, {
+      load: () => ({ kind: "default" }),
+      save: (value) => {
+        saves.push(value);
+        return { kind: "refused", reason: "its grid's root is not a branch" };
+      },
+    });
+
+    expect(dock.call(DOCK_CHANNELS.loadLayout, { senderFrame: main })).toEqual({
+      kind: "default",
+    });
+    expect(() =>
+      dock.call(DOCK_CHANNELS.saveLayout, { senderFrame: main }, { version: 1 }),
+    ).toThrow("hyperion:dock:save-layout refused: the layout is out of shape");
+    expect(saves).toEqual([{ version: 1 }]);
+  });
+
+  it("refuses the layout's calls from another frame", () => {
+    const dock = registered({ url: PAGE });
+
+    expect(() => dock.call(DOCK_CHANNELS.loadLayout, { senderFrame: { url: PAGE } })).toThrow(
+      "hyperion:dock:load-layout refused: not the main window's page",
+    );
   });
 
   it("sends a command on its channel while the main window stands", () => {

@@ -440,6 +440,9 @@ dispatched command; the controller's `report` and `run`; `MainWindow` subscribes
 
 #### W02.T8.a The file in main
 
+**Built** (2026-12-09): see "Deviations in W02.T8.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `api.ts`'s `SavedLayout`, `DockviewLayoutJson`, `PanelPlace` and `LayoutAnswer`;
 `main/dock/parseSavedLayout.ts` and `layoutStore.ts`; `DOCK_CHANNELS`' `loadLayout` and
 `saveLayout`, repeated in `DOCK_CHANNEL_NAMES`; `LayoutFile`'s new members, written through
@@ -652,3 +655,27 @@ None: the plan is client-only and moves no generated output.
   - `test/fakeDock.ts`'s `fakeDock(refuseReports?)` gives `{ api, reports, listeners(), send }`.
   - The base's `mainWindow.test.ts` failed `tsc` (W02.T1's test called `mainWindowOptions` without
     W01.T6's box); a commit of its own passes it the box.
+- **Deviations in W02.T8.a, as built (2026-12-09).**
+  - `LayoutFile` gains `dockview`, `hiddenPlaces` and `activePreset`, each `null` where the file
+    has none or its dock part is refused, never left out, so the store keeps no refused part as a
+    newer build's member. W01's `parseLayoutFile` and `openProfileStore` take a `LayoutContext` as
+    their last argument. Notes: one per panel dropped, and one for a dock part refused or missing;
+    a `null` `dockview`, as the store writes before the first save, is none.
+  - `api.ts`'s kept form is `DockviewGridJson`, `DockviewBranchJson`, `DockviewLeafJson`,
+    `DockviewNodeJson`, `DockviewGroupJson` and `DockviewPanelJson`, in Dockview's own member names
+    (`width`, `height`), so it loads with `fromJSON` as it stands. `PanelPlace` holds `group`,
+    `index`, `neighbour` (`PanelNeighbour` or `null`) and `window` (`{ kind: "main" }`). A
+    `PanelNeighbour` is a `tab` with `side` `before` or `after`, or a `split` with `side` `left`,
+    `right`, `above` or `below`, beside its `panel` (lean, 2026-12-09: T6's `placement.ts` was built
+    beside it, and where its shape differs one gives way at the merge).
+  - The parsers answer `{ …, dropped }`, `{ kind: "none" }` or `{ kind: "refused", reason }`, with
+    `MAX_GRID_DEPTH` (32) and `MAX_GRID_NODES` (512). A group keeps its `activeView` where it names
+    a view kept, else shows its first; a panel in no group of the grid is dropped; a hidden place
+    out of shape is dropped, not refused.
+  - `LayoutStore(file, context, log)` gives `load()` and `save(value)`; a refused save rejects
+    `saveLayout` and is logged. `registerDockHandlers` takes `layouts`. The preload's
+    `readLayoutAnswer` reads the answer's kind alone, with a documented cast. `fakeDock(options)`
+    takes `{ layout, refuseReports, refuseSaves }` and keeps `saved`.
+  - In a pod, headless: a layout saved through the main window's `dock` stands in `layout.json`
+    beside the bounds and loads after a relaunch; a report and a layout out of shape are refused;
+    the console has no `dock`.

@@ -35,6 +35,7 @@ import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
 import { registerDockHandlers } from "./dock/dockIpc";
+import { LayoutStore } from "./dock/layoutStore";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
@@ -1017,9 +1018,16 @@ async function main(): Promise<void> {
     developmentBuild: !app.isPackaged,
   };
   // The profile's store, read at `ready` and flushed at `will-quit` (Design note 6).
-  const store = openProfileStore(app.getPath("userData"), NODE_PROFILE_STORE_IO, (line) => {
-    console.warn(line);
-  });
+  // The build decides the panels the dock's saved layout may hold (plan W02, Design note 11).
+  const layoutContext = { developmentBuild: !app.isPackaged };
+  const store = openProfileStore(
+    app.getPath("userData"),
+    NODE_PROFILE_STORE_IO,
+    (line) => {
+      console.warn(line);
+    },
+    layoutContext,
+  );
   app.once("will-quit", () => {
     store.flushSync();
   });
@@ -1081,6 +1089,10 @@ async function main(): Promise<void> {
       dockReport = report;
       menu.redraw();
     },
+    // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a).
+    layouts: new LayoutStore(store, layoutContext, (line) => {
+      console.warn(line);
+    }),
     log: (line) => {
       console.warn(line);
     },

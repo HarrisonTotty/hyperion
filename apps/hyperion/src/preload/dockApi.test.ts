@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DOCK_CHANNELS } from "../main/dock/dockIpc";
 import type { DockReport, MenuCommand } from "./api";
-import { DOCK_CHANNEL_NAMES, type DockApiDeps, dockMember, readMenuCommand } from "./dockApi";
+import {
+  DOCK_CHANNEL_NAMES,
+  type DockApiDeps,
+  dockMember,
+  readLayoutAnswer,
+  readMenuCommand,
+} from "./dockApi";
 
 /** `ipcRenderer` as the functions reach it: invokes recorded, and main's messages sent on demand. */
 function fakeRenderer(): {
@@ -100,6 +106,22 @@ describe("the preload's dock functions", () => {
       [[DOCK_CHANNEL_NAMES.report, report]],
       1,
       0,
+    ]);
+  });
+
+  it("reads main's layout answer, and anything else as the default", () => {
+    const layout = { version: 1, dockview: {}, hiddenPlaces: {}, activePreset: null };
+
+    expect([
+      readLayoutAnswer({ kind: "saved", layout }),
+      readLayoutAnswer({ kind: "default" }),
+      readLayoutAnswer({ kind: "saved" }),
+      readLayoutAnswer(undefined),
+    ]).toEqual([
+      { kind: "saved", layout },
+      { kind: "default" },
+      { kind: "default" },
+      { kind: "default" },
     ]);
   });
 });

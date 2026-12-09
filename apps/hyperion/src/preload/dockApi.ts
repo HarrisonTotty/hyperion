@@ -10,12 +10,14 @@
  */
 
 import { isPanelId, parseInstanceId } from "../renderer/src/dock/catalogue";
-import type { DockApi, MenuCommand, Surface } from "./api";
+import type { DockApi, LayoutAnswer, MenuCommand, SavedLayout, Surface } from "./api";
 
 /** The dock's channels (`main/dock/dockIpc.ts`'s `DOCK_CHANNELS`). */
 export const DOCK_CHANNEL_NAMES = {
   report: "hyperion:dock:report",
   menuCommand: "hyperion:dock:menu-command",
+  loadLayout: "hyperion:dock:load-layout",
+  saveLayout: "hyperion:dock:save-layout",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -45,6 +47,21 @@ export function readMenuCommand(value: unknown): MenuCommand | undefined {
   return undefined;
 }
 
+/**
+ * Reads main's answer to `loadLayout`: a layout main's own parser checked (`parseSavedLayout`), so
+ * only its kind is read again here; anything else reads as the default.
+ */
+export function readLayoutAnswer(value: unknown): LayoutAnswer {
+  if (!isRecord(value) || value["kind"] !== "saved" || !isRecord(value["layout"])) {
+    return { kind: "default" };
+  }
+  const layout: unknown = value["layout"];
+  // A documented cast at the trust boundary: the main process built this layout with
+  // `parseSavedLayout`, which checked every member, and the bridge only cloned it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return { kind: "saved", layout: layout as SavedLayout };
+}
+
 /** A listener on one of `ipcRenderer`'s channels. */
 type ChannelListener = (event: unknown, message: unknown) => void;
 
@@ -72,6 +89,10 @@ export function dockApi(deps: DockApiDeps): DockApi {
       return () => {
         deps.removeListener(DOCK_CHANNEL_NAMES.menuCommand, handler);
       };
+    },
+    loadLayout: async () => readLayoutAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.loadLayout)),
+    saveLayout: async (layout) => {
+      await deps.invoke(DOCK_CHANNEL_NAMES.saveLayout, layout);
     },
   };
 }

@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+
+import { changed, DOCK_WROTE, GROUPS, PLACE, SAVED } from "../fixtures/dockLayout";
+import { parseLayoutFile } from "../profileStore";
+import { LayoutStore } from "./layoutStore";
+import { parseHiddenPlaces, parseSavedLayout } from "./parseSavedLayout";
+
+/** A development build, which offers the test panels. */
+const DEVELOPMENT = { developmentBuild: true } as const;
+
+/** A built run, which offers none of them. */
+const BUILT = { developmentBuild: false } as const;
+
+/** A leaf of one group holding `view`, as Dockview writes it. */
+function leaf(id: string, view: string): unknown {
+  return { type: "leaf", data: { id, views: [view], activeView: view }, size: 400 };
+}
+
+/** Why a layout is refused, or `read` where it is not. */
+function refusal(value: unknown): string {
+  const read = parseSavedLayout(value, DEVELOPMENT);
+  return read.kind === "refused" ? read.reason : "read";
+}
+
+describe("the dock's saved layout", () => {
+  it("keeps a layout the dock wrote as it was", () => {
+    expect(parseSavedLayout(SAVED, DEVELOPMENT)).toEqual({
+      kind: "layout",
+      layout: SAVED,
+      dropped: [],
+    });
+  });
+
+  it("drops a development panel in a built run from its group and the hidden places", () => {
+    const layout = { ...SAVED, hiddenPlaces: { "list-test": PLACE } };
+
+    expect(parseSavedLayout(layout, BUILT)).toEqual({
+      kind: "layout",
+      layout: {
+        ...SAVED,
+        dockview: {
+          grid: { ...DOCK_WROTE.grid, root: { type: "branch", data: [], size: 800 } },
+          panels: {},
+        },
+        hiddenPlaces: {},
+      },
+      dropped: ["test-pattern", "list-test", "test-pattern:2"],
+    });
+  });
+
+  it("drops a further copy of a one-copy panel", () => {
+    const right = ["dockview", "grid", "root", "data", 1, "data", 0, "data"];
+    const withCopy = changed(
+      changed(SAVED, [...right, "views"], ["list-test", "list-test:2"]),
+      ["dockview", "panels", "list-test:2"],
+      { id: "list-test:2", contentComponent: "list-test", title: "LIST TEST 2" },
+    );
+
+    expect(parseSavedLayout(withCopy, DEVELOPMENT)).toEqual({
+      kind: "layout",
+      layout: SAVED,
+      dropped: ["list-test:2"],
+    });
+  });
+
+  it("prunes a group and a branch left empty", () => {
+    const layout = {
+      ...SAVED,
+      dockview: {
+        ...DOCK_WROTE,
+        grid: {
+          ...DOCK_WROTE.grid,
+          root: {
+            ...DOCK_WROTE.grid.root,
+            data: [
+              DOCK_WROTE.grid.root.data[0],
+              {
+                type: "branch",
+                data: [leaf(GROUPS.right, "list-test:2"), leaf(GROUPS.below, "list-test:3")],
+                size: 600,
+              },
+            ],
+          },
+        },
+        panels: {
+          "test-pattern": DOCK_WROTE.panels["test-pattern"],
+          "list-test:2": { id: "list-test:2", contentComponent: "list-test", title: "LIST TEST 2" },
+          "list-test:3": { id: "list-test:3", contentComponent: "list-test", title: "LIST TEST 3" },
+        },
+      },
+    };
+
+    expect(parseSavedLayout(layout, DEVELOPMENT)).toEqual({
+      kind: "layout",
+      layout: {
+        ...SAVED,
+        // The active group was pruned, so none is named.
+        dockview: {
+          grid: {
+            ...DOCK_WROTE.grid,
+            root: { ...DOCK_WROTE.grid.root, data: [DOCK_WROTE.grid.root.data[0]] },
+          },
+          panels: { "test-pattern": DOCK_WROTE.panels["test-pattern"] },
+        },
+      },
+      dropped: ["list-test:2", "list-test:3"],
+    });
+  });
+
+  it("refuses another version, a malformed grid and a non-finite size", () => {
+    const root = ["dockview", "grid", "root"];
+
+    expect([
+      refusal({ ...SAVED, version: 2 }),
+      refusal(changed(SAVED, ["dockview", "grid", "orientation"], "DIAGONAL")),
+      refusal(changed(SAVED, root, DOCK_WROTE.grid.root.data[0])),
+      refusal(changed(SAVED, ["dockview", "grid", "width"], Number.NaN)),
+      refusal(changed(SAVED, [...root, "data", 0, "size"], Number.POSITIVE_INFINITY)),
+      refusal(changed(SAVED, [...root, "data", 1, "data", 1, "data", "id"], GROUPS.left)),
+      refusal(changed(SAVED, [...root, "data", 1, "data", 1, "data", "views"], ["test-pattern"])),
+    ]).toEqual([
+      "its version is 2, not 1",
+      "its grid's orientation is neither HORIZONTAL nor VERTICAL",
+      "its grid's root is not a branch",
+      "its grid's size is not finite and more than 0",
+      "a node's size is not a finite length of at least 0",
+      `its group "${GROUPS.left}" stands twice`,
+      'its panel "test-pattern" stands in two places',
+    ]);
+  });
+
+  it("gives the default for a file with no dock", () => {
+    const file = { version: 1, mainWindow: null };
+    const read = parseLayoutFile(file, DEVELOPMENT);
+    const layout = read.kind === "layout" ? read.layout : null;
+    const store =
+      layout === null
+        ? null
+        : new LayoutStore({ layout: () => layout, updateLayout: () => {} }, DEVELOPMENT, () => {});
+
+    expect([parseSavedLayout(file, DEVELOPMENT), store?.load(), read]).toEqual([
+      { kind: "none" },
+      { kind: "default" },
+      expect.objectContaining({
+        notes: ["it has no dock layout, so the dock opens on its default"],
+      }),
+    ]);
+  });
+});
+
+describe("the hidden places", () => {
+  it("keeps a first copy's place and drops a further copy's, an unknown panel's and one out of shape", () => {
+    expect(
+      parseHiddenPlaces(
+        {
+          "list-test": PLACE,
+          "test-pattern:2": PLACE,
+          "no-such-panel": PLACE,
+          "test-pattern": { ...PLACE, index: -1 },
+        },
+        DEVELOPMENT,
+      ),
+    ).toEqual({
+      kind: "places",
+      places: { "list-test": PLACE },
+      dropped: ["test-pattern:2", "no-such-panel", "test-pattern"],
+    });
+  });
+});

@@ -487,6 +487,14 @@ export interface DockApi {
    * @returns The call that stops it.
    */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  /** The layout main kept for the dock (plan W02, W02.T8.a), or word to open on the default. */
+  loadLayout(): Promise<LayoutAnswer>;
+  /**
+   * Hands main the layout as it stands, which it checks, keeps and writes to `layout.json`.
+   *
+   * @throws Error where main refuses it, which the controller logs.
+   */
+  saveLayout(layout: SavedLayout): Promise<void>;
 }
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
@@ -503,6 +511,116 @@ export interface DockReportPanel {
 export interface DockReport {
   /** Every panel's first copy, in the catalogue's order, then each shown further copy. */
   readonly panels: ReadonlyArray<DockReportPanel>;
+}
+
+/**
+ * The dock's layout as main keeps it (plan W02, Design notes 10 and 11): `layout.json`'s dock
+ * members, beside W01's `mainWindow` under one version.
+ */
+export interface SavedLayout {
+  readonly version: 1;
+  /** The part of Dockview's `toJSON()` that is kept. */
+  readonly dockview: DockviewLayoutJson;
+  /** Where each hidden first copy stood, by its panel's ID, for showing it there again. */
+  readonly hiddenPlaces: Readonly<Record<string, PanelPlace>>;
+  /** The preset last applied, `DEFAULT` in W02, or `null` while the station title reads `CUSTOM`. */
+  readonly activePreset: string | null;
+}
+
+/** What main answers `loadLayout`: the layout it kept, or word to open on the default. */
+export type LayoutAnswer =
+  { readonly kind: "saved"; readonly layout: SavedLayout } | { readonly kind: "default" };
+
+/**
+ * The part of Dockview's saved layout (8.11.1's `SerializedDockview`) the dock keeps: the grid of
+ * the main window, and its panels. W03 adds the popouts' groups.
+ */
+export interface DockviewLayoutJson {
+  readonly grid: DockviewGridJson;
+  /** Each panel by its instance ID. */
+  readonly panels: Readonly<Record<string, DockviewPanelJson>>;
+  /** The group that had the focus, where it is one of the grid's. */
+  readonly activeGroup?: string;
+}
+
+/**
+ * The grid as Dockview saves it, which Dockview scales to the dock it loads in. Its members keep
+ * Dockview's own names, so that the kept form loads with `fromJSON` as it stands.
+ */
+export interface DockviewGridJson {
+  readonly root: DockviewBranchJson;
+  /** Its width when saved, px. */
+  readonly width: number;
+  /** Its height when saved, px. */
+  readonly height: number;
+  readonly orientation: "HORIZONTAL" | "VERTICAL";
+}
+
+/** A branch of the grid: its children side by side across its orientation. */
+export interface DockviewBranchJson {
+  readonly type: "branch";
+  readonly data: ReadonlyArray<DockviewNodeJson>;
+  /** Its share of its parent's length, px when saved. */
+  readonly size: number;
+  readonly visible?: boolean;
+}
+
+/** A leaf of the grid: one group of tabs. */
+export interface DockviewLeafJson {
+  readonly type: "leaf";
+  readonly data: DockviewGroupJson;
+  /** Its share of its parent's length, px when saved. */
+  readonly size: number;
+  readonly visible?: boolean;
+}
+
+/** A node of the grid. */
+export type DockviewNodeJson = DockviewBranchJson | DockviewLeafJson;
+
+/** A group of tabs: its ID, its panels in tab order, and the one shown. */
+export interface DockviewGroupJson {
+  readonly id: string;
+  readonly views: ReadonlyArray<string>;
+  readonly activeView?: string;
+}
+
+/** A panel as Dockview saves it: its instance ID, its component (its panel's ID) and its title. */
+export interface DockviewPanelJson {
+  readonly id: string;
+  readonly contentComponent: string;
+  readonly title: string;
+}
+
+/**
+ * Where a hidden panel stood (plan W02, Design note 6): its group and its index there, a neighbour
+ * to stand by where that group is gone, and its window.
+ */
+export interface PanelPlace {
+  /** Its group's ID: a UUID, never reused, so a group found is the one it left. */
+  readonly group: string;
+  /** Its tab's index in that group. */
+  readonly index: number;
+  /** A panel to stand by where its group is gone, or `null` where it stood alone in the grid. */
+  readonly neighbour: PanelNeighbour | null;
+  readonly window: PanelWindowPlace;
+}
+
+/**
+ * A hidden panel's neighbour: a tab of its group, the one before it or after it, or, where it stood
+ * alone, a sibling group's first panel. `side` is where it stood beside that panel: before or after
+ * its tab, or on that side of its group.
+ */
+export type PanelNeighbour =
+  | { readonly kind: "tab"; readonly panel: string; readonly side: "before" | "after" }
+  | {
+      readonly kind: "split";
+      readonly panel: string;
+      readonly side: "left" | "right" | "above" | "below";
+    };
+
+/** The window a hidden panel stood in: the main window's; W03 adds a popout's. */
+export interface PanelWindowPlace {
+  readonly kind: "main";
 }
 
 /** A command main's menu sends the dock: the closed set the preload hands on. */

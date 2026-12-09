@@ -27,6 +27,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import type { DockviewLayoutJson, PanelPlace } from "../preload/api";
+import { type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
 /** `layout.json`'s name in the profile's directory. */
@@ -43,14 +45,34 @@ export interface LayoutBase {
   readonly version: 1;
 }
 
-/** `layout.json`: in W01 the main window's bounds; W02 adds the dock's members. */
+/**
+ * `layout.json`: the main window's bounds (W01), and the dock's members, `SavedLayout`'s, beside
+ * them (plan W02, W02.T8.a); W04 and W06 add theirs.
+ *
+ * @remarks
+ * Each of the dock's members is `null` where the file has none or its dock part is refused, never
+ * left out, so that the store doesn't keep a refused part as a newer build's member: the dock then
+ * opens on its default, and the next write replaces it.
+ */
 export interface LayoutFile extends LayoutBase {
   /** The main window's record, or `null` before the first is taken. */
   readonly mainWindow: SavedWindowBounds | null;
+  /** The dock's kept Dockview layout, or `null` for none, the dock opening on its default. */
+  readonly dockview: DockviewLayoutJson | null;
+  /** Where each hidden first copy stood, by its panel's ID, or `null` beside no layout. */
+  readonly hiddenPlaces: Readonly<Record<string, PanelPlace>> | null;
+  /** The preset last applied, or `null` for `CUSTOM` or beside no layout. */
+  readonly activePreset: string | null;
 }
 
 /** `layout.json` where there is none, or none that reads. */
-export const DEFAULT_LAYOUT_FILE: LayoutFile = { version: 1, mainWindow: null };
+export const DEFAULT_LAYOUT_FILE: LayoutFile = {
+  version: 1,
+  mainWindow: null,
+  dockview: null,
+  hiddenPlaces: null,
+  activePreset: null,
+};
 
 /** The profile's other files; `layout.json` is reached through `layout` and `updateLayout` alone. */
 export type ProfileFile = "settings.json"; // W06 adds "presets.json"
@@ -75,12 +97,61 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The dock's members where the file has none or its dock part is refused. */
+const NO_DOCK = { dockview: null, hiddenPlaces: null, activePreset: null } as const;
+
+/**
+ * The dock's members of `layout.json`'s parsed text (plan W02, Design note 11), with a note of a
+ * dock part refused or missing, which opens the dock on its default, and one of each panel dropped.
+ */
+function dockMembers(
+  value: unknown,
+  context: LayoutContext,
+): {
+  readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset">;
+  readonly notes: ReadonlyArray<string>;
+} {
+  const read = parseSavedLayout(value, context);
+  let dock: {
+    readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset">;
+    readonly notes: ReadonlyArray<string>;
+  };
+  switch (read.kind) {
+    case "layout": {
+      const { dockview, hiddenPlaces, activePreset } = read.layout;
+      dock = {
+        members: { dockview, hiddenPlaces, activePreset },
+        notes: read.dropped.map(
+          (panel) => `its dock layout leaves out ${panel}, which this build doesn't show`,
+        ),
+      };
+      break;
+    }
+    case "none":
+      dock = {
+        members: NO_DOCK,
+        notes: ["it has no dock layout, so the dock opens on its default"],
+      };
+      break;
+    case "refused":
+      dock = {
+        members: NO_DOCK,
+        notes: [`its dock layout is refused, so the dock opens on its default: ${read.reason}`],
+      };
+      break;
+  }
+  return dock;
+}
+
 /**
  * Reads `layout.json`'s parsed text: refused unless it is an object of version 1; a malformed
- * `mainWindow` reads as none, with a note. Members it doesn't know are left out of its layout,
- * which the store keeps beside it.
+ * `mainWindow` reads as none, with a note, and so does a dock part refused or missing, panels this
+ * build can't show dropped from it with a note each. Members it doesn't know are left out of its
+ * layout, which the store keeps beside it.
+ *
+ * @param context - The build, which decides the panels the dock part may hold.
  */
-export function parseLayoutFile(value: unknown): LayoutFileRead {
+export function parseLayoutFile(value: unknown, context: LayoutContext): LayoutFileRead {
   if (!isRecord(value)) {
     return { kind: "refused", reason: "it is not a JSON object" };
   }
@@ -96,13 +167,16 @@ export function parseLayoutFile(value: unknown): LayoutFileRead {
   }
   const given = value["mainWindow"];
   const mainWindow = parseSavedWindowBounds(given);
+  const dock = dockMembers(value, context);
   return {
     kind: "layout",
-    layout: { version: 1, mainWindow },
-    notes:
-      mainWindow === null && given !== undefined && given !== null
+    layout: { version: 1, mainWindow, ...dock.members },
+    notes: [
+      ...(mainWindow === null && given !== undefined && given !== null
         ? ["its mainWindow record is malformed, so the window opens at its default box"]
-        : [],
+        : []),
+      ...dock.notes,
+    ],
   };
 }
 
@@ -119,11 +193,10 @@ export interface LayoutSchema<L extends LayoutBase> {
   readonly parse: (value: unknown) => LayoutFileRead<L>;
 }
 
-/** W01's `layout.json`. */
-const LAYOUT_SCHEMA: LayoutSchema<LayoutFile> = {
-  defaults: DEFAULT_LAYOUT_FILE,
-  parse: parseLayoutFile,
-};
+/** `layout.json`'s schema for the build `context`. */
+function layoutSchema(context: LayoutContext): LayoutSchema<LayoutFile> {
+  return { defaults: DEFAULT_LAYOUT_FILE, parse: (value) => parseLayoutFile(value, context) };
+}
 
 /** The profile's store: `layout.json` and the profile's other files, read once and written whole. */
 export interface ProfileStore<L extends LayoutBase = LayoutFile> {
@@ -253,13 +326,15 @@ function readJson(
  *
  * @param dir - The profile's directory, `app.getPath("userData")` at `ready`.
  * @param log - Where a file's failure to read or write is told, one line each.
+ * @param context - The build, which decides the panels the dock's layout may hold.
  */
 export function openProfileStore(
   dir: string,
   io: ProfileStoreIo,
   log: (line: string) => void,
+  context: LayoutContext,
 ): ProfileStore {
-  return createProfileStore(dir, io, log, LAYOUT_SCHEMA);
+  return createProfileStore(dir, io, log, layoutSchema(context));
 }
 
 /**

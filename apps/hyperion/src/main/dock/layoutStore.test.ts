@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { changed, DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
+import { LAYOUT_FILE_NAME, openProfileStore, type ProfileStoreIo } from "../profileStore";
+import type { SavedWindowBounds } from "../windowBounds";
+import { LayoutStore } from "./layoutStore";
+
+/** The profile's directory, and its layout file there. */
+const DIR = "/profiles/bridge";
+const LAYOUT = `${DIR}/${LAYOUT_FILE_NAME}`;
+
+/** A development build. */
+const DEVELOPMENT = { developmentBuild: true } as const;
+
+/** A main window's record. */
+const BOUNDS: SavedWindowBounds = {
+  normal: { x: 160, y: 106, width: 1600, height: 900 },
+  maximized: false,
+  fullScreen: false,
+  displayId: 1,
+};
+
+/** W01's store over a memory file system holding `file` as `layout.json`, and a layout store on it. */
+function stores(file: unknown): {
+  readonly profile: ReturnType<typeof openProfileStore>;
+  readonly layouts: LayoutStore;
+  readonly onDisk: () => unknown;
+  readonly logged: string[];
+} {
+  const files = new Map([[LAYOUT, JSON.stringify(file)]]);
+  const io: ProfileStoreIo = {
+    readText: (path) => files.get(path),
+    writeText: (path, text) => {
+      files.set(path, text);
+    },
+    rename: (from, to) => {
+      const text = files.get(from);
+      if (text !== undefined) {
+        files.set(to, text);
+        files.delete(from);
+      }
+    },
+    remove: (path) => {
+      files.delete(path);
+    },
+  };
+  const logged: string[] = [];
+  const log = (line: string): void => {
+    logged.push(line);
+  };
+  const profile = openProfileStore(DIR, io, log, DEVELOPMENT);
+  return {
+    profile,
+    layouts: new LayoutStore(profile, DEVELOPMENT, log),
+    onDisk: () => {
+      const text = files.get(LAYOUT);
+      const value: unknown = text === undefined ? undefined : JSON.parse(text);
+      return value;
+    },
+    logged,
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the layout store", () => {
+  it("keeps the bounds through a dock write", () => {
+    const { profile, layouts, onDisk } = stores({ version: 1, mainWindow: BOUNDS });
+    layouts.save(SAVED);
+    profile.flushSync();
+
+    expect(onDisk()).toEqual({
+      version: 1,
+      mainWindow: BOUNDS,
+      dockview: DOCK_WROTE,
+      hiddenPlaces: {},
+      activePreset: "DEFAULT",
+    });
+  });
+
+  it("keeps the dock's part through a bounds write", () => {
+    const { profile, onDisk } = stores({ ...SAVED, mainWindow: null });
+    profile.updateLayout({ mainWindow: BOUNDS });
+    profile.flushSync();
+
+    expect(onDisk()).toEqual({ ...SAVED, mainWindow: BOUNDS });
+  });
+
+  it("answers the layout last accepted, and keeps it over a save it refuses", () => {
+    const { layouts, logged } = stores({ ...SAVED, mainWindow: null });
+    const opened = layouts.load();
+    const customised = { ...SAVED, activePreset: null };
+    const answers = [
+      layouts.save(customised),
+      layouts.save(changed(SAVED, ["dockview", "grid", "width"], 0)),
+    ];
+
+    expect([opened, answers, layouts.load(), logged]).toEqual([
+      { kind: "saved", layout: SAVED },
+      [
+        { kind: "saved" },
+        { kind: "refused", reason: "its grid's size is not finite and more than 0" },
+      ],
+      { kind: "saved", layout: customised },
+      ["dock: a layout to save is refused: its grid's size is not finite and more than 0"],
+    ]);
+  });
+});
