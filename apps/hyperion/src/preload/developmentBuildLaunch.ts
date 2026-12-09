@@ -5,8 +5,8 @@
  * @remarks
  * As `planetViewerLaunch.ts` does for the viewer's offer: the answer rides in the renderer's own
  * `argv` as an extra switch, `--hyperion-development-build=<on|off>`, and the preload gives it to
- * `HyperionApi.developmentBuild`. W01's `mainWindowOptions` is to pass `!app.isPackaged`, a line
- * that lands with `src/main/mainWindow.ts` (W01.T4.b). A window without the switch reads a built
+ * `HyperionApi.developmentBuild`. The main window's options pass `!app.isPackaged`
+ * (`mainWindowOptions`); a window without the switch, the development console's, reads a built
  * run, which offers no development panel. It imports nothing, so it is safe in either bundle.
  */
 

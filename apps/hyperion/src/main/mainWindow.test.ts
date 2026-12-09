@@ -1,6 +1,7 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
+import { developmentBuildSwitch } from "../preload/developmentBuildLaunch";
 import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { graphicsArguments } from "../preload/graphicsLaunch";
 import { performanceThreadsSwitch } from "../preload/machineLaunch";
@@ -12,16 +13,16 @@ import {
   type BoundsEvent,
   type MainBrowserWindow,
   type MainWindowBounds,
+  type MainWindowLaunch,
   mainWindowOptions,
   openMainWindow,
-  type WindowLaunch,
   windowPreferences,
 } from "./mainWindow";
 import type { GuardedContents } from "./navigation";
 import type { DipRect, SavedWindowBounds } from "./windowBounds";
 
-/** A launch on the safe mode at the low setting, with the PLANET VIEWER offered. */
-const LAUNCH: WindowLaunch = {
+/** A development build's launch on the safe mode at the low setting, with the PLANET VIEWER offered. */
+const LAUNCH: MainWindowLaunch = {
   preloadPath: "/opt/hyperion/out/preload/index.js",
   serverUrl: "ws://10.0.0.5:9100/ws",
   graphics: { launchMode: "safe", gpuTiming: false },
@@ -29,6 +30,7 @@ const LAUNCH: WindowLaunch = {
   framePacing: "rate",
   performanceThreads: 10,
   planetViewer: true,
+  developmentBuild: true,
 };
 
 /** The box a launch with no record opens at: 1600 × 900, centred on a 1920 × 1080 primary. */
@@ -197,7 +199,17 @@ describe("the main window", () => {
       performanceThreadsSwitch(10),
       planetViewerSwitch(true),
       surfaceSwitch("main"),
+      developmentBuildSwitch(true),
     ]);
+  });
+
+  it("hands a packaged client's preload a built run", () => {
+    expect(
+      mainWindowOptions({
+        ...LAUNCH,
+        developmentBuild: false,
+      }).webPreferences?.additionalArguments?.at(-1),
+    ).toBe(developmentBuildSwitch(false));
   });
 
   it("shows itself at its first frame, not before", () => {

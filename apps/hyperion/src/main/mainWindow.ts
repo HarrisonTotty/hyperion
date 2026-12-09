@@ -13,6 +13,7 @@
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
 
 import type { FramePacingName, QualitySettingName, Surface } from "../preload/api";
+import { developmentBuildSwitch } from "../preload/developmentBuildLaunch";
 import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { type GraphicsLaunch, graphicsArguments } from "../preload/graphicsLaunch";
 import { performanceThreadsSwitch } from "../preload/machineLaunch";
@@ -51,10 +52,19 @@ export interface WindowLaunch {
   readonly planetViewer: boolean;
 }
 
+/** What the main window takes beside every window's launch. */
+export interface MainWindowLaunch extends WindowLaunch {
+  /**
+   * Whether the client is a development build, `!app.isPackaged`, whose dock offers the
+   * development panels (plan W02, W02.T1).
+   */
+  readonly developmentBuild: boolean;
+}
+
 /**
  * A client window's web preferences: the sandbox, context isolation and no Node integration, the
  * preload, and in the preload's `argv` the launch's switches, the window's surface, then `extra`, a
- * check run's own.
+ * check run's own or the main window's development-build switch.
  */
 export function windowPreferences(
   launch: WindowLaunch,
@@ -91,7 +101,7 @@ export function windowPreferences(
  * @param box - The box it opens at, DIP: `openingBox`'s.
  */
 export function mainWindowOptions(
-  launch: WindowLaunch,
+  launch: MainWindowLaunch,
   box: DipRect,
 ): BrowserWindowConstructorOptions {
   return {
@@ -102,7 +112,9 @@ export function mainWindowOptions(
     show: false,
     backgroundColor: "#05080d",
     autoHideMenuBar: false,
-    webPreferences: windowPreferences(launch, "main"),
+    webPreferences: windowPreferences(launch, "main", [
+      developmentBuildSwitch(launch.developmentBuild),
+    ]),
   };
 }
 

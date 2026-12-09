@@ -60,9 +60,9 @@ import {
 import { reduceProfileFile } from "./inspectionTiming";
 import { isOwnPage, isWindowsOwnPage } from "./ipcSender";
 import {
+  type MainWindowLaunch,
   mainWindowOptions,
   openMainWindow,
-  type WindowLaunch,
   windowPreferences,
 } from "./mainWindow";
 import { PageProfiler } from "./pageProfile";
@@ -1000,7 +1000,7 @@ async function main(): Promise<void> {
   }
   // The PLANET VIEWER, a development tool (plan R15), on a development build or where asked for.
   const planetViewer = !app.isPackaged || args.planetViewer === true;
-  const launch: WindowLaunch = {
+  const launch: MainWindowLaunch = {
     preloadPath: PRELOAD_PATH,
     serverUrl,
     graphics,
@@ -1009,6 +1009,8 @@ async function main(): Promise<void> {
     // Read at each window's making: a few milliseconds on macOS, none elsewhere.
     performanceThreads: machinePerformanceThreads(),
     planetViewer,
+    // The dock's development panels, in a client that is not packaged (plan W02, W02.T1).
+    developmentBuild: !app.isPackaged,
   };
   // The profile's store, read at `ready` and flushed at `will-quit` (Design note 6).
   const store = openProfileStore(app.getPath("userData"), NODE_PROFILE_STORE_IO, (line) => {

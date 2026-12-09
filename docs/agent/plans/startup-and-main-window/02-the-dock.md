@@ -272,7 +272,7 @@ DOM tests are `.test.tsx` or listed in `vitest.config.mts`'s `DOM_TESTS`. Every 
 
 ### W02.T1 The catalogue and the development-build flag
 
-**Built** (2026-12-09), but for main's switch: see "Deviations in W02.T1, as built" under
+**Built** (2026-12-09; main's switch after W01.T4.b): see "Deviations in W02.T1, as built" under
 [Risks](#risks-and-open-points).
 
 Size S. `dock/catalogue.ts` with `PanelId` and `PanelCategory` (Design note 3), added to
@@ -529,9 +529,9 @@ None: the plan is client-only and moves no generated output.
 - Limit: where a layout types `[` or `]` only with AltGr or Option, Ctrl+] and Ctrl+[ can't be
   typed there. The tab strip's arrows and Enter still switch tabs, and W06's key draft records it.
 - **Deviations in W02.T1, as built (2026-12-09).**
-  - Split: main's `developmentBuildSwitch(!app.isPackaged)` in `mainWindowOptions`, and its line in
-    `mainWindow.test.ts`, wait for W01.T4.b's `src/main/mainWindow.ts`; until then every window
-    reads `developmentBuild` as `false`. It must land before W02.T4.a's check by hand.
+  - Built in two steps: main's switch came after W01.T4.b. `mainWindowOptions` takes a
+    `MainWindowLaunch`, `WindowLaunch` with `developmentBuild` (`index.ts`: `!app.isPackaged`), and
+    passes `developmentBuildSwitch` as its one `extra`; the development console's window has none.
   - Added names: `catalogueEntry(panel)`, `isPanelId(text)`, `instanceId(panel, copy)` (copy 1 is
     the panel's ID; outside 1 to 9 a `RangeError`). `panelAvailable(entry, developmentBuild)` takes
     `Pick<PanelCatalogueEntry, "build">`. `PanelCategory` is derived from `PANEL_CATEGORIES`
