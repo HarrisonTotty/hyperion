@@ -11,6 +11,7 @@
  * roles, View's full-screen item and Developer ▸, and Help.
  */
 
+import type { DockReport } from "../../preload/api";
 import type { HelpLink } from "./links";
 
 /** The application's name, which the labels give: the roles' own read `app.name`, `hyperion`. */
@@ -24,6 +25,11 @@ export interface MenuState {
   readonly devConsoleOffered: boolean;
   /** Whether the focused window is full screen; `false` while no window has the focus. */
   readonly fullScreen: boolean;
+  /**
+   * The dock's last report main accepted (plan W02, W02.T7.a), or `null` before the first, which
+   * View > Instrument Panels is drawn from (W02.T7.b).
+   */
+  readonly dock: DockReport | null;
 }
 
 /** What an item of HYPERION's own asks of main when it is clicked. */

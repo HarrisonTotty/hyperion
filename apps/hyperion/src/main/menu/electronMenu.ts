@@ -11,6 +11,8 @@
 
 import type { MenuItemConstructorOptions } from "electron";
 
+import type { DockReport } from "../../preload/api";
+
 import { isSafeExternalUrl } from "../navigation";
 import { HELP_LINKS, type HelpLink } from "./links";
 import { type MenuAction, type MenuEntry, type MenuState, menuTemplate } from "./template";
@@ -142,6 +144,8 @@ export interface ApplicationMenuHost {
   readonly developmentBuild: boolean;
   /** `devConsoleOffer`'s `offered`. */
   readonly devConsoleOffered: boolean;
+  /** The dock's last report main accepted, or `null` before the first (plan W02, W02.T7.a). */
+  readonly dock: () => DockReport | null;
   /** Sets the menu: `Menu.setApplicationMenu(Menu.buildFromTemplate(template))`. */
   readonly setMenu: (template: ElectronMenuItem[]) => void;
   /** {@link menuDispatch}'s. */
@@ -159,7 +163,9 @@ function sameMenuState(a: MenuState, b: MenuState): boolean {
   return (
     a.developmentBuild === b.developmentBuild &&
     a.devConsoleOffered === b.devConsoleOffered &&
-    a.fullScreen === b.fullScreen
+    a.fullScreen === b.fullScreen &&
+    // A report main accepts is a new object, so it redraws; the same one doesn't.
+    a.dock === b.dock
   );
 }
 
@@ -179,6 +185,7 @@ export function installApplicationMenu(host: ApplicationMenuHost): ApplicationMe
     developmentBuild: host.developmentBuild,
     devConsoleOffered: host.devConsoleOffered,
     fullScreen: host.focusedWindow()?.isFullScreen() === true,
+    dock: host.dock(),
   });
   const draw = (state: MenuState): void => {
     drawn = state;

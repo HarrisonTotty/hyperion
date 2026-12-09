@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { DockReport } from "../../preload/api";
+import { isOwnPage, type SenderFrame } from "../ipcSender";
+import { DOCK_CHANNELS, registerDockHandlers, sendMenuCommand } from "./dockIpc";
+
+const PAGE = "app://hyperion/index.html";
+
+/** An IPC event as the handlers read it: the frame that sent it. */
+interface FakeEvent {
+  readonly senderFrame: SenderFrame | null;
+}
+
+/** The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`. */
+function registered(main: SenderFrame): {
+  readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
+  readonly reports: DockReport[];
+  readonly logged: string[];
+} {
+  const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
+  const reports: DockReport[] = [];
+  const logged: string[] = [];
+  registerDockHandlers<FakeEvent>({
+    handle: (channel, listener) => {
+      handlers.set(channel, listener);
+    },
+    isSender: (event) => isOwnPage(event.senderFrame, PAGE, main),
+    onReport: (report) => {
+      reports.push(report);
+    },
+    log: (line) => {
+      logged.push(line);
+    },
+  });
+  return {
+    call: (channel, event, ...args) => {
+      const handler = handlers.get(channel);
+      if (handler === undefined) {
+        throw new Error(`no handler on ${channel}`);
+      }
+      return handler(event, ...args);
+    },
+    reports,
+    logged,
+  };
+}
+
+const REPORT: DockReport = { panels: [{ id: "test-pattern", shown: true, available: true }] };
+
+describe("the dock's channels in main", () => {
+  it("refuses a report from any frame but the main window's main frame", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const refusals = [
+      // The development console, whose page is the same; a frame inside the main window; another
+      // page; a frame gone.
+      { senderFrame: { url: PAGE } },
+      { senderFrame: { url: `${PAGE}#frame` } },
+      { senderFrame: { url: "https://example.com/" } },
+      { senderFrame: null },
+    ].map((event) => {
+      try {
+        dock.call(DOCK_CHANNELS.report, event, REPORT);
+        return "accepted";
+      } catch (error: unknown) {
+        return error instanceof Error ? error.name : "thrown";
+      }
+    });
+    dock.call(DOCK_CHANNELS.report, { senderFrame: main }, REPORT);
+
+    expect([refusals, dock.reports]).toEqual([
+      ["DockCallRefused", "DockCallRefused", "DockCallRefused", "DockCallRefused"],
+      [REPORT],
+    ]);
+  });
+
+  it("refuses a report out of shape, with a line in main's log", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect(() =>
+      dock.call(DOCK_CHANNELS.report, { senderFrame: main }, { panels: [{ id: "x:y" }] }),
+    ).toThrow("hyperion:dock:report refused: the report is out of shape");
+    expect([dock.reports, dock.logged]).toEqual([
+      [],
+      ["dock: a report is refused: panel 0's ID \"x:y\" names no panel's copy"],
+    ]);
+  });
+
+  it("sends a command on its channel while the main window stands", () => {
+    const send = vi.fn<(channel: string, ...args: unknown[]) => void>();
+    let destroyed = false;
+    const contents = { isDestroyed: () => destroyed, send };
+    sendMenuCommand(contents, { kind: "toggle-panel", panel: "list-test" });
+    destroyed = true;
+    sendMenuCommand(contents, { kind: "toggle-panel", panel: "list-test" });
+
+    expect(send.mock.calls).toEqual([
+      [DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "list-test" }],
+    ]);
+  });
+});

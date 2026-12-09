@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { GpuProcessGoneReport, HyperionApi } from "./api";
 import { compileBudgetFromArgv } from "./compileBudgetLaunch";
 import { developmentBuildFromArgv } from "./developmentBuildLaunch";
+import { dockMember } from "./dockApi";
 import { framePacingFromArgv } from "./framePacingLaunch";
 import { geometryFromArgv } from "./geometryLaunch";
 import { graphicsLaunchFromArgv, subscribeGpuProcessGone } from "./graphicsLaunch";
@@ -19,10 +20,11 @@ import { viewsCheckMember } from "./viewsCheckApi";
 const graphicsLaunch = graphicsLaunchFromArgv(process.argv, process.platform);
 const geometry = geometryFromArgv(process.argv);
 const compileBudget = compileBudgetFromArgv(process.argv);
+const surface = surfaceFromArgv(process.argv);
 
 const api: HyperionApi = {
   platform: process.platform,
-  surface: surfaceFromArgv(process.argv),
+  surface,
   serverUrl: serverUrlFromArgv(process.argv),
   graphics: {
     launchMode: graphicsLaunch.launchMode,
@@ -61,6 +63,16 @@ const api: HyperionApi = {
   }),
   // Every launch keeps its stills (plan R11, R11.T10.c); no channel name crosses the bridge.
   stills: stillsApi({ invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args) }),
+  // The main window's dock alone has the dock's functions (plan W02, W02.T7.a).
+  ...dockMember(surface, {
+    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    on: (channel, listener) => {
+      ipcRenderer.on(channel, listener);
+    },
+    removeListener: (channel, listener) => {
+      ipcRenderer.removeListener(channel, listener);
+    },
+  }),
 };
 
 contextBridge.exposeInMainWorld("hyperion", api);

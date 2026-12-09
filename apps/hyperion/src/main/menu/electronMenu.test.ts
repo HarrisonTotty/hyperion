@@ -8,6 +8,7 @@ import {
   menuDispatch,
   type MenuWindow,
 } from "./electronMenu";
+import type { DockReport } from "../../preload/api";
 import { HELP_LINKS } from "./links";
 import { type MenuAction, type MenuEntry, menuTemplate } from "./template";
 
@@ -28,7 +29,10 @@ describe("Electron's template of the menu", () => {
   it("dispatches an action item's action when clicked", () => {
     const dispatch = vi.fn<(action: MenuAction) => void>();
     const template = electronTemplate(
-      menuTemplate({ developmentBuild: true, devConsoleOffered: true, fullScreen: false }, "linux"),
+      menuTemplate(
+        { developmentBuild: true, devConsoleOffered: true, fullScreen: false, dock: null },
+        "linux",
+      ),
       dispatch,
     );
     itemAt(template, ["View", "Developer", "Development Console"]).click?.();
@@ -188,10 +192,13 @@ function installed(): {
   readonly focus: (window: FakeWindow | null) => void;
   readonly drawn: string[];
   readonly menu: ReturnType<typeof installApplicationMenu>;
+  /** Stands a new report as the dock's last, as main's report handler keeps it. */
+  readonly report: (report: DockReport) => void;
 } {
   const app = new FakeApp();
   const main = new FakeWindow();
   let focused: FakeWindow | null = main;
+  let dock: DockReport | null = null;
   const drawn: string[] = [];
   const menu = installApplicationMenu({
     app,
@@ -200,6 +207,7 @@ function installed(): {
     platform: "linux",
     developmentBuild: false,
     devConsoleOffered: true,
+    dock: () => dock,
     setMenu: (template) => {
       drawn.push(String(itemAt(template, ["View"]).submenu?.[0]?.label));
     },
@@ -214,6 +222,9 @@ function installed(): {
     },
     drawn,
     menu,
+    report: (report) => {
+      dock = report;
+    },
   };
 }
 
@@ -235,6 +246,16 @@ describe("the installed application menu", () => {
       "Exit Full Screen",
       "Enter Full Screen",
     ]);
+  });
+
+  it("draws from the dock's last report, again once a new one stands", () => {
+    const { focus, main, drawn, report } = installed();
+    focus(main);
+    report({ panels: [{ id: "test-pattern", shown: true, available: true }] });
+    focus(main);
+    focus(main);
+
+    expect(drawn).toHaveLength(2);
   });
 
   it("skips a redraw that changes nothing, unless asked for one", () => {

@@ -19,6 +19,7 @@ import {
 } from "electron";
 
 import type {
+  DockReport,
   FramePacingName,
   GeometryOverride,
   PerfLaunch,
@@ -33,6 +34,7 @@ import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
+import { registerDockHandlers } from "./dock/dockIpc";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
@@ -299,6 +301,7 @@ function loadPage(window: BrowserWindow): void {
 function setApplicationMenu(
   devConsoleOffered: boolean,
   dispatch: (action: MenuAction) => void,
+  dock: () => DockReport | null,
 ): ApplicationMenu {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
   return installApplicationMenu({
@@ -308,6 +311,7 @@ function setApplicationMenu(
     platform: process.platform,
     developmentBuild: !app.isPackaged,
     devConsoleOffered,
+    dock,
     setMenu: (template) => {
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     },
@@ -1048,8 +1052,10 @@ async function main(): Promise<void> {
       createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer),
     profile,
   );
+  // The dock's last report, from which the menu draws Instrument Panels (plan W02, W02.T7.a).
+  let dockReport: DockReport | null = null;
   // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
-  setApplicationMenu(
+  const menu = setApplicationMenu(
     devConsoleOffer(args, app.isPackaged).offered,
     menuDispatch({
       showDevConsole: () => {
@@ -1060,7 +1066,25 @@ async function main(): Promise<void> {
         console.error(message, detail);
       },
     }),
+    () => dockReport,
   );
+  // The dock's channels take the main window's main frame alone (plan W02, Design note 13).
+  const page = pageUrl("index");
+  registerDockHandlers<IpcMainInvokeEvent>({
+    handle: (channel, listener) => {
+      ipcMain.handle(channel, listener);
+    },
+    isSender: (event) =>
+      !mainWindow.isDestroyed() &&
+      isOwnPage(event.senderFrame, page, mainWindow.webContents.mainFrame),
+    onReport: (report) => {
+      dockReport = report;
+      menu.redraw();
+    },
+    log: (line) => {
+      console.warn(line);
+    },
+  });
   if (devConsoleOffer(args, app.isPackaged).openAtLaunch) {
     devConsole.show();
   }

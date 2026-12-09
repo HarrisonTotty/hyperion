@@ -465,7 +465,51 @@ export interface HyperionApi {
   readonly viewsCheck?: ViewsCheckApi;
   /** The still images' store under `userData/stills/` (plan R11, R11.T10.c), on every launch. */
   readonly stills: StillsApi;
+  /** The dock's bridge to the main process (plan W02, W02.T7.a), on the `main` surface alone. */
+  readonly dock?: DockApi;
 }
+
+/**
+ * The dock's bridge to the main process (plan W02, Design notes 9 and 13): one function an
+ * operation, each on a fixed channel whose calls main checks against the main window's main frame.
+ */
+export interface DockApi {
+  /**
+   * Tells main the dock as it stands, after each structural change and each command, so that it
+   * draws View > Instrument Panels from it.
+   *
+   * @throws Error where main refuses the report, which the controller logs.
+   */
+  reportDock(report: DockReport): Promise<void>;
+  /**
+   * Hands `listener` each command main sends from the menu, of the closed set alone.
+   *
+   * @returns The call that stops it.
+   */
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+}
+
+/** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
+export interface DockReportPanel {
+  /** Its instance ID: a panel's ID for a first copy, `<panel id>:<n>` for a further one. */
+  readonly id: string;
+  /** Shown in a window of the dock, as its group's active tab or not. */
+  readonly shown: boolean;
+  /** Registered and offered in this build, so that it can be shown at all. */
+  readonly available: boolean;
+}
+
+/** The dock as the renderer reports it to main; W03, W04 and W06 add members. */
+export interface DockReport {
+  /** Every panel's first copy, in the catalogue's order, then each shown further copy. */
+  readonly panels: ReadonlyArray<DockReportPanel>;
+}
+
+/** A command main's menu sends the dock: the closed set the preload hands on. */
+export type MenuCommand =
+  | { readonly kind: "toggle-panel"; readonly panel: string } // an instance ID
+  | { readonly kind: "new-copy"; readonly panel: string } // a panel ID
+  | { readonly kind: "focus-panel"; readonly panel: string }; // an instance ID; no binding yet
 
 /**
  * An instant on the universe clock as the wire gives it (`@hyperion/protocol`'s `UniverseTime`):

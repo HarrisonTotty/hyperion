@@ -15,14 +15,11 @@ const PACKAGED: MenuState = {
   developmentBuild: false,
   devConsoleOffered: false,
   fullScreen: false,
+  dock: null,
 };
 
 /** A development build, which offers the console. */
-const DEVELOPMENT: MenuState = {
-  developmentBuild: true,
-  devConsoleOffered: true,
-  fullScreen: false,
-};
+const DEVELOPMENT: MenuState = { ...PACKAGED, developmentBuild: true, devConsoleOffered: true };
 
 /** The platforms that share Windows' and Linux's menus. */
 const NOT_MACOS = ["win32", "linux"] as const;

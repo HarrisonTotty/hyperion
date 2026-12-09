@@ -403,6 +403,9 @@ the tab and in `tabMenuItems` (Design notes 3, 5 and 6).
 
 #### W02.T7.a The bridge
 
+**Built** (2026-12-09): see "Deviations in W02.T7.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `api.ts`'s `DockApi`, `DockReport` and `MenuCommand`; `preload/dockApi.ts` with
 `DOCK_CHANNEL_NAMES`; `main/dock/dockIpc.ts` with `DOCK_CHANNELS` (`report`, `menuCommand`) and
 `parseDockReport.ts`, wired in `main/index.ts`, the last report kept in `MenuState`;
@@ -633,3 +636,19 @@ None: the plan is client-only and moves no generated output.
   - Checks by hand on the development machine (a drag turns the strip `CUSTOM`, a resize at the
     floor): pending. In a pod, a headless built launch reads `DEFAULT` over the test panels side by
     side, half the width each.
+- **Deviations in W02.T7.a, as built (2026-12-09).**
+  - Added: `DockReportPanel` in `api.ts`; `dockApi(deps)` beside `dockMember(surface, deps)`, over
+    `DockApiDeps` (`invoke`, `on`, `removeListener`); `DockCallRefused`, `DockHandlerDeps`
+    (`handle`, `isSender`, `onReport`, `log`) and `MenuCommandTarget` in `dockIpc.ts`;
+    `MAX_REPORTED_PANELS` and `DockReportRead` in `parseDockReport.ts`, which also refuses a further
+    copy of a one-copy panel. `readMenuCommand` checks the panel too: an instance ID for
+    `toggle-panel` and `focus-panel`, a panel's ID for `new-copy`.
+  - A refused report (another frame, or out of shape) rejects `reportDock` with the channel's name
+    alone, and main logs why; T7.b's controller catches it.
+  - `MenuState.dock` is the last report accepted, `null` before the first. `installApplicationMenu`'s
+    host reads it through `dock()`, `sameMenuState` compares it by reference, and `main()`'s report
+    handler keeps it and calls `redraw()`. For T7.b: the `command` action's dispatch is
+    `sendMenuCommand(mainWindow.webContents, command)`, then `redraw()`.
+  - `test/fakeDock.ts`'s `fakeDock(refuseReports?)` gives `{ api, reports, listeners(), send }`.
+  - The base's `mainWindow.test.ts` failed `tsc` (W02.T1's test called `mainWindowOptions` without
+    W01.T6's box); a commit of its own passes it the box.
