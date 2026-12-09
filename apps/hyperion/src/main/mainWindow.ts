@@ -5,8 +5,9 @@
  * @remarks
  * Electron is reached through narrow interfaces, as `profileLaunch.ts` reaches it, so that the
  * window's options and its opening are tested on fakes: the options are data, and
- * {@link openMainWindow} is handed the window's maker, the page's load and the app's quit. Until
- * T6 the window is today's, 1600 × 900; until T5 its menu bar hides.
+ * {@link openMainWindow} is handed the window's maker, the page's load and the app's quit. It opens at
+ * its restored box (T6), no smaller than the console floor, maximized or in full screen as it was
+ * left, and records its bounds as they change; until T5 its menu bar hides.
  */
 
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
@@ -22,6 +23,12 @@ import { surfaceSwitch } from "../preload/surfaceLaunch";
 import { type GuardedContents, guardWindow } from "./navigation";
 import { profileTitle } from "./profile";
 import { holdTitle, type TitledWindow } from "./profileLaunch";
+import {
+  DEFAULT_ROOT_FONT_PX,
+  type DipRect,
+  minimumWindowDip,
+  type SavedWindowBounds,
+} from "./windowBounds";
 
 /** The main window's title, before its profile's name (Design note 8). */
 export const MAIN_WINDOW_TITLE = "HYPERION";
@@ -74,15 +81,24 @@ export function windowPreferences(
 }
 
 /**
- * The main window's options: today's ordinary window's, hidden until its first frame on the
- * console background, on the `main` surface, until T6 gives it its floor and its bounds.
+ * The main window's options: at `box`, its restored bounds, hidden until its first frame on the
+ * console background, on the `main` surface.
+ *
+ * @remarks
+ * Its minimum, the console floor with its frame, is set at `ready-to-show`, once the frame can be
+ * measured ({@link openMainWindow}).
+ *
+ * @param box - The box it opens at, DIP: `openingBox`'s.
  */
-export function mainWindowOptions(launch: WindowLaunch): BrowserWindowConstructorOptions {
+export function mainWindowOptions(
+  launch: WindowLaunch,
+  box: DipRect,
+): BrowserWindowConstructorOptions {
   return {
-    width: 1600,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 640,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
     show: false,
     backgroundColor: "#05080d",
     autoHideMenuBar: true,
@@ -90,17 +106,54 @@ export function mainWindowOptions(launch: WindowLaunch): BrowserWindowConstructo
   };
 }
 
+/** The window's events that change its bounds or its state, at each of which they are recorded. */
+const BOUNDS_EVENTS = [
+  "resize",
+  "move",
+  "maximize",
+  "unmaximize",
+  "enter-full-screen",
+  "leave-full-screen",
+  "close",
+] as const;
+
+/** One of {@link BOUNDS_EVENTS}. */
+export type BoundsEvent = (typeof BOUNDS_EVENTS)[number];
+
 /** The part of a `BrowserWindow` that {@link openMainWindow} reaches. */
 export interface MainBrowserWindow extends TitledWindow {
   readonly webContents: GuardedContents;
   show(): void;
+  focus(): void;
+  maximize(): void;
+  setFullScreen(flag: boolean): void;
+  setMinimumSize(width: number, height: number): void;
+  getSize(): number[];
+  getContentSize(): number[];
+  getNormalBounds(): DipRect;
+  isMaximized(): boolean;
+  isFullScreen(): boolean;
   once(event: "ready-to-show" | "closed", listener: () => void): unknown;
+  on(event: "page-title-updated", listener: (event: { preventDefault(): void }) => void): unknown;
+  on(event: BoundsEvent, listener: () => void): unknown;
+}
+
+/** How the main window keeps its bounds (Design note 7): its record, and where it records them. */
+export interface MainWindowBounds {
+  /** The record it opens from, whose box is in its options, or `null` without one. */
+  readonly saved: SavedWindowBounds | null;
+  /** The display a box matches most: `screen.getDisplayMatching(box).id`. */
+  readonly displayIdOf: (box: DipRect) => number;
+  /** Records the window's bounds: the store's `updateLayout({ mainWindow })`. */
+  readonly record: (bounds: SavedWindowBounds) => void;
 }
 
 /** What {@link openMainWindow} is handed: the window's options, and Electron's steps around it. */
 export interface MainWindowOpening<W extends MainBrowserWindow> {
   /** {@link mainWindowOptions}'. */
   readonly options: BrowserWindowConstructorOptions;
+  /** Its record, and where it records its bounds. */
+  readonly bounds: MainWindowBounds;
   /** Makes the window: `new BrowserWindow(options)`. */
   readonly create: (options: BrowserWindowConstructorOptions) => W;
   /** Loads the client's page into the window, as every window of the launch loads it. */
@@ -114,8 +167,52 @@ export interface MainWindowOpening<W extends MainBrowserWindow> {
 }
 
 /**
- * Opens the main window: made from its options, shown at `ready-to-show`, kept on its page, titled
- * `HYPERION` with its profile, and loaded.
+ * Shows the main window at its first frame (Design notes 7 and 8): its minimum set to the console
+ * floor with its frame and menu bar, then maximized and focused, or shown and put in full screen,
+ * as its record has it, or else shown.
+ */
+export function revealMainWindow(window: MainBrowserWindow, saved: SavedWindowBounds | null): void {
+  const [outerWidth = 0, outerHeight = 0] = window.getSize();
+  const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+  const minimum = minimumWindowDip(DEFAULT_ROOT_FONT_PX, {
+    width: outerWidth - contentWidth,
+    height: outerHeight - contentHeight,
+  });
+  window.setMinimumSize(minimum.width, minimum.height);
+  if (saved?.fullScreen === true) {
+    window.show();
+    window.setFullScreen(true);
+  } else if (saved?.maximized === true) {
+    // `maximize` shows a hidden window, without focusing it.
+    window.maximize();
+    window.focus();
+  } else {
+    window.show();
+  }
+}
+
+/**
+ * Records the main window's bounds at each change of them or of its state, and as it closes: its
+ * normal bounds whatever its state, maximized, full screen and its display (Design note 7).
+ */
+export function recordWindowBounds(window: MainBrowserWindow, bounds: MainWindowBounds): void {
+  const take = (): void => {
+    const normal = window.getNormalBounds();
+    bounds.record({
+      normal: { x: normal.x, y: normal.y, width: normal.width, height: normal.height },
+      maximized: window.isMaximized(),
+      fullScreen: window.isFullScreen(),
+      displayId: bounds.displayIdOf(normal),
+    });
+  };
+  for (const event of BOUNDS_EVENTS) {
+    window.on(event, take);
+  }
+}
+
+/**
+ * Opens the main window: made from its options, shown at `ready-to-show` as its record has it,
+ * kept on its page, titled `HYPERION` with its profile, recording its bounds, and loaded.
  *
  * @remarks
  * Its `closed` quits the app, on every platform (Design note 9, Decision 5): its popouts can't
@@ -125,10 +222,11 @@ export interface MainWindowOpening<W extends MainBrowserWindow> {
 export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowOpening<W>): W {
   const window = opening.create(opening.options);
   window.once("ready-to-show", () => {
-    window.show();
+    revealMainWindow(window, opening.bounds.saved);
   });
   guardWindow(window.webContents, opening.openExternal);
   holdTitle(window, profileTitle(MAIN_WINDOW_TITLE, opening.profile));
+  recordWindowBounds(window, opening.bounds);
   window.once("closed", () => {
     opening.quit();
   });

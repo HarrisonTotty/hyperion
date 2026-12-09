@@ -64,6 +64,7 @@ import {
 import { PageProfiler } from "./pageProfile";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
+import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -73,6 +74,7 @@ import {
   runOptionsOf,
 } from "./results";
 import { LoadSampler } from "./sizesResults";
+import { type DisplayArea, openingBox } from "./windowBounds";
 import {
   launchSwitches,
   registerSpikeHandlers,
@@ -968,9 +970,27 @@ async function main(): Promise<void> {
     performanceThreads: machinePerformanceThreads(),
     planetViewer,
   };
+  // The profile's store, read at `ready` and flushed at `will-quit` (Design note 6).
+  const store = openProfileStore(app.getPath("userData"), NODE_PROFILE_STORE_IO, (line) => {
+    console.warn(line);
+  });
+  app.once("will-quit", () => {
+    store.flushSync();
+  });
+  const saved = store.layout().mainWindow;
+  const displays: ReadonlyArray<DisplayArea> = screen
+    .getAllDisplays()
+    .map(({ id, workArea }) => ({ id, workArea }));
   // Closing it quits, on every platform (Design note 9, Decision 5).
   const mainWindow = openMainWindow({
-    options: mainWindowOptions(launch),
+    options: mainWindowOptions(launch, openingBox(saved, displays, screen.getPrimaryDisplay().id)),
+    bounds: {
+      saved,
+      displayIdOf: (box) => screen.getDisplayMatching(box).id,
+      record: (bounds) => {
+        store.updateLayout({ mainWindow: bounds });
+      },
+    },
     create: (options) => new BrowserWindow(options),
     load: loadPage,
     profile,

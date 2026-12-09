@@ -411,6 +411,9 @@ Acceptance:
 
 ### W01.T6 The main window's frame and its bounds
 
+**Built** (2026-12-09): see "Deviations in W01.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. Design notes 6–8. `src/main/profileStore.ts` and `src/main/windowBounds.ts`. The main
 window is made at the restored bounds, its minimum set, maximized or full screen as recorded, its
 title kept, and records its bounds through `updateLayout({ mainWindow })`; `main()` opens the store
@@ -548,3 +551,30 @@ None: the plan is client-only and moves no generated output.
   settles those two points and the worker's policy. `--terrain --smoke` fails in a pod at the base
   as on T2 (too slow there); the height workers bake under the scheme. T2's check by hand on the
   development machine is not yet run.
+- **Deviations in W01.T6, as built (2026-12-09).**
+  - `mainWindowOptions(launch, box)` takes the box it opens at, `windowBounds.ts`'s
+    `openingBox(saved, displays, primaryId)`: the record clamped, else 1600 × 900 centred on the
+    primary. `minWidth` and `minHeight` are gone: `revealMainWindow(window, saved)` sets the floor
+    at `ready-to-show`, from `getSize()` less `getContentSize()` at `DEFAULT_ROOT_FONT_PX` (16),
+    which W03's scale sets again. `CONSOLE_FLOOR_REM` is a `RemSize` (`widthRem`, `heightRem`).
+  - `openMainWindow` takes `bounds: MainWindowBounds` (`saved`, `displayIdOf(box)`,
+    `record(bounds)`), and `recordWindowBounds` takes the record at `resize`, `move`, `maximize`,
+    `unmaximize`, `enter-full-screen`, `leave-full-screen` and `close`. `MainBrowserWindow` gains
+    the methods they call.
+  - `ProfileStore<L extends LayoutBase = LayoutFile>` is generic over its layout, so that a test
+    gives it a stand-in dock member: `createProfileStore(dir, io, log, { defaults, parse })` makes
+    it and `openProfileStore` calls it with `DEFAULT_LAYOUT_FILE` and `parseLayoutFile`, to which
+    W02 adds its members. `parseLayoutFile` returns `{ kind: "layout", layout }` or
+    `{ kind: "refused", reason }`; a malformed `mainWindow` reads as `null` and unknown members are
+    dropped, so an older build on the profile drops W02's at its first write.
+  - The store writes synchronously through `ProfileStoreIo` (`readText`, `writeText`, `rename`;
+    `NODE_PROFILE_STORE_IO`), where W06's `writeNow` and `keepAside` go; the temporary file is
+    `<file>.tmp`, the debounce `WRITE_DEBOUNCE_MS`, and `main()` logs with `console.warn`.
+  - `displayId` is any whole number: Linux's EDID-built IDs can pass 2^53 and are the same double
+    each launch. The menu bar still hides until T5 (`autoHideMenuBar: true`).
+  - In a pod, headless on a 1920 × 1080 Ozone screen (`--ozone-override-screen-size`): no record
+    opens 1600 × 900 centred with a 1280 × 720 minimum; moved, resized and closed, `layout.json`
+    has the box and a relaunch puts it back; closed maximized, it comes back maximized; a
+    hand-broken file gives 1600 × 900 centred and one log line, and stays until the close rewrites
+    it; on a 1280 × 800 screen the record is capped to it. Still to run: the floor and full screen
+    under a window manager, i3 on the development machine and the owner's Mac.
