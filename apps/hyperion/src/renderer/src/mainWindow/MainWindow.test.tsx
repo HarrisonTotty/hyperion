@@ -86,6 +86,12 @@ describe("MainWindow", () => {
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
+  it("mounts an empty dock in a built run", () => {
+    render(<MainWindow />);
+
+    expect(within(screen.getByRole("main")).queryAllByRole("tab")).toEqual([]);
+  });
+
   it("mounts the dock in its work area", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true });
     render(<MainWindow />);

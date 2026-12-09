@@ -25,6 +25,20 @@ describe("useThrottledValue", () => {
     vi.useRealTimers();
   });
 
+  it("times its holds on the timers it is given", () => {
+    const timers = {
+      setTimeout: vi.fn<Window["setTimeout"]>(() => 1),
+      clearTimeout: vi.fn<Window["clearTimeout"]>(),
+    };
+    const { rerender } = renderHook(({ value }) => useThrottledValue(value, 250, timers), {
+      initialProps: { value: 30 },
+    });
+
+    rerender({ value: 35 });
+
+    expect(timers.setTimeout).toHaveBeenCalledWith(expect.any(Function), 250);
+  });
+
   it("shows the first value at once", () => {
     const { result } = setup(30);
 

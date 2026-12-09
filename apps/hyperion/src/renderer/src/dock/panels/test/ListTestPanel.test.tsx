@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakePanelHost } from "../../../test/fakePanelHost";
 import { PanelStates } from "../../panelState";
 import { ListTestPanel } from "./ListTestPanel";
+
+/** The list's position and total, as its readout shows them. */
+function position(): string | null {
+  return screen.getByText(/ of 200$/u).textContent;
+}
 
 /** The selected row's name. */
 function selectedRow(): string | null {
@@ -99,6 +104,60 @@ describe("ListTestPanel", () => {
     );
 
     expect(selectedRow()).toBe("ROW 1");
+  });
+
+  it("measures again as its host's size or rem changes", () => {
+    let viewportPx = 200;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => viewportPx);
+    const fake = fakePanelHost({ remPx: 20 });
+    render(
+      <ListTestPanel
+        instance="list-test"
+        copy={1}
+        host={fake.host}
+        store={new PanelStates().of("list-test")}
+      />,
+    );
+    const before = position();
+
+    act(() => {
+      viewportPx = 400;
+      fake.setSize({ widthPx: 300, heightPx: 450 });
+    });
+    const taller = position();
+    act(() => {
+      fake.setRemPx(40);
+    });
+
+    expect([before, taller, position()]).toEqual(["1-5 of 200", "1-10 of 200", "1-5 of 200"]);
+  });
+
+  it("comes back scrolled to its selected row", async () => {
+    // jsdom keeps no scroll offset: each list's is kept here, as a browser keeps it.
+    const offsets = new WeakMap<Element, number>();
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+      return offsets.get(this) ?? 0;
+    });
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (
+      this: Element,
+      value: number,
+    ) {
+      offsets.set(this, value);
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    const user = userEvent.setup();
+    const fake = fakePanelHost({ remPx: 20 });
+    const store = new PanelStates().of("list-test");
+    const first = render(
+      <ListTestPanel instance="list-test" copy={1} host={fake.host} store={store} />,
+    );
+    screen.getByRole("listbox", { name: "Rows" }).focus();
+    await user.keyboard("{End}");
+
+    first.unmount();
+    render(<ListTestPanel instance="list-test" copy={1} host={fake.host} store={store} />);
+
+    expect(position()).toBe("196-200 of 200");
   });
 
   it("comes back on its selected row after an unmount", async () => {
