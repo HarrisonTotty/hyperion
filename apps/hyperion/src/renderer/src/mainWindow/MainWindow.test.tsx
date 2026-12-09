@@ -1,4 +1,5 @@
 import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
@@ -27,6 +28,19 @@ describe("MainWindow", () => {
       strip.getByRole("heading", { level: 1 }).textContent,
       strip.getByRole("status", { name: "Server link" }).textContent,
     ]).toEqual(["DEFAULT", "LINK NOMINAL"]);
+  });
+
+  it("titles the header strip CUSTOM once a panel is closed in its tab strip", async () => {
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true });
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    const heading = headerStrip().getByRole("heading", { level: 1 });
+    const before = heading.textContent;
+
+    await user.click(within(screen.getByRole("main")).getByRole("tab", { name: "LIST TEST" }));
+    await user.keyboard("{Delete}");
+
+    expect([before, heading.textContent]).toEqual(["DEFAULT", "CUSTOM"]);
   });
 
   it("links to the launch's server", () => {

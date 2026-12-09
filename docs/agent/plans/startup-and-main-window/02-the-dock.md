@@ -344,6 +344,9 @@ layout directly; `test/dockFixture.ts` (Design notes 3, 8 and 12).
 
 #### W02.T4.b The arrangement and the station title
 
+**Built** (2026-12-09): see "Deviations in W02.T4.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `arrangement.ts`, `presets.ts`, the controller's `station`, and `HeaderStrip`'s `title`
 from it (Design note 7).
 
@@ -595,3 +598,16 @@ None: the plan is client-only and moves no generated output.
     `developmentBuild`; the theme and watermark are Dockview's own until T4.c.
   - W01's `MainWindow` test "has no navigation bar and an empty work area" is now "has no
     navigation bar", the work area the dock's.
+- **Deviations in W02.T4.b, as built (2026-12-09).**
+  - Until T8.a's `SavedLayout`, `restore(layout, activePreset)` takes the title's preset beside the
+    layout (`null` for `CUSTOM`); a defaulted load reads `DEFAULT`. The controller gains `dispose()`.
+  - Dockview tells `onDidLayoutChange` a microtask late, batched (8.11.1's `AsapEvent`), and a
+    listener hears only the batches fired after it subscribed, so a load's own changes arrive after
+    `restore` returns. The title holds by comparing with the baseline read straight after the load,
+    not by a flag; T6's places and its "reads no hide while it restores" meet the same lateness.
+  - `Dock`'s `onReady(ready)` gives `{ controller, api }` (`DockReady`), which `MainWindow` keeps
+    for the strip's title (`DEFAULT` until it is ready) and W06's `createWholesale` takes. A dock
+    laid out at no size reads even shares, which `sameArrangement` matches.
+  - `Dock.test.tsx`'s tests move panels through that API, since jsdom drags no tab;
+    `MainWindow.test.tsx` adds "titles the header strip CUSTOM once a panel is closed in its tab
+    strip" (Delete on a focused tab).

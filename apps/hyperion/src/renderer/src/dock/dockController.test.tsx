@@ -54,7 +54,7 @@ describe("DockController", () => {
   it("titles each panel from the registry after a load", () => {
     const dock = controlled();
 
-    dock.controller.restore(staleLayout());
+    dock.controller.restore(staleLayout(), null);
 
     expect(eachPanel(dock, (id) => dock.fixture.api.getPanel(id)?.title)).toEqual({
       "test-pattern": "TEST PATTERN",
@@ -66,7 +66,7 @@ describe("DockController", () => {
   it("sets each panel's minimum from the registry at the main document's rem", () => {
     const dock = controlled();
 
-    dock.controller.restore(staleLayout());
+    dock.controller.restore(staleLayout(), null);
 
     expect(
       eachPanel(dock, (id) => {
@@ -93,7 +93,7 @@ describe("DockController", () => {
       panels: {},
     };
 
-    const answer = dock.controller.restore(refused);
+    const answer = dock.controller.restore(refused, null);
 
     expect({
       answer,

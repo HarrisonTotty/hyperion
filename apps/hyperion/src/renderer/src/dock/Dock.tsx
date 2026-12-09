@@ -1,5 +1,5 @@
 import { DockviewReact } from "dockview-react";
-import type { DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
+import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useState } from "react";
 
@@ -12,14 +12,23 @@ import { DOCK_OPTIONS } from "./dockOptions";
 import { fixedValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
+import { DEFAULT_PRESET } from "./presets";
 
 // Each panel's Dockview component key is its panel ID; every one is rendered by the one frame.
 const COMPONENTS: Readonly<Record<string, FunctionComponent<IDockviewPanelProps>>> =
   Object.fromEntries(PANEL_CATALOGUE.map((entry) => [entry.id, PanelFrame]));
 
+/** The dock once Dockview is ready: its controller, and its API for the main window's own steps. */
+export interface DockReady {
+  readonly controller: DockController;
+  readonly api: DockviewApi;
+}
+
 interface DockProps {
   /** `HyperionApi.developmentBuild`: whether the development panels are offered. */
   readonly developmentBuild: boolean;
+  /** Called once Dockview is ready and the default layout loaded, as `DEFAULT`. */
+  readonly onReady: (ready: DockReady) => void;
 }
 
 /**
@@ -32,7 +41,7 @@ interface DockProps {
  * {@link DockController}'s, made once Dockview is ready, with the main document's rem for the
  * panels' minimums. T8.b restores the saved layout in the default's place.
  */
-export function Dock({ developmentBuild }: DockProps) {
+export function Dock({ developmentBuild, onReady }: DockProps) {
   const [frame] = useState<DockFrameContext>(() => ({
     states: new PanelStates(),
     feeds: { locked: fixedValue(false) },
@@ -43,7 +52,8 @@ export function Dock({ developmentBuild }: DockProps) {
       remPx: rootRemPx,
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
     });
-    controller.restore(controller.defaultLayout());
+    controller.restore(controller.defaultLayout(), DEFAULT_PRESET);
+    onReady({ controller, api: event.api });
   };
   return (
     <DockContext value={frame}>

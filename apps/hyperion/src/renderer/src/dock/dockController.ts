@@ -1,9 +1,11 @@
 /**
- * The dock's logic over Dockview's API (plan W02, Design notes 8 and 12): what the dock does to its
- * layout, kept out of its component, so that the tests drive it on Dockview's vanilla dock.
+ * The dock's logic over Dockview's API (plan W02, Design notes 7, 8 and 12): what the dock does to
+ * its layout, kept out of its component, so that the tests drive it on Dockview's vanilla dock.
  */
 
-import type { DockviewApi, SerializedDockview } from "dockview-react";
+import type { DockviewApi, LayoutChangeReason, SerializedDockview } from "dockview-react";
+
+import { sameArrangement } from "./arrangement";
 
 import {
   PANEL_CATALOGUE,
@@ -14,6 +16,8 @@ import {
 } from "./catalogue";
 import type { PanelId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
+import type { HostDisposable, HostValue } from "./panelHost";
+import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
@@ -28,15 +32,44 @@ export interface DockControllerOptions {
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
 export type RestoreAnswer = "restored" | "defaulted";
 
-/** The dock's logic over its Dockview API: loading a layout, and the panels' registry data. */
+/**
+ * The dock's logic over its Dockview API: loading a layout, the panels' registry data, and the
+ * station title.
+ */
 export class DockController {
   readonly #api: DockviewApi;
   readonly #options: DockControllerOptions;
+  // The preset last applied, `null` once the arrangement differs from it (Design note 7).
+  #activePreset: string | null = null;
+  // The arrangement read back after the last load, which `#activePreset` holds while it stands.
+  #baseline: SerializedDockview | null = null;
+  readonly #stationWatchers = new Set<() => void>();
+  readonly #layoutChange: HostDisposable;
 
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
     this.#options = options;
+    this.#layoutChange = api.onDidLayoutChange((event) => {
+      this.#layoutChanged(event.reasons);
+    });
   }
+
+  /**
+   * The station title: the active preset's name, or `CUSTOM` once the main grid's arrangement
+   * differs from the one it loaded as.
+   */
+  readonly station: HostValue<string> = {
+    get: () => this.#activePreset ?? CUSTOM_TITLE,
+    watch: (onChange) => {
+      const watcher = (): void => {
+        onChange();
+      };
+      this.#stationWatchers.add(watcher);
+      return () => {
+        this.#stationWatchers.delete(watcher);
+      };
+    },
+  };
 
   /** The panels this build offers, in the catalogue's order. */
   get available(): ReadonlyArray<PanelId> {
@@ -52,13 +85,14 @@ export class DockController {
 
   /**
    * Loads `layout` whole, the path of every wholesale load (W06's too), then sets each panel's
-   * title and minimum from the registry again, since either may have changed since it was saved.
+   * title and minimum from the registry again, since either may have changed since it was saved,
+   * and takes `activePreset` (`null` for `CUSTOM`) as the title while the arrangement stands.
    *
    * @remarks
    * Dockview checks little of a layout and throws after emptying the dock on one it can't build,
    * so a refused layout gives the default in its place, with a warning.
    */
-  restore(layout: SerializedDockview): RestoreAnswer {
+  restore(layout: SerializedDockview, activePreset: string | null): RestoreAnswer {
     let answer: RestoreAnswer = "restored";
     try {
       this.#api.fromJSON(layout);
@@ -68,7 +102,38 @@ export class DockController {
       answer = "defaulted";
     }
     this.#applyRegistry();
+    // A layout is its own baseline, as it was saved still matching its preset. Dockview tells its
+    // layout's changes a microtask late, the load's own among them, and those match it.
+    this.#baseline = this.#api.toJSON();
+    this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : activePreset);
     return answer;
+  }
+
+  /** Lets Dockview's events go; the dock's disposal lets them go too. */
+  dispose(): void {
+    this.#layoutChange.dispose();
+    this.#stationWatchers.clear();
+  }
+
+  /** Turns the title `CUSTOM` at the first change of arrangement since the last load. */
+  #layoutChanged(reasons: ReadonlySet<LayoutChangeReason>): void {
+    if (
+      this.#activePreset !== null &&
+      this.#baseline !== null &&
+      (reasons.has("structure") || reasons.has("geometry")) &&
+      !sameArrangement(this.#baseline, this.#api.toJSON())
+    ) {
+      this.#setActivePreset(null);
+    }
+  }
+
+  #setActivePreset(next: string | null): void {
+    if (next !== this.#activePreset) {
+      this.#activePreset = next;
+      for (const watcher of this.#stationWatchers) {
+        watcher();
+      }
+    }
   }
 
   /**
