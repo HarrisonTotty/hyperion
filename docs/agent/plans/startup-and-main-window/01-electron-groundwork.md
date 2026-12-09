@@ -615,3 +615,7 @@ None: the plan is client-only and moves no generated output.
     does, and a failed write or rename removes the temporary file (`ProfileStoreIo.remove`), a
     failed removal passed over. A value JSON can't hold (`undefined`, a function, a symbol) is
     refused by `write` with a log line, and the file keeps its value.
+- **W01.T6, the stack validation's fix (2026-12-09).** `ProfileStore.write` refuses a value that
+  `JSON.stringify` can't hold, a BigInt and a cycle among them, and keeps JSON's copy of the rest,
+  so `read` answers what the file holds: a function or `undefined` member is gone, a `Date` a
+  string. W03's settings writer meets it first.

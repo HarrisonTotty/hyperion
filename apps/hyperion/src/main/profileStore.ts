@@ -207,8 +207,9 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
   /** A file's parsed value, or `undefined` for a missing or unreadable file. */
   read(file: ProfileFile): unknown;
   /**
-   * Replaces a file's value and writes it whole; a value JSON can't hold (`undefined`, a function
-   * or a symbol) is refused with a log line.
+   * Replaces a file's value and writes it whole; a value JSON can't hold (`undefined`, a function,
+   * a symbol, a BigInt or a cycle) is refused with a log line. The value kept is JSON's copy of
+   * it, so that `read` gives what the file holds: a member JSON leaves out is gone there too.
    */
   write(file: ProfileFile, value: unknown): void;
   /** Writes every pending file now, synchronously: at `will-quit`. */
@@ -284,6 +285,18 @@ function membersBeyond(value: unknown, known: object): Readonly<Record<string, u
   return isRecord(value)
     ? Object.fromEntries(Object.entries(value).filter(([name]) => !Object.hasOwn(known, name)))
     : {};
+}
+
+/**
+ * `value` as JSON's text, or `undefined` where JSON can't hold it: `undefined`, a function or a
+ * symbol, which `JSON.stringify` answers with nothing, and a BigInt or a cycle, which it throws on.
+ */
+function jsonText(value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A file's text as the store writes it: indented, for a person to read, with a final newline. */
@@ -410,11 +423,14 @@ export function createProfileStore<L extends LayoutBase>(
     },
     read: (file) => values.get(file),
     write: (file, value) => {
-      if (value === undefined || typeof value === "function" || typeof value === "symbol") {
+      const text = jsonText(value);
+      if (text === undefined) {
         log(`profile store: ${file} was given nothing JSON can hold, so it is kept as it was`);
         return;
       }
-      values.set(file, value);
+      // JSON's own copy, so that `read` answers what reaches the disk.
+      const copy: unknown = JSON.parse(text);
+      values.set(file, copy);
       schedule(file);
     },
     flushSync: () => {

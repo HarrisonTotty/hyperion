@@ -350,6 +350,42 @@ describe("the profile's store", () => {
     );
   });
 
+  it("refuses a BigInt and a cycle as it refuses what JSON can't hold", () => {
+    const lines: string[] = [];
+    const { io, done } = fakeIo({ [SETTINGS]: '{"interfaceScale": 110}' });
+    const store = openProfileStore(DIR, io, (line) => lines.push(line), CONTEXT);
+    const cycle: Record<string, unknown> = { interfaceScale: 125 };
+    cycle["self"] = cycle;
+
+    for (const nothing of [110n, { interfaceScale: 125n }, cycle]) {
+      store.write("settings.json", nothing);
+    }
+    store.flushSync();
+
+    expect([store.read("settings.json"), done, lines.length]).toEqual([
+      { interfaceScale: 110 },
+      [],
+      3,
+    ]);
+  });
+
+  it("reads back a written value as the file holds it", () => {
+    const { io, files } = fakeIo();
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+    store.write("settings.json", {
+      interfaceScale: 125,
+      onChange: () => 125,
+      left: undefined,
+      at: new Date("2026-12-09T12:00:00Z"),
+    });
+    store.flushSync();
+
+    expect([store.read("settings.json"), jsonOf(files, SETTINGS)]).toEqual([
+      { interfaceScale: 125, at: "2026-12-09T12:00:00.000Z" },
+      { interfaceScale: 125, at: "2026-12-09T12:00:00.000Z" },
+    ]);
+  });
+
   it("writes a member the layout gains after the read over the file's own value", () => {
     const { io, files } = fakeIo({
       [LAYOUT]: JSON.stringify({ version: 1, mainWindow: null, dock: 7 }),
