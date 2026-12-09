@@ -177,35 +177,58 @@ describe("createPanelHost", () => {
     expect(host.size.get()).toBeNull();
   });
 
-  it("hears its visibility and size change", () => {
+  it("reads its window's kind from its group's location", () => {
+    const opener = openerWindow();
+    const popout = secondWindow();
+    const source = new FakeSource(opener.window, "grid");
+    const host = createPanelHost(source, UNLOCKED);
+    const inGrid = host.window.get().kind;
+
+    source.moveTo(popout.window, "popout");
+
+    expect([inGrid, host.window.get().kind]).toEqual(["main", "popout"]);
+  });
+
+  it("hears its visibility change", () => {
     const source = new FakeSource(openerWindow().window, "grid");
     const host = createPanelHost(source, UNLOCKED);
     const shown = vi.fn<() => void>();
-    const resized = vi.fn<() => void>();
-    const stops = [host.visible.watch(shown), host.size.watch(resized)];
+    const stop = host.visible.watch(shown);
 
     source.setVisible(false);
-    source.resize(640, 480);
-    const laidOut = host.size.get();
+
+    expect([host.visible.get(), shown.mock.calls.length]).toEqual([false, 1]);
+    stop();
+  });
+
+  it("hears its size change", () => {
+    const source = new FakeSource(openerWindow().window, "grid");
+    const host = createPanelHost(source, UNLOCKED);
+    const resized = vi.fn<() => void>();
+    const stop = host.size.watch(resized);
+
     source.resize(640, 480);
 
-    expect({
-      visible: host.visible.get(),
-      shown: shown.mock.calls.length,
-      resized: resized.mock.calls.length,
-      size: laidOut,
-      // The same size keeps its snapshot, for `useSyncExternalStore`.
-      sameSnapshot: host.size.get() === laidOut,
-    }).toEqual({
-      visible: false,
-      shown: 1,
-      resized: 1,
-      size: { widthPx: 640, heightPx: 480 },
-      sameSnapshot: true,
-    });
-    for (const stop of stops) {
-      stop();
-    }
+    expect([host.size.get(), resized.mock.calls.length]).toEqual([
+      { widthPx: 640, heightPx: 480 },
+      1,
+    ]);
+    stop();
+  });
+
+  it("keeps one snapshot for an unchanged size", () => {
+    const source = new FakeSource(openerWindow().window, "grid");
+    const host = createPanelHost(source, UNLOCKED);
+    const resized = vi.fn<() => void>();
+    const stop = host.size.watch(resized);
+    source.resize(640, 480);
+    const laidOut = host.size.get();
+
+    source.resize(640, 480);
+
+    // The same object, as `useSyncExternalStore` needs, and no watcher told twice.
+    expect([host.size.get() === laidOut, resized.mock.calls.length]).toEqual([true, 1]);
+    stop();
   });
 
   it("hears a root font-size change with no resize", async () => {

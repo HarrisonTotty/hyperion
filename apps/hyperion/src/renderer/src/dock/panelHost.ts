@@ -277,6 +277,22 @@ function listenTo(event: HostEvent<unknown>, changed: () => void): () => void {
   };
 }
 
+/** The window kind a group's location stands in: a popout's own, else the opener's. */
+function windowKind(location: HostSource["location"]["type"]): HostWindow["kind"] {
+  let kind: HostWindow["kind"];
+  switch (location) {
+    case "popout":
+      kind = "popout";
+      break;
+    case "grid":
+    case "floating":
+    case "edge":
+      kind = "main";
+      break;
+  }
+  return kind;
+}
+
 interface PendingFrame {
   readonly callback: (timeMs: number) => void;
   window: Window;
@@ -297,7 +313,7 @@ export function createPanelHost(source: HostSource, feeds: HostFeeds): PanelHost
     return {
       window,
       document: window.document,
-      kind: source.location.type === "popout" ? "popout" : "main",
+      kind: windowKind(source.location.type),
     };
   };
   const windowValue = watchedValue(
