@@ -44,7 +44,7 @@ in the ship's words.
 - Not built: anything of `dockview-enterprise` (owner, 2026-12-10), so no `MultiRowTabsModule` and
   no layout history (Decision 10); floating groups (Decision 2); a maximize; keyboard focus on
   Dockview's splitters (Design note 6); group minimums from the tabs' width (Design note 7,
-  lean).
+  ruled 2026-12-10).
 - **Order:** W07.T2 and W07.T3 land before any plan offers a real panel in a built run (the UX
   ruling of 2026-12-09 on the overflowing strip).
 
@@ -66,7 +66,7 @@ export const VIEW_LOCKED_REFUSAL: string; // Design note 12
 export interface TabStrips {
   full(group: DockviewGroupPanel, adding: ReadonlyArray<string>): boolean; // titles to add
   overflowing(group: string): HostValue<boolean>; // its strip wider than its room
-  dispose(): void; // it reads the DOM alone and sets nothing on Dockview
+  dispose(): void; // sets nothing on Dockview; its one write is a strip's scroll (note 7)
 }
 export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStrips;
 export function domStripMeasure(): StripMeasure;
@@ -76,7 +76,7 @@ export function domStripMeasure(): StripMeasure;
 export interface DockMenuItem {
   readonly label: string; // upper case
   readonly keys: ReactNode | null; // shown on the item: `DELETE`, `CTRL+M` or `⌃M` (note 2)
-  readonly checked?: boolean; // a radio item (the TABS list)
+  readonly checked?: boolean; // a `menuitemradio` (the TABS list)
   readonly run: () => void;
 }
 export function DockMenu(props: DockMenuProps): JSX.Element; // anchor, label, items, onClose
@@ -115,7 +115,7 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
 // W02's kept grid: the giver, the taker and the step cut to the giver's room, or none
 ```
 
-- **W02's controller:** `DockControllerOptions` gains `strips: TabStrips` (W07.T2.a),
+- **W02's controller:** `DockControllerOptions` gains `strips: TabStrips` (W07.T2.b),
   `announcer: DockAnnouncer` (W07.T1), `popOut: (panel: IDockviewPanel) => void` (W03's `popOut`
   over the dock's API, W07.T5.a) and `raiseMainWindow: () => Promise<void>` (W07.T5.c). Its
   `run` takes `DockCommand`.
@@ -125,8 +125,9 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
   `DOCK_CHANNELS.raiseMain` (`hyperion:dock:raise-main`), repeated in `DOCK_CHANNEL_NAMES`. Its
   handler takes only the main window's top frame (`isOwnPage`), then restores the window if it is
   minimized and focuses it, as W03's `raisePopout` does a popout.
-- **Options:** `DOCK_OPTIONS` gains `disableTabsOverflowList: true`, its type's `Pick` widened
-  with it (W07.T2.a). `Dock` passes the announcer's `announcer` and `getAnnouncement` (W07.T1).
+- **Options:** `DOCK_OPTIONS` gains `disableTabsOverflowList: true` and `scrollbars: "native"`, its
+  type's `Pick` widened with them (W07.T3). `Dock` passes the announcer's `announcer` and
+  `getAnnouncement` (W07.T1).
 - **Menu data** (W07.T7): `PAGE_CHORDS` gains `Ctrl+M` and `Ctrl+Shift+Left`, `Right`, `Up` and
   `Down`. **Test helper:** `test/fakeStripMeasure.ts`, since jsdom lays nothing out.
 
@@ -248,18 +249,19 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
      checks nothing, so the refusal is HYPERION's (note 11).
    - **Saving.** A popout's grid fires no `onDidLayoutChange` for a resize, so `run` treats each as
      a `geometry` change: the title's comparison, then W02's 250 ms save.
-7. **The strip** (lean, 2026-12-10: no group minimums from the tabs; Risks). `watchTabStrips`
+7. **The strip** (ruled 2026-12-10: no group minimums from the tabs; Risks). `watchTabStrips`
    reads each strip and sets nothing on Dockview, so the groups' sizes and proportions stay
-   Dockview's and the operator's, as today.
+   Dockview's and the operator's, as today. Its one write is a strip's scroll.
    - **What it reads.** Each group's need, its tabs' widths and its header actions' (W03's
      `POP OUT`, the popout's status line), which share the header's row (`tabsContainer.ts`), and
      `overflowing`, the strip's `tabsListElement.scrollWidth` over its `clientWidth`. It reads them
      at each tab added, removed or shown and at each change of a strip's, a tab's or the header
      actions' size, through the group window's own `ResizeObserver` (the panel contract), which
      reports after that window has laid them out.
-   - **The dropdown goes.** Dockview's overflow dropdown is a `div` with no role, `tabindex` or
-     label, opened by `click` alone (`createDropdownElementHandle`), so `disableTabsOverflowList`
-     removes it (`showTabsOverflowControl`).
+   - **The shown tab in view.** Dockview brings a tab into view only as it is activated
+     (`_scrollTabIntoView`, `tabs.ts`), and the tab is the panel's only title. So at each read,
+     where the focus isn't in the strip and the shown tab lies past its edge, it sets the strip's
+     `scrollLeft` to show that tab whole.
 8. **The full group** (ruled 2026-12-10: full at its current width, the refusal saying why). A
    group is full when its need and a tab of the title being added, measured by a 2D canvas's
    `measureText` at the tab's computed font and letter spacing plus a shown tab's fixed part,
@@ -280,13 +282,25 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
      or ends. The first refusal of a drag also announces it.
 9. **Where the strip clips:** a group the operator's splitter or chord, a narrower window or the
    scale leaves narrower than its tabs, a layout restored or applied from a wider window, and a
-   popout docking its panels back into a full group. The strip clips and scrolls, as Dockview
-   scrolls it, its tabs whole up to the edge, and `DockTabsControl` stands in W03's
-   `DockHeaderActions` while `overflowing` reads true. It is a `button.control` reading
-   `<n> TABS` (`1 TAB`), its count in B612 Mono, with `aria-haspopup="menu"` and `aria-expanded`.
-   It opens `DockMenu` with a radio item for each tab in strip order, the shown one checked; a
-   choice shows and focuses that tab. It switches tabs alone, so it stays under the lock (Decision
-   4), as W04's correction allows. The ruling's temporary exception ends here.
+   popout docking its panels back into a full group. The strip clips: its tabs keep their width,
+   the one at the edge cut mid-title, and the shown tab stays in view (note 7).
+   - **No scroll by hand.** The clipped strip moves only to show the shown or the focused tab,
+     never by the wheel or a scrollbar. `scrollbars: "native"` drops Dockview's `Scrollbar`, a 4px
+     translucent thumb shown on hover (`scrollbar.ts`; `tabs.ts`'s constructor), and
+     `.dock-theme .dv-tabs-container { overflow: hidden }` the browser's. `Tabs` takes the wheel
+     itself and sets `scrollLeft` whatever the scrollbars (`tabs.ts`), so a capture-phase `wheel`
+     guard in each dock document stops a wheel on a strip before it. Programmatic scrolling and
+     the browser's scroll to a focused tab still work under `overflow: hidden`.
+   - **The dropdown goes.** Dockview's overflow dropdown is a `div` with no role, `tabindex` or
+     label, opened by `click` alone (`createDropdownElementHandle`), so `disableTabsOverflowList`
+     removes it (`showTabsOverflowControl`), in the task that adds the control.
+   - **`<n> TABS`.** `DockTabsControl` stands in W03's `DockHeaderActions` while `overflowing`
+     reads true. It is a `button.control` reading `<n> TABS` (`1 TAB`), its count in B612 Mono,
+     with `aria-haspopup="menu"` and `aria-expanded`. It opens `DockMenu` with a `menuitemradio`
+     for each tab in strip order, the shown one `aria-checked` and marked `•`, which both faces
+     hold, not by colour alone. A choice shows and focuses that tab. It switches tabs alone, so it
+     stays under the lock (Decision 4), as W04's correction allows. The ruling's temporary
+     exception ends here.
 10. **The tab's menu** (ruled 2026-12-10: HYPERION's own). Dockview's (`ContextMenuController.show`)
     takes no focus, its items are click-only, and its Enter also activates the tab. HYPERION's is
     where `MOVE` shows its key, and it pops out or docks back one tab of several in one step;
@@ -335,7 +349,11 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
     `⌃` (Control, macOS), `SHOWN` and `HIDDEN` being W02's; under Typography, `⌃` (U+2303) among
     the drawn signs, in `currentColor`, read "Control+" and never typed; the dock's look, with
     the tab's menu, `<n> TABS`, the preview, the moving tab's outline and the full group's label;
-    and the end of the overflowing strip's exception of 2026-12-09.
+    the end of the overflowing strip's exception of 2026-12-09; and under Layout, the clipped
+    strip as a standing rule: a dock group's tab strip may clip where a splitter, the chord, the
+    window or the scale leaves the group narrower than its tabs; its tabs keep their width, it
+    never scrolls by the operator's hand, the shown tab stays in view, and `<n> TABS` in the
+    group's header lists every tab.
 
 ## Tasks
 
@@ -364,31 +382,32 @@ passes `announcer` and `getAnnouncement`, W02's words moved into the announcer u
 
 ### W07.T2 The tab strip's rules
 
-#### W07.T2.a The strip's measure, and the overflow list off
+#### W07.T2.a The strip's measure
 
-Size S. `dock/tabStrip.ts` (`watchTabStrips`, `domStripMeasure`, `overflowing`),
-`test/fakeStripMeasure.ts`, `disableTabsOverflowList` and `DockControllerOptions.strips` (Design
-note 7).
+Size S. `dock/tabStrip.ts` (`watchTabStrips`, `domStripMeasure`, `overflowing`, the shown tab kept
+in view) and `test/fakeStripMeasure.ts` (Design note 7).
 
 - Tests: `dock/tabStrip.test.ts`: "needs its tabs' widths and its header actions'", "reads a group
   overflowing only while its strip is wider than its room", "reads it again when a tab, the strip
-  or the header actions change size", "watches a popout's group in its own window", "sets no
-  constraint and no size on any group". `dock/Dock.test.tsx`: "builds the dock with no overflow
-  list".
+  or the header actions change size", "watches a popout's group in its own window", "brings the
+  shown tab into view when its strip narrows past it", "leaves the strip's scroll alone while the
+  focus is in it", "sets no constraint and no size on any group".
 - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. By hand on the
-  development machine: a group dragged narrower than its tabs clips its strip, its tabs whole up
-  to the edge, and the strip's arrows still reach every tab; narrowed and widened back, the window
-  keeps the operator's proportions, as before W07.
+  development machine: a group dragged narrower than its tabs clips its strip, its tabs at full
+  width and the one at the edge cut, the shown tab kept in view, and the strip's arrows still reach
+  every tab; narrowed and widened back, the window keeps the operator's proportions, as before
+  W07.
 
 #### W07.T2.b The full group
 
-Size M. `TabStrips.full`; `showPosition` through `DockShape`'s `full` and `heightPx`;
-`dock/fullDrops.ts`, installed by `Dock` (Design note 8).
+Size M. `TabStrips.full`; `DockControllerOptions.strips`; `showPosition` through `DockShape`'s
+`full` and `heightPx`; `dock/fullDrops.ts`, installed by `Dock` (Design note 8).
 
 - Tests: `dock/tabStrip.test.ts`: "reads a group full when a tab of the title would not fit at its
   width", "reads a strip that already clips as full", "counts every tab of a dragged group".
   `dock/placement.test.ts`: "shows a panel into its full group below it where the height holds
-  both", "to its right where it does not". `dock/dockController.test.tsx`: "shows a hidden panel
+  both", "to its right where it does not", "splits beside a full neighbour's group".
+  `dock/dockController.test.tsx`: "shows a hidden panel
   below its full group". `dock/fullDrops.test.ts`, on fake events: "refuses a full group's strip and
   centre", "refuses a drop on its header's empty space", "takes a drop on its edge", "takes a
   reorder within it", "refuses the drop as well as the overlay", "shows the refusal's reason over
@@ -402,7 +421,9 @@ Size M. `TabStrips.full`; `showPosition` through `DockShape`'s `full` and `heigh
 
 ### W07.T3 The dock's menu and the TABS control
 
-Size M. `dock/DockMenu.tsx`; `dock/DockTabsControl.tsx` in `DockHeaderActions`; their look in
+Size M. `dock/DockMenu.tsx`; `dock/DockTabsControl.tsx` in `DockHeaderActions`; with them, the
+clipped strip's rules: `disableTabsOverflowList`, `scrollbars: "native"`, `.dock-theme`'s
+`overflow: hidden` on the strip and the wheel guard, a dock document setup; their look in
 `.dock-theme` (Design notes 9 and 10).
 
 - Tests: `dock/DockMenu.test.tsx`: "opens in its anchor's document with the focus on its first
@@ -410,13 +431,17 @@ Size M. `dock/DockMenu.tsx`; `dock/DockTabsControl.tsx` in `DockHeaderActions`; 
   then closes", "closes on Escape and on Tab, giving the focus back", "closes at a pointer down
   outside it", "opens in a second window's document", "shows each item's keys".
   `dock/DockTabsControl.test.tsx`: "stands only while its group's strip overflows", "reads the
-  group's tab count, and 1 TAB for one", "lists the tabs in strip order with the shown one
-  checked", "shows the chosen tab and focuses it".
+  group's tab count, and 1 TAB for one", "lists the tabs in strip order as menuitemradio items, the
+  shown one checked and marked •", "shows the chosen tab and focuses it". `dock/Dock.test.tsx`:
+  "builds the dock with no overflow list", "builds the dock so the strip takes no wheel and shows
+  no scrollbar".
 - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`; `ux_lint.py` as in T1;
   `python3 .claude/skills/console-ux/scripts/contrast.py` passes. By hand on the development
-  machine at 1280×720 CSS px: with the nine copies of `TEST PATTERN` and `LIST TEST` in one group,
-  about 2,000 px of tabs, the strip clips and `10 TABS` appears; Tab reaches it, and Enter, the
-  arrows and Enter show a clipped tab; with four tabs left the strip holds and the control goes.
+  machine: at 1920×1080, copies of `TEST PATTERN` and `LIST TEST` are dragged into one group until
+  its strip is full and the next drop is refused; narrowed to 1280×720 CSS px, the strip clips, the
+  shown tab stays in view, the wheel over the strip moves nothing, no scrollbar shows, and
+  `<n> TABS` appears; Tab reaches it, and Enter, the arrows and Enter show a clipped tab; widened
+  back, the control goes.
 
 ### W07.T4 The tab's own menu
 
@@ -518,8 +543,8 @@ Size M. `dock/resize.ts`; `resizeChord` in `layoutKeys.ts`; `resize-group`, clas
 
 ### W07.T7 The guide's drafts and the page's chords
 
-Size S. `PAGE_CHORDS`' new chords; the guide's drafts under "Controls and commanding", the
-nomenclature list and the dock's look (Design note 13).
+Size S. `PAGE_CHORDS`' new chords; the guide's drafts under "Controls and commanding", Layout's
+clipped strip, Typography's `⌃`, the nomenclature list and the dock's look (Design note 13).
 
 - Tests: `main/menu/accelerators.test.ts` (W06's): "binds none of the page's chords" meets Ctrl+M
   and Ctrl+Shift with each arrow, on each platform's template.
@@ -531,9 +556,10 @@ nomenclature list and the dock's look (Design note 13).
 
 Every task's acceptance passes, then `just ci`. Then one run by hand on the development machine
 (Arch Linux, i3, X11) with a popout, from the keyboard alone: every move (into a group, to each
-side, between windows, the pop out), the resize in both windows, the tab's menu, `10 TABS` at
-1280×720, a full group refusing a drop and a show with its reason, each refused under the lock and
-announced, and a relaunch keeping it all. On the owner's Mac: Ctrl+M and ⌃⇧ with the arrows reach
+side, between windows, the pop out), the resize in both windows, the tab's menu, a full group
+refusing a drop with its reason and a show opening below it, `<n> TABS` once that group is
+narrowed to 1280×720 with the wheel moving nothing, each refused under the lock and announced, and
+a relaunch keeping it all. On the owner's Mac: Ctrl+M and ⌃⇧ with the arrows reach
 the page, ⌘M still minimizes, `⌃M` reads right in the tab's menu, and VoiceOver speaks the
 announcements.
 
@@ -559,9 +585,12 @@ None: the plan is client-only and moves no generated output.
   planned; W07.T4 makes the path true.
 - **For W03, a finding:** a pointer drag of a popout's splitter fires no `onDidLayoutChange`
   either, so W02's save misses it until the next change in the main grid.
-- **Lean, 2026-12-10: no group minimums from the tabs** (Design note 7), for the UX decision
-  agent to rule on. The 2026-12-09 ruling's "groups no narrower than their tabs" is not built;
-  its other rules are, and its own fallback, the labelled control, takes the rest.
+- **Ruled 2026-12-10 (val-w07-plan-d, the UX decision agent), on W07's lean: no group minimums
+  from the tabs** (Design note 7). The 2026-12-09 ruling's "groups no narrower than their tabs"
+  is not built; its other rules are, and its own fallback, the labelled control, takes the rest.
+  The ruling's conditions: the clipped strip never scrolls by the operator's hand (Design note
+  9), the shown tab stays in view (Design note 7), and the guide records the clipped strip as a
+  standing rule (Design note 13).
   - **Why.** A minimum tied to the tabs must be capped where a split's tabs exceed its room, or
     Dockview clips the groups beyond. Dockview's `setConstraints` then saves the split's sizes as
     its proportions at each call (`GridviewPanel.applyConstraints`, `Splitview.relayout`), so
@@ -571,16 +600,16 @@ None: the plan is client-only and moves no generated output.
     Dockview's proportions are never touched, and "Lock View"'s "keep their proportions as it
     resizes" holds as it does today.
   - **What the operator loses.** A splitter, the chord or a narrower window can leave a group
-    narrower than its tabs. Its strip then clips at once, its tabs whole up to the edge, where the
-    first design held the splitter at the tabs' width. Every tab stays reached by the strip's
-    arrows, Home and End, Ctrl+] and Ctrl+[, and `<n> TABS`. A panel shown into a full group and a
-    drop onto a full strip are still kept out of the strip (Design note 8).
+    narrower than its tabs. Its strip then clips at once, its tabs at full width and the one at the
+    edge cut, where the first design held the splitter at the tabs' width. Every tab stays reached
+    by the strip's arrows, Home and End, Ctrl+] and Ctrl+[, and `<n> TABS`. A panel shown into a
+    full group and a drop onto a full strip are still kept out of the strip (Design note 8).
 - Limit: a window narrower than its groups' own minimums, as a popout split side by side or the
   main window below the floor at 125% or 150% (W03's Risks), cuts the groups beyond, as today.
 - Limit: the resize acts in the group's nearest split across the axis; an enclosing split's edge
   is reached from a group beside it.
-- Limit: a strip that clips still scrolls by the wheel under Dockview's scrollbar; `<n> TABS` is
-  the labelled path to every tab there.
+- Limit: a clipped strip moves only to show the shown or the focused tab, so its other clipped
+  tabs are seen only through `<n> TABS` and the strip's keys (Design note 9).
 - Not verified, by reading only: Chromium's `contextmenu` from the menu key and VoiceOver's
   VO+Shift+M; macOS leaving ⌃⇧ with an arrow to the page; `letterSpacing` on a popout document's
   canvas context; restored popouts' announcements after the quiet `load`. The checks by hand of

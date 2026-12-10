@@ -248,7 +248,8 @@ Nothing awaits the owner now.
       ruling of 2026-12-09);
     - in place of `MultiRowTabsModule`, the tab strip's rules: a show into a full strip opens
       beside it, a drop onto one is refused with its reason, and a strip that clips shows a
-      labelled `<n> TABS` control (the "can't hold" route of the 2026-12-09 ruling, a lean).
+      labelled `<n> TABS` control (the "can't hold" route of the 2026-12-09 ruling, ruled
+      2026-12-10 by val-w07-plan-d on conditions).
 
 ## Brainstorm corrections
 
