@@ -87,7 +87,7 @@ function useHoldsPopoutCorner(
  *
  * The popout group that holds its window's top-right corner carries the popout's status line
  * before its `DOCK BACK` (Design note 17), so that the control keeps its place at the right of
- * every group; the line stands there even where the group offers no action.
+ * every group.
  */
 export function DockHeaderActions({
   api,
@@ -124,22 +124,20 @@ export function DockHeaderActions({
       action = null;
       break;
   }
-  if (panels.length === 0 || !visible || (action === null && !holdsCorner)) {
+  if (panels.length === 0 || !visible || action === null) {
     return null;
   }
   return (
     <div className="dock-actions">
       {holdsCorner ? <PopoutStatusLine /> : null}
-      {action === null ? null : (
-        <button
-          type="button"
-          className="control"
-          aria-disabled={pending ? "true" : undefined}
-          onClick={action.act}
-        >
-          {action.label}
-        </button>
-      )}
+      <button
+        type="button"
+        className="control"
+        aria-disabled={pending ? "true" : undefined}
+        onClick={action.act}
+      >
+        {action.label}
+      </button>
     </div>
   );
 }

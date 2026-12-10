@@ -1,28 +1,39 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { StatusArea, type StatusAreaPart } from "../components/StatusArea";
 import { useStatusArea } from "../components/statusAreaContext";
-import { graphicsModeAnnunciation, useGraphicsStatus } from "../view/engine/status";
+import { LINK_STATUS_LABEL } from "../lib/serverLink";
+import { GRAPHICS_WORDS, graphicsModeAnnunciation, useGraphicsStatus } from "../view/engine/status";
 import { GIVE_WAY_ORDER, partsGivingWay, type StatusLineRoom } from "./statusLineFit";
 
-/** The element of each part in the line, by the accessible names the parts carry. */
-function partElement(line: HTMLElement, part: StatusAreaPart): Element | null {
-  let element: Element | null;
-  switch (part) {
-    case "mode":
-      element = line.querySelector('[aria-label="Mode"]');
-      break;
-    case "graphics":
-      element = line.querySelector('[aria-label="Graphics mode"]');
-      break;
-    case "utc":
-      element = line.querySelector("time")?.closest(".field") ?? null;
-      break;
-    case "link":
-      element = line.querySelector('[aria-label="Server link"]');
-      break;
-  }
-  return element;
+/** Every form the link status takes, its widest among them. */
+const LINK_FORMS: ReadonlyArray<string> = Object.values(LINK_STATUS_LABEL);
+
+/** Every form the graphics mode banner takes, the words before the colon, as it shows them. */
+const GRAPHICS_FORMS: ReadonlyArray<string> = [
+  ...new Set(
+    [GRAPHICS_WORDS.safeMode, GRAPHICS_WORDS.disabledByLosses(1), GRAPHICS_WORDS.disabledWithdrawn]
+      // `split` always gives its first part.
+      .map((text) => text.split(":", 1)[0] ?? text),
+  ),
+];
+
+/** The clock's one form, its figures tabular. */
+const UTC_FORM = "00:00:00";
+
+/**
+ * Dockview's overflow dropdown, a chevron and a count, rem, until one has been measured wider:
+ * 2.5rem with one digit, the pod's 40 px at a 16 px rem, and room for a second.
+ */
+const DROPDOWN_REM = 3;
+
+/** The widest of the elements `selector` finds in `root`, CSS px, 0 for none. */
+function widestPx(root: ParentNode, selector: string): number {
+  return Math.max(
+    0,
+    ...[...root.querySelectorAll(selector)].map((element) => element.getBoundingClientRect().width),
+  );
 }
 
 /** A length in CSS px from a computed style's value, 0 where it has none. */
@@ -31,11 +42,21 @@ function pxOf(value: string): number {
   return Number.isFinite(px) ? px : 0;
 }
 
+/** What a fit keeps from one reading to the next: the widest the padding and the dropdown have been. */
+interface Kept {
+  paddingPx: number;
+  dropdownPx: number;
+}
+
 /**
  * The room the line stands in, read from Dockview's group header around it, or `null` where it
  * stands in none laid out: outside a dock, or in jsdom.
  */
-function roomOf(line: HTMLElement, partPx: StatusLineRoom["partPx"]): StatusLineRoom | null {
+function roomOf(
+  line: HTMLElement,
+  present: Readonly<Record<StatusAreaPart, boolean>>,
+  kept: Kept,
+): StatusLineRoom | null {
   // The line stands in its popout's document, whose own window reads its styles.
   const view = line.ownerDocument.defaultView;
   const header = line.closest<HTMLElement>(".dv-tabs-and-actions-container");
@@ -44,14 +65,31 @@ function roomOf(line: HTMLElement, partPx: StatusLineRoom["partPx"]): StatusLine
     return null;
   }
   const style = view.getComputedStyle(line);
+  const remPx = pxOf(view.getComputedStyle(line.ownerDocument.documentElement).fontSize);
+  // An empty line has no padding, and the dropdown stands only while the tabs clip: each counts
+  // at the widest it has been, so that neither its going nor its coming moves the fit.
+  kept.paddingPx = Math.max(kept.paddingPx, pxOf(style.paddingLeft));
+  kept.dropdownPx = Math.max(
+    kept.dropdownPx,
+    DROPDOWN_REM * remPx,
+    widestPx(header, ".dv-tabs-overflow-dropdown-root"),
+  );
+  const sizer = (part: StatusAreaPart): number =>
+    present[part] ? widestPx(line, `.popout-status__sizer [data-part="${part}"]`) : 0;
   return {
     headerPx: header.clientWidth,
     controlsPx: actions.getBoundingClientRect().width - line.getBoundingClientRect().width,
     tabsPx: header.querySelector(".dv-tabs-container")?.scrollWidth ?? 0,
-    partPx,
+    dropdownPx: kept.dropdownPx,
+    partPx: {
+      mode: present.mode ? widestPx(line, ':scope > [aria-label="Mode"]') : 0,
+      graphics: sizer("graphics"),
+      utc: sizer("utc"),
+      link: sizer("link"),
+    },
     gapPx: pxOf(style.columnGap),
-    paddingPx: pxOf(style.paddingLeft),
-    remPx: pxOf(view.getComputedStyle(line.ownerDocument.documentElement).fontSize),
+    paddingPx: kept.paddingPx,
+    remPx,
   };
 }
 
@@ -69,24 +107,21 @@ function roomOf(line: HTMLElement, partPx: StatusLineRoom["partPx"]): StatusLine
  *
  * Where the header can't hold its tabs, the line and the controls whole, the line gives way (the UX
  * ruling val-w03-t10, {@link partsGivingWay}): the time, then the graphics mode banner, then the
- * tab strip's room, then the link status, never the mode banner. It reads the header at each
- * render and, through its own window's `ResizeObserver`, at each change of the header's size or
- * its own, since a popout's splitter drags fire no layout change. Each part counts at the widest it
- * has been, so that a shorter reading frees no room for another part to come back into. With every
- * part gone and no mode, the line holds nothing and names no region.
+ * tab strip's room, then the link status, never the mode banner. Each part counts at the widest
+ * form it can take, measured in the line's own styles from a hidden sizer of every form, so that
+ * none comes and goes with its readings; the link status stands in a slot that wide, its label at
+ * the slot's start, so that nothing beside it moves as its label changes (the ruling's follow-up,
+ * val-w03-t10). It measures
+ * at each render and at each resize of the header or itself, through its own window's
+ * `ResizeObserver`, since a popout's splitter drags fire no layout change; and only once the
+ * popout's stylesheets hold. With every part gone and no mode, the line holds nothing and names no
+ * region.
  */
 export function PopoutStatusLine() {
   const status = useStatusArea();
   const graphicsShown = graphicsModeAnnunciation(useGraphicsStatus()) !== null;
   const lineRef = useRef<HTMLElement>(null);
-  const widestPx = useRef<Record<StatusAreaPart, number>>({
-    mode: 0,
-    graphics: 0,
-    utc: 0,
-    link: 0,
-  });
-  // The padding as it stands with a part shown: an empty line has none.
-  const paddingPx = useRef(0);
+  const kept = useRef<Kept>({ paddingPx: 0, dropdownPx: 0 });
   const fitRef = useRef<() => void>(() => undefined);
   const [cutCount, setCutCount] = useState(0);
   const cut: ReadonlySet<StatusAreaPart> = new Set(GIVE_WAY_ORDER.slice(0, cutCount));
@@ -103,20 +138,18 @@ export function PopoutStatusLine() {
     };
     fitRef.current = () => {
       const line = lineRef.current;
-      if (line === null) {
+      // A popout's first render comes before Dockview has copied the stylesheets into its window,
+      // where nothing measures as it will stand: the line measures once its own rule holds, which
+      // its resize then tells.
+      const view = line?.ownerDocument.defaultView ?? null;
+      if (line === null || view === null || view.getComputedStyle(line).display !== "flex") {
         return;
       }
-      const partPx: Record<StatusAreaPart, number> = { mode: 0, graphics: 0, utc: 0, link: 0 };
-      for (const part of ["mode", ...GIVE_WAY_ORDER] as const) {
-        const shownPx = partElement(line, part)?.getBoundingClientRect().width ?? 0;
-        widestPx.current[part] = Math.max(widestPx.current[part], shownPx);
-        partPx[part] = present[part] ? widestPx.current[part] : 0;
-      }
-      const room = roomOf(line, partPx);
+      const room = roomOf(line, present, kept.current);
       if (room !== null) {
-        paddingPx.current = Math.max(paddingPx.current, room.paddingPx);
-        const fit = { ...room, paddingPx: paddingPx.current };
-        setCutCount((previous) => partsGivingWay(fit, previous));
+        // The link's slot, which `styles.css` gives the line's own link status.
+        line.style.setProperty("--popout-link-px", `${String(room.partPx.link)}px`);
+        setCutCount((previous) => partsGivingWay(room, previous));
       }
     };
     fitRef.current();
@@ -125,12 +158,15 @@ export function PopoutStatusLine() {
     const line = lineRef.current;
     const header = line?.closest<HTMLElement>(".dv-tabs-and-actions-container") ?? null;
     const view = line?.ownerDocument.defaultView ?? null;
-    // jsdom, which the tests run in, has no ResizeObserver.
+    // A window without one, such as a test's popout, re-fits at each render alone.
     if (line === null || header === null || view === null || !("ResizeObserver" in view)) {
       return undefined;
     }
     const observer = new view.ResizeObserver(() => {
-      fitRef.current();
+      // At once, before the frame paints, so that a resize never shows the line uncut for a frame.
+      flushSync(() => {
+        fitRef.current();
+      });
     });
     observer.observe(header);
     observer.observe(line);
@@ -139,8 +175,28 @@ export function PopoutStatusLine() {
     };
   }, []);
   return (
-    <section ref={lineRef} className="popout-status" aria-label={empty ? undefined : "Status area"}>
+    <section
+      ref={lineRef}
+      className={empty ? "popout-status popout-status--empty" : "popout-status"}
+      aria-label={empty ? undefined : "Status area"}
+    >
       <StatusArea linkStatus={status.linkStatus} modeBanner={status.modeBanner} cut={cut} />
+      <div className="popout-status__sizer" aria-hidden="true">
+        <p className="field" data-part="utc">
+          <span className="field__label">UTC</span>
+          <span className="field__value">{UTC_FORM}</span>
+        </p>
+        {GRAPHICS_FORMS.map((form) => (
+          <span key={form} className="console__banner" data-part="graphics">
+            {form}
+          </span>
+        ))}
+        {LINK_FORMS.map((form) => (
+          <span key={form} className="annunciator" data-part="link">
+            {form}
+          </span>
+        ))}
+      </div>
     </section>
   );
 }

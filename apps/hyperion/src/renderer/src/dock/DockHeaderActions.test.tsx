@@ -264,9 +264,9 @@ describe("a group's header actions", () => {
 
     expect([
       statusLineIn(leftActions),
-      within(topRightActions).getByRole("region", STATUS_LINE).tagName,
+      within(topRightActions).getByRole("region", STATUS_LINE).getAttribute("aria-label"),
       bottomRightActions === undefined ? undefined : statusLineIn(bottomRightActions),
-    ]).toEqual([null, "SECTION", null]);
+    ]).toEqual([null, "Status area", null]);
   });
 
   it("puts none in the main window", () => {
@@ -298,10 +298,10 @@ describe("a group's header actions", () => {
       await Promise.resolve();
     });
 
-    expect([before, within(container).getByRole("region", STATUS_LINE).tagName]).toEqual([
-      null,
-      "SECTION",
-    ]);
+    expect([
+      before,
+      within(container).getByRole("region", STATUS_LINE).getAttribute("aria-label"),
+    ]).toEqual([null, "Status area"]);
   });
 
   it("finds the corner again as the popout's window is resized", async () => {
@@ -322,7 +322,10 @@ describe("a group's header actions", () => {
     if (leftActions === undefined || rightActions === undefined) {
       throw new Error("each group's actions are rendered");
     }
-    const before = [statusLineIn(leftActions)?.tagName, statusLineIn(rightActions)];
+    const before = [
+      statusLineIn(leftActions)?.getAttribute("aria-label"),
+      statusLineIn(rightActions),
+    ];
     laidOut(left.group, { x: 0, y: 0, width: 400, height: 800 });
     laidOut(right.group, { x: 400, y: 0, width: 400, height: 800 });
     vi.useFakeTimers();
@@ -335,7 +338,7 @@ describe("a group's header actions", () => {
     expect([
       before,
       statusLineIn(leftActions),
-      within(rightActions).getByRole("region", STATUS_LINE).tagName,
-    ]).toEqual([["SECTION", null], null, "SECTION"]);
+      within(rightActions).getByRole("region", STATUS_LINE).getAttribute("aria-label"),
+    ]).toEqual([["Status area", null], null, "Status area"]);
   });
 });

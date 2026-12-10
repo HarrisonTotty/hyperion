@@ -1,8 +1,13 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { StatusAreaState } from "../components/StatusArea";
+import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { PopoutStatusLine } from "./PopoutStatusLine";
+
+/** Text as the line exposes it: not the hidden forms it measures its parts by. */
+const EXPOSED = { ignore: "script, style, [aria-hidden='true'] *" } as const;
 
 describe("a popout's status line", () => {
   it("shows the link state and the time", () => {
@@ -16,7 +21,7 @@ describe("a popout's status line", () => {
 
     expect([
       screen.getByRole("status", { name: "Server link" }).textContent,
-      screen.getByText("UTC").nextElementSibling?.textContent,
+      screen.getByText("UTC", EXPOSED).nextElementSibling?.textContent,
     ]).toEqual(["NO CARRIER", "14:08:33"]);
   });
 
@@ -34,5 +39,131 @@ describe("a popout's status line", () => {
     );
 
     expect([during, screen.queryByRole("status", { name: "Mode" })]).toEqual(["TRAINING", null]);
+  });
+});
+
+/**
+ * A group header laid out at `header.px` CSS px, which the test may change: a tab strip of 160 px,
+ * the controls 110 px, the time 110 px, the link status 100 px but `ESTABLISHING LINK` 167 px, and
+ * the mode banner 140 px, under the line's own rule (1rem between parts, 0.75rem each side, a rem
+ * 16 px), which jsdom reads from a stylesheet but lays out nothing by.
+ */
+function laidOutHeader(): { readonly header: { px: number } } {
+  const header = { px: 800 };
+  const style = document.createElement("style");
+  style.textContent =
+    "html { font-size: 16px } .popout-status { display: flex; column-gap: 16px; padding-left: 12px }";
+  document.head.append(style);
+  onTestFinished(() => {
+    style.remove();
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function width(
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("dv-tabs-and-actions-container") ? header.px : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function width(
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("dv-tabs-container") ? 160 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(
+    this: HTMLElement,
+  ) {
+    let width = 0;
+    if (this.classList.contains("dock-actions")) {
+      width = 110;
+    } else if (this.classList.contains("field")) {
+      width = 110;
+    } else if (this.getAttribute("aria-label") === "Mode") {
+      width = 140;
+    } else if (this.classList.contains("annunciator")) {
+      width = this.textContent === "ESTABLISHING LINK" ? 167 : 100;
+    }
+    return DOMRect.fromRect({ width, height: 32 });
+  });
+  return { header };
+}
+
+/** Renders the line as Dockview holds it, in a group header beside its `DOCK BACK`. */
+function renderInHeader(status?: StatusAreaState): void {
+  render(
+    <StatusAreaHarness {...(status === undefined ? {} : { status })}>
+      <div className="dv-tabs-and-actions-container">
+        <div className="dv-tabs-container" />
+        <div className="dock-actions">
+          <PopoutStatusLine />
+          <button type="button" className="control">
+            DOCK BACK
+          </button>
+        </div>
+      </div>
+    </StatusAreaHarness>,
+  );
+}
+
+/** Lays the header out at `px` and tells the line, as its window's `ResizeObserver` does. */
+function resizedTo(header: { px: number }, px: number): void {
+  header.px = px;
+  act(() => {
+    FakeResizeObserver.resizeAll();
+  });
+}
+
+// The link counts at its widest label, 167 px, whatever it reads. The whole line is 12 + 110 + 16 +
+// 167 + 12 = 317 px, and stands beside the tab strip and the controls from 317 + 160 + 110 = 587
+// px; its link status alone, 191 px, stands beside the controls and Dockview's 3rem dropdown, the
+// tabs clipped, down to 191 + 48 + 110 = 349 px.
+describe("a popout's status line in a narrow group header", () => {
+  it("gives the time way first, and brings it back only with 1rem to spare", () => {
+    const { header } = laidOutHeader();
+    renderInHeader();
+    const whole = screen.queryByText("UTC", EXPOSED) !== null;
+    resizedTo(header, 586);
+    const narrow = [
+      screen.queryByText("UTC", EXPOSED),
+      screen.getByRole("status", { name: "Server link" }),
+    ];
+    resizedTo(header, 602);
+    const short = screen.queryByText("UTC", EXPOSED);
+    resizedTo(header, 603);
+
+    expect([
+      whole,
+      narrow[0],
+      narrow[1] !== null,
+      short,
+      screen.queryByText("UTC", EXPOSED) !== null,
+    ]).toEqual([true, null, true, null, true]);
+  });
+
+  it("gives the link status way last, and then names no region", () => {
+    const { header } = laidOutHeader();
+    renderInHeader();
+    resizedTo(header, 349);
+    const link = screen.getByRole("status", { name: "Server link" }).textContent;
+    const slot = screen
+      .getByRole("region", { name: "Status area" })
+      .style.getPropertyValue("--popout-link-px");
+    resizedTo(header, 348);
+
+    expect([
+      link,
+      slot,
+      screen.queryByRole("status", { name: "Server link" }),
+      screen.queryByRole("region", { name: "Status area" }),
+    ]).toEqual(["LINK NOMINAL", "167px", null, null]);
+  });
+
+  it("keeps the mode banner, and its region, in the narrowest header", () => {
+    const { header } = laidOutHeader();
+    renderInHeader({ linkStatus: "connected", modeBanner: "TRAINING" });
+    resizedTo(header, 120);
+
+    expect([
+      screen.getByRole("status", { name: "Mode" }).textContent,
+      screen.queryByRole("status", { name: "Server link" }),
+      screen.getByRole("region", { name: "Status area" }).getAttribute("aria-label"),
+    ]).toEqual(["TRAINING", null, "Status area"]);
   });
 });

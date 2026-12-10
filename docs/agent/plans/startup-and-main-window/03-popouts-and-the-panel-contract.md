@@ -971,22 +971,36 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     `onDidLocationChange`. Its actions are a `div`, since the line's `section` and the clock's `p`
     are no phrasing content, and the line stands even where the group offers no action (W04's lock).
   - **The give-way** (the ruling's (c)). `statusLineFit.ts`'s `partsGivingWay(room, previous)`:
-    the time, then the graphics mode banner, each while the tab strip stands whole with `2rem` of
-    empty header (the reviewer's room to drag the group by); then the tab strip's room; last the
-    link status, which goes only where the line wouldn't stand beside the controls alone. A part
-    comes back with `1rem` to spare.
-    - `PopoutStatusLine` measures before paint at each render, and at each resize of the header or
-      itself through its own window's `ResizeObserver`.
-    - Each part counts at the widest it has been. The link's widest reading, `ESTABLISHING LINK`
-      at launch, set its room in the pod: it came back at about 317 px of header, not 254.
-    - A line with every part gone and no mode holds nothing: it names no region and takes no
-      padding (`.popout-status:empty`).
+    the time, then the graphics mode banner, each while the tab strip stands whole; then the tab
+    strip's room; last the link status. Once the tabs clip, Dockview's overflow dropdown stands
+    beside the controls, so the link goes where the line wouldn't stand beside both. A part comes
+    back with `1rem` to spare.
+    - **Widths.** Each part counts at the widest form it can take, measured in the line's own
+      styles from a hidden, `aria-hidden` sizer: the four link labels, the graphics banner's two
+      forms, and `UTC 00:00:00`. Nothing depends on what has been seen, so a line opened with the
+      link up, or mounted again on another group, reckons the same. The dropdown counts at least
+      `3rem`, or wider once measured so.
+    - **When.** `PopoutStatusLine` measures before paint at each render, and at each resize of the
+      header or itself, through its own window's `ResizeObserver` and `flushSync`. It measures only
+      once its own rule holds (`display: flex`): a popout's first render comes before Dockview has
+      copied the stylesheets in, when an unstyled clock is as wide as the window.
+    - **The link's slot.** The link status stands in a slot as wide as its widest label, its label
+      at the start (`--popout-link-px`, the ruling's follow-up below), so that nothing beside it
+      moves as its label changes.
+    - **Empty.** A line with every part gone and no mode holds nothing: it names no region and
+      takes no padding (`.popout-status--empty`).
     - `.dock-actions .control` never wraps or shrinks.
+    - **Drag room overruled.** The first review's "2rem of empty header to drag the group by" was
+      built, then overruled by the UX re-review: it gave parts way while everything fitted.
   - **Tests beyond the plan's.**
     - `DockHeaderActions.test.tsx`: "moves the status line to the group that comes to hold the
       corner" and "finds the corner again as the popout's window is resized".
-    - `statusLineFit.test.ts`: the drop order at set widths, the return with `1rem` to spare, the
-      mode banner that never goes, and a part that stands nowhere.
+    - `statusLineFit.test.ts`: the drop order at set widths, the dropdown once the tabs clip, the
+      return with `1rem` to spare, the mode banner that never goes, and a part that stands nowhere.
+    - `PopoutStatusLine.test.tsx`, in a stub Dockview header at set widths:
+      - "gives the time way first, and brings it back only with 1rem to spare";
+      - "gives the link status way last, and then names no region";
+      - "keeps the mode banner, and its region, in the narrowest header".
     - `MainWindow.test.tsx`: "shows the strip's link status in a popout's status line, as the link
       drops", through the real dock and Dockview's portal.
     - `test/StatusAreaHarness.tsx` gives tests the area's values and a graphics store, as
@@ -995,10 +1009,15 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     before the give-way:
     - Before, a 400/400 split's corner group collapsed its tab strip to 0 px. Its line ran 539 px
       past the window's edge, and `DOCK BACK`, squeezed to 60 px, stood outside the window.
-    - After, at 400 px the tab strip stood whole (159 px) beside the link status and a whole
-      `DOCK BACK`. At 256 px (`LIST TEST`'s floor) the link status gave way, the tabs clipped and
-      `DOCK BACK` stood whole at the edge. Back at 400 px the link returned.
-    - A single-group 800 px popout gave the time way and kept the graphics banner and the link.
+    - After, at 400 px the tab strip clipped to 54 px beside the dropdown and the link status in
+      its 171 px slot, and `DOCK BACK` stood whole at the edge. At 330 px, in the range where the
+      dropdown would have cut `DOCK BACK`, and at 360 px, the link status had given way and the
+      tabs stood whole. At 256 px (`LIST TEST`'s floor) the tabs clipped too. Back at 400 px the
+      link returned.
+    - Sampled eight times over six seconds as the link's label changed, nothing in the header
+      moved.
+    - A single-group 800 px popout kept the time and the link; in graphics safe mode it gave the
+      time way (about 851 px wanted).
     - The popout's `UTC` kept counting with the main window minimized.
   - **Checks by hand still to run.** On the owner's Mac: `UTC` keeps counting with the main window
     minimized (note 6). Also, from the ruling's "Not covered":
@@ -1007,6 +1026,8 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     - `TRAINING` beside the tabs;
     - each "Server link" announced once per change, and the region's name read on entering it;
     - a display at a device-pixel ratio of 2.
+  - **For W04.** A popout group always offers `DOCK BACK` today, so the actions render only with an
+    action. W04's lock, if it takes the header's actions away, must keep the corner's line.
 - **Ruled 2026-12-10 (val-w03-t10, as the UX decision agent), on W03.T10's draft "A popout's
   status line" (`docs/frontend/ux-guidelines.md`, "Layout"): accepted with amendments.**
   - **(a) Before `DOCK BACK`: accepted.** `DOCK BACK` keeps its place at the right of every popout
@@ -1033,3 +1054,21 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     shows the newest unacknowledged alert in full, which the plans that build them rule on; and a
     corner group narrower than the mode banner beside `DOCK BACK`, about 16 rem, to bring back if a
     real panel's minimum is that narrow.
+- **Ruled 2026-12-10 (val-w03-t10 follow-up, as the UX decision agent), on the line's reserved
+  width: another form.** Keep a reservation, but give it to the link status alone: a fixed slot as
+  wide as its widest label, the hidden sizer's figure, the label at the slot's start, since text
+  is left-aligned. Do not reserve the whole line with its parts at its right: wherever the time or
+  the graphics banner stands beside the link, the spare width goes to the line's start and those
+  parts jump about 60 px with each change of the link's label. Reasons: a clipped tab whose title
+  changes every few seconds is motion with no change of state ("Motion and sound"); "a changing
+  value never shifts its neighbours" ("Typography"); and "A field has a fixed width sized for its
+  longest possible value" ("Numbers, units and time"). The spare width falls between the label and
+  `DOCK BACK`, which only widens the gap ruling (b) set as the least; the slot goes with the link
+  as a cut. Not ruled: the main window's header strip shifts the same way (`UTC` and the banners
+  move as the link's label changes, the area standing right under `space-between`); a slot for the
+  shared `LinkStatus` there would change every station, so it is for W01's owner.
+- **Open, for the owner (from the UX re-review, 2026-12-10).** The guide lets the link status go
+  last because "every value in the popout still carries with its `S`". That holds only where the
+  popout shows a server value: `TEST PATTERN` and `LIST TEST` show none, so at 256 px such a popout
+  shows the link's state nowhere. The real panels will carry values; until then the reason is the
+  guide owner's to keep or change.

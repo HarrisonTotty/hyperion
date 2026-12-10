@@ -488,6 +488,7 @@ body {
  * header is too narrow, parts give way whole (PopoutStatusLine).
  */
 .popout-status {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -496,8 +497,29 @@ body {
 }
 
 /* Every part given way: nothing to pad. */
-.popout-status:empty {
+.popout-status--empty {
   padding: 0;
+}
+
+/*
+ * The link status's slot, as wide as its widest label, the label at its start, so that nothing
+ * beside it moves as the label changes (the UX ruling, val-w03-t10).
+ */
+.popout-status > .annunciator {
+  min-width: var(--popout-link-px, auto);
+}
+
+/* Every form of the parts that give way, which the line measures them by: unseen and unread. */
+.popout-status__sizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /*

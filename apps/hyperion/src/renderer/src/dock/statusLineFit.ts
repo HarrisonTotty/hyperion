@@ -10,6 +10,12 @@ export const GIVE_WAY_ORDER = ["utc", "graphics", "link"] as const satisfies Rea
   Exclude<StatusAreaPart, "mode">
 >;
 
+/**
+ * How many parts have gone once the tab strip gives up its room: every part before the link
+ * status, the last to go.
+ */
+const TABS_GIVE_WAY_AT = GIVE_WAY_ORDER.indexOf("link");
+
 /** What the line's fit is reckoned from, every length in CSS px. */
 export interface StatusLineRoom {
   /** The group header's width. */
@@ -18,6 +24,11 @@ export interface StatusLineRoom {
   readonly controlsPx: number;
   /** The tab strip's whole width, its tabs unclipped. */
   readonly tabsPx: number;
+  /**
+   * Dockview's overflow dropdown, its chevron and count, at its widest: it stands beside the
+   * controls once the tabs clip.
+   */
+  readonly dropdownPx: number;
   /** Each part at its widest; 0 for a part that stands nowhere, such as no mode banner. */
   readonly partPx: Readonly<Record<StatusAreaPart, number>>;
   /** The gap between two parts. */
@@ -28,7 +39,10 @@ export interface StatusLineRoom {
   readonly remPx: number;
 }
 
-/** The line's width with the first `cut` parts of {@link GIVE_WAY_ORDER} given way. */
+/**
+ * The line's width with the first `cut` parts of {@link GIVE_WAY_ORDER} given way, each at its
+ * widest.
+ */
 function lineWidthPx(room: StatusLineRoom, cut: number): number {
   const shown = [room.partPx.mode, ...GIVE_WAY_ORDER.slice(cut).map((part) => room.partPx[part])];
   const widths = shown.filter((width) => width > 0);
@@ -40,15 +54,16 @@ function lineWidthPx(room: StatusLineRoom, cut: number): number {
 }
 
 /**
- * Whether the line stands with the first `cut` parts given way and `spare` px left over: while the
- * time or the graphics mode banner stands, beside the whole tab strip and `2rem` of empty header
- * to drag the group by; once both have gone, the tab strip giving up its room, beside the controls
- * alone.
+ * Whether the line stands with the first `cut` parts given way and `sparePx` left over: while the
+ * time or the graphics mode banner stands, beside the whole tab strip; once both have gone, the tab
+ * strip giving up its room, beside the controls and, where the tabs then clip, Dockview's overflow
+ * dropdown.
  */
 function stands(room: StatusLineRoom, cut: number, sparePx: number): boolean {
   const freePx = room.headerPx - room.controlsPx - sparePx;
   const linePx = lineWidthPx(room, cut);
-  return cut < 2 ? linePx + room.tabsPx + 2 * room.remPx <= freePx : linePx <= freePx;
+  const tabsWhole = linePx + room.tabsPx <= freePx;
+  return cut < TABS_GIVE_WAY_AT ? tabsWhole : tabsWhole || linePx + room.dropdownPx <= freePx;
 }
 
 /**

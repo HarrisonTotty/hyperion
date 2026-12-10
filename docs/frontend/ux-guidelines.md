@@ -430,6 +430,8 @@ order.
     clipping as a strip without room for its tabs does, and last the link status, whose state every
     value in the popout still carries with its `S`. The mode banner never gives way. `DOCK BACK`,
     and every other control in the header, never wraps, shrinks or is cut for the line.
+  - The link status stands in a slot as wide as its widest label, the label at its start, so that
+    nothing beside it moves as its label changes.
 - A width in `px` is in CSS pixels, and a size in `rem`. On a canvas, in an SVG and in a view,
   every line and casing is drawn at its width, and every dash at its length, times the larger of
   the display's device-pixel ratio and 2, in device pixels. So below a ratio of 2 a line is wider
