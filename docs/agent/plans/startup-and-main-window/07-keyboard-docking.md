@@ -649,3 +649,8 @@ None: the plan is client-only and moves no generated output.
   order (Design note 3). The words of Design note 12 follow its UX rulings (`GROUP`, `ENTER`,
   `ESCAPE`, `1 TAB`; `MOVE` kept), and Dockview's own events keep W02's words (the UX ruling of
   2026-12-10, val-w02-rest), its popout and dock back silent until W03 rules on theirs.
+- **For the builders (the plan's last review, 2026-12-10).** W07.T2.b's full-group label and
+  W07.T5.b's moving-tab outline take W07's own classes (Design note 9), never `.dock-theme`, which
+  no popout receives. The Risks' "the focused tab, or else the shown tab" kept in view is a reading
+  of the ruling's "the shown tab", on the guide's "Focus is always visible" and because the strip's
+  arrows move only the focus.
