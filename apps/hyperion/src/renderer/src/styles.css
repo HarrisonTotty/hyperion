@@ -461,6 +461,15 @@ body {
   height: 100%;
 }
 
+/*
+ * A control in a group's header never wraps, shrinks or is cut for the popout's status line, which
+ * gives way instead (the UX ruling, val-w03-t10).
+ */
+.dock-actions .control {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Inset, as the tab's is, since Dockview's group clips what stands outside its edge. */
 .dock-actions .control:focus-visible {
   outline-offset: -2px;
@@ -469,6 +478,26 @@ body {
 /* Pressed on --surface-1, since the strip it stands on is .control's own pressed --surface-0. */
 .dock-actions .control:active {
   background: var(--surface-1);
+}
+
+/*
+ * A popout's status line (plan W03, Design note 17, a draft): the header strip's status area in
+ * the header of the popout group that holds the window's top-right corner, before its DOCK BACK,
+ * on the tab strip's --surface-0. Its parts stand 1rem apart, half the header strip's 2rem gap
+ * since a tab strip is narrower, centred on the tab strip's 2rem height, and never wrap: where the
+ * header is too narrow, parts give way whole (PopoutStatusLine).
+ */
+.popout-status {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 0.75rem;
+  white-space: nowrap;
+}
+
+/* Every part given way: nothing to pad. */
+.popout-status:empty {
+  padding: 0;
 }
 
 /*

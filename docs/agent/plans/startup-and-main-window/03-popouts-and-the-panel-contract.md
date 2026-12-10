@@ -552,6 +552,9 @@ blur; Close Window and macOS's File menu in `menuTemplate`; `close-dev-console`;
 
 ### W03.T10 The popout's status line, a draft
 
+**Built** (2026-12-10): see "Deviations in W03.T10, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/PopoutStatusLine.tsx` in `DockHeaderActions`, the status area shared with
 `HeaderStrip` (note 17); the guide's draft entry under "Layout", for the UX review agent.
 
@@ -903,8 +906,8 @@ None: the plan is client-only and moves no generated output.
     - Tests: "reads PENDING for DOCK BACK, docking nothing back, while a tab pops out of its popout"
       (`DockHeaderActions.test.tsx`); "offers neither while another tab of its popout pops out"
       (`tabMenu.test.tsx`).
-  - **The watermark with every panel popped out.** The main grid read `NO PANELS SHOWN: choose one
-under View > Instrument Panels`, which is false: the panels are shown, in popouts.
+  - **The watermark with every panel popped out.** The main grid read its `NO PANELS SHOWN`
+    statement, which is false: the panels are shown, in popouts.
     - `DockWatermark` hears the dock's layout (`onDidLayoutChange`). While any popout holds a panel
       it reads `PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here`, the ruling's
       words below.
@@ -944,3 +947,89 @@ under View > Instrument Panels`) is added only while the menu would show a panel
     header's `PENDING` during a real window's opening on the owner's Mac and on X11; and the popout
     window's own close button while one of its tabs pops out, Dockview's close path, which
     `dockBack`'s check doesn't cover.
+- **Deviations in W03.T10, as built (2026-12-10).**
+  - **Its size.** The UX ruling below made T10 larger than the plan's S: a measured give-way
+    (`dock/statusLineFit.ts` and its tests, and the line's own measuring), a region of its own and
+    the guide's amendments, about M. The give-way can be taken out again, the ruling binding until
+    then (main, 2026-12-10).
+  - **The shared parts.** `components/StatusArea.tsx`'s `StatusArea` draws `ModeBanner`,
+    `GraphicsModeBanner`, `UtcClock` and `LinkStatus` in the strip's order.
+    - The mode banner first left `HeaderStrip`'s markup for `components/ModeBanner.tsx`, as
+      W01.T4.a's record says.
+    - `StatusAreaState` (`linkStatus`, `modeBanner`) is what it shows; `StatusAreaProps` adds `cut`,
+      the parts a popout's narrow header leaves out; `StatusAreaPart` names the four.
+    - `HeaderStripProps` extends `StatusAreaState`.
+  - **The values in a popout.** `MainWindow` makes one `StatusAreaState`, kept while the link's
+    state holds, gives it to `HeaderStrip`, and provides it around the dock as
+    `components/statusAreaContext.ts`'s `StatusAreaContext`. `PopoutStatusLine` reads it through
+    `useStatusArea()`, which throws with no provider, and its graphics banner reads
+    `GraphicsStatusProvider` through Dockview's portals.
+  - **The corner.** `dock/popoutCorner.ts`'s `cornerGroupOf(groups)` and `holdsPopoutCorner(api,
+group)`: of the groups whose right edges meet the rightmost, within 1 px, the topmost; a lone
+    group holds it whatever its box, and no main-grid group does. `DockHeaderActions` hears it at
+    the dock's `onDidLayoutChange`, which a popout window's resize fires too, and the group's
+    `onDidLocationChange`. Its actions are a `div`, since the line's `section` and the clock's `p`
+    are no phrasing content, and the line stands even where the group offers no action (W04's lock).
+  - **The give-way** (the ruling's (c)). `statusLineFit.ts`'s `partsGivingWay(room, previous)`:
+    the time, then the graphics mode banner, each while the tab strip stands whole with `2rem` of
+    empty header (the reviewer's room to drag the group by); then the tab strip's room; last the
+    link status, which goes only where the line wouldn't stand beside the controls alone. A part
+    comes back with `1rem` to spare.
+    - `PopoutStatusLine` measures before paint at each render, and at each resize of the header or
+      itself through its own window's `ResizeObserver`.
+    - Each part counts at the widest it has been. The link's widest reading, `ESTABLISHING LINK`
+      at launch, set its room in the pod: it came back at about 317 px of header, not 254.
+    - A line with every part gone and no mode holds nothing: it names no region and takes no
+      padding (`.popout-status:empty`).
+    - `.dock-actions .control` never wraps or shrinks.
+  - **Tests beyond the plan's.**
+    - `DockHeaderActions.test.tsx`: "moves the status line to the group that comes to hold the
+      corner" and "finds the corner again as the popout's window is resized".
+    - `statusLineFit.test.ts`: the drop order at set widths, the return with `1rem` to spare, the
+      mode banner that never goes, and a part that stands nowhere.
+    - `MainWindow.test.tsx`: "shows the strip's link status in a popout's status line, as the link
+      drops", through the real dock and Dockview's portal.
+    - `test/StatusAreaHarness.tsx` gives tests the area's values and a graphics store, as
+      `MainWindow` does.
+  - **The pod's runs.** Headless, on the built run, in graphics safe mode, against the same probe
+    before the give-way:
+    - Before, a 400/400 split's corner group collapsed its tab strip to 0 px. Its line ran 539 px
+      past the window's edge, and `DOCK BACK`, squeezed to 60 px, stood outside the window.
+    - After, at 400 px the tab strip stood whole (159 px) beside the link status and a whole
+      `DOCK BACK`. At 256 px (`LIST TEST`'s floor) the link status gave way, the tabs clipped and
+      `DOCK BACK` stood whole at the edge. Back at 400 px the link returned.
+    - A single-group 800 px popout gave the time way and kept the graphics banner and the link.
+    - The popout's `UTC` kept counting with the main window minimized.
+  - **Checks by hand still to run.** On the owner's Mac: `UTC` keeps counting with the main window
+    minimized (note 6). Also, from the ruling's "Not covered":
+    - each part going and coming as a cut, with no flicker as the link label changes;
+    - a popout at 125% and 150%;
+    - `TRAINING` beside the tabs;
+    - each "Server link" announced once per change, and the region's name read on entering it;
+    - a display at a device-pixel ratio of 2.
+- **Ruled 2026-12-10 (val-w03-t10, as the UX decision agent), on W03.T10's draft "A popout's
+  status line" (`docs/frontend/ux-guidelines.md`, "Layout"): accepted with amendments.**
+  - **(a) Before `DOCK BACK`: accepted.** `DOCK BACK` keeps its place at the right of every popout
+    group, as the accepted entry under "The dock's look" puts it. Tab still runs from the strip to
+    it, since the line takes no focus. The line still holds the window's top right, as the status
+    area does in the main window.
+  - **(b) `1rem` between parts: accepted.** It sits on the `0.25rem` base and is twice the
+    `0.5rem` between `UTC` and its time, so each part reads as one. The `0.75rem` padding puts the
+    link status `1.25rem` from `DOCK BACK`'s text, more than the gap between parts, so the control
+    reads apart from the line.
+  - **(c) A narrow popout drops parts: yes.** The line gives up room before the tabs and the
+    controls do. Each part goes at once and as a cut, with no note in its place, is reckoned at its
+    widest, and returns, as a cut, once it would stand whole with `1rem` to spare. The order: the
+    `UTC` time; the graphics mode banner; the tab strip's room; the link status. The mode banner
+    never gives way. `DOCK BACK`, and every other control in the header, never wraps, shrinks or is
+    cut for the line. No group minimum is set for the line (val-w07-plan-d).
+  - **(d) A name: yes, a region of its own.** Dockview 8.11.1 makes every group a `region` named by
+    its panel's title, so without its own region the line's link state and mode would read as the
+    panel's. The line is a `section` named "Status area", not a `header` or `banner`, which inside
+    the group's region would not be top-level.
+  - **Amendments**, made in the draft: "the tab strip's" where "the strip's" read as the header
+    strip's; the region's sentence; and the give-way's sub-bullet.
+  - **Not ruled:** where the alert counts and W04's lock mark go in the order, and whether a popout
+    shows the newest unacknowledged alert in full, which the plans that build them rule on; and a
+    corner group narrower than the mode banner beside `DOCK BACK`, about 16 rem, to bring back if a
+    real panel's minimum is that narrow.

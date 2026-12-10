@@ -5,27 +5,47 @@ import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { DockHeaderActions } from "./DockHeaderActions";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 
 /**
- * Renders `group`'s header actions, as Dockview does in its header.
+ * Renders `group`'s header actions, as Dockview does in its header, under the status area's
+ * providers, as `MainWindow` gives them.
  *
  * @returns The element they stand in.
  */
 function renderActions(api: DockviewApi, group: DockviewGroupPanel): HTMLElement {
   return render(
-    <DockHeaderActions
-      api={group.api}
-      containerApi={api}
-      group={group}
-      panels={group.panels}
-      activePanel={group.activePanel}
-      isGroupActive
-      headerPosition="top"
-    />,
+    <StatusAreaHarness>
+      <DockHeaderActions
+        api={group.api}
+        containerApi={api}
+        group={group}
+        panels={group.panels}
+        activePanel={group.activePanel}
+        isGroupActive
+        headerPosition="top"
+      />
+    </StatusAreaHarness>,
   ).container;
+}
+
+/** Lays `group` out at `box`, CSS px in its window, which jsdom gives no element. */
+function laidOut(
+  group: DockviewGroupPanel,
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): void {
+  vi.spyOn(group.element, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect(box));
+}
+
+/** The popout's status line, a region of its own. */
+const STATUS_LINE = { name: "Status area" } as const;
+
+/** The status line in `container`, to say it is absent; `getByRole` says it is there. */
+function statusLineIn(container: HTMLElement): HTMLElement | null {
+  return within(container).queryByRole("region", STATUS_LINE);
 }
 
 describe("a group's header actions", () => {
@@ -211,5 +231,111 @@ describe("a group's header actions", () => {
       whileOpening,
       screen.getByRole("button", { name: "DOCK BACK" }).getAttribute("aria-disabled"),
     ]).toEqual(["true", [0, "popout"], null]);
+  });
+
+  it("puts the status line on a popout's top-right group alone", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const left = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const topRight = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: left },
+    });
+    const bottomRight = api.addPanel({
+      id: "test-pattern-2",
+      component: "test-pattern",
+      position: { referencePanel: left },
+    });
+    await poppedOut(api, left.group, opened);
+    // Split inside the popout: LIST TEST to the right, and TEST PATTERN 2 below it.
+    topRight.api.moveTo({ group: left.group, position: "right" });
+    bottomRight.api.moveTo({ group: topRight.group, position: "bottom" });
+    laidOut(left.group, { x: 0, y: 0, width: 400, height: 800 });
+    laidOut(topRight.group, { x: 400, y: 0, width: 400, height: 400 });
+    laidOut(bottomRight.group, { x: 400, y: 400, width: 400, height: 400 });
+
+    const [leftActions, topRightActions, bottomRightActions] = [left, topRight, bottomRight].map(
+      (panel) => renderActions(api, panel.group),
+    );
+    if (leftActions === undefined || topRightActions === undefined) {
+      throw new Error("each group's actions are rendered");
+    }
+
+    expect([
+      statusLineIn(leftActions),
+      within(topRightActions).getByRole("region", STATUS_LINE).tagName,
+      bottomRightActions === undefined ? undefined : statusLineIn(bottomRightActions),
+    ]).toEqual([null, "SECTION", null]);
+  });
+
+  it("puts none in the main window", () => {
+    popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+
+    expect(statusLineIn(renderActions(api, panel.group))).toBeNull();
+  });
+
+  it("moves the status line to the group that comes to hold the corner", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const left = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const right = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: left },
+    });
+    await poppedOut(api, left.group, opened);
+    right.api.moveTo({ group: left.group, position: "right" });
+    laidOut(left.group, { x: 0, y: 0, width: 400, height: 800 });
+    laidOut(right.group, { x: 400, y: 0, width: 400, height: 800 });
+    const container = renderActions(api, left.group);
+    const before = statusLineIn(container);
+    // LIST TEST back beside TEST PATTERN: its group goes, and the left one fills the window.
+    await act(async () => {
+      right.api.moveTo({ group: left.group });
+      await Promise.resolve();
+    });
+
+    expect([before, within(container).getByRole("region", STATUS_LINE).tagName]).toEqual([
+      null,
+      "SECTION",
+    ]);
+  });
+
+  it("finds the corner again as the popout's window is resized", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const left = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const right = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: left },
+    });
+    const popout = await poppedOut(api, left.group, opened);
+    right.api.moveTo({ group: left.group, position: "right" });
+    // Not laid out yet: every box at one place, where the first group holds the corner.
+    const [leftActions, rightActions] = [left, right].map((panel) =>
+      renderActions(api, panel.group),
+    );
+    if (leftActions === undefined || rightActions === undefined) {
+      throw new Error("each group's actions are rendered");
+    }
+    const before = [statusLineIn(leftActions)?.tagName, statusLineIn(rightActions)];
+    laidOut(left.group, { x: 0, y: 0, width: 400, height: 800 });
+    laidOut(right.group, { x: 400, y: 0, width: 400, height: 800 });
+    vi.useFakeTimers();
+    // Dockview tells a popout's resize once it has rested, 100 ms on.
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("resize"));
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect([
+      before,
+      statusLineIn(leftActions),
+      within(rightActions).getByRole("region", STATUS_LINE).tagName,
+    ]).toEqual([["SECTION", null], null, "SECTION"]);
   });
 });

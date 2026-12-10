@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { LayoutAnswer } from "../../../preload/api";
 
 import { HeaderStrip } from "../components/HeaderStrip";
+import type { StatusAreaState } from "../components/StatusArea";
+import { StatusAreaContext } from "../components/statusAreaContext";
 import { Dock } from "../dock/Dock";
 import type { DockReady } from "../dock/Dock";
 import { fixedValue, useHostValue } from "../dock/panelHost";
@@ -47,7 +49,8 @@ function loaded(answer: LayoutAnswer): Loaded {
  * main has answered, from the answered layout's `locked`, and given around the header strip and
  * the dock, so that the dock is built locked before its layout loads. There is no navigation bar
  * and there are no display keys: the panels and presets take the place of the station's fixed
- * displays.
+ * displays. The strip's status area stands in every popout too, as its status line (plan W03,
+ * Design note 17): the dock reads it from `StatusAreaContext`, given the values the strip shows.
  */
 export function MainWindow() {
   const connection = useServerConnection(
@@ -57,6 +60,12 @@ export function MainWindow() {
   );
   useSurfaceModuleCheck(connection.serverGeneratorVersion);
   const link = useServerLinkValue(connection);
+  // One value for the strip and every popout's status line, kept while the link's state holds, so
+  // that a latency update re-renders no popout's line.
+  const statusArea = useMemo<StatusAreaState>(
+    () => ({ linkStatus: connection.status, modeBanner: null }),
+    [connection.status],
+  );
   // The layout main kept and the lock made from it, `null` while main answers; a window with no
   // bridge opens on the default, unlocked.
   const [layout, setLayout] = useState<Loaded | null>(() =>
@@ -103,16 +112,22 @@ export function MainWindow() {
       <ServerLinkContext value={link}>
         <ViewLockContext value={layout?.lock ?? null}>
           <div className="main-window">
-            <HeaderStrip title={station} linkStatus={connection.status} modeBanner={null} />
+            <HeaderStrip
+              title={station}
+              linkStatus={statusArea.linkStatus}
+              modeBanner={statusArea.modeBanner}
+            />
             <main className="main-window__work">
-              {layout === null ? null : (
-                <Dock
-                  developmentBuild={window.hyperion.developmentBuild}
-                  bridge={window.hyperion.dock}
-                  layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
-                  onReady={setDock}
-                />
-              )}
+              <StatusAreaContext value={statusArea}>
+                {layout === null ? null : (
+                  <Dock
+                    developmentBuild={window.hyperion.developmentBuild}
+                    bridge={window.hyperion.dock}
+                    layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
+                    onReady={setDock}
+                  />
+                )}
+              </StatusAreaContext>
             </main>
           </div>
         </ViewLockContext>

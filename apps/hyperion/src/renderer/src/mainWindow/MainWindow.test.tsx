@@ -6,6 +6,7 @@ import type { LayoutAnswer, SavedLayout } from "../../../preload/api";
 import { fakeDock } from "../test/fakeDock";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
+import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { statusLine } from "../test/statusLine";
 import { stubHyperionApi, TEST_GRAPHICS, TEST_SERVER_URL } from "../test/stubHyperionApi";
 import { MainWindow } from "./MainWindow";
@@ -220,5 +221,38 @@ describe("MainWindow", () => {
       work.getByRole("region", { name: "Test pattern" }),
       work.getByRole("listbox", { name: "Rows" }),
     ]).toHaveLength(4);
+  });
+
+  it("shows the strip's link status in a popout's status line, as the link drops", async () => {
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true });
+    const user = userEvent.setup();
+    const { opened } = popoutWindows({ holdLoad: true });
+    render(<MainWindow />);
+    act(() => {
+      FakeWebSocket.latest().serverWelcomes();
+    });
+    const [popOut] = within(screen.getByRole("main")).getAllByRole("button", { name: "POP OUT" });
+    if (popOut === undefined) {
+      throw new Error("a group of the main grid offers POP OUT");
+    }
+    await user.click(popOut);
+    const popout = nthPopout(opened, 0);
+    await act(async () => {
+      popout.load();
+      await Promise.resolve();
+    });
+    const line = await within(popout.second.window.document.body).findByRole("region", {
+      name: "Status area",
+    });
+    const before = within(line).getByRole("status", { name: "Server link" }).textContent;
+    act(() => {
+      FakeWebSocket.latest().close();
+    });
+
+    expect([
+      before,
+      within(line).getByRole("status", { name: "Server link" }).textContent,
+      headerStrip().getByRole("status", { name: "Server link" }).textContent,
+    ]).toEqual(["LINK NOMINAL", "NO CARRIER", "NO CARRIER"]);
   });
 });

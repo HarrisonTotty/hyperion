@@ -411,6 +411,25 @@ order.
     `NO PANELS BUILT: this build has none yet`. While every panel shown stands in a popout, the
     main grid is empty though its panels are shown, so it says
     `PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here`.
+- **A popout's status line** (a draft). A popout window has no header strip, since its groups fill
+  the window, and the operator at another monitor may not see the main window. So the group
+  header that holds the popout's top-right corner carries the header strip's status area, before
+  its `DOCK BACK`: the same parts with the same values, the mode banner, the graphics mode banner,
+  the labelled `UTC` time and the link status, and the alert counts as they come. It stands on the
+  tab strip's `--surface-0`, its parts `1rem` apart, centred on the tab strip's `2rem` height, and
+  it never wraps. It is a region of its own, with the accessible name "Status area", apart from its
+  group's region, which the panel's title names. A popout's other groups carry only their
+  `DOCK BACK`, which keeps its place at the right of every group. In the main window no group
+  carries the line. As a popout's groups change, the line moves to the group that comes to hold
+  the corner.
+  - Where its group's header cannot hold its tabs, the line and its controls whole, the line gives
+    way first. Each part goes at once and as a cut, with no note in its place, since a note would
+    take the room it frees. Each is reckoned at its widest, so that none comes and goes with its
+    own readings, and each returns, as a cut, once it would stand whole with `1rem` to spare. First
+    the `UTC` time gives way, then the graphics mode banner. Then the tab strip gives up its room,
+    clipping as a strip without room for its tabs does, and last the link status, whose state every
+    value in the popout still carries with its `S`. The mode banner never gives way. `DOCK BACK`,
+    and every other control in the header, never wraps, shrinks or is cut for the line.
 - A width in `px` is in CSS pixels, and a size in `rem`. On a canvas, in an SVG and in a view,
   every line and casing is drawn at its width, and every dash at its length, times the larger of
   the display's device-pixel ratio and 2, in device pixels. So below a ratio of 2 a line is wider

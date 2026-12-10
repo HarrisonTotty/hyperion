@@ -3,6 +3,7 @@ import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { nthPopout, type OpenedPopout, popoutWindows } from "../test/popoutWindows";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { statusLine } from "../test/statusLine";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
@@ -59,7 +60,12 @@ describe("DockWatermark", () => {
   it("says the panels stand in popouts once every one is popped out", async () => {
     const { opened } = popoutWindows();
     const onReady = vi.fn<(dock: DockReady) => void>();
-    render(<Dock developmentBuild onReady={onReady} />);
+    // A popout's corner group carries the status line, which reads what MainWindow provides.
+    render(
+      <StatusAreaHarness>
+        <Dock developmentBuild onReady={onReady} />
+      </StatusAreaHarness>,
+    );
     await act(async () => undefined);
     const ready = onReady.mock.calls[0]?.[0];
     if (ready === undefined) {

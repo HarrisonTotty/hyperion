@@ -1,6 +1,8 @@
 import type { IDockviewHeaderActionsProps } from "dockview-react";
 import { useCallback, useSyncExternalStore } from "react";
 
+import { PopoutStatusLine } from "./PopoutStatusLine";
+import { holdsPopoutCorner } from "./popoutCorner";
 import { dockBack, isPopoutOpening, onPopoutOpening, popOut } from "./popouts";
 
 /** Where the group stands, heard on its moves between windows. */
@@ -38,6 +40,36 @@ function useVisible(api: IDockviewHeaderActionsProps["api"]): boolean {
 }
 
 /**
+ * Whether the group holds its popout window's top-right corner (Design note 17), heard at each
+ * change of the dock's layout, a popout window's resize among them, so that a grid laid out before
+ * its window had a size finds its corner then, and of the group's place.
+ */
+function useHoldsPopoutCorner(
+  containerApi: IDockviewHeaderActionsProps["containerApi"],
+  group: IDockviewHeaderActionsProps["group"],
+): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void): (() => void) => {
+      const disposables = [
+        containerApi.onDidLayoutChange(() => {
+          onChange();
+        }),
+        group.api.onDidLocationChange(() => {
+          onChange();
+        }),
+      ];
+      return () => {
+        for (const disposable of disposables) {
+          disposable.dispose();
+        }
+      };
+    },
+    [containerApi, group],
+  );
+  return useSyncExternalStore(subscribe, () => holdsPopoutCorner(containerApi, group));
+}
+
+/**
  * The actions in a group's header (plan W03, Design note 9), the dock's
  * `rightHeaderActionsComponent`: `POP OUT` on a group of the main grid, which takes the group into
  * a window of its own, and `DOCK BACK` on a popout's, which puts it back in the main window.
@@ -52,6 +84,10 @@ function useVisible(api: IDockviewHeaderActionsProps["api"]): boolean {
  * holds it back rather than `disabled`, which would drop the focus mid-press. A group with no
  * panels, or hidden, such as the one a popped-out group leaves in the main grid, offers nothing,
  * so no control stands out of sight in the Tab order.
+ *
+ * The popout group that holds its window's top-right corner carries the popout's status line
+ * before its `DOCK BACK` (Design note 17), so that the control keeps its place at the right of
+ * every group; the line stands there even where the group offers no action.
  */
 export function DockHeaderActions({
   api,
@@ -62,6 +98,7 @@ export function DockHeaderActions({
   const location = useLocationType(api);
   const visible = useVisible(api);
   const pending = useSyncExternalStore(onPopoutOpening, () => isPopoutOpening(group));
+  const holdsCorner = useHoldsPopoutCorner(containerApi, group);
   let action: { readonly label: string; readonly act: () => void } | null;
   switch (location) {
     case "grid":
@@ -87,16 +124,22 @@ export function DockHeaderActions({
       action = null;
       break;
   }
-  return action === null || panels.length === 0 || !visible ? null : (
-    <span className="dock-actions">
-      <button
-        type="button"
-        className="control"
-        aria-disabled={pending ? "true" : undefined}
-        onClick={action.act}
-      >
-        {action.label}
-      </button>
-    </span>
+  if (panels.length === 0 || !visible || (action === null && !holdsCorner)) {
+    return null;
+  }
+  return (
+    <div className="dock-actions">
+      {holdsCorner ? <PopoutStatusLine /> : null}
+      {action === null ? null : (
+        <button
+          type="button"
+          className="control"
+          aria-disabled={pending ? "true" : undefined}
+          onClick={action.act}
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
   );
 }

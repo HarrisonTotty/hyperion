@@ -1,17 +1,9 @@
-import type { ConnectionStatus } from "../lib/connection";
-import { GraphicsModeBanner } from "./GraphicsModeBanner";
-import { LinkStatus } from "./LinkStatus";
-import { UtcClock } from "./UtcClock";
+import { StatusArea } from "./StatusArea";
+import type { StatusAreaState } from "./StatusArea";
 
-interface HeaderStripProps {
+interface HeaderStripProps extends StatusAreaState {
   /** The station title: the development console's active display, or the main window's layout. */
   readonly title: string;
-  readonly linkStatus: ConnectionStatus;
-  /**
-   * A simulation, training, replay or measurement mode the surface is in, which the banner states
-   * (`TRAINING`), or `null` in live operation.
-   */
-  readonly modeBanner: string | null;
 }
 
 /**
@@ -20,9 +12,10 @@ interface HeaderStripProps {
  *
  * @remarks
  * See "Layout" in `docs/frontend/ux-guidelines.md`: the strip never scrolls away and looks
- * identical at every station. The status area holds the mode banner, the graphics safe or disabled
- * mode while it lasts (R01.T5.b), beside the link status and never among alerts, the labelled UTC
- * clock and the link status. It reads the graphics status from its context.
+ * identical at every station. The status area, {@link StatusArea}, holds the mode banner, the
+ * graphics safe or disabled mode while it lasts (R01.T5.b), beside the link status and never among
+ * alerts, the labelled UTC clock and the link status; a popout's status line draws the same (plan
+ * W03, Design note 17).
  */
 export function HeaderStrip({ title, linkStatus, modeBanner }: HeaderStripProps) {
   return (
@@ -32,14 +25,7 @@ export function HeaderStrip({ title, linkStatus, modeBanner }: HeaderStripProps)
         <h1 className="console__title">{title}</h1>
       </div>
       <div className="console__status">
-        {modeBanner === null ? null : (
-          <output className="console__banner" aria-label="Mode">
-            {modeBanner}
-          </output>
-        )}
-        <GraphicsModeBanner />
-        <UtcClock />
-        <LinkStatus status={linkStatus} />
+        <StatusArea linkStatus={linkStatus} modeBanner={modeBanner} />
       </div>
     </header>
   );
