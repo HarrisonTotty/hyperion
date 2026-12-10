@@ -675,6 +675,13 @@ None: the plan is client-only and moves no generated output.
     place; a minimized popout came back restored and focused on the dock's `focus-panel`. While a
     popout stands, main logs that a save "leaves out 1 entry": W02's `parseDockview` keeps no
     popout groups until T6.
+  - The popout page's `body` carries the dock's theme class, `dock-theme`. Dockview 8.11.1
+    carries into a popout only a `dockview-theme-*` class it finds above the main grid, so no
+    `.dock-theme` rule reached a popout: its tabs were Dockview's, mixed case at 16 px, with no
+    strip or group ground. With the class, every `.dock-theme` rule, W02's and any later, reaches
+    a popout as it reaches the main grid. In the pod the popout's tab, strip, group, `HIDE` and
+    `DOCK BACK` read the main window's computed styles. `popoutPage.test.ts` holds the page to
+    `HYPERION_DOCK_THEME.className`.
   - Checks by hand still to run, on the owner's Mac and the development machine (X11), which the
     pod's run stands in for: `POP OUT` beside the main window, the close button, a tab and a
     group's header dragged both ways, `LIST TEST` scrolling and taking the focus in a popout, and
