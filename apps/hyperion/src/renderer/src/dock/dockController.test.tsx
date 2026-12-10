@@ -362,6 +362,29 @@ describe("DockController", () => {
     expect([...dock.controller.hiddenPlaces.keys()]).toEqual([]);
   });
 
+  it("shows no further copy that isn't shown", async () => {
+    const dock = await defaultDock();
+
+    dock.controller.toggle("test-pattern:2");
+
+    expect(dock.controller.isShown("test-pattern:2")).toBe(false);
+  });
+
+  it("shows and copies no panel the build doesn't offer", async () => {
+    const fixture = dockFixture();
+    const builtRun = new DockController(fixture.api, {
+      developmentBuild: false,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+    });
+    builtRun.restore(builtRun.defaultLayout(), "DEFAULT");
+
+    builtRun.toggle("test-pattern");
+
+    expect([builtRun.newCopy("test-pattern"), fixture.api.panels.length]).toEqual([null, 0]);
+  });
+
   it("focuses a shown panel's tab", async () => {
     const dock = await defaultDock();
     // LIST TEST behind TEST PATTERN in one group, its tab not shown.

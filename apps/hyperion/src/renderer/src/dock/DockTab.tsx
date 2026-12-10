@@ -28,7 +28,9 @@ function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
  *
  * `HIDE` hides the panel as Delete in its strip does, and the dock remembers its place (W02.T6). A
  * `tab`'s children are presentational, so the button takes no focus of its own (`tabIndex` -1):
- * Delete and the tab's menu are the keyboard's and the screen reader's ways to hide.
+ * Delete on the focused tab is the keyboard's and the screen reader's way to hide. The tab's menu
+ * is the pointer's alone, since 8.11.1's menu takes no key: its items answer a click, and Enter
+ * dismisses it.
  */
 export function DockTab({ api }: IDockviewPanelHeaderProps) {
   const title = useTitle(api);

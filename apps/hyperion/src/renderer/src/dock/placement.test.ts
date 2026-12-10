@@ -67,6 +67,15 @@ describe("placesOf and showPosition", () => {
     ]);
   });
 
+  it("takes the tab before it, else the tab after it, as its neighbour", () => {
+    const places = placesOf(NESTED);
+
+    expect([places.get("a2")?.neighbour, places.get("a")?.neighbour]).toEqual([
+      { kind: "tab", panel: "a", side: "after" },
+      { kind: "tab", panel: "a2", side: "before" },
+    ]);
+  });
+
   it("shows in its group at its index, held to the strip", () => {
     const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
 
@@ -88,6 +97,11 @@ describe("falls back to its neighbour, then to the right of the main grid", () =
       "beside its tab neighbour",
       gone({ kind: "tab", panel: "a2", side: "after" }),
       { kind: "group", group: "g1", index: 2 },
+    ],
+    [
+      "before its tab neighbour",
+      gone({ kind: "tab", panel: "a2", side: "before" }),
+      { kind: "group", group: "g1", index: 1 },
     ],
     [
       "on its split neighbour's side",

@@ -259,9 +259,10 @@ interface SavedLayout {
     nothing else: where the keyboard is, the focus ring shows. A tab carries a `HIDE` button, a
     text label as the guide asks, filling the tab's 2rem height and at least 2rem wide, the guide's
     least pointer target, with `tabIndex` −1, since role `tab` makes its children
-    presentational; the tab's name stays Dockview's `aria-label`, its title, so Delete and the menu
-    are the keyboard's and the screen reader's paths. The context menu offers `HIDE`, and no
-    maximize is offered. The watermark reads, by Typography's rule for a status and its sentence:
+    presentational; the tab's name stays Dockview's `aria-label`, its title, so Delete is the
+    keyboard's and the screen reader's path (Risks: the tab's menu takes no key). The context menu
+    offers `HIDE`, and no maximize is offered. The watermark reads, by Typography's rule for a
+    status and its sentence:
     - `NO PANELS SHOWN: choose one under View > Instrument Panels` where a panel can be shown;
     - `NO PANELS BUILT: this build has none yet` otherwise.
 
@@ -537,6 +538,11 @@ None: the plan is client-only and moves no generated output.
 - **Brainstorm correction: a focused tab hides on Delete or Backspace.** Dockview's tab strip
   closes it unchecked. "Showing and hiding panels" should list the key among the ways to hide;
   W02 records its place (Design note 6), and W04 guards it under the lock.
+- Limit: in the dock, Delete (or Backspace) on a focused tab is the keyboard's only way to hide a
+  panel; View > Instrument Panels hides one from the menu (T7.b). 8.11.1's tab menu takes no key:
+  Shift+F10 opens it with the focus left on the tab, its items are `div`s with role `menuitem`
+  that answer a click alone, and Enter dismisses it. W03's `POP OUT` and `DOCK BACK` reach the
+  keyboard through the group header's actions, not the tab's menu.
 - The focus command ("Choosing a panel that is already shown"): `DockController.focus` and the
   `focus-panel` command are provided for the real panels' keys, with no binding until those exist.
   Raising a popout's window for it is W03's open point.
@@ -758,12 +764,16 @@ None: the plan is client-only and moves no generated output.
     `right`, `above`, `below`) or `null`; with `dockShapeOf`, `DockShape` and `ShowPosition`
     (`group`, `split`, `main-right`). A refactor after T6 makes it `api.ts`'s `PanelPlace` and
     `PanelNeighbour`, `window` becoming `{ kind: "main" }`; `SplitSide` is derived from the latter.
+    (`group`, `split`, `main-right`). The shapes meet the other way round: lane w01-t2's change
+    makes `placement.ts` take `api.ts`'s `PanelPlace` (T8.a), its `window` `{ kind: "main" }`, and
+    the code is that lane's.
   - The controller takes `states` in its options and gains `hiddenPlaces` (first copies, by panel
     ID), `isShown`, `toggle(instance)`, `hide(instance)`, `newCopy(panel)` and `focus(instance)`,
     T7.b's `run` to call them. It reads places at each `structure` change and at once after its own
     hides and adds; `restore` reads them afresh and clears the hidden places until T8.b brings them.
-  - `HIDE` on the tab and `tabMenuItems` (`dock/tabMenu.ts`, `HIDE` alone) close the panel through
-    its API, as Delete does, and the next read records its place. `focusTab` is `dockKeys.ts`'s.
+  - `HIDE` on the tab and `tabMenuItems` (`dock/tabMenu.ts`, `HIDE` alone) call
+    `panel.api.close()`, as Delete does, not `hide`, so W04's lock guards Dockview's close itself,
+    and the next read records the place. `focusTab` is `dockKeys.ts`'s.
   - `ux_lint.py` reads a private name such as `#add` as a hex colour; the controller's is `#addCopy`.
   - `restore` doesn't suspend the tracking (Design note 6): it reads the places from the loaded
     layout, and Dockview's late change then finds nothing gone. It records no place and discards no
@@ -815,6 +825,20 @@ None: the plan is client-only and moves no generated output.
     relaunch under `CUSTOM`, LIST TEST showing back beside TEST PATTERN; a broken `layout.json`
     gave `DEFAULT` and one log line. Still to run: the development machine, and the drag kept more
     than 250 ms before a quit, which waits for W03's freeze.
+    a popped-out panel reads as hidden. `PanelNeighbour` and `SplitSide` move into `api.ts` with
+    `PanelPlace` at T8.a; the three functions take `SerializedDockview` until T8.b.
+  - T7.b's `run` parses its command's `panel` first; `toggle` on a further copy not shown does
+    nothing, and `toggle` and `newCopy` of a panel the build doesn't offer do nothing. With copy 1
+    hidden, New opens copy 2 on the main grid's right.
+  - From the validation: Dockview's live region spoke its own English ("LIST TEST closed"), not the
+    ship's words; `DOCK_OPTIONS.getAnnouncement` answers `null`, so it stays silent until the guide
+    rules its words. `DockTab`'s remark now gives Delete as the keyboard's path to hide (Risks).
+  - Tests beyond the list: tabMenu.test.tsx "a tab's menu"; placement.test.ts "shows in its group
+    at its index, held to the strip", "takes the tab before it, else the tab after it, as its
+    neighbour", and the fallback test's cases one each under its name, "before its tab neighbour"
+    among them; dockController.test.tsx "shows no further copy that isn't shown" and "shows and
+    copies no panel the build doesn't offer"; Dock.test.tsx "says nothing in Dockview's own words
+    as a panel is hidden".
 - **W02.T9's ruling (the UX review agent, 2026-12-09): accepted with changes**, which the draft
   and the client now carry.
   - In the guide: the frame stays "fixed", its work area the dock in the main window and panels

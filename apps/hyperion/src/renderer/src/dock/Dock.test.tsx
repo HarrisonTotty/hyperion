@@ -44,6 +44,20 @@ describe("the dock's keys", () => {
   });
 });
 
+describe("the dock's live region", () => {
+  it("says nothing in Dockview's own words as a panel is hidden", async () => {
+    const dock = await readyDock();
+
+    await act(async () => {
+      panelOf(dock, "list-test").api.close();
+    });
+
+    expect(
+      [...document.querySelectorAll("[aria-live]")].map((region) => region.textContent),
+    ).not.toContainEqual(expect.stringMatching(/closed/iu));
+  });
+});
+
 describe("the dock's station title", () => {
   it("titles the dock DEFAULT", async () => {
     const dock = await readyDock();
