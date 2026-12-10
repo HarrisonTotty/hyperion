@@ -37,13 +37,21 @@ The app works at the end of every plan. No plan leaves `just ci` failing.
 | [W04](04-lock-view.md)                      | Lock View                                                   | W02, W03                           |
 | [W05](05-gpu-panels-in-popouts.md)          | GPU panels in popouts                                       | W02, W03; rendering R07.T21 (read) |
 | [W06](06-layouts-presets-and-the-guide.md)  | Station layouts, import and export, and the guide           | W02; W03 and W04 as built          |
+| [W07](07-keyboard-docking.md)               | Keyboard docking of HYPERION's own                          | W02, W03 and W04 as built; W06.T7  |
 
 The plans follow the brainstorm's
 [Suggested order of attack](../../brainstorming/startup-and-main-window.md#suggested-order-of-attack),
-one plan to a step. They were written in parallel on 2026-12-08 against the tree at `0271f7e57`
-and each other's drafts. W04 and W05 can run side by side once W03 has landed. W06.T1 and T2 can
+one plan to a step, W01 to W06. They were written in parallel on 2026-12-08 against the tree at
+`0271f7e57` and each other's drafts. W04 and W05 can run side by side once W03 has landed. W06.T1 and T2 can
 run beside them; W06.T3 waits for W04.T1, and W06.T4 to T6 for W04.T1 and T3, since W06 classes
 its commands in W04's `lockRefuses` and reads its `MenuState.locked`.
+
+W07, which has no step of its own and comes after step 4, was added on 2026-12-10, against the tree
+at `5264d00`, after the owner ruled out the commercial `dockview-enterprise` (see [Awaiting the
+owner](#awaiting-the-owner)). W07.T1 to T3 can run once W03 has landed, and W07.T4 to T6 once W04.T1
+and T2 have, since W07 classes its commands in W04's `lockRefuses`. W07.T7 adds its keys to W06.T7's
+draft and `PAGE_CHORDS`, so it follows W06.T7. W07.T2 and T3, the tab strip that never overflows,
+land before any plan offers a real panel in a built run (the UX ruling of 2026-12-09).
 
 ## Scope by plan
 
@@ -89,6 +97,13 @@ first builds it and the later one extends it.
   clamped onto connected displays; the previous layout, one deep; File > Import Layout… and Export
   Layout…; the station title from the active preset; the guide's menu labels and accelerators, and
   the key conflicts, as drafts.
+- **W07** (the keyboard's docking): the dock's announcements in the ship's words, Dockview's own
+  routed through them; each group no narrower than its tabs, Dockview's overflow list removed, a
+  panel shown into a full group split beside it and a drop into it refused, and a `<n> TABS`
+  control where a strip still can't hold; HYPERION's own menu, and the tab's menu on Shift+F10;
+  the keyboard move on Ctrl+M, between groups, to their sides, between windows and out to a
+  popout; the keyboard's resize on Ctrl+Shift with the arrows; each refused under the lock; its
+  keys and words, as drafts.
 
 ## Shared names
 
@@ -114,11 +129,11 @@ Paths are under `apps/hyperion/src/`.
 | `instrumentPanelsMenu`                                                                                          | `main/menu/instrumentPanels.ts` | W02; W04                                                     |
 | `FocusedWindow`, `focusedWindowOf`                                                                              | `main/menu/focusedWindow.ts`    | W03                                                          |
 | `stationLayoutsMenu`, `layoutFileItems`                                                                         | `main/menu/stationLayouts.ts`   | W06                                                          |
-| `PAGE_CHORDS`                                                                                                   | `main/menu/accelerators.ts`     | W06                                                          |
+| `PAGE_CHORDS`                                                                                                   | `main/menu/accelerators.ts`     | W06; W07                                                     |
 | `parseDockReport`, `parseSavedLayout`, `LayoutContext`, `dropped`                                               | `main/dock/`                    | W02; W03, W04, W06                                           |
 | The layout store                                                                                                | `main/dock/layoutStore.ts`      | W02; W03                                                     |
 | `displayAt` (a window's display)                                                                                | `main/dock/displayAt.ts`        | W05                                                          |
-| `registerDockHandlers`, `sendMenuCommand`, `DOCK_CHANNELS`                                                      | `main/dock/dockIpc.ts`          | W02; W03, W04, W05, W06                                      |
+| `registerDockHandlers`, `sendMenuCommand`, `DOCK_CHANNELS`                                                      | `main/dock/dockIpc.ts`          | W02; W03, W04, W05, W06, W07                                 |
 | `parsePresets`, `presetsFileText`, `ParsedPresets`                                                              | `main/dock/presets.ts`          | W06                                                          |
 | Import and export                                                                                               | `main/dock/layoutFiles.ts`      | W06                                                          |
 | `isPopoutName`, `popoutOpenDecision`, `PopoutWindows`, `TrackedWindow`, `parseScreenBox`                        | `main/popouts.ts`               | W03; W04 (`applyPopoutLock`, `setLocked`, `unlockForQuit`)   |
@@ -126,47 +141,59 @@ Paths are under `apps/hyperion/src/`.
 
 ### Preload
 
-| Name                                                                                                                    | Home                                                                       | Owner, then extended by               |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------- |
-| `Surface`, `HyperionApi.surface`                                                                                        | typed in `preload/api.ts`, switched in `preload/surfaceLaunch.ts`          | W01                                   |
-| `HyperionApi.developmentBuild`                                                                                          | typed in `preload/api.ts`, switched in `preload/developmentBuildLaunch.ts` | W02                                   |
-| `HyperionApi.dock` (`reportDock`, `onMenuCommand`, `loadLayout`, `saveLayout`), `readMenuCommand`, `DOCK_CHANNEL_NAMES` | `preload/dockApi.ts`, typed in `api.ts`                                    | W02; W03, W04, W05 (`displayAt`), W06 |
-| `DockReport`, `MenuCommand`, `SavedLayout` and the bridge's other shapes                                                | `preload/api.ts`, types only                                               | W02; W03, W04, W05, W06               |
+| Name                                                                                                                    | Home                                                                       | Owner, then extended by                                        |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Surface`, `HyperionApi.surface`                                                                                        | typed in `preload/api.ts`, switched in `preload/surfaceLaunch.ts`          | W01                                                            |
+| `HyperionApi.developmentBuild`                                                                                          | typed in `preload/api.ts`, switched in `preload/developmentBuildLaunch.ts` | W02                                                            |
+| `HyperionApi.dock` (`reportDock`, `onMenuCommand`, `loadLayout`, `saveLayout`), `readMenuCommand`, `DOCK_CHANNEL_NAMES` | `preload/dockApi.ts`, typed in `api.ts`                                    | W02; W03, W04, W05 (`displayAt`), W06, W07 (`raiseMainWindow`) |
+| `DockReport`, `MenuCommand`, `SavedLayout` and the bridge's other shapes                                                | `preload/api.ts`, types only                                               | W02; W03, W04, W05, W06                                        |
 
 ### Renderer
 
-| Name                                                                                                       | Home                                      | Owner, then extended by              |
-| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------ |
-| `MainWindow`                                                                                               | `renderer/src/mainWindow/MainWindow.tsx`  | W01; W02, W04, W06 (`LayoutBar.tsx`) |
-| `HeaderStrip`                                                                                              | `renderer/src/components/HeaderStrip.tsx` | W01; W03, W04                        |
-| `LockMark`                                                                                                 | `renderer/src/components/LockMark.tsx`    | W04                                  |
-| `PanelId`, `PanelCategory`, `PanelCatalogueEntry`, `PANEL_CATALOGUE`, instance IDs (pure; main imports it) | `renderer/src/dock/catalogue.ts`          | W02; W05                             |
-| `PanelDefinition`, `PANELS`                                                                                | `renderer/src/dock/registry.ts`           | W02; W05                             |
-| `PanelProps`, `PanelHost`, `HostValue`, `HostWindow`, `HostFeeds`, `createPanelHost`                       | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                        |
-| `PanelStore`, `PanelStateKey`, `PanelStates`, `usePanelState`                                              | `renderer/src/dock/panelState.ts`         | W02                                  |
-| `DockController` (`restore`, `run`, `report`, `saved`, `flush`, `focus`, `station`)                        | `renderer/src/dock/dockController.ts`     | W02; W03, W04, W05, W06              |
-| `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`, `tabMenuItems`, `HYPERION_DOCK_THEME`                    | `renderer/src/dock/`                      | W02; W03, W04, W05                   |
-| The kept form of Dockview's layout                                                                         | `renderer/src/dock/savedDockview.ts`      | W02; W05                             |
-| `watchDockKeys`                                                                                            | `renderer/src/dock/dockKeys.ts`           | W02; W03                             |
-| The hidden panels' places                                                                                  | `renderer/src/dock/placement.ts`          | W02; W03                             |
-| `sameArrangement`                                                                                          | `renderer/src/dock/arrangement.ts`        | W02; W06                             |
-| `DEFAULT_PRESET`                                                                                           | `renderer/src/dock/presets.ts`            | W02; W06                             |
-| `CUSTOM_TITLE`, `isPresetName`, the built-ins' names (a leaf module; the preload and main import it)       | `renderer/src/dock/presetNames.ts`        | W06, from W02's `presets.ts`         |
-| `defaultLayout`                                                                                            | `renderer/src/dock/defaultLayout.ts`      | W02; W06                             |
-| `addDockDocumentSetup`, `openDockDocument`                                                                 | `renderer/src/dock/dockDocuments.ts`      | W03; W04, W05                        |
-| `DockHeaderActions`                                                                                        | `renderer/src/dock/DockHeaderActions.tsx` | W03; W04                             |
-| `PopoutStatusLine`                                                                                         | `renderer/src/dock/PopoutStatusLine.tsx`  | W03; W04                             |
-| `watchTearOut`, `PANEL_DRAG_TYPE`                                                                          | `renderer/src/dock/tearOut.ts`            | W03; W04                             |
-| `rootFontSizePx`, `setInterfaceScale`                                                                      | `renderer/src/dock/interfaceScale.ts`     | W03                                  |
-| `ViewLock`, `ViewLockContext`, `useViewLocked`, `lockOptions`, `lockRefuses`                               | `renderer/src/dock/viewLock.ts`           | W04; W06                             |
-| `guardLockedTabKeys`                                                                                       | `renderer/src/dock/lockedTabKeys.ts`      | W04                                  |
-| `createWholesale`                                                                                          | `renderer/src/dock/wholesale.ts`          | W06                                  |
-| `freshGroupIds`                                                                                            | `renderer/src/dock/groupIds.ts`           | W06                                  |
-| `DockGpuProvider`, `useDockEngine`, `panelRenderer`, `withRegistryRenderers`                               | `renderer/src/dock/gpu/`                  | W05                                  |
-| `GpuSurface`, `maySubmit`                                                                                  | `renderer/src/dock/panels/gpu/`           | W05                                  |
-| `windowViewsOf`, `holdChildView` (moved from the smoke scene)                                              | `renderer/src/view/windowViews.ts`        | W05                                  |
-| `TEST PATTERN`, `LIST TEST`, `GPU TEST`                                                                    | `renderer/src/dock/panels/test/`          | W02; W05 (`GPU TEST`)                |
-| `dockFixture`, `fakePanelHost`, `secondWindow`, `openerWindow`, `fakeDock`                                 | `renderer/src/test/`                      | W02                                  |
+| Name                                                                                                             | Home                                      | Owner, then extended by              |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------ |
+| `MainWindow`                                                                                                     | `renderer/src/mainWindow/MainWindow.tsx`  | W01; W02, W04, W06 (`LayoutBar.tsx`) |
+| `HeaderStrip`                                                                                                    | `renderer/src/components/HeaderStrip.tsx` | W01; W03, W04                        |
+| `LockMark`                                                                                                       | `renderer/src/components/LockMark.tsx`    | W04                                  |
+| `PanelId`, `PanelCategory`, `PanelCatalogueEntry`, `PANEL_CATALOGUE`, instance IDs (pure; main imports it)       | `renderer/src/dock/catalogue.ts`          | W02; W05                             |
+| `PanelDefinition`, `PANELS`                                                                                      | `renderer/src/dock/registry.ts`           | W02; W05                             |
+| `PanelProps`, `PanelHost`, `HostValue`, `HostWindow`, `HostFeeds`, `createPanelHost`                             | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                        |
+| `PanelStore`, `PanelStateKey`, `PanelStates`, `usePanelState`                                                    | `renderer/src/dock/panelState.ts`         | W02                                  |
+| `DockController` (`restore`, `run`, `report`, `saved`, `flush`, `focus`, `station`)                              | `renderer/src/dock/dockController.ts`     | W02; W03, W04, W05, W06, W07         |
+| `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`, `tabMenuItems`, `HYPERION_DOCK_THEME`                          | `renderer/src/dock/`                      | W02; W03, W04, W05, W07              |
+| `DOCK_OPTIONS`                                                                                                   | `renderer/src/dock/dockOptions.ts`        | W02; W07                             |
+| The kept form of Dockview's layout                                                                               | `renderer/src/dock/savedDockview.ts`      | W02; W05                             |
+| `watchDockKeys`                                                                                                  | `renderer/src/dock/dockKeys.ts`           | W02; W03                             |
+| The hidden panels' places                                                                                        | `renderer/src/dock/placement.ts`          | W02; W03, W07 (the full group)       |
+| `sameArrangement`                                                                                                | `renderer/src/dock/arrangement.ts`        | W02; W06                             |
+| `DEFAULT_PRESET`                                                                                                 | `renderer/src/dock/presets.ts`            | W02; W06                             |
+| `CUSTOM_TITLE`, `isPresetName`, the built-ins' names (a leaf module; the preload and main import it)             | `renderer/src/dock/presetNames.ts`        | W06, from W02's `presets.ts`         |
+| `defaultLayout`                                                                                                  | `renderer/src/dock/defaultLayout.ts`      | W02; W06                             |
+| `addDockDocumentSetup`, `openDockDocument`                                                                       | `renderer/src/dock/dockDocuments.ts`      | W03; W04, W05, W07                   |
+| `DockHeaderActions`                                                                                              | `renderer/src/dock/DockHeaderActions.tsx` | W03; W04, W07 (`DockTabsControl`)    |
+| `PopoutStatusLine`                                                                                               | `renderer/src/dock/PopoutStatusLine.tsx`  | W03; W04                             |
+| `watchTearOut`, `PANEL_DRAG_TYPE`                                                                                | `renderer/src/dock/tearOut.ts`            | W03; W04                             |
+| `rootFontSizePx`, `setInterfaceScale`                                                                            | `renderer/src/dock/interfaceScale.ts`     | W03                                  |
+| `ViewLock`, `ViewLockContext`, `useViewLocked`, `lockOptions`, `lockRefuses`                                     | `renderer/src/dock/viewLock.ts`           | W04; W06, W07 (`DockCommand`)        |
+| `guardLockedTabKeys`                                                                                             | `renderer/src/dock/lockedTabKeys.ts`      | W04                                  |
+| `createWholesale`                                                                                                | `renderer/src/dock/wholesale.ts`          | W06                                  |
+| `freshGroupIds`                                                                                                  | `renderer/src/dock/groupIds.ts`           | W06                                  |
+| `DockGpuProvider`, `useDockEngine`, `panelRenderer`, `withRegistryRenderers`                                     | `renderer/src/dock/gpu/`                  | W05                                  |
+| `DockAnnouncer`, `createDockAnnouncer`, `dockAnnouncement`, `VIEW_LOCKED_REFUSAL`                                | `renderer/src/dock/announcer.ts`          | W07                                  |
+| `StripMeasure`, `TabStrips`, `watchTabStrips`, `stripNeedPx`, `domStripMeasure`                                  | `renderer/src/dock/tabStrip.ts`           | W07                                  |
+| `refuseFullDrops`                                                                                                | `renderer/src/dock/fullDrops.ts`          | W07                                  |
+| `DockMenu`, `DockMenuItem`, `DockMenuProps`                                                                      | `renderer/src/dock/DockMenu.tsx`          | W07                                  |
+| `DockTabsControl`                                                                                                | `renderer/src/dock/DockTabsControl.tsx`   | W07                                  |
+| `MoveSide`, `MoveTarget`, `ResizeDirection`, `LayoutCommand`, `DockCommand`                                      | `renderer/src/dock/dockCommands.ts`       | W07                                  |
+| `MoveOffer`, `MoveKey`, `MoveState`, `MoveStep`, `groupOrder`, `moveOffer`, `startMove`, `stepMove`, `moveWords` | `renderer/src/dock/keyboardMove.ts`       | W07                                  |
+| `LayoutKeyPress`, `LayoutKeysDeps`, `isMoveChord`, `resizeChord`, `watchLayoutKeys`                              | `renderer/src/dock/layoutKeys.ts`         | W07                                  |
+| `MovePreview`                                                                                                    | `renderer/src/dock/MovePreview.tsx`       | W07                                  |
+| `RESIZE_STEP_REM`, `ResizeEdge`, `resizeEdge`                                                                    | `renderer/src/dock/resize.ts`             | W07                                  |
+| `GpuSurface`, `maySubmit`                                                                                        | `renderer/src/dock/panels/gpu/`           | W05                                  |
+| `windowViewsOf`, `holdChildView` (moved from the smoke scene)                                                    | `renderer/src/view/windowViews.ts`        | W05                                  |
+| `TEST PATTERN`, `LIST TEST`, `GPU TEST`                                                                          | `renderer/src/dock/panels/test/`          | W02; W05 (`GPU TEST`)                |
+| `dockFixture`, `fakePanelHost`, `secondWindow`, `openerWindow`, `fakeDock`                                       | `renderer/src/test/`                      | W02                                  |
+| `fakeStripMeasure`                                                                                               | `renderer/src/test/`                      | W07                                  |
 
 The renderer imports from the preload only `api.ts`, and only its types
 (`.claude/rules/typescript-dev.md`), so every shape that crosses the bridge is typed there and
@@ -206,13 +233,20 @@ checks by hand and no golden images bind them too. Only what differs is stated h
 
 ## Awaiting the owner
 
-- **Keyboard docking.** Dockview's keyboard navigation, keyboard docking (the brainstorm's
-  Ctrl+M) and layout history are in the commercial `dockview-enterprise` package, not in the MIT
-  core the plans use. The plans build HYPERION's own keyboard path: the tab strip's own keys, the
-  dock's keys (W02.T5), and Pop Out and Dock Back from the group header and the tab's menu
-  (Shift+F10) (W03). A panel moves between groups from the keyboard only by hiding and showing
-  it. A licence for the commercial package, or a keyboard move of HYPERION's own later, is the
-  owner's call.
+Nothing awaits the owner now.
+
+- **Keyboard docking: decided by the owner on 2026-12-10.** Dockview's keyboard navigation,
+  keyboard docking (the brainstorm's Ctrl+M), multi-row tabs and layout history are in the
+  commercial `dockview-enterprise` package, not in the MIT core the plans use. The owner takes no
+  licence for it. HYPERION builds its own keyboard path on the MIT core:
+  - the tab strip's own keys, and the dock's keys (W02.T5);
+  - Pop Out and Dock Back on the group's header (W03);
+  - [W07](07-keyboard-docking.md)'s parts:
+    - the move on Ctrl+M, between groups, to their sides, between windows and out to a popout;
+    - the resize on Ctrl+Shift with the arrows;
+    - the tab's own menu on Shift+F10 and the menu key, since Dockview's menu takes no key (the
+      ruling of 2026-12-09);
+    - the tab strip that never overflows, in place of `MultiRowTabsModule`.
 
 ## Brainstorm corrections
 
@@ -245,3 +279,10 @@ The plans' research found these; each is stated in full in its plan's Risks.
   the previous layout doesn't put back the lock; the lock disables the presets, Reset to Default
   and Restore Previous Layout, not Station Layouts whole, since saving, deleting and exporting
   change no arrangement.
+- **Keyboard docking** ([W07](07-keyboard-docking.md)):
+  - It withdraws in part the corrections above on Ctrl+M: W07 builds the keyboard docking, so
+    "The dock"'s Ctrl+M, step 4 of "Dragging out" and Lock View's "keyboard docking (Ctrl+M) is
+    turned off" hold as written, and only `keyboardNavigation: true` stays unset.
+  - The tab's menu is HYPERION's own, not `getTabContextMenuItems`, and it adds Move.
+  - A panel shown into its old group when that group is full opens below it, or to its right.
+  - The "Resizing groups" row also refuses the keyboard's resize, which `locked` doesn't stop.
