@@ -7,6 +7,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { rootRemPx } from "../lib/useElementSize";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext } from "./dockContext";
+import { addDockDocumentSetup } from "./dockDocuments";
 import type { DockFrameContext } from "./dockContext";
 import { type DockBridge, DockController } from "./dockController";
 import { watchDockKeys } from "./dockKeys";
@@ -61,8 +62,8 @@ interface DockProps {
  * and 8). Its logic is the
  * {@link DockController}'s, made once Dockview is ready, with the main document's rem for the
  * panels' minimums. It wears {@link HYPERION_DOCK_THEME}, with {@link DockTab} for every tab and
- * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys on the main
- * document ({@link watchDockKeys}, W02.T5). It reports to main and saves its layout through
+ * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys in every dock
+ * document ({@link watchDockKeys}, W02.T5; W03.T3). It reports to main and saves its layout through
  * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
  * back from {@link DockHeaderActions} and a tab from its menu (plan W03, W03.T2), and main closes
  * each popout window Dockview lets go ({@link watchPopouts}).
@@ -85,8 +86,13 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
   );
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [standing, setStanding] = useState<DockController | null>(null);
-  // The dock's own keys on the main document while the dock stands; W03 adds each popout's.
-  useEffect(() => (api === null ? undefined : watchDockKeys(document, api)), [api]);
+  // The dock's own keys in every dock document while the dock stands, the main window's and each
+  // popout's (plan W03, Design note 15).
+  useEffect(
+    () =>
+      api === null ? undefined : addDockDocumentSetup((document) => watchDockKeys(document, api)),
+    [api],
+  );
   // Main closes the windows Dockview lets go, and a popout that can't open is logged (plan W03).
   useEffect(() => (api === null ? undefined : watchPopouts(api, bridge ?? null)), [api, bridge]);
   // A tab or a header dragged to where nothing took it opens in a popout (plan W03, Design note 12).

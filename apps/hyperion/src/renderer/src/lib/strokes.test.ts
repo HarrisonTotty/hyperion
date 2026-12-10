@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import STYLES from "../styles.css?raw";
 import { cssRules } from "../test/cssCascade";
+import { secondWindow } from "../test/secondWindow";
 import { stylesheetRule } from "../test/stylesheet";
 import {
   lineScale,
@@ -199,6 +200,22 @@ describe("watchStrokeProperties (R07.T16.f)", () => {
 
     expect([atTwo, root.style.getPropertyValue("--mark-stroke")]).toEqual(["1.5px", "2px"]);
     expect(root.style.getPropertyValue("--line-scale")).toBe("2");
+    stop();
+  });
+
+  it("sets a second window's ratio's strokes on that window's root", () => {
+    // The page's own window at the development machine's ratio, a popout's on a display of 2.
+    stubResolutionQueries();
+    vi.stubGlobal("devicePixelRatio", 0.78125);
+    const popout = secondWindow();
+    popout.setDevicePixelRatio(2);
+    const root = popout.document.documentElement;
+    const stop = watchStrokeProperties(root);
+    const atTwo = root.style.getPropertyValue("--mark-stroke");
+
+    popout.setDevicePixelRatio(1);
+
+    expect([atTwo, root.style.getPropertyValue("--mark-stroke")]).toEqual(["1.5px", "2px"]);
     stop();
   });
 

@@ -13,6 +13,7 @@ import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-r
 
 import type { DockApi, PopoutReport, ScreenBox } from "../../../preload/api";
 import { catalogueEntry, parseInstanceId } from "./catalogue";
+import { openDockDocument } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
 
 /**
@@ -247,6 +248,12 @@ export function popoutReports(api: DockviewApi, remPx: number): ReadonlyArray<Po
  * `beforeunload` or its poll of `closed`, is closed by main too, every close being idempotent; a
  * popout that could not open is logged, Dockview having put its group back.
  *
+ * @remarks
+ * Each popout's document is a dock document while its window stands (Design note 15): it opens as
+ * Dockview tells the popout's group, once its window has loaded, restored popouts included, and
+ * closes once its window is no longer one of Dockview's popouts, at the group's removal or at this
+ * watch's end, when Dockview tells no removal.
+ *
  * @param dock - The bridge to main, or `null` in a window that has none: a test's dock.
  * @returns Its end.
  */
@@ -254,6 +261,30 @@ export function watchPopouts(
   api: DockviewApi,
   dock: Pick<DockApi, "closePopout"> | null,
 ): () => void {
+  const documents = new Map<Window, () => void>();
+  const open = (popout: Window): void => {
+    if (!documents.has(popout)) {
+      documents.set(popout, openDockDocument(popout.document));
+    }
+  };
+  const closeGone = (standing: ReadonlySet<Window>): void => {
+    for (const [popout, close] of documents) {
+      if (!standing.has(popout)) {
+        documents.delete(popout);
+        close();
+      }
+    }
+  };
+  for (const popout of api.getPopouts()) {
+    open(popout.window);
+  }
+  const added = api.onDidAddPopoutGroup((popout) => {
+    open(popout.window);
+  });
+  // Dockview drops the popout before it tells the removal, whose window may be gone by then.
+  const removed = api.onDidRemovePopoutGroup(() => {
+    closeGone(new Set(api.getPopouts().map((popout) => popout.window)));
+  });
   const closing = api.onWillClosePopoutWindow((event) => {
     // W05 adds the closing window's GPU views' release before this call.
     void dock?.closePopout(event.id).catch((error: unknown) => {
@@ -264,7 +295,10 @@ export function watchPopouts(
     console.warn(`dock: a popout could not open (${failure.reason})`, failure.error ?? "");
   });
   return () => {
+    added.dispose();
+    removed.dispose();
     closing.dispose();
     failed.dispose();
+    closeGone(new Set());
   };
 }

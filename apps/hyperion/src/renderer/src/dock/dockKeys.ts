@@ -12,20 +12,20 @@ import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-r
 
 import { isTextEntry } from "../lib/textEntry";
 
-/** The main grid's groups in its order, left to right and top to bottom, as its layout nests them. */
-function groupsInGridOrder(api: DockviewApi): ReadonlyArray<DockviewGroupPanel> {
-  const ids: string[] = [];
-  const visit = (node: ReturnType<DockviewApi["toJSON"]>["grid"]["root"]): void => {
-    if (Array.isArray(node.data)) {
-      for (const child of node.data) {
-        visit(child);
-      }
-    } else {
-      ids.push(node.data.id);
-    }
-  };
-  visit(api.toJSON().grid.root);
-  return ids.flatMap((id) => api.groups.filter((group) => group.id === id));
+/**
+ * The groups standing in `document`, the main window's grid's or a popout's (plan W03, W03.T3), in
+ * its order, left to right and top to bottom, as its grid nests them: a split view places each
+ * view's element at its index. A group holding no panel, as the place a popped-out group leaves in
+ * the main grid, is passed over.
+ */
+function groupsIn(api: DockviewApi, document: Document): ReadonlyArray<DockviewGroupPanel> {
+  return api.groups
+    .filter((group) => group.element.ownerDocument === document && group.activePanel !== undefined)
+    .toSorted((a, b) =>
+      (a.element.compareDocumentPosition(b.element) & a.element.DOCUMENT_POSITION_FOLLOWING) === 0
+        ? 1
+        : -1,
+    );
 }
 
 /** The group holding `document`'s focus, else the dock's active group. */
@@ -81,7 +81,8 @@ function stepOf(event: KeyboardEvent): DockStep | null {
  * Listens on `document` for the dock's keys until the returned function is called.
  *
  * @remarks
- * A press in a text field is left alone, the field's own. W03 runs it on every dock document.
+ * A press in a text field is left alone, the field's own. F6 steps through the groups of the
+ * window it is pressed in. W03 runs it on every dock document.
  */
 export function watchDockKeys(document: Document, api: DockviewApi): () => void {
   const pressed = (event: KeyboardEvent): void => {
@@ -93,7 +94,7 @@ export function watchDockKeys(document: Document, api: DockviewApi): () => void 
     let target: IDockviewPanel | undefined;
     switch (step.of) {
       case "group":
-        target = stepped(groupsInGridOrder(api), current, step.step)?.activePanel;
+        target = stepped(groupsIn(api, document), current, step.step)?.activePanel;
         break;
       case "tab":
         target =

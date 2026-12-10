@@ -1,12 +1,13 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import type { SavedLayout } from "../../../preload/api";
 import { defaultLayout } from "./defaultLayout";
+import { openDockDocument } from "./dockDocuments";
 import { DEFAULT_PRESET } from "./presets";
 import { keptLayout } from "./savedDockview";
 import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
@@ -47,6 +48,10 @@ function panelOf({ api }: DockReady, panel: string) {
 describe("the dock's keys", () => {
   it("moves to the next group on F6 in the main window", async () => {
     const user = userEvent.setup();
+    // The main window's document, a dock document as `main.tsx` opens it; its canvas warm-up gets no
+    // context, as jsdom draws none.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
     await readyDock();
     screen.getByRole("tab", { name: "TEST PATTERN" }).focus();
 

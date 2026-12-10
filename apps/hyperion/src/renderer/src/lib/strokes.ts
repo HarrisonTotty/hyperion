@@ -162,17 +162,17 @@ export function strokeProperties(devicePixelRatio: number): StrokeProperties {
 }
 
 /**
- * Calls `onChange` each time the window's device-pixel ratio changes, as when the window moves to
+ * Calls `onChange` each time `view`'s device-pixel ratio changes, as when the window moves to
  * another display or the page is zoomed, until the returned function is called.
  *
  * @remarks
  * A `matchMedia` query for the ratio in force fires once when the ratio leaves it, so each change
  * arms a query for the new ratio.
  */
-function watchDevicePixelRatio(onChange: () => void): () => void {
+function watchDevicePixelRatio(onChange: () => void, view: Window = window): () => void {
   let disarm: (() => void) | null = null;
   function arm(): void {
-    const list = window.matchMedia(`(resolution: ${String(window.devicePixelRatio)}dppx)`);
+    const list = view.matchMedia(`(resolution: ${String(view.devicePixelRatio)}dppx)`);
     const changed = (): void => {
       list.removeEventListener("change", changed);
       arm();
@@ -190,21 +190,24 @@ function watchDevicePixelRatio(onChange: () => void): () => void {
 }
 
 /**
- * Sets {@link strokeProperties} of the window's device-pixel ratio on `root`, now and each time the
- * ratio changes, until the returned function is called.
+ * Sets {@link strokeProperties} of the device-pixel ratio of `root`'s own window on `root`, now and
+ * each time that ratio changes, until the returned function is called.
  *
  * @remarks
- * `main.tsx` calls it on the document's root before the first render, so that the stylesheet's SVG
- * strokes are never drawn under 2 device px.
+ * Each dock document runs it on its root before its first render, the main window's and each
+ * popout's on its own display (plan W03, Design note 15), and `main.tsx` on the development
+ * console's, so that the stylesheet's SVG strokes are never drawn under 2 device px. A root in no
+ * window's document takes the page's own window.
  */
 export function watchStrokeProperties(root: HTMLElement): () => void {
+  const view = root.ownerDocument.defaultView ?? window;
   const apply = (): void => {
-    for (const [name, value] of Object.entries(strokeProperties(window.devicePixelRatio))) {
+    for (const [name, value] of Object.entries(strokeProperties(view.devicePixelRatio))) {
       root.style.setProperty(name, value);
     }
   };
   apply();
-  return watchDevicePixelRatio(apply);
+  return watchDevicePixelRatio(apply, view);
 }
 
 /** What a drawing in a stroke's own units needs to place an outline in device px. */

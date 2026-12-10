@@ -4,6 +4,7 @@ import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
+import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { watchDockKeys } from "./dockKeys";
 
 /**
@@ -46,6 +47,22 @@ describe("watchDockKeys", () => {
     await user.keyboard("{F6}");
 
     expect(screen.getByRole("tab", { name: "Z" })).toHaveFocus();
+  });
+
+  it("steps past the place a popped-out group leaves in the main grid", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows();
+    const api = fourGroups();
+    const z = api.getPanel("z");
+    if (z === undefined) {
+      throw new Error("the four groups hold Z");
+    }
+    await poppedOut(api, z.group, opened);
+    screen.getByRole("tab", { name: "A" }).focus();
+
+    await user.keyboard("{F6}");
+
+    expect(screen.getByRole("tab", { name: "B" })).toHaveFocus();
   });
 
   it("goes back on Shift+F6, wrapping", async () => {

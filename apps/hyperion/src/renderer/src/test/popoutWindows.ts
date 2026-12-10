@@ -28,7 +28,7 @@ export interface PopoutWindowsOptions {
 /**
  * Stubs `window.open` to answer with a second window, named as Dockview asks, as main's handler
  * would; a close of one runs its `beforeunload`, as a real window's does. Its `load` is the test's
- * to fire, as a real window fires it once shown.
+ * to fire, as a real window fires it once shown. Its canvases answer no 2D context.
  */
 export function popoutWindows(options: PopoutWindowsOptions = {}): {
   readonly opened: OpenedPopout[];
@@ -37,6 +37,8 @@ export function popoutWindows(options: PopoutWindowsOptions = {}): {
   vi.stubGlobal("open", (url: string, name: string, features: string) => {
     const second = secondWindow();
     second.window.name = name;
+    // Its dock document's canvas warm-up gets no context, as jsdom draws none (W03.T3).
+    vi.spyOn(second.window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const held: Array<() => void> = [];
     if (options.holdLoad === true) {
       const add = second.window.addEventListener.bind(second.window);

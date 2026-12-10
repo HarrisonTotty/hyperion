@@ -403,6 +403,9 @@ tracked name.
 
 ### W03.T3 Every dock document
 
+**Built** (2026-12-10): see "Deviations in W03.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/dockDocuments.ts` (note 15); `watchStrokeProperties` reads its root's own window;
 the main surface opens its document there, and the development console keeps `main.tsx`'s two
 calls; `watchPopouts` opens and closes the popouts'.
@@ -1102,3 +1105,26 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     last took the ruling's words, and the header strip's item names the slot.
   - **From the verdict's findings.** `isPopoutOpening`'s comment names `DOCK BACK` reading
     `PENDING` too. The watermark's test reads the main grid's own statement, not any copy.
+- **Deviations in W03.T3, as built (2026-12-10).**
+  - `DockDocumentSetup` is `(document: Document) => () => void`. `addDockDocumentSetup(setup)`
+    returns its removal, which ends it in every open document; `openDockDocument(document)` returns
+    its close, which ends each setup there, the last first. A second add or open does nothing.
+  - The strokes (`watchStrokeProperties` on the document's root) and `warmCanvas2d` are
+    `dockDocuments.ts`'s own, run first in each document; T4 adds the root font size by
+    `addDockDocumentSetup`. `main.tsx` reads `surfaceRoot` first: the main window's surface opens
+    its document, and every other root keeps the two calls.
+  - `Dock` adds `watchDockKeys` as a setup. F6 steps through the groups standing in the document it
+    is pressed in, in document order (a split view places each view's element at its index), and
+    passes over a group with no panel, as a popped-out group's place in the main grid: so F6 in a
+    popout moves between its groups and stays in its window.
+  - `watchPopouts` opens a popout's document at `onDidAddPopoutGroup`, and closes each whose window
+    is no longer among `getPopouts()`, at `onDidRemovePopoutGroup` (whose `window` may be gone) and
+    at its own end, since Dockview tells no removal as it disposes.
+  - Tests: `popoutWindows` answers a popout's canvases with no 2D context, as jsdom draws none;
+    `Dock.test.tsx`'s F6 test opens its document as `main.tsx` does. Beyond the list:
+    `dockKeys.test.tsx` "steps past the place a popped-out group leaves in the main grid".
+  - In a pod, headless on the built run: the main window's root and a popout's, its two groups
+    (`TEST PATTERN` popped out, `LIST TEST` moved beside it), each carry `--line-scale: 2` and
+    `--mark-stroke: 2px` at a ratio of 1; F6 there goes `LIST TEST`, `TEST PATTERN`, and Shift+F6
+    back, the main window's focus untouched. The check by hand on another display's ratio is the
+    development machine's.
