@@ -353,6 +353,8 @@ Two subtasks, both pure.
     built-ins as BUILT_IN_PRESET_NAMES does".
   - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock` passes; `just ci`
     passes, its typecheck taking `presetNames.ts` in the node project.
+  - **Built** (2026-12-10): see "Deviations in W06.T1.a, as built" under
+    [Risks](#risks-and-open-points).
 - **W06.T1.b Fresh group IDs and the arrangement across windows.** Size S. `dock/groupIds.ts`;
   `sameArrangement` extended to the popouts' windows (Design notes 5 and 8).
   - Tests: `dock/groupIds.test.ts`: "gives every group a new ID and keeps every reference to it",
@@ -541,3 +543,16 @@ None: the plan is client-only and moves no generated output.
 - Applying a preset closes every popout and opens the target's, staggered by Dockview's
   `DESERIALIZATION_POPOUT_DELAY_MS` for each window, whose value was not read. W06.T4's check by
   hand looks at the flash.
+- **Deviations in W06.T1.a, as built (2026-12-10).**
+  - `presetNames.ts` also holds `DEFAULT_PRESET` (moved from W02's `presets.ts`, so that
+    `BUILT_IN_PRESET_NAMES` is `[DEFAULT_PRESET]` in the leaf) and `MAX_USER_PRESETS` (so that
+    W06.T2's parser caps a file at 16 without importing `presets.ts`); `presets.ts` re-exports
+    both with `CUSTOM_TITLE`.
+  - `isPresetName` is the shape alone (A–Z, digits, hyphens, single spaces between words, 1 to
+    24 characters): `CUSTOM` and `DEFAULT` pass it, and `presetNameEntry` refuses them.
+  - `presetNameEntry`'s refusals are the sentence after `NAME REJECTED:`, for W06.T5's bar:
+    `at most 24 characters, <n> given`, `use A–Z, 0–9, spaces and hyphens`,
+    `CUSTOM names a changed layout; choose another`,
+    `<NAME> is a built-in layout; choose another` and
+    `a profile keeps 16 layouts; delete one first`. A name the user already has is `replaces`
+    even at 16 presets.

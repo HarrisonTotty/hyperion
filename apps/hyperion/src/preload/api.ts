@@ -538,6 +538,25 @@ export interface SavedLayout {
   readonly activePreset: string | null;
 }
 
+/**
+ * A preset's arrangement (plan W06, Design note 2): Dockview's part, with each popout's box, and
+ * the hidden panels' places; no lock, scale, previous layout, active preset or main window bounds.
+ */
+export type PresetLayout = Pick<SavedLayout, "dockview" | "hiddenPlaces">;
+
+/** A preset of the profile's own, as `presets.json` keeps it (plan W06, Design note 1). */
+export interface SavedPreset {
+  /** Its name, the station title it becomes: `presetNames.ts`' rule, never `CUSTOM` or a built-in's. */
+  readonly name: string;
+  readonly layout: PresetLayout;
+}
+
+/** One preset as Station Layouts lists it: a built-in, or one of the profile's own. */
+export interface PresetEntry {
+  readonly name: string;
+  readonly builtIn: boolean;
+}
+
 /** What main answers `loadLayout`: the layout it kept, or word to open on the default. */
 export type LayoutAnswer =
   { readonly kind: "saved"; readonly layout: SavedLayout } | { readonly kind: "default" };

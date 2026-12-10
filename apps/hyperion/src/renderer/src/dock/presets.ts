@@ -1,18 +1,108 @@
 /**
- * The presets' names (plan W02, Design note 7), which W06 extends with Station Layouts and moves
- * `CUSTOM_TITLE` from to `presetNames.ts`.
- */
-
-/**
- * The built-in preset's name, the default layout's, and the station title while the dock stands as
- * it loaded.
+ * The presets (plan W02, Design note 7; plan W06, Design notes 3 and 4): the built-ins, the name a
+ * typed text enters, and the list Station Layouts shows.
  *
  * @remarks
- * The graphics mode `DEFAULT` shares the word: the UX decision of 2026-12-08 (val-w01-t4a) keeps
- * both, the graphics one becoming `GRAPHICS DEFAULT` should the two ever share a display
- * unlabelled. W06's Risks, which still call the clash open, carry that ruling.
+ * The names' rule, `CUSTOM` and the built-ins' names live in the leaf `presetNames.ts`, which the
+ * main process and the preload import too, and are re-exported here for the renderer.
  */
-export const DEFAULT_PRESET = "DEFAULT";
 
-/** The station title once the arrangement differs from the preset last applied. */
-export const CUSTOM_TITLE = "CUSTOM";
+import type { PresetEntry, PresetLayout, SavedPreset } from "../../../preload/api";
+import type { PanelId } from "./catalogue";
+import { defaultLayout } from "./defaultLayout";
+import {
+  BUILT_IN_PRESET_NAMES,
+  CUSTOM_TITLE,
+  DEFAULT_PRESET,
+  isPresetName,
+  MAX_USER_PRESETS,
+  PRESET_NAME_MAX_CHARS,
+} from "./presetNames";
+
+export { CUSTOM_TITLE, DEFAULT_PRESET, MAX_USER_PRESETS } from "./presetNames";
+
+/** A preset the client ships: never written, replaced or deleted (Design note 4). */
+export interface BuiltInPreset {
+  readonly name: string;
+  /**
+   * Its arrangement, built from the panels this build offers and fresh group IDs.
+   *
+   * @param available - The panels this build offers (`panelAvailable`).
+   * @param newId - A fresh group ID each call, the dock's `groupIdGenerator`.
+   */
+  layout(available: ReadonlyArray<PanelId>, newId: () => string): PresetLayout;
+}
+
+/**
+ * The built-in presets, in Station Layouts' order: `DEFAULT`, W02's default layout with no hidden
+ * places, which Reset to Default applies. The station presets join with their panels.
+ */
+export const BUILT_IN_PRESETS: ReadonlyArray<BuiltInPreset> = [
+  {
+    name: DEFAULT_PRESET,
+    layout: (available, newId) => ({ dockview: defaultLayout(available, newId), hiddenPlaces: {} }),
+  },
+];
+
+/**
+ * What a typed name enters (Design notes 3 and 10): a new preset, one of the user's it replaces,
+ * nothing for an emptied name, or a refusal with what is valid, for `NAME REJECTED: <reason>`.
+ */
+export type PresetNameEntry =
+  | { readonly kind: "new" | "replaces"; readonly name: string }
+  | { readonly kind: "empty" }
+  | { readonly kind: "rejected"; readonly reason: string };
+
+/** A typed name as it is kept: upper-cased, trimmed, and its runs of spaces made one. */
+function keptName(text: string): string {
+  return text.toUpperCase().trim().replaceAll(/ {2,}/gu, " ");
+}
+
+/**
+ * The name `text` enters beside the user's presets: upper-cased and trimmed, its spaces collapsed;
+ * `empty` once nothing is left, which is no refusal; refused where it breaks the rule, is `CUSTOM`
+ * or a built-in's name, or would be a seventeenth preset; else one of the user's it replaces, or a
+ * new one.
+ */
+export function presetNameEntry(text: string, user: ReadonlyArray<SavedPreset>): PresetNameEntry {
+  const name = keptName(text);
+  if (name.length === 0) {
+    return { kind: "empty" };
+  }
+  if (name.length > PRESET_NAME_MAX_CHARS) {
+    return {
+      kind: "rejected",
+      reason: `at most ${String(PRESET_NAME_MAX_CHARS)} characters, ${String(name.length)} given`,
+    };
+  }
+  if (!isPresetName(name)) {
+    return { kind: "rejected", reason: "use A–Z, 0–9, spaces and hyphens" };
+  }
+  if (name === CUSTOM_TITLE) {
+    return { kind: "rejected", reason: `${CUSTOM_TITLE} names a changed layout; choose another` };
+  }
+  if (BUILT_IN_PRESET_NAMES.includes(name)) {
+    return { kind: "rejected", reason: `${name} is a built-in layout; choose another` };
+  }
+  if (user.some((preset) => preset.name === name)) {
+    return { kind: "replaces", name };
+  }
+  if (user.length >= MAX_USER_PRESETS) {
+    return {
+      kind: "rejected",
+      reason: `a profile keeps ${String(MAX_USER_PRESETS)} layouts; delete one first`,
+    };
+  }
+  return { kind: "new", name };
+}
+
+/** The presets Station Layouts lists: the built-ins in their order, then the user's by name. */
+export function menuPresets(user: ReadonlyArray<SavedPreset>): ReadonlyArray<PresetEntry> {
+  return [
+    ...BUILT_IN_PRESETS.map(({ name }) => ({ name, builtIn: true })),
+    ...user
+      .map(({ name }) => name)
+      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((name) => ({ name, builtIn: false })),
+  ];
+}
