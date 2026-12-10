@@ -362,7 +362,8 @@ order.
   designator (`EPS-2`, `RCS FWD`).
 - **The dock's look.** Its sizes are in `rem`, so that its tabs scale with the instrument panels.
   - The dock's ground and its tab strips stand on `--surface-0`, each group on `--surface-1`,
-    between `1px` `--line` separators that stop at the tab strips, square, with no gap.
+    between `1px` `--line` separators, which run along the tab strips side by side; a stacked
+    group's edge is its strip's top. The groups are square, with no gap.
   - A tab is `2rem` high, in B612 at `0.875rem`, upper case with `0.15em` spacing. Each group's
     visible tab stands on `--surface-1` in `--text` under a `2px` `--accent` top rule, and its other
     tabs on `--surface-0` in `--text-muted` with none, so that shape and text tell them apart. A
@@ -377,10 +378,9 @@ order.
     tab's accessible name is its title.
   - A dragged tab or group shows where it will drop as a `0.125rem` `--accent` outline, `2px` at
     the 100% scale, with no fill and no status colour, or as a line between two tabs.
-  - A splitter between two groups is the `1px` separator. Under the pointer it shows a `4px`
+  - A splitter between two groups lies along the separator. Under the pointer it shows a `4px`
     `--line-strong` band, and while it is dragged an `--accent` one. Its hit area is `2rem` across,
-    taken from the groups' content, never from a tab strip: the strips stand over the splitters,
-    so that the band and the hit area stop at them.
+    taken from the groups' content, never from a tab strip.
   - The dock's live region says a panel's title and `HIDDEN` as it is hidden, and its title and
     `SHOWN` as it is shown; it says nothing of any other change, and nothing as a layout loads.
   - Its state changes (the splitter's band, the drop's outline, a tab shifting during a drag, the

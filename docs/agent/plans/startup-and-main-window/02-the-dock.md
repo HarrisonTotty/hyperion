@@ -890,6 +890,14 @@ None: the plan is client-only and moves no generated output.
     splitter at rest. The overflowing tab strip's exception (W02.T4.c's record) stands in the
     draft, with its end.
   - From the second validation (val-w02-rest), in the draft: Backspace beside Delete; the tab's
-    menu on `--surface-1`; the strips over the splitters, where the separators, the band and the
-    hit area stop; the live region's words, and `<PANEL> HIDDEN` and `<PANEL> SHOWN` (Status) in
-    the word list, per the UX ruling of 2026-12-10.
+    menu on `--surface-1`; the live region's words, and `<PANEL> HIDDEN` and `<PANEL> SHOWN`
+    (Status) in the word list, per the UX ruling of 2026-12-10.
+  - **The UX ruling of 2026-12-10 (val-w02-final, the UX decision agent with the ux-reviewer): the
+    separators and the tab strips.** Side by side, the `1px` `--line` separator runs along the
+    tab strips, drawn inside each strip as its left border (W02.T4.c), not by lifting Dockview's
+    own over it, which would cut the first tab's left pixel and its focus ring. Stacked, the lower
+    strip's top is the groups' edge, with no line, which would cut the visible tab's `--accent`
+    rule. The splitters' band and hit area still stop at the strips. The draft reads "between
+    `1px` `--line` separators, which run along the tab strips side by side; a stacked group's
+    edge is its strip's top" and "A splitter between two groups lies along the separator", in
+    place of the lane's unruled "separators that stop at the tab strips".
