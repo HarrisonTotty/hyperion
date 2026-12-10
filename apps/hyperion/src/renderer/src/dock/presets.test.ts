@@ -97,6 +97,14 @@ describe("the name a typed text enters", () => {
     expect(presetNameEntry("helm 3", user)).toEqual({ kind: "replaces", name: "HELM 3" });
   });
 
+  it("refuses characters outside A–Z for their characters, not their length", () => {
+    // Thirteen emoji, 26 UTF-16 units: the fault is the characters.
+    expect(presetNameEntry("\u{1F680}".repeat(13), [])).toEqual({
+      kind: "rejected",
+      reason: "use A–Z, 0–9, spaces and hyphens",
+    });
+  });
+
   it("refuses a letter outside A–Z as it is typed, before it is upper-cased", () => {
     for (const text of ["straße", "\uFB01le", "\u017Fun"]) {
       expect(presetNameEntry(text, [])).toEqual({

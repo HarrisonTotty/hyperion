@@ -571,7 +571,7 @@ None: the plan is client-only and moves no generated output.
     `index.ts` hands `registerDockHandlers` a `presets` member built on the store.
   - `parsePresets` drops a repeated name and any preset past `MAX_USER_PRESETS` (16), refuses a
     file of more than `MAX_LAYOUT_ENTRIES` presets, and names a preset with no name of the rule
-    `#<index>`. A panel a kept preset loses goes unlogged.
+    `#<index>`.
   - `ProfileStore.writeNow` answers `failed` with `<file> could not be written: <code>` (Node's
     code, as `EACCES`), keeps the file's last value on a failure, and drops a write of the file
     still waiting. `keepAside` renames to `keptAsideName(file)`, `<file>.invalid`, over an older

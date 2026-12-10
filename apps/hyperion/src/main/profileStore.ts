@@ -230,9 +230,10 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
   /**
    * Renames a file that is there to `<file>.invalid`, over an older one, with a log line, and takes
    * its value as none (plan W06, Design note 1): a file its reader refuses, kept for a person to
-   * look at and out of the way of the next write. A file missing when the store opened, or since
-   * kept aside, is left alone. Where the rename fails, the file stays and is never written over
-   * this session: `writeNow` answers `failed`, and `write` logs and writes nothing.
+   * look at and out of the way of the next write. A file that isn't there is left alone: one
+   * missing when the store opened and not written since, or one kept aside already; one a write
+   * made since the store opened is renamed. Where the rename fails, the file stays and is never
+   * written over this session: `writeNow` answers `failed`, and `write` logs and writes nothing.
    */
   keepAside(file: ProfileFile): void;
   /** Writes every pending file now, synchronously: at `will-quit`. */
@@ -444,7 +445,6 @@ export function createProfileStore<L extends LayoutBase>(
   // The known members first; a kept one never stands for a member the store's layout has.
   const valueOf = (name: StoreFile): unknown =>
     name === LAYOUT_FILE_NAME ? { ...layout, ...membersBeyond(kept, layout) } : values.get(name);
-  /** Writes `value` as the file `name`, atomic, logging a failure; the failure, or `null`. */
   /** The files a reader refused and the store couldn't keep aside: never written over. */
   const stuck = new Set<ProfileFile>();
   /** Writes `value` as the file `name`, atomic, logging a failure. */

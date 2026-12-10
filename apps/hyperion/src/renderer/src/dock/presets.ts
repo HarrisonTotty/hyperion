@@ -76,6 +76,11 @@ export function presetNameEntry(text: string, user: ReadonlyArray<SavedPreset>):
   if (typed.length === 0) {
     return { kind: "empty" };
   }
+  // The characters first: once they are A–Z, digits, spaces and hyphens, each is one UTF-16
+  // unit, so the length counts characters.
+  if (!TYPED_PATTERN.test(typed)) {
+    return { kind: "rejected", reason: "use A–Z, 0–9, spaces and hyphens" };
+  }
   if (typed.length > PRESET_NAME_MAX_CHARS) {
     return {
       kind: "rejected",
@@ -83,7 +88,7 @@ export function presetNameEntry(text: string, user: ReadonlyArray<SavedPreset>):
     };
   }
   const name = typed.toUpperCase();
-  if (!TYPED_PATTERN.test(typed) || !isPresetName(name)) {
+  if (!isPresetName(name)) {
     return { kind: "rejected", reason: "use A–Z, 0–9, spaces and hyphens" };
   }
   if (name === CUSTOM_TITLE) {
