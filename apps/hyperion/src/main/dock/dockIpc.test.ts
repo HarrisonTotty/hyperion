@@ -161,19 +161,18 @@ describe("the dock's channels in main", () => {
     const main = { url: PAGE };
     const dock = registered(main);
     dock.call(DOCK_CHANNELS.report, { senderFrame: main }, REPORT);
-    const sent: unknown[][] = [];
-    const drawnFrom: Array<DockReport | undefined> = [];
+    const done: unknown[] = [];
     dispatchMenuCommand(
-      { isDestroyed: () => false, send: (...args) => sent.push(args) },
+      { isDestroyed: () => false, send: (...args) => done.push(["sent", ...args]) },
       { kind: "toggle-panel", panel: "test-pattern" },
       () => {
-        drawnFrom.push(dock.reports.at(-1));
+        done.push(["drawn from", dock.reports.at(-1)]);
       },
     );
 
-    expect([sent, drawnFrom]).toEqual([
-      [[DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "test-pattern" }]],
-      [REPORT],
+    expect(done).toEqual([
+      ["sent", DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "test-pattern" }],
+      ["drawn from", REPORT],
     ]);
   });
 

@@ -49,8 +49,9 @@ function keptNode(node: DockviewNode): DockviewNodeJson {
 /**
  * The part of Dockview's saved layout the dock keeps.
  *
- * @throws Error where the grid's root is a group, which 8.11.1's `toJSON` never gives: its grid's
- *   root is always a branch.
+ * @throws Error where the grid's root is a group, or a panel has no component, which 8.11.1's
+ *   `toJSON` of the dock never gives: its root is always a branch, and the dock adds every panel by
+ *   its component.
  */
 export function keptLayout(layout: SerializedDockview): DockviewLayoutJson {
   const root = keptNode(layout.grid.root);
@@ -58,15 +59,15 @@ export function keptLayout(layout: SerializedDockview): DockviewLayoutJson {
     throw new Error("dock: Dockview saved a grid whose root is a group, not a branch");
   }
   const panels = Object.fromEntries(
-    Object.values(layout.panels).map((panel): [string, DockviewPanelJson] => [
-      panel.id,
-      {
-        id: panel.id,
-        // The dock adds every panel with its component and title, so Dockview saves both.
-        contentComponent: panel.contentComponent ?? "",
-        title: panel.title ?? "",
-      },
-    ]),
+    Object.values(layout.panels).map((panel): [string, DockviewPanelJson] => {
+      const { id, contentComponent, title } = panel;
+      // The dock adds every panel by its component, so Dockview saves one.
+      if (contentComponent === undefined) {
+        throw new Error(`dock: Dockview saved the panel ${id} without its component`);
+      }
+      // A title left out is kept empty: the registry titles every panel again at each load.
+      return [id, { id, contentComponent, title: title ?? "" }];
+    }),
   );
   return {
     grid: {

@@ -1,23 +1,20 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DockviewApi } from "dockview-react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { DockviewLayoutJson, PanelPlace, SavedLayout } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
-import { type DockBridge, DockController } from "./dockController";
+import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 
 /**
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
- * `bridge` where one is given and hearing `page`'s pagehide where one is.
+ * `bridge` where one is given, and disposed when the test ends.
  */
-function controlled(
-  bridge: DockBridge | null = null,
-  page: Pick<Window, "addEventListener" | "removeEventListener"> | null = null,
-): {
+function controlled(bridge: DockBridge | null = null): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
   readonly states: PanelStates;
@@ -30,7 +27,9 @@ function controlled(
     newGroupId: () => crypto.randomUUID(),
     states,
     bridge,
-    page,
+  });
+  onTestFinished(() => {
+    controller.dispose();
   });
   return { controller, fixture, states };
 }
@@ -190,8 +189,8 @@ describe("DockController", () => {
       grid: {
         root: {
           type: "branch",
-          // @ts-expect-error -- a group ID that is no string, as a corrupt file holds, which
-          // Dockview refuses only once it has cleared the dock.
+          // @ts-expect-error -- a group ID that is no string, which main's parser refuses, to check
+          // the guard behind it: Dockview refuses it only once it has cleared the dock.
           data: [{ type: "leaf", data: { id: 5, views: ["list-test"] }, size: 1 }],
           size: 1,
         },
@@ -223,8 +222,8 @@ describe("DockController", () => {
     const dock = controlled();
     const refused: DockviewLayoutJson = {
       grid: {
-        // @ts-expect-error -- a root that is a group, as a corrupt file holds, which Dockview
-        // refuses.
+        // @ts-expect-error -- a root that is a group, which main's parser refuses, to check the
+        // guard behind it: Dockview refuses it.
         root: { type: "leaf", data: { id: "g", views: [] }, size: 1 },
         width: 1,
         height: 1,
@@ -496,23 +495,94 @@ describe("DockController", () => {
     ]).toEqual([["test-pattern"], ["list-test"], null, 1]);
   });
 
-  it("saves 250 ms after the last change and at once on pagehide", async () => {
+  describe("saves 250 ms after the last change and at once on pagehide", () => {
+    it("saves once its last change has rested 250 ms", async () => {
+      vi.useFakeTimers();
+      const main = fakeDock();
+      const dock = await defaultDock(main.api);
+      dock.controller.hide("list-test");
+      await Promise.resolve();
+      vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 50);
+      // A second change within the wait starts it again.
+      dock.controller.newCopy("test-pattern");
+      await Promise.resolve();
+      vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 1);
+      const beforeRest = main.saved.length;
+      vi.advanceTimersByTime(1);
+
+      expect([beforeRest, main.saved.length]).toEqual([0, 1]);
+    });
+
+    it("saves at once on pagehide", async () => {
+      vi.useFakeTimers();
+      const main = fakeDock();
+      const dock = await defaultDock(main.api);
+      const release = dock.controller.watchPage(window);
+      onTestFinished(release);
+      dock.controller.hide("list-test");
+      window.dispatchEvent(new Event("pagehide"));
+
+      expect(main.saved.map((layout) => Object.keys(layout.hiddenPlaces))).toEqual([["list-test"]]);
+    });
+  });
+
+  it("saves the layout a later load gives, as a wholesale load", async () => {
     vi.useFakeTimers();
     const main = fakeDock();
-    const dock = controlled(main.api, window);
-    dock.controller.restore(dock.controller.defaultSaved());
+    const dock = await defaultDock(main.api);
+    dock.controller.restore(saved(staleLayout()));
     await Promise.resolve();
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.map((layout) => Object.keys(layout.dockview.panels))).toEqual([
+      ["test-pattern", "test-pattern:2", "list-test"],
+    ]);
+  });
+
+  it("writes nothing back for its own load", async () => {
+    vi.useFakeTimers();
+    const main = fakeDock();
+    await defaultDock(main.api);
+    vi.advanceTimersByTime(10 * SAVE_DEBOUNCE_MS);
+
+    expect(main.saved).toEqual([]);
+  });
+
+  it("lets the page and a pending save go once released", async () => {
+    vi.useFakeTimers();
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    const release = dock.controller.watchPage(window);
     dock.controller.hide("list-test");
     await Promise.resolve();
-    vi.advanceTimersByTime(249);
-    const beforeRest = main.saved.length;
-    vi.advanceTimersByTime(1);
-    const atRest = main.saved.length;
-    dock.controller.newCopy("test-pattern");
+    release();
     window.dispatchEvent(new Event("pagehide"));
+    vi.advanceTimersByTime(10 * SAVE_DEBOUNCE_MS);
 
-    expect([beforeRest, atRest, main.saved.length]).toEqual([0, 1, 2]);
+    expect(main.saved).toEqual([]);
+  });
+
+  it("warns when main refuses the layout", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const dock = await defaultDock(fakeDock({ refuseSaves: true }).api);
+    dock.controller.hide("list-test");
+    dock.controller.flush();
     vi.useRealTimers();
+
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith("dock: main refused the dock's layout", expect.any(Error));
+    });
+  });
+
+  it("drops a hidden place for a panel the layout shows or the build doesn't offer", () => {
+    const dock = controlled();
+    dock.controller.restore({
+      ...dock.controller.defaultSaved(),
+      hiddenPlaces: { "list-test": LIST_TEST_PLACE, "no-such-panel": LIST_TEST_PLACE },
+    });
+
+    expect([...dock.controller.hiddenPlaces.keys()]).toEqual([]);
   });
 
   it("stays CUSTOM across a restore", async () => {
@@ -532,8 +602,8 @@ describe("DockController", () => {
     const dock = controlled();
     const refused: DockviewLayoutJson = {
       grid: {
-        // @ts-expect-error -- a root that is a group, as a corrupt file holds, which Dockview
-        // refuses.
+        // @ts-expect-error -- a root that is a group, which main's parser refuses, to check the
+        // guard behind it: Dockview refuses it.
         root: { type: "leaf", data: { id: "g", views: [] }, size: 1 },
         width: 1,
         height: 1,

@@ -3,8 +3,8 @@
  * and where showing it again puts it.
  *
  * @remarks
- * Pure, over the kept form of Dockview's layout (`savedDockview.ts`). A group's ID is a UUID never reused (`DOCK_OPTIONS`), so a
- * group found again is the one the panel left.
+ * Pure, over the kept form of Dockview's layout (`savedDockview.ts`). A group's ID is a UUID never
+ * reused (`DOCK_OPTIONS`), so a group found again is the one the panel left.
  */
 
 import type {

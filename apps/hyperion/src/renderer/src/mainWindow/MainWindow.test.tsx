@@ -114,6 +114,19 @@ describe("MainWindow", () => {
     ]).toEqual([0, ["LIST TEST"]]);
   });
 
+  it("opens on the default when main gives no layout", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock({ layout: Promise.reject(new Error("no layout")) });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    const tabs = await within(screen.getByRole("main")).findAllByRole("tab");
+
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "TEST PATTERN",
+      "LIST TEST",
+    ]);
+  });
+
   it("links to the launch's server", () => {
     stubHyperionApi("ws://10.0.0.5:9100/ws");
     render(<MainWindow />);

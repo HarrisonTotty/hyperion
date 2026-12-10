@@ -69,27 +69,6 @@ export interface DockControllerOptions {
   readonly states: PanelStates;
   /** The bridge to main, or `null` in a window that has none: a test's dock, never the console. */
   readonly bridge: DockBridge | null;
-  /**
-   * The main window, whose `pagehide` saves the layout at once (Design note 10), or `null` in a
-   * test's dock that hears none.
-   */
-  readonly page: Pick<Window, "addEventListener" | "removeEventListener"> | null;
-}
-
-/** Whether two reports list the same panels, in the same order, shown and available alike. */
-function sameReport(a: DockReport, b: DockReport): boolean {
-  return (
-    a.panels.length === b.panels.length &&
-    a.panels.every((panel, index) => {
-      const other = b.panels[index];
-      return (
-        other !== undefined &&
-        other.id === panel.id &&
-        other.shown === panel.shown &&
-        other.available === panel.available
-      );
-    })
-  );
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -112,8 +91,9 @@ export class DockController {
   #places: ReadonlyMap<string, PanelPlace> = new Map();
   // Each hidden first copy's place, by panel ID (Design note 6).
   readonly #hiddenPlaces = new Map<PanelId, PanelPlace>();
-  // The report last sent, so that one that tells nothing new is not sent again (Design note 9).
-  #reported: DockReport | null = null;
+  // The report last sent, as JSON's text, whole, so that one that tells nothing new is not sent
+  // again and a member a later plan adds is compared too (Design note 9).
+  #reportedText: string | null = null;
   // The layout last saved or restored, as JSON's text, so that one that changes nothing is not
   // written again (Design note 10).
   #savedText: string | null = null;
@@ -128,7 +108,6 @@ export class DockController {
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
-    options.page?.addEventListener("pagehide", this.#pageHidden);
   }
 
   /**
@@ -244,8 +223,9 @@ export class DockController {
   }
 
   /**
-   * The dock as it stands, for View > Instrument Panels: every panel's first copy in the catalogue's
-   * order, then each shown further copy, by panel and copy, each with whether this build offers it.
+   * The dock as it stands, for View > Instrument Panels: every panel's first copy in the
+   * catalogue's order, then each shown further copy, by panel and copy, each with whether this
+   * build offers it.
    */
   report(): DockReport {
     const developmentBuild = this.#options.developmentBuild;
@@ -353,8 +333,9 @@ export class DockController {
    * @remarks
    * Dockview checks little of a layout and throws after emptying the dock on one it can't build,
    * so a refused layout gives the default in its place, with a warning. A place is taken only for
-   * a first copy this build offers that the layout doesn't show. The layout loaded counts as
-   * saved: its own load writes nothing back, so a refused file stays until the arrangement changes.
+   * a first copy this build offers that the layout doesn't show. The dock's first layout counts as
+   * saved: its load writes nothing back, so a refused file stays until the kept layout changes, a
+   * tab switch included.
    */
   restore(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";
@@ -384,7 +365,9 @@ export class DockController {
     }
     this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : layout.activePreset);
     this.#cancelSave();
-    this.#savedText = JSON.stringify(this.saved());
+    // The dock's first load counts as saved, so that it writes nothing back and a refused file
+    // stays; a later one, W06's wholesale loads, saves once its own late change rests.
+    this.#savedText ??= JSON.stringify(this.saved());
     this.#sendReport();
     return answer;
   }
@@ -402,11 +385,22 @@ export class DockController {
     }
   }
 
-  /** Lets Dockview's events, the page's and a pending save go; the dock's disposal ends Dockview's. */
+  /**
+   * Saves the layout at once at `page`'s `pagehide` (Design note 10), until the release it gives
+   * is called, which also lets a pending save go: the dock's effect on the main window.
+   */
+  watchPage(page: Pick<Window, "addEventListener" | "removeEventListener">): () => void {
+    page.addEventListener("pagehide", this.#pageHidden);
+    return () => {
+      page.removeEventListener("pagehide", this.#pageHidden);
+      this.#cancelSave();
+    };
+  }
+
+  /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
     this.#layoutChange.dispose();
     this.#stationWatchers.clear();
-    this.#options.page?.removeEventListener("pagehide", this.#pageHidden);
     this.#cancelSave();
   }
 
@@ -513,10 +507,11 @@ export class DockController {
       return;
     }
     const report = this.report();
-    if (this.#reported !== null && sameReport(this.#reported, report)) {
+    const text = JSON.stringify(report);
+    if (text === this.#reportedText) {
       return;
     }
-    this.#reported = report;
+    this.#reportedText = text;
     void bridge.reportDock(report).catch((error: unknown) => {
       console.warn("dock: main refused the dock's report", error);
     });

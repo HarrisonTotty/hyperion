@@ -772,8 +772,8 @@ None: the plan is client-only and moves no generated output.
     has a panel to offer.
   - The controller takes `bridge: DockBridge | null` (`Pick<DockApi, "reportDock">`; T8.b adds
     `saveLayout`) and gains `report()` and `run(command)`. It reports at each `structure` change,
-    each command and each restore, where the report differs from the last sent, and logs a
-    refusal. `Dock` takes an optional `bridge`; `MainWindow` passes `window.hyperion.dock` and runs
+    each command and each restore, where the report's JSON text, whole, differs from the last sent
+    (so W03's, W04's and W06's members are compared too), and logs a refusal. `Dock` takes an optional `bridge`; `MainWindow` passes `window.hyperion.dock` and runs
     `onMenuCommand`'s commands once the dock is ready.
   - In a pod, headless: Debug lists both test panels checked; LIST TEST's checkbox hides it and
     shows it back in its group; New TEST PATTERN adds TEST PATTERN 2 with its own checkbox, the
@@ -783,11 +783,17 @@ None: the plan is client-only and moves no generated output.
     by comparison, so no cast is needed. `defaultLayout`, `sameArrangement`, `placesOf` and
     `dockShapeOf` take the kept form, and the controller reads `keptLayout(api.toJSON())`.
   - `restore(layout: SavedLayout)`, which W06's wholesale loads take, beside `defaultSaved()`,
-    `saved()`, `flush()` and `SAVE_DEBOUNCE_MS` (250). The options gain `page`, the window whose
-    `pagehide` flushes; `DockBridge` gains `saveLayout`. A restore takes a hidden place only for an
-    offered first copy it doesn't show, and counts its layout as saved: a load writes nothing back,
-    so a refused file stays until the arrangement changes, and a save that changes nothing isn't
-    sent.
+    `saved()`, `flush()` and `SAVE_DEBOUNCE_MS` (250). `watchPage(page)` hears the window's
+    `pagehide`, which flushes, until its release, which `Dock`'s effect calls and which lets a
+    pending save go too; W03's popouts take no page. `DockBridge` gains `saveLayout`. A restore
+    takes a hidden place only for an offered first copy it doesn't show. The dock's first load
+    counts as saved, writing nothing back, so a refused file stays until the kept layout changes (a
+    tab switch included); a later load, W06's wholesale ones, saves 250 ms after its own late
+    change, and `flush` saves it at once. A save that changes nothing isn't sent.
+  - For W03: `keptLayout` and `dockviewLayout` keep the main grid alone; W03 adds `popoutGroups`
+    both ways, as `parseDockview` does, or `saved()` drops every popout.
+  - The plan's "saves 250 ms after the last change and at once on pagehide" is a `describe` around
+    two tests, one reason each, as are the review's added cases.
   - `MainWindow` keeps its work area empty until `loadLayout` answers (a rejection reads as the
     default), then mounts `Dock` with `layout`; a window with no bridge opens on the default.
     `fakeDock`'s `layout` may be a promise, answered later.

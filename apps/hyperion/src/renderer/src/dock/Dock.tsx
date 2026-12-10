@@ -34,7 +34,10 @@ interface DockProps {
   readonly developmentBuild: boolean;
   /** `HyperionApi.dock`, the bridge the dock reports to main through; none in a test's dock. */
   readonly bridge?: DockBridge | undefined;
-  /** The layout main kept (`loadLayout`, plan W02, W02.T8.b), or none for the default. */
+  /**
+   * The layout main kept (`loadLayout`, plan W02, W02.T8.b), or none for the default: read once,
+   * when Dockview is ready.
+   */
   readonly layout?: SavedLayout | undefined;
   /** Called once Dockview is ready and the layout loaded, the default's title `DEFAULT`. */
   readonly onReady: (ready: DockReady) => void;
@@ -66,8 +69,11 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
     [stores, anyAvailable],
   );
   const [api, setApi] = useState<DockviewApi | null>(null);
+  const [standing, setStanding] = useState<DockController | null>(null);
   // The dock's own keys on the main document while the dock stands; W03 adds each popout's.
   useEffect(() => (api === null ? undefined : watchDockKeys(document, api)), [api]);
+  // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
+  useEffect(() => standing?.watchPage(window), [standing]);
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
       developmentBuild,
@@ -75,11 +81,10 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
       states: stores.states,
       bridge: bridge ?? null,
-      // The main document's window, whose pagehide saves the layout at once (Design note 10).
-      page: window,
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);
+    setStanding(controller);
     onReady({ controller, api: event.api });
   };
   return (
