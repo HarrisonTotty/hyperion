@@ -48,11 +48,11 @@ since W06 classes its commands in W04's `lockRefuses` and reads its `MenuState.l
 
 W07, which has no step of its own and comes after step 4, was added on 2026-12-10, against the
 tree at `5264d00`, after the owner ruled out the commercial `dockview-enterprise` (see
-[Awaiting the owner](#awaiting-the-owner)). W07.T1 to T3 can run once W03 has landed, and W07.T4 to
-T6 once W04.T1 and T2 have, since W07 classes its commands in W04's `lockRefuses`. W07.T7 adds its
-keys to W06.T7's draft and `PAGE_CHORDS`, so it follows W06.T7. W07.T2 and T3, the tab strip that
-never overflows, land before any plan offers a real panel in a built run (the UX ruling of
-2026-12-09).
+[Awaiting the owner](#awaiting-the-owner)). W07.T1 to T3 can run once W03 has landed, and W07.T4
+to T6 once W04.T1 and T2 have, since W07 classes its commands in W04's `lockRefuses`. W07.T7 adds
+its keys to W06.T7's draft and `PAGE_CHORDS`, so it follows W06.T7. W07.T2 and T3, the tab strip's
+rules and its `<n> TABS` control, land before any plan offers a real panel in a built run (the UX
+ruling of 2026-12-09).
 
 ## Scope by plan
 
@@ -99,12 +99,11 @@ first builds it and the later one extends it.
   Layout…; the station title from the active preset; the guide's menu labels and accelerators, and
   the key conflicts, as drafts.
 - **W07** (the keyboard's docking): the dock's announcements in the ship's words, Dockview's own
-  routed through them; each group no narrower than its tabs, Dockview's overflow list removed, the
-  operator's proportions kept through a narrowing; a panel shown into a full group split beside it
-  and a drop into it refused with its reason, and a `<n> TABS` control where the window's room runs
-  out; HYPERION's own menu, and the tab's menu on Shift+F10; the keyboard move on Ctrl+M, between
-  groups, to their sides, between windows and out to a popout; the keyboard's resize on Ctrl+Shift
-  with the arrows; each refused under the lock; its keys and words, as drafts.
+  routed through them; Dockview's overflow list removed; a panel shown into a full group split
+  beside it and a drop into it refused with its reason, and a `<n> TABS` control where a strip
+  clips; HYPERION's own menu, and the tab's menu on Shift+F10; the keyboard move on Ctrl+M,
+  between groups, to their sides, between windows and out to a popout; the keyboard's resize on
+  Ctrl+Shift with the arrows; each refused under the lock; its keys and words, as drafts.
 
 ## Shared names
 
@@ -247,7 +246,9 @@ Nothing awaits the owner now.
     - the resize on Ctrl+Shift with the arrows;
     - the tab's own menu on Shift+F10 and the menu key, since Dockview's menu takes no key (the
       ruling of 2026-12-09);
-    - the tab strip that never overflows, in place of `MultiRowTabsModule`.
+    - in place of `MultiRowTabsModule`, the tab strip's rules: a show into a full strip opens
+      beside it, a drop onto one is refused with its reason, and a strip that clips shows a
+      labelled `<n> TABS` control (the "can't hold" route of the 2026-12-09 ruling, a lean).
 
 ## Brainstorm corrections
 
