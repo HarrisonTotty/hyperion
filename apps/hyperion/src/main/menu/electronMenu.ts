@@ -14,6 +14,7 @@ import type { MenuItemConstructorOptions } from "electron";
 import type { DockReport, MenuCommand } from "../../preload/api";
 
 import { isSafeExternalUrl } from "../navigation";
+import { drawsAlike, type FocusedWindow } from "./focusedWindow";
 import { HELP_LINKS, type HelpLink } from "./links";
 import { type MenuAction, type MenuEntry, type MenuState, menuTemplate } from "./template";
 
@@ -103,6 +104,8 @@ export function electronTemplate(
 export interface MenuActionHandlers {
   /** Opens the development console, or raises the one that stands (`DevConsole.show`). */
   readonly showDevConsole: () => void;
+  /** Closes the development console's window where one stands (`DevConsole.close`, plan W03). */
+  readonly closeDevConsole: () => void;
   /** `shell.openExternal`. */
   readonly openExternal: (url: string) => Promise<void>;
   /**
@@ -132,6 +135,9 @@ export function menuDispatch(
       case "open-dev-console":
         handlers.showDevConsole();
         return;
+      case "close-dev-console":
+        handlers.closeDevConsole();
+        return;
       case "open-settings":
         return;
       case "command":
@@ -152,11 +158,12 @@ export function menuDispatch(
   };
 }
 
-/** A window whose full screen the menu follows: a `BrowserWindow` meets it. */
+/** A window whose full screen and closing the menu follows: a `BrowserWindow` meets it. */
 export interface MenuWindow {
   isFullScreen(): boolean;
   on(event: "enter-full-screen", listener: () => void): unknown;
   on(event: "leave-full-screen", listener: () => void): unknown;
+  on(event: "closed", listener: () => void): unknown;
 }
 
 /** The app's events the menu follows: Electron's `app` meets it. */
@@ -183,6 +190,8 @@ export interface ApplicationMenuHost {
   readonly devConsoleOffered: boolean;
   /** The dock's last report main accepted, or `null` before the first (plan W02, W02.T7.a). */
   readonly dock: () => DockReport | null;
+  /** Which window has the focus now (`focusedWindowOf`, plan W03, Design note 18). */
+  readonly focused: () => FocusedWindow;
   /** Sets the menu: `Menu.setApplicationMenu(Menu.buildFromTemplate(template))`. */
   readonly setMenu: (template: ElectronMenuItem[]) => void;
   /** {@link menuDispatch}'s. */
@@ -202,14 +211,15 @@ function sameMenuState(a: MenuState, b: MenuState): boolean {
     a.devConsoleOffered === b.devConsoleOffered &&
     a.fullScreen === b.fullScreen &&
     // A report main accepts is a new object, so it redraws; the same one doesn't.
-    a.dock === b.dock
+    a.dock === b.dock &&
+    drawsAlike(a.focusedWindow, b.focusedWindow)
   );
 }
 
 /**
  * Sets the application menu, and draws it again from a new {@link MenuState} as a window gains or
  * loses the focus or any window, made before or after, enters or leaves full screen (Design note
- * 11).
+ * 11) or closes (plan W03, Design note 18).
  *
  * @remarks
  * A state that draws the menu already drawn is skipped, so that a focus change alone does not
@@ -223,6 +233,7 @@ export function installApplicationMenu(host: ApplicationMenuHost): ApplicationMe
     devConsoleOffered: host.devConsoleOffered,
     fullScreen: host.focusedWindow()?.isFullScreen() === true,
     dock: host.dock(),
+    focusedWindow: host.focused(),
   });
   const draw = (state: MenuState): void => {
     drawn = state;
@@ -237,6 +248,9 @@ export function installApplicationMenu(host: ApplicationMenuHost): ApplicationMe
   const watch = (window: MenuWindow): void => {
     window.on("enter-full-screen", follow);
     window.on("leave-full-screen", follow);
+    // A window closed, a focused popout among them, may hand the focus on with no focus event
+    // (plan W03, Design note 18): Close Window then follows the window that has it.
+    window.on("closed", follow);
   };
   for (const window of host.windows()) {
     watch(window);

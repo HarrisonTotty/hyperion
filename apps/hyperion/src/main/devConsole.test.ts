@@ -100,6 +100,21 @@ describe("the development console", () => {
     );
   });
 
+  it("closes the console that stands", () => {
+    const { devConsole, opened } = consoleOf();
+    devConsole.show();
+    devConsole.close();
+
+    expect([opened[0]?.destroyed, devConsole.window]).toEqual([true, null]);
+  });
+
+  it("does nothing on close when no console stands", () => {
+    const { devConsole, opened } = consoleOf();
+    devConsole.close();
+
+    expect([opened.length, devConsole.window]).toEqual([0, null]);
+  });
+
   it("titles the console HYPERION DEVELOPMENT CONSOLE, with its profile", () => {
     const titles = ["default", "bridge"].map((profile) => {
       const { devConsole, opened } = consoleOf(profile);

@@ -103,6 +103,35 @@ describe("the preload's dock functions", () => {
     ]);
   });
 
+  it("hands on close-popout with its name", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, {
+      kind: "close-popout",
+      name: "popout-6f1c3e2a",
+      extra: 1,
+    });
+
+    expect(heard.mock.calls).toEqual([[{ kind: "close-popout", name: "popout-6f1c3e2a" }]]);
+  });
+
+  it("drops close-popout without a name", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const message of [
+      { kind: "close-popout" },
+      { kind: "close-popout", name: "" },
+      { kind: "close-popout", name: 7 },
+      { kind: "close-popout", panel: "popout-6f1c3e2a" },
+    ]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, message);
+    }
+
+    expect(heard.mock.calls).toEqual([]);
+  });
+
   it("gives the development console no dock", () => {
     const renderer = fakeRenderer();
 

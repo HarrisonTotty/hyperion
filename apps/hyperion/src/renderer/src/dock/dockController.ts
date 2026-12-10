@@ -37,7 +37,7 @@ import {
   type ShowPosition,
   showPosition,
 } from "./placement";
-import { popoutNameOf } from "./popouts";
+import { popoutNameOf, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 
@@ -277,7 +277,8 @@ export class DockController {
 
   /**
    * Runs a command from main's menu (`onMenuCommand`), its panel read first: one this build or the
-   * instance grammar doesn't know does nothing. The report follows.
+   * instance grammar doesn't know does nothing; `close-popout` docks back the popout of its name
+   * (plan W03). The report follows.
    */
   run(command: MenuCommand): void {
     switch (command.kind) {
@@ -300,8 +301,23 @@ export class DockController {
         }
         break;
       }
+      case "close-popout":
+        this.#closePopout(command.name);
+        break;
     }
     this.#sendReport();
+  }
+
+  /**
+   * Docks the popout named `name` back whole (plan W03, Design note 18): its window closed, as Dock
+   * Back of all a popout holds closes it, so that Dockview puts each of its groups back once. A
+   * name no popout of the dock bears is let be.
+   */
+  #closePopout(name: string): void {
+    const group = this.#api.groups.find((each) => popoutNameOf(each) === name);
+    if (group !== undefined) {
+      popoutWindowOf(group)?.close();
+    }
   }
 
   /** The default layout of this build, in fresh groups. */

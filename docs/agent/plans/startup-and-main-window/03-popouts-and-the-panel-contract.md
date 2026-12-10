@@ -520,6 +520,9 @@ Size S. The popout place and `parseHiddenPlaces` keeping it; Show's path through
 
 ### W03.T9 File > Close Window
 
+**Built** (2026-12-10): see "Deviations in W03.T9, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `src/main/menu/focusedWindow.ts` and `MenuState.focusedWindow`, kept at each focus and
 blur; Close Window and macOS's File menu in `menuTemplate`; `close-dev-console`; the controller's
 `close-popout`; `readMenuCommand`'s `close-popout` (note 18).
@@ -733,3 +736,30 @@ None: the plan is client-only and moves no generated output.
     popout a failure never opens, doesn't.
   - Silence in the dock's live region through pop out and dock back stands; words for them are
     W07.T1's announcer's.
+- **Deviations in W03.T9, as built (2026-12-10).**
+  - `focusedWindowOf(focused, { main, devConsole, popoutName })` takes the windows themselves,
+    compared by identity (`AppWindows<W>`), in place of the Provides' `KnownWindows` (`mainId`,
+    `devConsoleId`, `nameOf`) and a focused ID: `getFocusedWindow()` hands the window, and main
+    holds the main window and the console as windows; a popout alone is looked up by its ID
+    (`popouts.nameOf(window.id)`). A focused window that is none of the three reads `none`.
+    `installApplicationMenu`'s host gains `focused()`, and `sameMenuState` compares it with
+    `drawsAlike`, which takes the main window and none as one, both disabling Close Window, so
+    that leaving the app and coming back doesn't set the Linux menu bar again; a later item that
+    tells them apart widens `drawsAlike`. The menu is also drawn again when any window closes,
+    since a focused window's closing may hand the focus on with no `browser-window-focus`
+    (headless Ozone's does). `MenuWindow` gains `on("closed")` and `ConsoleWindow` `close()`.
+  - `MenuAction` gains `close-dev-console` (`menuDispatch`'s `closeDevConsole`, and
+    `DevConsole.close()`); `MenuCommand` gains `{ kind: "close-popout"; name }`. The item disabled
+    on the main window or with none focused carries `close-dev-console`, which Electron never
+    dispatches. The accelerator is `template.ts`' `CLOSE_WINDOW_ACCELERATOR`.
+  - File on Windows and Linux reads Close Window, Settings… and Exit, a separator between each;
+    macOS's File holds Close Window alone. W06's Import and Export go above Close Window.
+  - The controller's `close-popout` closes the named popout's window (`popoutWindowOf`), so that
+    Dockview docks each of its groups back once; a name no popout bears is let be.
+    `readMenuCommand` takes a non-empty string name.
+  - In a pod, a headless built run with `--dev-console`, driven through the main process's
+    inspector: Close Window was enabled on the focused console; `POP OUT`, then Close Window on
+    the focused popout, docked `TEST PATTERN` back and closed the window; Close Window then closed
+    the console; it was disabled on the main window and with nothing focused; the main window's
+    close exited 0. Still to run: ⌘W and Ctrl+W themselves on the owner's Mac and the development
+    machine, with the popout's menu bar hidden until Alt.

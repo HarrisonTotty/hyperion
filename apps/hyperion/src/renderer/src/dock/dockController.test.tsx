@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { DockviewLayoutJson, PanelPlace, SavedLayout } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
+import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockviewLayout, keptLayout } from "./savedDockview";
@@ -472,6 +473,38 @@ describe("DockController", () => {
     dock.controller.run({ kind: "new-copy", panel: "test-pattern:2" });
 
     expect(dock.fixture.api.panels.map((panel) => panel.id)).toEqual(["test-pattern", "list-test"]);
+  });
+
+  it("docks a popout back on close-popout", async () => {
+    const { opened } = popoutWindows();
+    const dock = await defaultDock();
+    const panel = dock.fixture.api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout holds no TEST PATTERN");
+    }
+    const popout = await poppedOut(dock.fixture.api, panel, opened);
+    const before = panel.group.api.location.type;
+    dock.controller.run({ kind: "close-popout", name: popout.name });
+
+    expect([
+      before,
+      popout.closes() > 0,
+      panel.group.api.location.type,
+      dock.fixture.api.panels.map(({ id }) => id).toSorted(),
+    ]).toEqual(["popout", true, "grid", ["list-test", "test-pattern"]]);
+  });
+
+  it("leaves the popouts be on close-popout for a name none bears", async () => {
+    const { opened } = popoutWindows();
+    const dock = await defaultDock();
+    const panel = dock.fixture.api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout holds no TEST PATTERN");
+    }
+    const popout = await poppedOut(dock.fixture.api, panel, opened);
+    dock.controller.run({ kind: "close-popout", name: "popout-no-such-window" });
+
+    expect([popout.closes(), panel.group.api.location.type]).toEqual([0, "popout"]);
   });
 
   it("focuses a shown panel's tab on focus-panel", async () => {

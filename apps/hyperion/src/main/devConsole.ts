@@ -42,6 +42,7 @@ export function devConsoleOffer(
 /** The part of a `BrowserWindow` that {@link DevConsole} reaches. */
 export interface ConsoleWindow extends TitledWindow, RaisedWindow {
   isDestroyed(): boolean;
+  close(): void;
   once(event: "closed", listener: () => void): unknown;
 }
 
@@ -81,5 +82,16 @@ export class DevConsole<W extends ConsoleWindow> {
       }
     });
     this.#window = opened;
+  }
+
+  /**
+   * Closes the console's window where one stands (File > Close Window, plan W03, Design note 18);
+   * its closing never quits.
+   */
+  close(): void {
+    const standing = this.#window;
+    if (standing !== null && !standing.isDestroyed()) {
+      standing.close();
+    }
   }
 }

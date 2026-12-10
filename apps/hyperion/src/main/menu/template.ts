@@ -12,6 +12,7 @@
  */
 
 import type { DockReport, MenuCommand } from "../../preload/api";
+import type { FocusedWindow } from "./focusedWindow";
 import { instrumentPanelsMenu } from "./instrumentPanels";
 import type { HelpLink } from "./links";
 
@@ -31,6 +32,11 @@ export interface MenuState {
    * View > Instrument Panels is drawn from (W02.T7.b).
    */
   readonly dock: DockReport | null;
+  /**
+   * The window that has the focus (plan W03, Design note 18), which File > Close Window closes: a
+   * popout or the development console; on the main window, or with none, it is disabled.
+   */
+  readonly focusedWindow: FocusedWindow;
 }
 
 /** What an item of HYPERION's own asks of main when it is clicked. */
@@ -38,6 +44,8 @@ export type MenuAction =
   | { readonly kind: "open-dev-console" }
   | { readonly kind: "open-settings" }
   | { readonly kind: "open-link"; readonly link: HelpLink }
+  /** Closes the development console's window (plan W03, Design note 18): File > Close Window's. */
+  | { readonly kind: "close-dev-console" }
   /** A command for the dock, which main sends to the main window (plan W02, W02.T7.b). */
   | { readonly kind: "command"; readonly command: MenuCommand };
 
@@ -175,12 +183,55 @@ function hyperionMenu(): MenuSubmenu {
   };
 }
 
-/** File on Windows and Linux: Settings… and Exit; W03 adds Close Window, and macOS's File. */
-function fileMenu(): MenuSubmenu {
+/** File > Close Window's accelerator (plan W03, Design note 18): ⌘W on macOS, Ctrl+W elsewhere. */
+export const CLOSE_WINDOW_ACCELERATOR = "CmdOrCtrl+W";
+
+/**
+ * Close Window for the focused window (plan W03, Design note 18): a popout's docks it back through
+ * the dock (`close-popout` with its name), the development console's closes that window, and on the
+ * main window, or with none focused, it is disabled, so that a stray ⌘W or Ctrl+W never quits.
+ */
+function closeWindowItem(focused: FocusedWindow): MenuActionItem {
+  const accelerator = CLOSE_WINDOW_ACCELERATOR;
+  // Assigned in each case, so that a new kind of window fails to compile here.
+  let item: MenuActionItem;
+  switch (focused.kind) {
+    case "popout":
+      item = actionItem(
+        "Close Window",
+        { kind: "command", command: { kind: "close-popout", name: focused.name } },
+        { accelerator },
+      );
+      break;
+    case "dev-console":
+      item = actionItem("Close Window", { kind: "close-dev-console" }, { accelerator });
+      break;
+    case "main":
+    case "none":
+      // Disabled, so Electron neither clicks it nor takes its accelerator; its action closes only
+      // a console that stands.
+      item = actionItem(
+        "Close Window",
+        { kind: "close-dev-console" },
+        { accelerator, enabled: false },
+      );
+      break;
+  }
+  return item;
+}
+
+/**
+ * File: Close Window on every platform (plan W03, Design note 18), then Settings… and Exit on
+ * Windows and Linux; macOS's File holds Close Window alone until W06's layout items.
+ */
+function fileMenu(state: MenuState, macOS: boolean): MenuSubmenu {
+  const closeWindow = closeWindowItem(state.focusedWindow);
   return {
     kind: "submenu",
     label: "File",
-    entries: [SETTINGS, SEPARATOR, roleItem("quit", "Exit")],
+    entries: macOS
+      ? [closeWindow]
+      : [closeWindow, SEPARATOR, SETTINGS, SEPARATOR, roleItem("quit", "Exit")],
   };
 }
 
@@ -261,13 +312,14 @@ function helpMenu(macOS: boolean): MenuSubmenu {
 }
 
 /**
- * The application menu for `state` on `platform`: HYPERION (macOS alone), File (Windows and
- * Linux), Edit, View and Help.
+ * The application menu for `state` on `platform`: HYPERION (macOS alone), File, Edit, View and
+ * Help.
  */
 export function menuTemplate(state: MenuState, platform: NodeJS.Platform): readonly MenuEntry[] {
   const macOS = platform === "darwin";
   return [
-    ...(macOS ? [hyperionMenu()] : [fileMenu()]),
+    ...(macOS ? [hyperionMenu()] : []),
+    fileMenu(state, macOS),
     editMenu(),
     viewMenu(state),
     helpMenu(macOS),

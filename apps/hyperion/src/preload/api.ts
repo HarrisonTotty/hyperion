@@ -703,6 +703,12 @@ export type MenuCommand =
       readonly kind: "focus-panel";
       /** The instance whose tab is brought forward and focused. */
       readonly panel: string;
+    }
+  | {
+      /** File > Close Window on a popout (plan W03, Design note 18): the whole popout docks back. */
+      readonly kind: "close-popout";
+      /** The popout's window name, by which main tracks it. */
+      readonly name: string;
     };
 
 /**

@@ -38,6 +38,7 @@ import { dispatchMenuCommand, registerDockHandlers } from "./dock/dockIpc";
 import { LayoutStore } from "./dock/layoutStore";
 import { PresetStore } from "./dock/presets";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
+import { type FocusedWindow, focusedWindowOf } from "./menu/focusedWindow";
 import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
 import {
@@ -305,6 +306,7 @@ function setApplicationMenu(
   devConsoleOffered: boolean,
   dispatch: (action: MenuAction) => void,
   dock: () => DockReport | null,
+  focused: () => FocusedWindow,
 ): ApplicationMenu {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
   return installApplicationMenu({
@@ -315,6 +317,7 @@ function setApplicationMenu(
     developmentBuild: !app.isPackaged,
     devConsoleOffered,
     dock,
+    focused,
     setMenu: (template) => {
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     },
@@ -1086,6 +1089,10 @@ async function main(): Promise<void> {
       showDevConsole: () => {
         devConsole.show();
       },
+      // File > Close Window on the console (plan W03, Design note 18).
+      closeDevConsole: () => {
+        devConsole.close();
+      },
       openExternal: (url) => shell.openExternal(url),
       // A command for the dock goes to the main window, the menu drawn again after (W02.T7.b).
       sendCommand: (command) => {
@@ -1100,6 +1107,13 @@ async function main(): Promise<void> {
       },
     }),
     () => dockReport,
+    // Which window has the focus, for File > Close Window (plan W03, Design note 18).
+    () =>
+      focusedWindowOf(BrowserWindow.getFocusedWindow(), {
+        main: mainWindow,
+        devConsole: devConsole.window,
+        popoutName: (window) => popouts.nameOf(window.id),
+      }),
   );
   // The dock's channels take the main window's main frame alone (plan W02, Design note 13).
   const page = pageUrl("index");

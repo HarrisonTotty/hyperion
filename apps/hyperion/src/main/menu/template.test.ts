@@ -16,10 +16,25 @@ const PACKAGED: MenuState = {
   devConsoleOffered: false,
   fullScreen: false,
   dock: null,
+  focusedWindow: { kind: "none" },
 };
 
 /** A development build, which offers the console. */
 const DEVELOPMENT: MenuState = { ...PACKAGED, developmentBuild: true, devConsoleOffered: true };
+
+/** The platforms the client runs on. */
+const PLATFORMS = ["darwin", "win32", "linux"] as const;
+
+/** File > Close Window for `state` on `platform`, or a failure where File has none. */
+function closeWindow(state: MenuState, platform: NodeJS.Platform): MenuActionItem {
+  const item = menu(menuTemplate(state, platform), "File").entries.find(
+    (entry): entry is MenuActionItem => entry.kind === "action" && entry.label === "Close Window",
+  );
+  if (item === undefined) {
+    throw new Error(`no Close Window in File on ${platform}`);
+  }
+  return item;
+}
 
 /** The platforms that share Windows' and Linux's menus. */
 const NOT_MACOS = ["win32", "linux"] as const;
@@ -67,7 +82,13 @@ describe("the application menu's template", () => {
     const macOS = menuTemplate(PACKAGED, "darwin");
     const others = NOT_MACOS.map((platform) => menus(menuTemplate(PACKAGED, platform)));
 
-    expect(menus(macOS).map((each) => each.label)).toEqual(["HYPERION", "Edit", "View", "Help"]);
+    expect(menus(macOS).map((each) => each.label)).toEqual([
+      "HYPERION",
+      "File",
+      "Edit",
+      "View",
+      "Help",
+    ]);
     expect(menu(macOS, "HYPERION").entries.map(described)).toEqual([
       "About HYPERION (about)",
       "—",
@@ -93,12 +114,16 @@ describe("the application menu's template", () => {
       (entry): entry is MenuActionItem => entry.kind === "action",
     );
 
-    expect(files.map((file) => file.entries.map(described))).toEqual([
-      ["Settings… [open-settings, disabled]", "—", "Exit (quit)"],
-      ["Settings… [open-settings, disabled]", "—", "Exit (quit)"],
-    ]);
+    const fileEntries = [
+      "Close Window [close-dev-console, disabled]",
+      "—",
+      "Settings… [open-settings, disabled]",
+      "—",
+      "Exit (quit)",
+    ];
+    expect(files.map((file) => file.entries.map(described))).toEqual([fileEntries, fileEntries]);
     expect(settings?.accelerator).toBe("CmdOrCtrl+,");
-    expect(files[0]?.entries[0]).toEqual(settings);
+    expect(files[0]?.entries[2]).toEqual(settings);
   });
 
   it("gives Edit its seven roles", () => {
@@ -204,5 +229,60 @@ describe("the application menu's template", () => {
       ["https:", true],
     ]);
     expect(HELP_LINKS["keyboard-shortcuts"]).toMatch(/ux-guidelines\.md#controls-and-commanding$/u);
+  });
+
+  it("gives Close Window CmdOrCtrl+W in File on every platform", () => {
+    expect(PLATFORMS.map((platform) => closeWindow(PACKAGED, platform).accelerator)).toEqual([
+      "CmdOrCtrl+W",
+      "CmdOrCtrl+W",
+      "CmdOrCtrl+W",
+    ]);
+  });
+
+  it("gives macOS a File menu holding Close Window", () => {
+    expect(menu(menuTemplate(PACKAGED, "darwin"), "File").entries.map(described)).toEqual([
+      "Close Window [close-dev-console, disabled]",
+    ]);
+  });
+
+  it("sends close-popout for a focused popout", () => {
+    const state: MenuState = { ...PACKAGED, focusedWindow: { kind: "popout", name: "popout-g1" } };
+
+    expect(PLATFORMS.map((platform) => closeWindow(state, platform))).toEqual(
+      PLATFORMS.map(() => ({
+        kind: "action",
+        label: "Close Window",
+        action: { kind: "command", command: { kind: "close-popout", name: "popout-g1" } },
+        accelerator: "CmdOrCtrl+W",
+        enabled: true,
+      })),
+    );
+  });
+
+  it("closes a focused development console", () => {
+    const state: MenuState = { ...DEVELOPMENT, focusedWindow: { kind: "dev-console" } };
+
+    expect([closeWindow(state, "linux").action, closeWindow(state, "linux").enabled]).toEqual([
+      { kind: "close-dev-console" },
+      true,
+    ]);
+  });
+
+  it("disables Close Window on the main window", () => {
+    const state: MenuState = { ...DEVELOPMENT, focusedWindow: { kind: "main" } };
+
+    expect(PLATFORMS.map((platform) => closeWindow(state, platform).enabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("disables Close Window with no window focused", () => {
+    expect(PLATFORMS.map((platform) => closeWindow(PACKAGED, platform).enabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });

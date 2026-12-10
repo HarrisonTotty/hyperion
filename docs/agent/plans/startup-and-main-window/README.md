@@ -119,7 +119,7 @@ Paths are under `apps/hyperion/src/`.
 | `resolveProfile(args)`, `profileTitle`                                                                          | `main/profile.ts`               | W01                                                          |
 | `guardWindow(contents, openExternal)`                                                                           | `main/navigation.ts`            | W01; W03                                                     |
 | `openMainWindow`, `mainWindowOptions`                                                                           | `main/mainWindow.ts`            | W01; W02, W03                                                |
-| `DevConsole`, `devConsoleOffer`                                                                                 | `main/devConsole.ts`            | W01                                                          |
+| `DevConsole`, `devConsoleOffer`                                                                                 | `main/devConsole.ts`            | W01; W03 (`close`)                                           |
 | `clampOntoDisplays`, `DisplayArea`, `SavedWindowBounds`, `CONSOLE_FLOOR_REM`, `minimumWindowDip`                | `main/windowBounds.ts`          | W01                                                          |
 | `ProfileStore` (`read`, `write`, `layout`, `updateLayout(patch)`, `flushSync`), `LayoutFile`, `parseLayoutFile` | `main/profileStore.ts`          | W01; W02, W04, W06 (`presets.json`, `writeNow`, `keepAside`) |
 | `SettingsFile`, `parseSettingsFile`, `DEFAULT_SETTINGS`                                                         | `main/settings.ts`              | W03                                                          |

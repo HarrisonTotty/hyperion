@@ -9,6 +9,7 @@ import {
   type MenuWindow,
 } from "./electronMenu";
 import type { DockReport, MenuCommand } from "../../preload/api";
+import type { FocusedWindow } from "./focusedWindow";
 import { HELP_LINKS } from "./links";
 import { type MenuAction, type MenuEntry, menuTemplate } from "./template";
 
@@ -30,7 +31,13 @@ describe("Electron's template of the menu", () => {
     const dispatch = vi.fn<(action: MenuAction) => void>();
     const template = electronTemplate(
       menuTemplate(
-        { developmentBuild: true, devConsoleOffered: true, fullScreen: false, dock: null },
+        {
+          developmentBuild: true,
+          devConsoleOffered: true,
+          fullScreen: false,
+          dock: null,
+          focusedWindow: { kind: "none" },
+        },
         "linux",
       ),
       dispatch,
@@ -126,6 +133,7 @@ describe("the menu's dispatch", () => {
     const sendCommand = vi.fn<(command: MenuCommand) => void>();
     menuDispatch({
       showDevConsole: () => {},
+      closeDevConsole: () => {},
       openExternal: () => Promise.resolve(),
       sendCommand,
       logError: () => {},
@@ -139,6 +147,7 @@ describe("the menu's dispatch", () => {
     const openExternal = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve());
     const dispatch = menuDispatch({
       showDevConsole,
+      closeDevConsole: () => {},
       openExternal,
       sendCommand: () => {},
       logError: () => {},
@@ -153,11 +162,27 @@ describe("the menu's dispatch", () => {
     ]);
   });
 
+  it("closes the development console on close-dev-console", () => {
+    const showDevConsole = vi.fn<() => void>();
+    const closeDevConsole = vi.fn<() => void>();
+    const dispatch = menuDispatch({
+      showDevConsole,
+      closeDevConsole,
+      openExternal: () => Promise.resolve(),
+      sendCommand: () => {},
+      logError: () => {},
+    });
+    dispatch({ kind: "close-dev-console" });
+
+    expect([closeDevConsole.mock.calls.length, showDevConsole.mock.calls.length]).toEqual([1, 0]);
+  });
+
   it("reports a page the browser could not be given", async () => {
     const logError = vi.fn<(message: string, detail: unknown) => void>();
     const failure = new Error("no browser");
     menuDispatch({
       showDevConsole: () => {},
+      closeDevConsole: () => {},
       openExternal: () => Promise.reject(failure),
       sendCommand: () => {},
       logError,
@@ -177,7 +202,13 @@ describe("the menu's dispatch, refusing", () => {
     const logError = vi.fn<(message: string, detail: unknown) => void>();
     const openExternal = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve());
     menuDispatch(
-      { showDevConsole: () => {}, openExternal, sendCommand: () => {}, logError },
+      {
+        showDevConsole: () => {},
+        closeDevConsole: () => {},
+        openExternal,
+        sendCommand: () => {},
+        logError,
+      },
       { ...HELP_LINKS, help: "file:///etc/passwd" },
     )({ kind: "open-link", link: "help" });
 
@@ -188,17 +219,18 @@ describe("the menu's dispatch, refusing", () => {
   });
 });
 
-/** A window as the menu follows it, entering and leaving full screen on demand. */
+/** A window as the menu follows it, entering and leaving full screen, and closing, on demand. */
 class FakeWindow implements MenuWindow {
   #fullScreen = false;
   readonly #listeners: Array<() => void> = [];
+  readonly #closed: Array<() => void> = [];
 
   isFullScreen(): boolean {
     return this.#fullScreen;
   }
 
-  on(_event: "enter-full-screen" | "leave-full-screen", listener: () => void): this {
-    this.#listeners.push(listener);
+  on(event: "enter-full-screen" | "leave-full-screen" | "closed", listener: () => void): this {
+    (event === "closed" ? this.#closed : this.#listeners).push(listener);
     return this;
   }
 
@@ -206,6 +238,13 @@ class FakeWindow implements MenuWindow {
   setFullScreen(fullScreen: boolean): void {
     this.#fullScreen = fullScreen;
     for (const listener of this.#listeners) {
+      listener();
+    }
+  }
+
+  /** Closes, as Electron reports it, with no focus event of its own. */
+  close(): void {
+    for (const listener of this.#closed) {
       listener();
     }
   }
@@ -239,12 +278,23 @@ class FakeApp implements MenuApp {
   }
 }
 
-/** The menu installed over fakes, recording the full-screen item's label at each draw. */
-function installed(): {
+/**
+ * The menu installed over fakes, recording at each draw the full-screen item's label and, by a
+ * click on it, Close Window's dispatched action, or `disabled`; the focused window read by
+ * `focusedOf`.
+ */
+function installed(
+  focusedOf: (window: FakeWindow | null, main: FakeWindow) => FocusedWindow = () => ({
+    kind: "none",
+  }),
+): {
   readonly app: FakeApp;
   readonly main: FakeWindow;
   readonly focus: (window: FakeWindow | null) => void;
+  /** Moves the focus with no focus event, as a window manager may when a window closes. */
+  readonly handFocus: (window: FakeWindow | null) => void;
   readonly drawn: string[];
+  readonly closing: string[];
   readonly menu: ReturnType<typeof installApplicationMenu>;
   /** Stands a new report as the dock's last, as main's report handler keeps it. */
   readonly report: (report: DockReport) => void;
@@ -254,6 +304,7 @@ function installed(): {
   let focused: FakeWindow | null = main;
   let dock: DockReport | null = null;
   const drawn: string[] = [];
+  const closing: string[] = [];
   const menu = installApplicationMenu({
     app,
     windows: () => [main],
@@ -262,11 +313,20 @@ function installed(): {
     developmentBuild: false,
     devConsoleOffered: true,
     dock: () => dock,
+    focused: () => focusedOf(focused, main),
     setMenu: (template) => {
       const view = itemAt(template, ["View"]).submenu ?? [];
       drawn.push(String(view.find((item) => item.role === "togglefullscreen")?.label));
+      const close = itemAt(template, ["File", "Close Window"]);
+      if (close.enabled === false) {
+        closing.push("disabled");
+      } else {
+        close.click?.();
+      }
     },
-    dispatch: () => {},
+    dispatch: (action) => {
+      closing.push(JSON.stringify(action));
+    },
   });
   return {
     app,
@@ -275,7 +335,11 @@ function installed(): {
       focused = window;
       app.focusChange();
     },
+    handFocus: (window) => {
+      focused = window;
+    },
     drawn,
+    closing,
     menu,
     report: (report) => {
       dock = report;
@@ -320,5 +384,67 @@ describe("the installed application menu", () => {
     menu.redraw();
 
     expect(drawn).toEqual(["Enter Full Screen", "Enter Full Screen"]);
+  });
+
+  it("draws Close Window again as the focus moves between the main window and a popout", () => {
+    const popout = new FakeWindow();
+    const { focus, main, closing } = installed((window, mainWindow) =>
+      window === null
+        ? { kind: "none" }
+        : window === mainWindow
+          ? { kind: "main" }
+          : { kind: "popout", name: "popout-g1" },
+    );
+    focus(popout);
+    focus(popout);
+    focus(main);
+    focus(null);
+
+    // A second focus on the popout, and the main window to none, draw nothing new.
+    expect(closing).toEqual([
+      "disabled",
+      '{"kind":"command","command":{"kind":"close-popout","name":"popout-g1"}}',
+      "disabled",
+    ]);
+  });
+
+  it("draws Close Window again as the focus moves from one popout to another", () => {
+    const first = new FakeWindow();
+    const second = new FakeWindow();
+    const { focus, closing } = installed((window) =>
+      window === first
+        ? { kind: "popout", name: "popout-a" }
+        : window === second
+          ? { kind: "popout", name: "popout-b" }
+          : { kind: "none" },
+    );
+    focus(first);
+    focus(second);
+
+    expect(closing.slice(1)).toEqual([
+      '{"kind":"command","command":{"kind":"close-popout","name":"popout-a"}}',
+      '{"kind":"command","command":{"kind":"close-popout","name":"popout-b"}}',
+    ]);
+  });
+
+  it("draws Close Window again when the focused popout closes with no focus event", () => {
+    const popout = new FakeWindow();
+    const { app, focus, handFocus, main, closing } = installed((window, mainWindow) =>
+      window === null
+        ? { kind: "none" }
+        : window === mainWindow
+          ? { kind: "main" }
+          : { kind: "popout", name: "popout-g1" },
+    );
+    app.create(popout);
+    focus(popout);
+    handFocus(main);
+    popout.close();
+
+    expect(closing).toEqual([
+      "disabled",
+      '{"kind":"command","command":{"kind":"close-popout","name":"popout-g1"}}',
+      "disabled",
+    ]);
   });
 });
