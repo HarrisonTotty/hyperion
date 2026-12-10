@@ -94,7 +94,7 @@ describe("the report's popouts (plan W03, W03.T6)", () => {
     });
   });
 
-  it("refuses a popout without a popout's name or a minimum of two lengths, and a duplicate", () => {
+  it("refuses a popout without a popout's name or a minimum of two lengths, a duplicate and an over-long list", () => {
     const [first] = POPOUTS;
     const withPopouts = (popouts: unknown): unknown => ({ ...REPORT, popouts });
 
@@ -106,6 +106,8 @@ describe("the report's popouts (plan W03, W03.T6)", () => {
       verdict(withPopouts([{ ...first, minimumPx: { width: 16_385, height: 352 } }])),
       verdict(withPopouts([{ name: first?.name }])),
       verdict(withPopouts([first, first])),
+      verdict(withPopouts([null])),
+      verdict(withPopouts(Array.from({ length: MAX_REPORTED_PANELS + 1 }, () => first))),
     ]).toEqual([
       "it has no list of popouts",
       "popout 0 has no popout's name",
@@ -114,6 +116,8 @@ describe("the report's popouts (plan W03, W03.T6)", () => {
       `popout "${first?.name ?? ""}"'s minimum is not two lengths of 0 to 16384 px`,
       `popout "${first?.name ?? ""}" has no minimum`,
       `it lists the popout ${first?.name ?? ""} twice`,
+      "popout 0 is not an object",
+      `it lists ${String(MAX_REPORTED_PANELS + 1)} popouts, more than the ${String(MAX_REPORTED_PANELS)} there can be`,
     ]);
   });
 });

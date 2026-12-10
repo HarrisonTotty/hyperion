@@ -294,6 +294,11 @@ function keptDockview(value: unknown): DockviewLayoutJson {
   return read.dockview;
 }
 
+/** {@link POPPED_OUT} with its popouts replaced by `to`. */
+function popouts(to: unknown): unknown {
+  return changed(POPPED_OUT, ["popoutGroups"], to);
+}
+
 describe("the popouts (plan W03, W03.T6)", () => {
   it("keeps a popout's groups, grid and box", () => {
     expect(keptDockview(POPPED_OUT).popoutGroups).toEqual(KEPT_POPOUTS);
@@ -305,18 +310,31 @@ describe("the popouts (plan W03, W03.T6)", () => {
     expect(keptDockview(POPPED_OUT).grid).toEqual(POPPED_OUT.grid);
   });
 
+  it("keeps a popout's empty reference group hidden, though saved shown", () => {
+    const shown = changed(POPPED_OUT, ["grid", "root", "data", 0, "visible"], true);
+
+    expect(keptDockview(shown).grid).toEqual(POPPED_OUT.grid);
+  });
+
   it("keeps an active group that stands in a popout", () => {
     expect(keptDockview(POPPED_OUT).activeGroup).toBe(GROUPS.splitRight);
   });
 
   it("reads any popout URL as the popout page", () => {
-    // The layout's page is never kept, so the dock opens the popout on its own page.
-    const elsewhere = ["https://example.com/", "javascript:alert(1)", 7, undefined].reduce<unknown>(
-      (layout, url, index) => changed(layout, ["popoutGroups", index % 2, "url"], url),
-      POPPED_OUT,
+    // The layout's page is never kept, so the dock opens each popout on its own page
+    // (`savedDockview.test.ts`'s "keeps no page a layout names").
+    const read = ["https://example.com/", "javascript:alert(1)", 7, undefined].map(
+      (url) =>
+        keptDockview(
+          changed(
+            changed(POPPED_OUT, ["popoutGroups", 0, "url"], url),
+            ["popoutGroups", 1, "url"],
+            url,
+          ),
+        ).popoutGroups,
     );
 
-    expect(keptDockview(elsewhere).popoutGroups).toEqual(KEPT_POPOUTS);
+    expect(read).toEqual([KEPT_POPOUTS, KEPT_POPOUTS, KEPT_POPOUTS, KEPT_POPOUTS]);
   });
 
   it("drops a popout emptied of panels", () => {
@@ -349,6 +367,39 @@ describe("the popouts (plan W03, W03.T6)", () => {
     });
 
     expect(new Set(reasons)).toEqual(new Set(["a popout's box is not four finite numbers"]));
+  });
+
+  it("leaves out a box no window can take, and counts it", () => {
+    const empty = changed(POPPED_OUT, ["popoutGroups", 0, "position", "width"], 0);
+    const read = parseDockview(empty, DEVELOPMENT);
+
+    expect(
+      read.kind === "dockview"
+        ? [read.dockview.popoutGroups?.map(({ position }) => position), read.leftOut]
+        : read.reason,
+    ).toEqual([[null, KEPT_POPOUTS[1]?.position], 1]);
+  });
+
+  it("refuses popouts out of shape and past the cap", () => {
+    const [alone] = POPPED_OUT.popoutGroups;
+    const reasons = [
+      popouts({}),
+      popouts(Array.from({ length: MAX_LAYOUT_ENTRIES + 1 }, () => null)),
+      popouts([null]),
+      changed(POPPED_OUT, ["popoutGroups", 0, "gridReferenceGroup"], 4),
+      popouts([{ gridReferenceGroup: alone.gridReferenceGroup, position: alone.position }]),
+    ].map((layout) => {
+      const read = parseDockview(layout, DEVELOPMENT);
+      return read.kind === "refused" ? read.reason : "read";
+    });
+
+    expect(reasons).toEqual([
+      "its popouts are not a list",
+      `it holds more than ${String(MAX_LAYOUT_ENTRIES)} popouts`,
+      "a popout is not an object",
+      "a popout's reference group is not a group's ID",
+      "a popout holds neither a group nor a grid",
+    ]);
   });
 
   it("keeps a popout's reference only where the main grid keeps that group", () => {

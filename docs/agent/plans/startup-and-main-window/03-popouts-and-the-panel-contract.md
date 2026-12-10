@@ -797,26 +797,35 @@ None: the plan is client-only and moves no generated output.
     scale factors.
 - **Deviations in W03.T6, as built (2026-12-10).**
   - `DockviewLayoutJson.popoutGroups` keeps Dockview's two forms, `DockviewPopoutGroupJson`
-    (`data`) and `DockviewPopoutGridJson` (`grid`), each with `gridReferenceGroup` and
-    `position: ScreenBox | null`, told apart by `"grid" in`. No `url` is kept: the parser leaves
-    the layout's out, and `dockviewLayout` gives Dockview `POPOUT_URL`. Main can't import the
+    (`data`) and `DockviewPopoutGridJson` (`grid`), each with an optional `gridReferenceGroup`
+    and `position: ScreenBox | null`, told apart by `"grid" in`. No `url` is kept: the parser
+    leaves the layout's out, and `dockviewLayout` gives Dockview `POPOUT_URL`, as
+    `savedDockview.test.ts`'s "keeps no page a layout names" holds. Main can't import the
     renderer's `POPOUT_URL`, since `dock/popouts.ts` needs the DOM's types.
+  - A box that isn't four finite numbers refuses the dock part. A finite box `parseScreenBox`
+    refuses is kept `null` and counted: Dockview then asks for a 0 size, main denies it, and the
+    group docks back where it came from.
   - The main grid keeps an empty group that a kept popout names, forced hidden. A popout's
     reference to a group that the main grid doesn't keep is dropped. `activeGroup` may be a
     popout's group.
   - The controller also reports at `onDidAddPopoutGroup` and `onDidRemovePopoutGroup`, since a
     restored popout opens with no change of structure. `popoutReports(api, remPx)` is in
     `dock/popouts.ts`. W03.T4 need only set the rem before `run` ends: its last report then sends
-    the new minimums. `parseDockReport` refuses a report with no `popouts` list.
+    the new minimums, and T4's tests gain "reports each popout's minimum at the new scale".
+    `parseDockReport` refuses a report with no `popouts` list.
   - `TrackedWindow` gains `getSize`, `getContentSize` and `setMinimumSize`. Main calls
-    `setMinimumSizes` at each report it accepts, capped at the work area of the display the
-    window overlaps most.
+    `setMinimumSizes` at each report it accepts. It reads the frame and the cap each time (the
+    work area of the display the window overlaps most) and keeps no minimums, so W04.T4 keeps the
+    last ones for its unlock.
   - `LayoutStore.freeze()` takes no save after it and runs the profile store's `flushSync`.
     `LayoutSaveAnswer` gains `frozen`, which `dockIpc.ts` doesn't refuse. The store logs one line
     for the first save it lets go. `index.ts` calls `freezeAtQuit(layouts, { app, mainWindow })`.
+    The freeze is never lifted, so a quit that something cancels (W04's Design note 10) leaves
+    later changes unsaved for the rest of the run.
   - In a pod, headless on the built run (a 1920 × 1080 screen): a popout came back after Quit,
     and two after closing the main window, under their saved names, read from `window.name`, at
-    their boxes and minimums. Dock Back after a relaunch went to the empty group. A change 1 s or
-    more before the quit was kept, and one 100 ms before was lost.
-  - For W03.T8: `placesOf` reads the main grid alone, so a panel popped out reads as hidden. A
-    first copy gains a hidden place, and a further copy's state is discarded (since W03.T2).
+    their boxes and minimums. Dock Back after a relaunch went to the empty group. A change 400 ms
+    or more before the quit was kept, and one 100 ms before was lost.
+  - Checks by hand still to run, on the owner's Mac and the development machine (X11): two
+    popouts across Quit and across closing the main window, each back where it was at its content
+    size, its frame included in its minimum.

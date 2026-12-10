@@ -236,7 +236,7 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
    * written over this session: `writeNow` answers `failed`, and `write` logs and writes nothing.
    */
   keepAside(file: ProfileFile): void;
-  /** Writes every pending file now, synchronously: at `will-quit`. */
+  /** Writes every pending file now, synchronously: at `will-quit`, and the layout store's freeze. */
   flushSync(): void;
 }
 
