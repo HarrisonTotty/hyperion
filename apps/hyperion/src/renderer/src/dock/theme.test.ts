@@ -191,6 +191,39 @@ function containersOf(element: Element): HTMLElement[] {
   throw new Error("an element of the dock stands in its .dv-dockview");
 }
 
+/**
+ * A dock in jsdom in the theme, its groups nested both ways in each column:
+ * `(a over (a2 | a3)) | (b over (c | d))`, a panel to a group, each named by its panel.
+ */
+function nestedDock(): { readonly element: HTMLElement; readonly strips: Map<string, Element> } {
+  const { api, element } = dockFixture();
+  element.classList.add("dock-theme");
+  const places = [
+    ["a", undefined],
+    ["b", { referencePanel: "a", direction: "right" }],
+    ["a2", { referencePanel: "a", direction: "below" }],
+    ["a3", { referencePanel: "a2", direction: "right" }],
+    ["c", { referencePanel: "b", direction: "below" }],
+    ["d", { referencePanel: "c", direction: "right" }],
+  ] as const;
+  for (const [id, position] of places) {
+    api.addPanel({ id, component: "panel", ...(position === undefined ? {} : { position }) });
+  }
+  const strips = new Map<string, Element>();
+  for (const [id] of places) {
+    const strip = api.getPanel(id)?.group.element.querySelector(".dv-tabs-and-actions-container");
+    if (strip === null || strip === undefined) {
+      throw new Error(`the nested dock shows ${id} in a group of its own`);
+    }
+    strips.set(id, strip);
+  }
+  return { element, strips };
+}
+
+/** The side-by-side separator's rule, which each strip of a split's later view carries. */
+const SEPARATOR =
+  ".dock-theme\n  .dv-split-view-container.dv-horizontal\n  > .dv-view-container\n  > .dv-view:not(:first-child)\n  .dv-groupview\n  > .dv-tabs-and-actions-container";
+
 /** A declaration's value in the one rule of a stylesheet's text for exactly `selector`. */
 function declared(text: string, selector: string, property: string): string | undefined {
   return cssRules(text)
@@ -227,12 +260,28 @@ describe("the dock's theme", () => {
   });
 
   it("takes a splitter's 2rem hit area from the groups' content", () => {
-    // Side by side, 1rem each side of the 4px sash; stacked, up into the group above, since a tab
-    // strip always stands below.
+    // Side by side, 1rem each side of the 4px sash; stacked, up into the group above from the
+    // band's foot, since a tab strip always stands below.
     expect([hitArea("horizontal"), hitArea("vertical")]).toEqual([
       expect.stringMatching(/left: calc\(2px - 1rem\);\s*right: calc\(2px - 1rem\);/u),
-      expect.stringMatching(/top: calc\(2px - 2rem\);\s*bottom: 0;/u),
+      expect.stringMatching(/top: calc\(4px - 2rem\);\s*bottom: 0;/u),
     ]);
+  });
+
+  it("stands a stacked splitter's 4px band wholly above the tab strip below it", () => {
+    // Dockview centres the sash on the groups' edge, where the lifted strip would cover its lower
+    // half.
+    expect(
+      stylesheetRule(
+        ".dock-theme .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash",
+      ),
+    ).toContain("margin-top: -2px;");
+  });
+
+  it("draws the side-by-side separator inside the strip, as its left border (val-w02-final)", () => {
+    expect(stylesheetRule(SEPARATOR)).toMatch(
+      /border-left: 1px solid var\(--line\);\s*box-sizing: border-box;/u,
+    );
   });
 
   it("gives the drop overlay no fill and no status colour", () => {
@@ -276,42 +325,25 @@ describe("the dock's theme over Dockview's own rules (val-w02-rest)", () => {
     expect(tiedOrLost()).toEqual([]);
   });
 
-  it("lifts every tab strip over every splitter, however the groups nest", () => {
-    const { api, element } = dockFixture();
-    element.classList.add("dock-theme");
-    // A | (B over (C | D)): splits three deep, both ways.
-    api.addPanel({ id: "a", component: "panel" });
-    api.addPanel({
-      id: "b",
-      component: "panel",
-      position: { referencePanel: "a", direction: "right" },
-    });
-    api.addPanel({
-      id: "c",
-      component: "panel",
-      position: { referencePanel: "b", direction: "below" },
-    });
-    api.addPanel({
-      id: "d",
-      component: "panel",
-      position: { referencePanel: "c", direction: "right" },
-    });
-    const strips = [...element.querySelectorAll(".dv-tabs-and-actions-container")];
+  it("keeps every tab strip and every splitter in one stacking context, however the groups nest", () => {
+    const { element, strips } = nestedDock();
     const sashes = [...element.querySelectorAll(".dv-sash")];
 
-    // One stacking context holds every strip and every sash, whatever their nesting, so the
-    // strips' z-index stands them over every sash's, and under the overlays' (the tab's menu, the
-    // overflow list, the drop targets).
+    // Every strip lifted, and no element between any strip or sash and the dock's own stacking
+    // context that makes one of its own: so the strips' z-index orders them against every sash's.
     expect({
-      strips: strips.length,
-      sashes: sashes.length >= 3,
-      lifted: strips.every((strip) =>
+      sashes: sashes.length,
+      lifted: [...strips.values()].every((strip) =>
         strip.matches(".dock-theme .dv-groupview > .dv-tabs-and-actions-container"),
       ),
-      stackingContexts: [...strips, ...sashes].flatMap((each) =>
+      stackingContexts: [...strips.values(), ...sashes].flatMap((each) =>
         containersOf(each).flatMap(stackingOf),
       ),
-    }).toEqual({ strips: 4, sashes: true, lifted: true, stackingContexts: [] });
+    }).toEqual({ sashes: 5, lifted: true, stackingContexts: [] });
+  });
+
+  it("stands the tab strips over the splitters and under the overlays", () => {
+    // The overlays: the tab's menu, the overflow list and the drop targets.
     const sash = Number(
       declared(DOCKVIEW_STYLES, ".dv-split-view-container .dv-sash-container .dv-sash", "z-index"),
     );
@@ -319,6 +351,23 @@ describe("the dock's theme over Dockview's own rules (val-w02-rest)", () => {
       declared(STYLES, ".dock-theme .dv-groupview > .dv-tabs-and-actions-container", "z-index"),
     );
     const overlay = Number(Object.fromEntries(declarations())["--dv-overlay-z-index"]);
-    expect([sash < strip, strip < overlay]).toEqual([true, true]);
+
+    expect({ overSashes: sash < strip, underOverlays: strip < overlay }).toEqual({
+      overSashes: true,
+      underOverlays: true,
+    });
+  });
+
+  it("draws the separator on every strip off the dock's left edge, however the groups nest", () => {
+    const { strips } = nestedDock();
+
+    expect(
+      Object.fromEntries(
+        [...strips].map(([panel, strip]) => [
+          panel,
+          strip.matches(SEPARATOR.replace(/\s+/gu, " ")),
+        ]),
+      ),
+    ).toEqual({ a: false, a2: false, a3: true, b: true, c: true, d: true });
   });
 });

@@ -738,12 +738,18 @@ None: the plan is client-only and moves no generated output.
   - From the second validation (val-w02-rest): Design note 1's order holds in the dev server alone.
     The built page links `styles.css`, a chunk it shares with `smoke.html`, before `dockview.css`,
     so a rule that tied Dockview's lost there: the tab's hover and press now outrank Dockview's
-    per-state colours, (0,6,0), by `:is(.dv-active-tab, .dv-inactive-tab)`. The tab strips stand at
-    `z-index` 100, over the sashes' 99 in the one stacking context every group shares however they
-    nest, and under the overlays' 999, so no sash takes any of a strip; the separators stop at them.
+    per-state colours, (0,7,0) by `:is(.dv-active-tab, .dv-inactive-tab)` over Dockview's (0,6,0).
+    The tab strips stand at `z-index` 100, over the sashes' 99 in the one stacking context every
+    group shares however they nest, and under the overlays' 999, so no sash takes any of a strip.
     A side-by-side sash's hit area is 1rem each side, a stacked one's 2rem up. The visible tab's
     rule is drawn by its `::after`, which takes no pointer, so `HIDE` stands the full 2rem. The
     tab's menu stands on `--surface-1`, apart from its pressed item's `--surface-0`.
+  - From the final validation (val-w02-final): the lifted strips stood over Dockview's separators
+    too (a view's `::before`, z-index 5), which broke for every strip they crossed. Per the UX
+    ruling, the strip of every group in a side-by-side split's later view draws the 1px `--line`
+    separator as its left border, inside the strip, and a stacked group's edge is its strip's top,
+    with no line. A stacked sash stands 2px above Dockview's centre (`margin-top: -2px`), its hit
+    area from `calc(4px - 2rem)`, so the strip below covers none of its 4px band.
   - `test/cssCascade.ts` reads a stylesheet's rules and their specificity for theme.test.ts, which
     jsdom now runs (`DOM_TESTS`), and for the `--surface-2` inventory, which reads a wrapped
     selector whole.
@@ -751,15 +757,23 @@ None: the plan is client-only and moves no generated output.
     under reduced motion", "takes a splitter's 2rem hit area from the groups' content", "draws the
     visible tab's rule over the tab, so that HIDE stands its full height", "sets the tab's menu on
     --surface-1, apart from its items' hovered and pressed surfaces", "outranks every Dockview rule
-    it overrides, on importance or specificity, not order" and "lifts every tab strip over every
-    splitter, however the groups nest"; DockTab.test.tsx "follows its panel's title as it changes";
+    it overrides, on importance or specificity, not order", "keeps every tab strip and every
+    splitter in one stacking context, however the groups nest", "stands the tab strips over the
+    splitters and under the overlays", "draws the side-by-side separator inside the strip, as its
+    left border (val-w02-final)", "draws the separator on every strip off the dock's left edge,
+    however the groups nest" and "stands a stacked splitter's 4px band wholly above the tab strip
+    below it"; DockTab.test.tsx "follows its panel's title as it changes";
     DockWatermark.test.tsx "says where to show one once none is shown".
   - Seen in a pod's headless launch: the tabs 2rem high, the rule and the surfaces, and the
     watermark's `NO PANELS SHOWN` once both panels are closed by Delete. Headless built runs, in the
     default layout at 1280×720 and `TEST PATTERN | (LIST TEST, TEST PATTERN 2 over TEST PATTERN 3)`
     at 1600×875: every tab hovered on `--surface-2` and pressed on `--surface-0`, `HIDE` 32 px
-    high, no point of a strip on a sash, the sashes reaching 15 px each side and 31 px up. The
-    check by hand on the development machine is pending.
+    high, no point of a strip on a sash, the sashes reaching 15 px each side and 31 px up. In
+    `TEST PATTERN | (LIST TEST over (TEST PATTERN 2 | TEST PATTERN 3))` at 1600×875, after the
+    final validation: the separators at x 800 and 1200 `--line` down their whole height, strips
+    included, each first tab a pixel to their right; no point of a strip on a sash; the stacked
+    sash's band 4 rows above the strip, hovered and pressed, its hit area 32 px above it. The check
+    by hand on the development machine is pending.
 - **Deviations in W02.T5, as built (2026-12-09).**
   - `watchDockKeys(document, api)` finds the grid's order from `toJSON()`'s nesting and the group
     holding the focus by its element, else `api.activeGroup`; it shows the target and focuses its

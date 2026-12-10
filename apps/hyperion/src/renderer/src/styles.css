@@ -268,7 +268,9 @@ body {
  * Dockview gives it under a coarse pointer alone, taken from the groups' content: a side-by-side
  * splitter's 1rem each side, a stacked one's up into the group above, whose content ends there,
  * since a tab strip always stands below. It overlaps a group's edge, where a panel's own scrollbar
- * may stand. The tab strips stand over every sash, so that none takes any of a strip.
+ * may stand. The tab strips stand over every sash, so that none takes any of a strip; a stacked
+ * sash stands 2px above the place Dockview centres it at, so that the strip below covers none of
+ * its 4px band, and its hit area is 2rem from the band's foot.
  */
 .dock-theme .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
   content: "";
@@ -292,19 +294,40 @@ body {
   > .dv-sash:not(.dv-disabled)::before {
   left: 0;
   right: 0;
-  top: calc(2px - 2rem);
+  top: calc(4px - 2rem);
   bottom: 0;
+}
+
+.dock-theme .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash {
+  margin-top: -2px;
 }
 
 /*
  * The tab strips over the splitters: Dockview's sashes stand at z-index 99 in the one stacking
  * context the dock's groups share, however they nest, so a strip at 100 takes the pointer from any
- * sash's hit area beside or below it, and hides the sash's band and the groups' 1px separators
- * across it. The tab's menu, the overflow list and the drop targets stand over it, from 999.
+ * sash's hit area beside or below it, and the sash's band stops at it. The tab's menu, the overflow
+ * list and the drop targets stand over it, from 999.
  */
 .dock-theme .dv-groupview > .dv-tabs-and-actions-container {
   position: relative;
   z-index: 100;
+}
+
+/*
+ * The side-by-side separator along the tab strips (the UX ruling, val-w02-final): the strips stand
+ * over Dockview's 1px separator, a view's ::before, so the strip of every group in a split's later
+ * view draws it as its left border, inside the strip, which keeps the first tab's left pixel and
+ * its focus ring whole. Each such group's left edge is a separator, however the groups nest.
+ * Stacked, the lower strip's top is the groups' edge, and no line is drawn there.
+ */
+.dock-theme
+  .dv-split-view-container.dv-horizontal
+  > .dv-view-container
+  > .dv-view:not(:first-child)
+  .dv-groupview
+  > .dv-tabs-and-actions-container {
+  border-left: 1px solid var(--line);
+  box-sizing: border-box;
 }
 
 /*
