@@ -87,7 +87,23 @@ describe("the name a typed text enters", () => {
       kind: "rejected",
       reason: "a profile keeps 16 layouts; delete one first",
     });
+  });
+
+  it("still lets a name replace one of sixteen presets", () => {
+    const user = Array.from({ length: MAX_USER_PRESETS }, (_, index) =>
+      preset(`HELM ${String(index)}`),
+    );
+
     expect(presetNameEntry("helm 3", user)).toEqual({ kind: "replaces", name: "HELM 3" });
+  });
+
+  it("refuses a letter outside A–Z as it is typed, before it is upper-cased", () => {
+    for (const text of ["straße", "\uFB01le", "\u017Fun"]) {
+      expect(presetNameEntry(text, [])).toEqual({
+        kind: "rejected",
+        reason: "use A–Z, 0–9, spaces and hyphens",
+      });
+    }
   });
 
   it("names the preset a name replaces", () => {

@@ -53,29 +53,37 @@ export type PresetNameEntry =
   | { readonly kind: "empty" }
   | { readonly kind: "rejected"; readonly reason: string };
 
-/** A typed name as it is kept: upper-cased, trimmed, and its runs of spaces made one. */
-function keptName(text: string): string {
-  return text.toUpperCase().trim().replaceAll(/ {2,}/gu, " ");
+/** A typed name trimmed, and its runs of spaces made one, before it is upper-cased. */
+function collapsed(text: string): string {
+  return text.trim().replaceAll(/ {2,}/gu, " ");
 }
 
+/** The characters a name may be typed in: A–Z in either case, digits, spaces and hyphens. */
+const TYPED_PATTERN = /^[A-Za-z0-9 -]*$/u;
+
 /**
- * The name `text` enters beside the user's presets: upper-cased and trimmed, its spaces collapsed;
- * `empty` once nothing is left, which is no refusal; refused where it breaks the rule, is `CUSTOM`
- * or a built-in's name, or would be a seventeenth preset; else one of the user's it replaces, or a
- * new one.
+ * The name `text` enters beside the user's presets: trimmed, its spaces collapsed, then
+ * upper-cased; `empty` once nothing is left, which is no refusal; refused where it breaks the
+ * rule, is `CUSTOM` or a built-in's name, or would be a seventeenth preset; else one of the user's
+ * it replaces, or a new one.
+ *
+ * @remarks
+ * A character outside A–Z is refused as it is typed, before it is upper-cased, so that no letter
+ * turns into others (`ß` would read as `SS`): the lean of 2026-12-10, W06's records.
  */
 export function presetNameEntry(text: string, user: ReadonlyArray<SavedPreset>): PresetNameEntry {
-  const name = keptName(text);
-  if (name.length === 0) {
+  const typed = collapsed(text);
+  if (typed.length === 0) {
     return { kind: "empty" };
   }
-  if (name.length > PRESET_NAME_MAX_CHARS) {
+  if (typed.length > PRESET_NAME_MAX_CHARS) {
     return {
       kind: "rejected",
-      reason: `at most ${String(PRESET_NAME_MAX_CHARS)} characters, ${String(name.length)} given`,
+      reason: `at most ${String(PRESET_NAME_MAX_CHARS)} characters, ${String(typed.length)} given`,
     };
   }
-  if (!isPresetName(name)) {
+  const name = typed.toUpperCase();
+  if (!TYPED_PATTERN.test(typed) || !isPresetName(name)) {
     return { kind: "rejected", reason: "use A–Z, 0–9, spaces and hyphens" };
   }
   if (name === CUSTOM_TITLE) {

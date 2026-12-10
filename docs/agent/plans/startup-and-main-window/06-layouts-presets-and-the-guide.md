@@ -535,9 +535,11 @@ None: the plan is client-only and moves no generated output.
 - Open: macOS's ⌘M (minimise) and window cycling with no Window menu, the brainstorm's lean. If
   ⌘M is lost, a hidden item with the `minimize` role in the HYPERION menu keeps it
   (`acceleratorWorksWhenHidden` is true by default on macOS); W06.T7 checks it.
-- Open, for the UX review: `DEFAULT` is already a graphics mode on the nomenclature list, against
-  "one name per thing". The brainstorm names the built-in preset `DEFAULT`, and the two never
-  share a display (the graphics readout, the station title); the draft lists the second meaning.
+- Ruled, 2026-12-08 (val-w01-t4a, the UX decision): `DEFAULT` is already a graphics mode on the
+  nomenclature list, against "one name per thing". The brainstorm names the built-in preset
+  `DEFAULT`, and the two never share a display (the graphics readout, the station title); both are
+  kept, the graphics one becoming `GRAPHICS DEFAULT` should the two ever share a display
+  unlabelled, and the draft lists the second meaning.
   The OS's file dialogs are modal to their parent window, and "Never" has no exception for them
   yet (Design note 11).
 - Lean: the layout bar opens in the main window even when its command came from a popout, since
@@ -558,6 +560,8 @@ None: the plan is client-only and moves no generated output.
     `<NAME> is a built-in layout; choose another` and
     `a profile keeps 16 layouts; delete one first`. A name the user already has is `replaces`
     even at 16 presets.
+  - A character outside A–Z is refused as it is typed, before it is upper-cased, so that no
+    letter turns into A–Z ones and passes the rule, as `ß` would into `SS` (lean, 2026-12-10).
 - **Deviations in W06.T2, as built (2026-12-10).**
   - `main/dock/presets.ts` also holds `PresetStore`, beside W02's `LayoutStore`: it reads
     `presets.json` from the profile store at `ready`, keeps a refused file aside with a log line,
