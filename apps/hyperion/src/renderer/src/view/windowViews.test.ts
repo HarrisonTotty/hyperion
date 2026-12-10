@@ -316,6 +316,28 @@ describe("a window's views, each dropped at the first of its releases", () => {
     expect([popout.listeners.length, view.disposals, held.view()]).toEqual([0, 0, view]);
   });
 
+  it("still drops its views by closing, releaseIn and release once disposed of", () => {
+    const popoutDocument = document.implementation.createHTMLDocument("popout");
+    const releases: ReadonlyArray<{
+      readonly by: ViewRelease;
+      readonly run: (views: WindowViews, held: HeldView) => void;
+    }> = [
+      { by: "close", run: (views) => views.closing() },
+      { by: "pagehide", run: (views) => views.releaseIn(popoutDocument, "pagehide") },
+      { by: "move", run: (_views, held) => held.release("move") },
+      { by: "unmount", run: (_views, held) => held.release("unmount") },
+    ];
+    const results = releases.map((release) => {
+      const views = windowViewsOf(new FakeWindow());
+      const view = countingView(release.by);
+      const held = views.hold(view, canvasIn(popoutDocument));
+      views.dispose();
+      release.run(views, held);
+      return [view.disposals, held.view(), held.releasedBy()];
+    });
+    expect(results).toEqual(releases.map((release) => [1, null, release.by]));
+  });
+
   it("holds no view once disposed of", () => {
     const views = windowViewsOf(new FakeWindow());
     views.dispose();
