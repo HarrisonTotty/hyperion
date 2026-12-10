@@ -524,8 +524,8 @@ None: the plan is client-only and moves no generated output.
   core's `AllModules` has none of them. "The dock"'s `keyboardNavigation: true` and its keys, and
   Ctrl+M in "Dragging out" and the Lock View table, assume them. W02 binds F6, Shift+F6, Ctrl+]
   and Ctrl+[ itself (Design note 2); the keyboard moves a panel only by hiding and showing it and
-  by W03's `POP OUT` and `DOCK BACK`. Open, for the owner: a licence, or a keyboard move built
-  later. W03 and W04 agree; Decision 10 is unaffected.
+  by W03's `POP OUT` and `DOCK BACK`. The owner ruled no licence (2026-12-10): a keyboard move of
+  HYPERION's own is W07's. W03 and W04 agree; Decision 10 is unaffected.
 - **Brainstorm correction: the bridge has one function per operation, not a pair.** "Who owns
   what" names `reportDock` and `onMenuCommand`, and "Layouts" sends saving through "the same
   preload pair". Loading and saving the layout are operations of their own, so each has its own
@@ -548,19 +548,11 @@ None: the plan is client-only and moves no generated output.
   Raising a popout's window for it is W03's open point.
 - For W04's builder: `MenuCommand` gains `focus-panel`, so `lockRefuses` must class it, as
   allowed, since a focus changes no layout; its exhaustive switch won't compile until it does.
-- Risk: the controller's tests run Dockview in jsdom with no layout size. A path that needs one
-  takes a fixed `layout(width, height)`, or moves to a check by hand.
 - Risk: a group's minimum is its active panel's alone (8.11.1's `DockviewGroupPanel`), and
   proportions bend where minimums bind at the floor, which could read `CUSTOM` after a resize
   there. W02.T4.b's check by hand looks at it.
 - Risk: W03's freeze at the quit refuses the `pagehide` save, so a change in the last 250 ms
-  before a quit is lost; a splitter dragged more than 250 ms before a quit is kept (W03's freeze),
-  which T8.b's check covers.
-- Not verified from the source: whether a resize of the dock's container fires `geometry` (the
-  grid's change event was read firing on sashes, `setSize` and maximize); and every `--dv-*`
-  variable the theme maps, read from the documentation and the stylesheet's list. T4's tests and
-  checks by hand settle them. The tab's `aria-selected` follows its active state and its
-  `aria-label` is its title (8.11.1's `components/tab/tab.ts`), so `HIDE` leaves its name alone.
+  before a quit is lost.
 - Limit: where a layout types `[` or `]` only with AltGr or Option, Ctrl+] and Ctrl+[ can't be
   typed there. The tab strip's arrows and Enter still switch tabs, and W06's key draft records it.
 - **Deviations in W02.T1, as built (2026-12-09).**
@@ -608,8 +600,9 @@ None: the plan is client-only and moves no generated output.
   - Readings: `PIXEL RATIO` to 5 decimals, `REM` as `16.00 px`, `DISPLAY` and `SIZE` as
     `W × H px`, each in an `output`, `DISPLAY` heard on its window's `resize` and `screen`
     `change`; `FOCUS` is `IN PANEL`, `IN WINDOW` or `NOT IN WINDOW`; `KEYS` writes the space bar
-    `Space` and each code point B612 doesn't draw `U+XXXX`. `LIST TEST`'s rows read `ROW <n>`; a page key moves the rows in view
-    less one. W02.T9 adds these words to the nomenclature list with the panels.
+    `Space` and each code point B612 doesn't draw `U+XXXX`. `LIST TEST`'s rows read `ROW <n>`; a
+    page key moves the rows in view less one. W02.T9 adds these words to the nomenclature list with
+    the panels.
   - `ux_lint.py` skips every path with a `test` directory, so T3's acceptance over `dock` doesn't
     read `dock/panels/test/`; the panels, linted as copies elsewhere, give no error. W03's contract
     lint and W05's `GPU TEST` meet the same skip.
@@ -618,7 +611,7 @@ None: the plan is client-only and moves no generated output.
     `SIZE` and `DISPLAY` stand in right-aligned fields; the selected row keeps an inset outline
     while the list has the focus.
   - `lib/strokes.test.ts` lists every rule that paints `--surface-2` (decision-thin-line-contrast);
-    `LIST TEST`'s hovered and selected rows joined it, and T4.c's hovered tab must too.
+    `LIST TEST`'s hovered and selected rows joined it, as T4.c's hovered tab and menu item did.
 - **Deviations in W02.T4.a, as built (2026-12-09).**
   - Until T8.b, `DockController.restore` takes and `defaultLayout` gives Dockview's own
     `SerializedDockview`; T8.b moves them to T8.a's `SavedLayout` and `DockviewLayoutJson`, and
@@ -691,7 +684,8 @@ None: the plan is client-only and moves no generated output.
     `index`, `neighbour` (`PanelNeighbour` or `null`) and `window` (`{ kind: "main" }`). A
     `PanelNeighbour` is a `tab` with `side` `before` or `after`, or a `split` with `side` `left`,
     `right`, `above` or `below`, beside its `panel`; T6's `placement.ts` records and reads it from
-    the refactor after T6 (one type, `window` the object).
+    the refactor after T6 (one type, `window` the object). W03 widens `PanelPlace.window`
+    (`PanelWindowPlace`) to a union.
   - The parsers answer `{ …, dropped }`, `{ kind: "none" }` or `{ kind: "refused", reason }`, read
     plain objects alone (a `Map` is out of shape) and cap the grid at `MAX_GRID_DEPTH` (32) deep and
     `MAX_LAYOUT_ENTRIES` (512) nodes, views a group, panels and places. A group keeps its
@@ -702,7 +696,9 @@ None: the plan is client-only and moves no generated output.
     "not in this build"; `leftOut` counts the rest left out (a view of no panel, a panel in no
     group of the grid, a further copy's place, a place out of shape). `describeLeftOut(read)` gives
     the log's words: eight panels quoted and cut, a count of the rest, then `leftOut`.
-    W03 widens `PanelPlace.window` (`PanelWindowPlace`) to a union.
+  - For W06: its import's `leftOut` (W06.T2's answer) counts W02's `dropped`, while a W02 read
+    has a `leftOut` of its own, the entries left out for their shape: W06 renames its count, or
+    sums the two, so that one name means one count.
   - `LayoutStore(file, context, log)` gives `load()` and `save(value)`; a refused save rejects
     `saveLayout` and is logged. `registerDockHandlers` takes `layouts`. The preload's
     `readLayoutAnswer` reads the answer's kind alone, with a documented cast. `fakeDock(options)`
@@ -713,10 +709,11 @@ None: the plan is client-only and moves no generated output.
 - **Deviations in W02.T4.c, as built (2026-12-09).**
   - `.dock-theme` sets 8.11.1's `--dv-*` variables (read from its `dockview.css`) to the tokens,
     lengths in rem, and leaves out `--dv-floating-box-shadow`, which `ux_lint.py` refuses by name
-    and no floating group needs. Rules beside it: the tab's type and its 2px top rule (`--surface-0`,
-    `--accent` on each group's visible tab), every tab hovered on `--surface-2` and pressed on
-    `--surface-0` (as specific as Dockview's own tab colours, and in `lib/strokes.test.ts`'s
-    inventory), and the focus ring, 2px `--accent`, over Dockview's `!important` one.
+    and no floating group needs. Rules beside it: the tab's type and the 2px `--accent` top rule on
+    each group's visible tab, every tab hovered on `--surface-2` and pressed on `--surface-0` (in
+    `lib/strokes.test.ts`'s inventory), and the focus ring, 2px `--accent`, over Dockview's
+    `!important` one. The tab's `aria-label` is its title (8.11.1's `components/tab/tab.ts`), so
+    `HIDE` leaves its name alone.
   - `DockTab` reads the panel's Dockview title, heard on its changes, which also names the tab, so
     the two are one; the controller sets it from the registry at each load and each panel it adds.
     `DockWatermark` reads `DockFrameContext.anyAvailable`, and adds a test, "says where to show one
@@ -727,25 +724,42 @@ None: the plan is client-only and moves no generated output.
   - From the UX review: the dock's ground is `.dv-dockview`'s, set to `--surface-0`; the drop's
     outline and the strip's scrollbar take 100 ms, none under reduced motion, over Dockview's own
     timings; a sash's hit area is 2rem across, taken from the groups' content and never from a tab
-    strip (W02.T9's ruling, pinned by "keeps a splitter's hit area off the tab strips").
-  - The overflowing tab strip (the UX ruling, val-w02-step3, 2026-12-09): until the owner decides
-    on the commercial `MultiRowTabsModule`, Dockview's dropdown stays with the strip that scrolls
-    under it, and no control or cap of HYPERION's own: a recorded, temporary exception to the
-    guide's "Never scroll horizontally" and "a button without a label", confined to development
-    builds, where the keyboard reaches every clipped tab. The owner has since ruled no licence
-    (2026-12-10): the exception ends before the first real panel is offered in a built run, by the
-    no-licence route, planned as W07 (a strip that never overflows; where that can't hold, a
-    labelled, focusable `.control` in the group's header actions). A splitter's keyboard resizing
-    goes to W07 too.
+    strip (W02.T9's ruling).
+  - The overflowing tab strip (the UX ruling, val-w02-step3, 2026-12-09, and the owner's, no
+    licence, 2026-12-10): Dockview's dropdown stays with the strip that scrolls under it, and no
+    control or cap of HYPERION's own: a recorded, temporary exception to the guide's "Never scroll
+    horizontally" and "a button without a label", confined to development builds, where the
+    keyboard reaches every clipped tab. It ends before the first real panel is offered in a built
+    run, by the no-licence route, planned as W07 (a strip that never overflows; where that can't
+    hold, a labelled, focusable `.control` in the group's header actions). A splitter's keyboard
+    resizing goes to W07 too.
   - From the validation: `HIDE` stands the strip's full height under the tab's rule, so that it no
     longer overflows the strip; the watermark stands at the dock's top left.
+  - From the second validation (val-w02-rest): Design note 1's order holds in the dev server alone.
+    The built page links `styles.css`, a chunk it shares with `smoke.html`, before `dockview.css`,
+    so a rule that tied Dockview's lost there: the tab's hover and press now outrank Dockview's
+    per-state colours, (0,6,0), by `:is(.dv-active-tab, .dv-inactive-tab)`. The tab strips stand at
+    `z-index` 100, over the sashes' 99 in the one stacking context every group shares however they
+    nest, and under the overlays' 999, so no sash takes any of a strip; the separators stop at them.
+    A side-by-side sash's hit area is 1rem each side, a stacked one's 2rem up. The visible tab's
+    rule is drawn by its `::after`, which takes no pointer, so `HIDE` stands the full 2rem. The
+    tab's menu stands on `--surface-1`, apart from its pressed item's `--surface-0`.
+  - `test/cssCascade.ts` reads a stylesheet's rules and their specificity for theme.test.ts, which
+    jsdom now runs (`DOM_TESTS`), and for the `--surface-2` inventory, which reads a wrapped
+    selector whole.
   - Tests beyond the list: theme.test.ts "times the drop and the strip's scrollbar at 100 ms, none
-    under reduced motion" and "keeps a splitter's hit area off the tab strips"; DockTab.test.tsx
-    "follows its panel's title as it changes"; DockWatermark.test.tsx "says where to show one once
-    none is shown".
+    under reduced motion", "takes a splitter's 2rem hit area from the groups' content", "draws the
+    visible tab's rule over the tab, so that HIDE stands its full height", "sets the tab's menu on
+    --surface-1, apart from its items' hovered and pressed surfaces", "outranks every Dockview rule
+    it overrides, on importance or specificity, not order" and "lifts every tab strip over every
+    splitter, however the groups nest"; DockTab.test.tsx "follows its panel's title as it changes";
+    DockWatermark.test.tsx "says where to show one once none is shown".
   - Seen in a pod's headless launch: the tabs 2rem high, the rule and the surfaces, and the
-    watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
-    1280×720 on the development machine is pending.
+    watermark's `NO PANELS SHOWN` once both panels are closed by Delete. Headless built runs, in the
+    default layout at 1280×720 and `TEST PATTERN | (LIST TEST, TEST PATTERN 2 over TEST PATTERN 3)`
+    at 1600×875: every tab hovered on `--surface-2` and pressed on `--surface-0`, `HIDE` 32 px
+    high, no point of a strip on a sash, the sashes reaching 15 px each side and 31 px up. The
+    check by hand on the development machine is pending.
 - **Deviations in W02.T5, as built (2026-12-09).**
   - `watchDockKeys(document, api)` finds the grid's order from `toJSON()`'s nesting and the group
     holding the focus by its element, else `api.activeGroup`; it shows the target and focuses its
@@ -761,14 +775,9 @@ None: the plan is client-only and moves no generated output.
   - Tests beyond the list: dockKeys.test.tsx "shows the previous tab of the focused group on
     Ctrl+[, wrapping"; Dock.test.tsx "moves to the next group on F6 in the main window".
 - **Deviations in W02.T6, as built (2026-12-09).**
-  - `placement.ts`: `PanelPlace` is `{ window: "main", group, index, neighbour }`, `neighbour`
-    `{ kind: "tab", panel, side: "after" | "before" }` or `{ kind: "split", panel, side }` (`left`,
-    `right`, `above`, `below`) or `null`; with `dockShapeOf`, `DockShape` and `ShowPosition`
-    (`group`, `split`, `main-right`). A refactor after T6 makes it `api.ts`'s `PanelPlace` and
-    `PanelNeighbour`, `window` becoming `{ kind: "main" }`; `SplitSide` is derived from the latter.
-    (`group`, `split`, `main-right`). The shapes meet the other way round: lane w01-t2's change
-    makes `placement.ts` take `api.ts`'s `PanelPlace` (T8.a), its `window` `{ kind: "main" }`, and
-    the code is that lane's.
+  - `placement.ts` takes `api.ts`'s `PanelPlace` and `PanelNeighbour` (the refactor after T6),
+    `window` `{ kind: "main" }`, its `SplitSide` derived from the latter; with `dockShapeOf`,
+    `DockShape` and `ShowPosition` (`group`, `split`, `main-right`).
   - The controller takes `states` in its options and gains `hiddenPlaces` (first copies, by panel
     ID), `isShown`, `toggle(instance)`, `hide(instance)`, `newCopy(panel)` and `focus(instance)`,
     T7.b's `run` to call them. It reads places at each `structure` change and at once after its own
@@ -781,12 +790,21 @@ None: the plan is client-only and moves no generated output.
     layout, and Dockview's late change then finds nothing gone. It records no place and discards no
     state for the panels a load drops, so a dropped copy 2 reopens with its old state: W06 decides.
   - The places and the shape read `grid.root` alone: W03 reads `popoutGroups` and sets `window`, or
-    a popped-out panel reads as hidden. The three functions take `SerializedDockview` until T8.b.
-  - `HIDE` and the tab's menu call `panel.api.close()`, as Delete does, not `hide`, so W04's lock
-    guards Dockview's close itself. T7.b's `run` parses its command's `panel` first; `toggle` on a
-    further copy not shown does nothing. With copy 1 hidden, New opens copy 2 on the main grid's right.
-  - Tests beyond the list: "a tab's menu" (`tabMenu.test.tsx`), "shows in its group at its index,
-    held to the strip", and the fallback test's cases one each under its name.
+    a popped-out panel reads as hidden. Since T8.b the three functions take the kept form.
+  - T7.b's `run` parses its command's `panel` first; `toggle` on a further copy not shown does
+    nothing, and `toggle` and `newCopy` of a panel the build doesn't offer do nothing. With copy 1
+    hidden, New opens copy 2 on the main grid's right.
+  - From the validations: the live region speaks the ship's words (the UX ruling, val-w02-rest):
+    `dockAnnouncement` answers `<TITLE> HIDDEN` on `close` and `<TITLE> SHOWN` on `open`, `null`
+    otherwise until W03 rules its words; Dockview announces no move and no load. `DockTab`'s remark
+    gives Delete as the keyboard's path to hide (Risks).
+  - Tests beyond the list: tabMenu.test.tsx "a tab's menu"; placement.test.ts "shows in its group
+    at its index, held to the strip", "takes the tab before it, else the tab after it, as its
+    neighbour", and the fallback test's cases one each under its name, "before its tab neighbour"
+    among them; dockController.test.tsx "shows no further copy that isn't shown" and "shows and
+    copies no panel the build doesn't offer"; Dock.test.tsx's live region: "says a panel's title and
+    HIDDEN as it is hidden", "says its title and SHOWN as it is shown", "says nothing as a tab moves
+    to another group" and "says nothing as a layout loads".
 - **Deviations in W02.T7.b, as built (2026-12-09).**
   - `MenuEntry` gains `checkbox` and `radio` items (`label`, `checked`, `enabled`, `action`) and
     `MenuSubmenu` an optional `enabled`; `MenuAction` gains `command`. `menuDispatch`'s handlers
@@ -799,11 +817,19 @@ None: the plan is client-only and moves no generated output.
   - The controller takes `bridge: DockBridge | null` (`Pick<DockApi, "reportDock">`; T8.b adds
     `saveLayout`) and gains `report()` and `run(command)`. It reports at each `structure` change,
     each command and each restore, where the report's JSON text, whole, differs from the last sent
-    (so W03's, W04's and W06's members are compared too), and logs a refusal. `Dock` takes an optional `bridge`; `MainWindow` passes `window.hyperion.dock` and runs
-    `onMenuCommand`'s commands once the dock is ready.
+    (so W03's, W04's and W06's members are compared too), and logs a refusal. `Dock` takes an
+    optional `bridge`; `MainWindow` passes `window.hyperion.dock` and runs `onMenuCommand`'s
+    commands once the dock is ready.
   - In a pod, headless: Debug lists both test panels checked; LIST TEST's checkbox hides it and
     shows it back in its group; New TEST PATTERN adds TEST PATTERN 2 with its own checkbox, the
     title turning `CUSTOM`. Still to run: the development machine and the owner's Mac.
+  - Tests beyond the list: instrumentPanels.test.ts "unchecks a hidden panel", "disables New at the
+    cap", "leaves out a category with no available panel" and "stands disabled where no panel can
+    be shown"; electronMenu.test.ts "doubles an ampersand…" and "sends a command for the dock",
+    and, from the second validation, a greyed submenu in "keeps roles, labels, accelerators and
+    enabled as given"; dockIpc.test.ts "sends a command on its channel while the main window
+    stands"; dockController.test.tsx's `run` cases and "warns when main refuses the report";
+    MainWindow.test.tsx "lets the menu's commands go once it is gone".
 - **Deviations in W02.T8.b, as built (2026-12-09).**
   - `dock/savedDockview.ts`: `keptLayout(json)` and `dockviewLayout(kept)`, the orientation mapped
     by comparison, so no cast is needed. `defaultLayout`, `sameArrangement`, `placesOf` and
@@ -827,20 +853,13 @@ None: the plan is client-only and moves no generated output.
     relaunch under `CUSTOM`, LIST TEST showing back beside TEST PATTERN; a broken `layout.json`
     gave `DEFAULT` and one log line. Still to run: the development machine, and the drag kept more
     than 250 ms before a quit, which waits for W03's freeze.
-    a popped-out panel reads as hidden. `PanelNeighbour` and `SplitSide` move into `api.ts` with
-    `PanelPlace` at T8.a; the three functions take `SerializedDockview` until T8.b.
-  - T7.b's `run` parses its command's `panel` first; `toggle` on a further copy not shown does
-    nothing, and `toggle` and `newCopy` of a panel the build doesn't offer do nothing. With copy 1
-    hidden, New opens copy 2 on the main grid's right.
-  - From the validation: Dockview's live region spoke its own English ("LIST TEST closed"), not the
-    ship's words; `DOCK_OPTIONS.getAnnouncement` answers `null`, so it stays silent until the guide
-    rules its words. `DockTab`'s remark now gives Delete as the keyboard's path to hide (Risks).
-  - Tests beyond the list: tabMenu.test.tsx "a tab's menu"; placement.test.ts "shows in its group
-    at its index, held to the strip", "takes the tab before it, else the tab after it, as its
-    neighbour", and the fallback test's cases one each under its name, "before its tab neighbour"
-    among them; dockController.test.tsx "shows no further copy that isn't shown" and "shows and
-    copies no panel the build doesn't offer"; Dock.test.tsx "says nothing in Dockview's own words
-    as a panel is hidden".
+  - From the second validation: T6's "shows and copies no panel the build doesn't offer" builds its
+    controller to T8.b's options (`bridge: null`) and restores `defaultSaved()`.
+  - Tests beyond the list: savedDockview.test.ts "keeps only the members the file holds";
+    dockController.test.tsx "saves the layout a later load gives…", "writes nothing back for its
+    own load", "lets the page and a pending save go once released", "warns when main refuses the
+    layout" and "drops a hidden place for a panel the layout shows or the build doesn't offer";
+    MainWindow.test.tsx "opens on the default when main gives no layout".
 - **W02.T9's ruling (the UX review agent, 2026-12-09): accepted with changes**, which the draft
   and the client now carry.
   - In the guide: the frame stays "fixed", its work area the dock in the main window and panels
@@ -856,3 +875,7 @@ None: the plan is client-only and moves no generated output.
   - No key resizes a split: W07's, with keyboard docking. Considered and left: a grip marking a
     splitter at rest. The overflowing tab strip's exception (W02.T4.c's record) stands in the
     draft, with its end.
+  - From the second validation (val-w02-rest), in the draft: Backspace beside Delete; the tab's
+    menu on `--surface-1`; the strips over the splitters, where the separators, the band and the
+    hit area stop; the live region's words, and `<PANEL> HIDDEN` and `<PANEL> SHOWN` (Status) in
+    the word list, per the UX ruling of 2026-12-10.
