@@ -382,6 +382,12 @@ order.
   - Its state changes (the splitter's band, the drop's outline, a tab shifting during a drag, the
     tab strip's scrollbar) take 100 ms with an ease-out, and none under reduced motion. Choosing a
     tab is a display switch, and instant.
+  - A tab strip holding more tabs than fit keeps Dockview's overflow dropdown, a chevron and a
+    count, and scrolls under it: a recorded, temporary exception to "Never scroll horizontally"
+    and to "a button without a label", confined to development builds, where the keyboard reaches
+    every clipped tab (the strip's arrows, Home and End, Ctrl+]). It ends before the first real
+    panel is offered in a built run: a strip then never overflows, or, where that can't hold, a
+    labelled, focusable control in the group's header lists its tabs.
   - The empty dock says, as a status and its sentence, where the build offers a panel,
     `NO PANELS SHOWN: choose one under View > Instrument Panels`, and where it offers none,
     `NO PANELS BUILT: this build has none yet`.

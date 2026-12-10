@@ -33,6 +33,18 @@ describe("DockTab", () => {
     ]).toEqual([null, true]);
   });
 
+  it("follows its panel's title as it changes", async () => {
+    const dock = await readyDock();
+
+    act(() => {
+      dock.api.getPanel("list-test")?.api.setTitle("RENAMED");
+    });
+
+    expect(
+      within(screen.getByRole("tab", { name: "RENAMED" })).getByText("RENAMED"),
+    ).toBeInTheDocument();
+  });
+
   it("shows its title with its copy's number", async () => {
     const onReady = vi.fn<(dock: DockReady) => void>();
     render(<Dock developmentBuild onReady={onReady} />);

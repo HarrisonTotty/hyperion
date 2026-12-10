@@ -371,12 +371,13 @@ body {
 }
 
 /*
- * A tab's HIDE, a button labelled in text in a control's --accent: the tab's full 2rem height and
- * at least 2rem wide, the guide's least pointer target, in the tab's own type.
+ * A tab's HIDE, a button labelled in text in a control's --accent, in the tab's own type: the
+ * strip's full height under the tab's 2px top rule, so that it never overflows the strip, and at
+ * least 2rem wide, the guide's least pointer target.
  */
 .dock-tab__hide {
+  align-self: stretch;
   min-width: 2rem;
-  height: 2rem;
   margin-right: -0.75rem;
   padding: 0 0.5rem;
   border: none;
@@ -425,11 +426,8 @@ body {
   background: var(--surface-0);
 }
 
-/* The empty dock's statement, centred on its ground. */
+/* The empty dock's statement, at its ground's top left, as every empty panel's stands. */
 .dock-watermark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100%;
   padding: 1rem;
 }

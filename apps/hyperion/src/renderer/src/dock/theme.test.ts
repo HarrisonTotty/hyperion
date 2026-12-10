@@ -17,6 +17,13 @@ function declarations(): ReadonlyArray<readonly [string, string]> {
 // A number with a unit of length, which the theme gives in rem alone (Decision 9).
 const LENGTH = /\d(?:px|em|ex|ch|vh|vw|vmin|vmax|pt|pc|cm|mm|in|%)(?![a-z])/u;
 
+/** A splitter's hit-area rule, side by side (`horizontal`) or stacked (`vertical`). */
+function hitArea(orientation: "horizontal" | "vertical"): string {
+  return stylesheetRule(
+    `.dock-theme\n  .dv-split-view-container.dv-${orientation}\n  > .dv-sash-container\n  > .dv-sash:not(.dv-disabled)::before`,
+  );
+}
+
 describe("the dock's theme", () => {
   it("gives every length in rem", () => {
     const lengths = declarations().filter(
@@ -42,6 +49,14 @@ describe("the dock's theme", () => {
       expect.stringContaining("transition-duration: 100ms;"),
       expect.stringContaining("--dv-transition-duration: 0ms;"),
       expect.stringContaining("transition: none;"),
+    ]);
+  });
+
+  it("keeps a splitter's hit area off the tab strips", () => {
+    // Side by side, it starts below the strips; stacked, it reaches up into the group above alone.
+    expect([hitArea("horizontal"), hitArea("vertical")]).toEqual([
+      expect.stringContaining("top: 2rem;"),
+      expect.stringMatching(/top: -1\.75rem;\s*bottom: 0;/u),
     ]);
   });
 

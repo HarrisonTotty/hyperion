@@ -708,9 +708,9 @@ None: the plan is client-only and moves no generated output.
   - `.dock-theme` sets 8.11.1's `--dv-*` variables (read from its `dockview.css`) to the tokens,
     lengths in rem, and leaves out `--dv-floating-box-shadow`, which `ux_lint.py` refuses by name
     and no floating group needs. Rules beside it: the tab's type and its 2px top rule (`--surface-0`,
-    `--accent` on each group's visible tab), the hovered hidden tab on `--surface-2` (as specific as
-    Dockview's own tab colours, and in `lib/strokes.test.ts`'s inventory), and the focus ring, 2px
-    `--accent`, over Dockview's `!important` one.
+    `--accent` on each group's visible tab), every tab hovered on `--surface-2` and pressed on
+    `--surface-0` (as specific as Dockview's own tab colours, and in `lib/strokes.test.ts`'s
+    inventory), and the focus ring, 2px `--accent`, over Dockview's `!important` one.
   - `DockTab` reads the panel's Dockview title, heard on its changes, which also names the tab, so
     the two are one; the controller sets it from the registry at each load and each panel it adds.
     `DockWatermark` reads `DockFrameContext.anyAvailable`, and adds a test, "says where to show one
@@ -718,13 +718,25 @@ None: the plan is client-only and moves no generated output.
   - Lengths: the drop's outline is `0.125rem` (Design note 14's 2px) in `.dock-theme`; the tab's
     rule and the focus ring stay `2px`, and the tab's spacing `0.15em`, in the rules beside it,
     which "gives every length in rem" doesn't read.
-  - From the UX review: every tab hovers on `--surface-2` and presses to `--surface-0`; the dock's
-    ground is `.dv-dockview`'s, set to `--surface-0`; the drop's outline and the strip's scrollbar
-    take 100 ms, none under reduced motion, over Dockview's own timings; a sash's hit area is 2rem
-    across, overlapping 1rem of each group's edge, where a panel's scrollbar may stand.
-  - Overflowing tab strip (lean, 2026-12-09): Dockview's dropdown stays, pointer-only, with a hover
-    colour; wrapping needs the commercial `MultiRowTabsModule`. A labelled, focusable control or a
-    cap on a group's tabs is the owner's call. Open too: a splitter moves by the pointer alone.
+  - From the UX review: the dock's ground is `.dv-dockview`'s, set to `--surface-0`; the drop's
+    outline and the strip's scrollbar take 100 ms, none under reduced motion, over Dockview's own
+    timings; a sash's hit area is 2rem across, taken from the groups' content and never from a tab
+    strip (W02.T9's ruling, pinned by "keeps a splitter's hit area off the tab strips").
+  - The overflowing tab strip (the UX ruling, val-w02-step3, 2026-12-09): until the owner decides
+    on the commercial `MultiRowTabsModule`, Dockview's dropdown stays with the strip that scrolls
+    under it, and no control or cap of HYPERION's own: a recorded, temporary exception to the
+    guide's "Never scroll horizontally" and "a button without a label", confined to development
+    builds, where the keyboard reaches every clipped tab. The owner has since ruled no licence
+    (2026-12-10): the exception ends before the first real panel is offered in a built run, by the
+    no-licence route, planned as W07 (a strip that never overflows; where that can't hold, a
+    labelled, focusable `.control` in the group's header actions). A splitter's keyboard resizing
+    goes to W07 too.
+  - From the validation: `HIDE` stands the strip's full height under the tab's rule, so that it no
+    longer overflows the strip; the watermark stands at the dock's top left.
+  - Tests beyond the list: theme.test.ts "times the drop and the strip's scrollbar at 100 ms, none
+    under reduced motion" and "keeps a splitter's hit area off the tab strips"; DockTab.test.tsx
+    "follows its panel's title as it changes"; DockWatermark.test.tsx "says where to show one once
+    none is shown".
   - Seen in a pod's headless launch: the tabs 2rem high, the rule and the surfaces, and the
     watermark's `NO PANELS SHOWN` once both panels are closed by Delete. The check by hand at
     1280×720 on the development machine is pending.
@@ -815,5 +827,6 @@ None: the plan is client-only and moves no generated output.
     under the pointer; the tab's menu's items `2rem` high in the tab's type and `--accent`,
     hovered and pressed, sizes in rem; the splitter's hit area taken from the groups' content,
     `--accent` while dragged; the splitter's band and the drop's outline eased out.
-  - Open, for the owner with keyboard docking: no key resizes a split. Considered and left: a grip
-    marking a splitter at rest. The overflowing tab strip waits on its own ruling (W02.T4.c).
+  - No key resizes a split: W07's, with keyboard docking. Considered and left: a grip marking a
+    splitter at rest. The overflowing tab strip's exception (W02.T4.c's record) stands in the
+    draft, with its end.

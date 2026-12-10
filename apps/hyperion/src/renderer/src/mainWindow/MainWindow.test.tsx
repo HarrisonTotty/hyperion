@@ -6,6 +6,7 @@ import type { LayoutAnswer, SavedLayout } from "../../../preload/api";
 import { fakeDock } from "../test/fakeDock";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
+import { statusLine } from "../test/statusLine";
 import { stubHyperionApi, TEST_GRAPHICS, TEST_SERVER_URL } from "../test/stubHyperionApi";
 import { MainWindow } from "./MainWindow";
 
@@ -173,7 +174,11 @@ describe("MainWindow", () => {
   it("mounts an empty dock in a built run", () => {
     render(<MainWindow />);
 
-    expect(within(screen.getByRole("main")).queryAllByRole("tab")).toEqual([]);
+    const work = within(screen.getByRole("main"));
+    expect([
+      work.queryAllByRole("tab"),
+      work.getByText(statusLine("NO PANELS BUILT: this build has none yet")),
+    ]).toEqual([[], expect.anything()]);
   });
 
   it("mounts the dock in its work area", () => {
