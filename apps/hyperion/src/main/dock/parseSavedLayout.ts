@@ -11,13 +11,13 @@
  * popout and edge groups are left out (W03 adds the popouts). A panel unknown, unavailable in this
  * build or a further copy of a one-copy panel is dropped from the panels, the views and the hidden
  * places, groups and branches left empty are pruned, and each dropped instance is named in
- * `dropped`, which the store's notes log ({@link describeDropped}): `dropped` names the panels
+ * `dropped`, which the store's notes log ({@link describeLeftOut}): `dropped` names the panels
  * this build can't hold, and those alone. Entries left out though their panel is in this build, or
  * for their shape, are counted in `leftOut`: a view naming no panel the layout holds, a panel in no
  * group of the grid (a floating or an edge group's), and a hidden place of a further copy or out
- * of shape. Anything else out of shape
- * refuses the dock part whole, as does a layout past the caps: deeper than
- * {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES} nodes, views, panels or places.
+ * of shape. Anything else out of shape refuses the dock part whole, as does a layout past the caps:
+ * deeper than {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES} nodes, views, panels
+ * or places.
  * Only plain objects are read: a `Map` or a `Set`, which the bridge's structured clone carries, is
  * out of shape.
  */
