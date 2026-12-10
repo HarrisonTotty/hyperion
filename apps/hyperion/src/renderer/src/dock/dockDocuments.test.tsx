@@ -123,14 +123,17 @@ describe("every dock document (plan W03, Design note 15)", () => {
     }).toEqual({ ended: [popout.document], armedRatioQueries: 0, strokes: "2px" });
   });
 
-  it("warms a 2D canvas and watches the dock's keys in each document", async () => {
-    const { opened: windows } = popoutWindows();
+  it("warms a 2D canvas in each document", () => {
+    const popout = secondWindow();
     const main = opened(document);
+    const second = opened(popout.document);
+
+    expect([main.contexts(), second.contexts()]).toEqual([[["2d"]], [["2d"]]]);
+  });
+
+  it("watches the dock's keys in a popout's document, F6 stepping through its own groups", async () => {
+    const { opened: windows } = popoutWindows();
     const dock = await readyDock();
-    const user = userEvent.setup();
-    tabIn(document, "TEST PATTERN").focus();
-    await user.keyboard("{F6}");
-    const mainFocus = document.activeElement?.getAttribute("aria-label");
     // TEST PATTERN's group in a popout, then LIST TEST beside it there: two groups in its window,
     // and TEST PATTERN 2 left in the main grid.
     act(() => {
@@ -146,9 +149,7 @@ describe("every dock document (plan W03, Design note 15)", () => {
       done = popOut(dock.api, testPattern.group);
     });
     const popout = nthPopout(windows, 0);
-    const popoutCanvases = canvasesOf(popout.second.document);
-    // Dockview raises the window of the group it makes active, which jsdom can't.
-    vi.spyOn(popout.second.window, "focus").mockImplementation(() => undefined);
+    const user = userEvent.setup({ document: popout.second.document });
     await act(async () => {
       popout.second.window.dispatchEvent(new Event("load"));
       await done;
@@ -156,25 +157,15 @@ describe("every dock document (plan W03, Design note 15)", () => {
     act(() => {
       listTest.api.moveTo({ group: testPattern.group, position: "right" });
     });
-    const inPopout = userEvent.setup({ document: popout.second.document });
+    const focused = (): string | null | undefined =>
+      popout.second.document.activeElement?.getAttribute("aria-label");
     tabIn(popout.second.document, "TEST PATTERN").focus();
 
-    const focusIn = (): string | null | undefined =>
-      popout.second.document.activeElement?.getAttribute("aria-label");
-    await inPopout.keyboard("{F6}");
-    const first = focusIn();
-    await inPopout.keyboard("{F6}");
-    const popoutFocus = [first, focusIn()];
+    await user.keyboard("{F6}");
+    const first = focused();
+    await user.keyboard("{F6}");
 
-    // F6 steps through the popout's own groups, wrapping there.
-    expect({
-      warmed: [main.contexts(), popoutCanvases()],
-      mainFocus,
-      popoutFocus,
-    }).toEqual({
-      warmed: [[["2d"]], [["2d"]]],
-      mainFocus: "LIST TEST",
-      popoutFocus: ["LIST TEST", "TEST PATTERN"],
-    });
+    // Within the popout, wrapping there, never to TEST PATTERN 2 in the main window.
+    expect([first, focused()]).toEqual(["LIST TEST", "TEST PATTERN"]);
   });
 });

@@ -65,6 +65,29 @@ describe("watchDockKeys", () => {
     expect(screen.getByRole("tab", { name: "B" })).toHaveFocus();
   });
 
+  it("leaves another window's tabs alone on Ctrl+] with no tab focused", async () => {
+    const { opened } = popoutWindows();
+    const api = fourGroups();
+    const z = api.getPanel("z");
+    const a = api.getPanel("a");
+    if (z === undefined || a === undefined) {
+      throw new Error("the four groups hold Z and A");
+    }
+    const popout = await poppedOut(api, z.group, opened);
+    onTestFinished(watchDockKeys(popout.second.document, api));
+    // A's group in the main window is the dock's active group, the popout's focus on its body.
+    a.api.setActive();
+    const press = new popout.second.window.KeyboardEvent("keydown", {
+      key: "]",
+      ctrlKey: true,
+      bubbles: true,
+    });
+
+    popout.second.document.body.dispatchEvent(press);
+
+    expect(a.group.activePanel?.id).toBe("a");
+  });
+
   it("goes back on Shift+F6, wrapping", async () => {
     const user = userEvent.setup();
     fourGroups();

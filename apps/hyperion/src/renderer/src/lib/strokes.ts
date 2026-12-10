@@ -195,9 +195,9 @@ function watchDevicePixelRatio(onChange: () => void, view: Window = window): () 
  *
  * @remarks
  * Each dock document runs it on its root before its first render, the main window's and each
- * popout's on its own display (plan W03, Design note 15), and `main.tsx` on the development
- * console's, so that the stylesheet's SVG strokes are never drawn under 2 device px. A root in no
- * window's document takes the page's own window.
+ * popout's on its own display (plan W03, Design note 15), and `main.tsx` on every other root's,
+ * the development console's among them, so that the stylesheet's SVG strokes are never drawn under
+ * 2 device px. A root in no window's document takes the page's own window.
  */
 export function watchStrokeProperties(root: HTMLElement): () => void {
   const view = root.ownerDocument.defaultView ?? window;

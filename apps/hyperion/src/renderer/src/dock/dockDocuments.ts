@@ -37,7 +37,8 @@ const openDocuments = new Map<Document, Map<DockDocumentSetup, () => void>>();
  * function is called, which ends it on each.
  *
  * @remarks
- * A setup added twice runs once.
+ * A setup added again while it stands runs once, and the second add's end does nothing: the first's
+ * ends it.
  */
 export function addDockDocumentSetup(setup: DockDocumentSetup): () => void {
   if (setups.has(setup)) {

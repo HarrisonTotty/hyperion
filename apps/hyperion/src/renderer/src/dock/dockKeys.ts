@@ -28,10 +28,17 @@ function groupsIn(api: DockviewApi, document: Document): ReadonlyArray<DockviewG
     );
 }
 
-/** The group holding `document`'s focus, else the dock's active group. */
+/**
+ * The group holding `document`'s focus, else the dock's active group where it stands in `document`:
+ * a key pressed in one window never steps another's tabs.
+ */
 function focusedGroup(api: DockviewApi, document: Document): DockviewGroupPanel | undefined {
   const focused = document.activeElement;
-  return api.groups.find((group) => group.element.contains(focused)) ?? api.activeGroup;
+  const active = api.activeGroup;
+  return (
+    api.groups.find((group) => group.element.contains(focused)) ??
+    (active?.element.ownerDocument === document ? active : undefined)
+  );
 }
 
 /** Shows `panel` and puts the focus on its tab, in its group's own document. */

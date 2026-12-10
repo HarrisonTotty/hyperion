@@ -1,10 +1,11 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
+import { addDockDocumentSetup } from "./dockDocuments";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popOut, popoutReports, watchPopouts } from "./popouts";
@@ -350,5 +351,68 @@ describe("a popout's report (plan W03, W03.T6)", () => {
       [{ name: restored.name, minimumPx: { width: 384, height: 352 } }],
       [],
     ]);
+  });
+});
+
+/** A setup on every dock document until the test ends, recording the documents it starts and ends. */
+function recordedSetup(): { readonly started: Document[]; readonly ended: Document[] } {
+  const started: Document[] = [];
+  const ended: Document[] = [];
+  onTestFinished(
+    addDockDocumentSetup((document) => {
+      started.push(document);
+      return () => {
+        ended.push(document);
+      };
+    }),
+  );
+  return { started, ended };
+}
+
+describe("the popouts' dock documents (plan W03, W03.T3)", () => {
+  it("opens a popout's document as a dock document once its window loads", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    onTestFinished(watchPopouts(api, null));
+    const setup = recordedSetup();
+
+    const popout = await poppedOut(api, a, opened);
+
+    expect(setup.started).toEqual([popout.second.document]);
+  });
+
+  it("closes a popout's dock document as its group docks back", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    onTestFinished(watchPopouts(api, null));
+    const setup = recordedSetup();
+    const popout = await poppedOut(api, a, opened);
+
+    dockBack(api, a);
+
+    expect(setup.ended).toEqual([popout.second.document]);
+  });
+
+  it("closes the popouts' dock documents as the watch ends", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    const stop = watchPopouts(api, null);
+    const setup = recordedSetup();
+    const popout = await poppedOut(api, a, opened);
+
+    stop();
+
+    expect(setup.ended).toEqual([popout.second.document]);
+  });
+
+  it("opens the documents of the popouts standing as the watch starts", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    const setup = recordedSetup();
+    const popout = await poppedOut(api, a, opened);
+
+    onTestFinished(watchPopouts(api, null));
+
+    expect(setup.started).toEqual([popout.second.document]);
   });
 });

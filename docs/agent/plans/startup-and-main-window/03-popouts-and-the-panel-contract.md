@@ -1116,15 +1116,23 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
   - `Dock` adds `watchDockKeys` as a setup. F6 steps through the groups standing in the document it
     is pressed in, in document order (a split view places each view's element at its index), and
     passes over a group with no panel, as a popped-out group's place in the main grid: so F6 in a
-    popout moves between its groups and stays in its window.
-  - `watchPopouts` opens a popout's document at `onDidAddPopoutGroup`, and closes each whose window
+    popout moves between its groups and stays in its window. With no tab focused, a key takes the
+    dock's active group only where it stands in that document.
+  - `watchPopouts` opens a popout's document at `onDidAddPopoutGroup`, and those standing as it
+    starts, and closes each whose window
     is no longer among `getPopouts()`, at `onDidRemovePopoutGroup` (whose `window` may be gone) and
     at its own end, since Dockview tells no removal as it disposes.
   - Tests: `popoutWindows` answers a popout's canvases with no 2D context, as jsdom draws none;
-    `Dock.test.tsx`'s F6 test opens its document as `main.tsx` does. Beyond the list:
-    `dockKeys.test.tsx` "steps past the place a popped-out group leaves in the main grid".
+    `Dock.test.tsx`'s F6 test opens its document as `main.tsx` does. "warms a 2D canvas and watches
+    the dock's keys in each document" is two tests, one reason each: "warms a 2D canvas in each
+    document" and "watches the dock's keys in a popout's document, F6 stepping through its own
+    groups". Beyond the list: `dockKeys.test.tsx` "steps past the place a popped-out group leaves in
+    the main grid" and "leaves another window's tabs alone on Ctrl+] with no tab focused";
+    `popouts.test.ts`, "the popouts' dock documents": a popout's document opens once its window
+    loads and closes as its group docks back and as the watch ends, and one standing as the watch
+    starts opens.
   - In a pod, headless on the built run: the main window's root and a popout's, its two groups
     (`TEST PATTERN` popped out, `LIST TEST` moved beside it), each carry `--line-scale: 2` and
     `--mark-stroke: 2px` at a ratio of 1; F6 there goes `LIST TEST`, `TEST PATTERN`, and Shift+F6
-    back, the main window's focus untouched. The check by hand on another display's ratio is the
-    development machine's.
+    back, the main window's focus untouched. Still to run by hand on the development machine (X11):
+    the acceptance's check, with a popout on a display of another ratio.
