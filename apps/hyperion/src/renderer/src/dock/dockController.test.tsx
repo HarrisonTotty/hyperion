@@ -377,8 +377,12 @@ describe("DockController", () => {
       remPx: () => 20,
       newGroupId: () => crypto.randomUUID(),
       states: new PanelStates(),
+      bridge: null,
     });
-    builtRun.restore(builtRun.defaultLayout(), "DEFAULT");
+    onTestFinished(() => {
+      builtRun.dispose();
+    });
+    builtRun.restore(builtRun.defaultSaved());
 
     builtRun.toggle("test-pattern");
 
