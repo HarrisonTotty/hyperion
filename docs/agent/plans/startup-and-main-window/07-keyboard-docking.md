@@ -255,13 +255,16 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
    - **What it reads.** Each group's need, its tabs' widths and its header actions' (W03's
      `POP OUT`, the popout's status line), which share the header's row (`tabsContainer.ts`), and
      `overflowing`, the strip's `tabsListElement.scrollWidth` over its `clientWidth`. It reads them
-     at each tab added, removed or shown and at each change of a strip's, a tab's or the header
+     at each tab added, removed or shown, at each change of a strip's, a tab's or the header
      actions' size, through the group window's own `ResizeObserver` (the panel contract), which
-     reports after that window has laid them out.
-   - **The shown tab in view.** Dockview brings a tab into view only as it is activated
-     (`_scrollTabIntoView`, `tabs.ts`), and the tab is the panel's only title. So at each read,
-     where the focus isn't in the strip and the shown tab lies past its edge, it sets the strip's
-     `scrollLeft` to show that tab whole.
+     reports after that window has laid them out, and at a `focusout` that leaves a strip.
+   - **The tab in view.** Dockview brings a tab into view only as it is activated
+     (`_scrollTabIntoView`, `tabs.ts`), and the tab is the panel's only title. A narrowing keeps
+     the strip's `scrollLeft`, and the browser scrolls a tab in only as it takes the focus, so
+     W07's own resize from a focused strip (note 6) would push it out. So at each read it keeps
+     one tab whole in view: the focused tab while the focus is in the strip (after F6 or a click,
+     the shown one), else the shown tab. Where that tab lies past the strip's edge, it sets the
+     strip's `scrollLeft` to show it whole.
 8. **The full group** (ruled 2026-12-10: full at its current width, the refusal saying why). A
    group is full when its need and a tab of the title being added, measured by a 2D canvas's
    `measureText` at the tab's computed font and letter spacing plus a shown tab's fixed part,
@@ -283,14 +286,26 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
 9. **Where the strip clips:** a group the operator's splitter or chord, a narrower window or the
    scale leaves narrower than its tabs, a layout restored or applied from a wider window, and a
    popout docking its panels back into a full group. The strip clips: its tabs keep their width,
-   the one at the edge cut mid-title, and the shown tab stays in view (note 7).
-   - **No scroll by hand.** The clipped strip moves only to show the shown or the focused tab,
-     never by the wheel or a scrollbar. `scrollbars: "native"` drops Dockview's `Scrollbar`, a 4px
-     translucent thumb shown on hover (`scrollbar.ts`; `tabs.ts`'s constructor), and
-     `.dock-theme .dv-tabs-container { overflow: hidden }` the browser's. `Tabs` takes the wheel
-     itself and sets `scrollLeft` whatever the scrollbars (`tabs.ts`), so a capture-phase `wheel`
-     guard in each dock document stops a wheel on a strip before it. Programmatic scrolling and
-     the browser's scroll to a focused tab still work under `overflow: hidden`.
+   the one at the edge cut mid-title, and the focused tab, or else the shown tab, stays in view
+   (note 7).
+   - **No scroll by hand.** The clipped strip moves only to keep the focused tab, or else the
+     shown tab, in view, never by the wheel or a scrollbar. `scrollbars: "native"` drops
+     Dockview's `Scrollbar`, a 4px translucent thumb shown on hover (`scrollbar.ts`; `tabs.ts`'s
+     constructor), and
+     `.dock-theme .dv-tabs-container, .dv-popout-window .dv-tabs-container { overflow: hidden }`
+     the browser's.
+   - **In every window.** Dockview gives a popout's container, `div.dv-popout-window`, only a
+     theme class it finds as `dockview-theme-*` above the main grid (`getDockviewTheme`, `dom.ts`;
+     `popoutWindow.ts`), which W02's `dock-theme` is not. So the rule names the popout's
+     container beside `.dock-theme`. W07's own look (the menu, `<n> TABS`, the preview, the full
+     group's label and the moving tab's outline) is in classes of its own in `styles.css`, which
+     Dockview copies into every popout, never under `.dock-theme`: the menu and the preview are
+     portalled into a document's body, outside the dock, in the main window too.
+   - **The wheel.** `Tabs` takes the wheel itself and sets `scrollLeft` whatever the scrollbars
+     (`tabs.ts`), so a capture-phase `wheel` guard in each dock document stops a wheel on a strip
+     before it. It stays passive, `stopPropagation` alone: a listener that is not passive would
+     hold every wheel scroll in that document, `LIST TEST`'s among them. Programmatic scrolling
+     and the browser's scroll to a focused tab still work under `overflow: hidden`.
    - **The dropdown goes.** Dockview's overflow dropdown is a `div` with no role, `tabindex` or
      label, opened by `click` alone (`createDropdownElementHandle`), so `disableTabsOverflowList`
      removes it (`showTabsOverflowControl`), in the task that adds the control.
@@ -352,8 +367,8 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
     the end of the overflowing strip's exception of 2026-12-09; and under Layout, the clipped
     strip as a standing rule: a dock group's tab strip may clip where a splitter, the chord, the
     window or the scale leaves the group narrower than its tabs; its tabs keep their width, it
-    never scrolls by the operator's hand, the shown tab stays in view, and `<n> TABS` in the
-    group's header lists every tab.
+    never scrolls by the operator's hand, the focused tab, or else the shown tab, stays in view,
+    and `<n> TABS` in the group's header lists every tab.
 
 ## Tasks
 
@@ -384,24 +399,30 @@ passes `announcer` and `getAnnouncement`, W02's words moved into the announcer u
 
 #### W07.T2.a The strip's measure
 
-Size S. `dock/tabStrip.ts` (`watchTabStrips`, `domStripMeasure`, `overflowing`, the shown tab kept
-in view) and `test/fakeStripMeasure.ts` (Design note 7).
+Size S. `dock/tabStrip.ts` (`watchTabStrips`, `domStripMeasure`, `overflowing`, the tab kept in
+view, the read at a `focusout`) and `test/fakeStripMeasure.ts`. `Dock` makes the one
+`watchTabStrips(api, domStripMeasure())` at its ready and disposes it with the dock (Design note
+7).
 
 - Tests: `dock/tabStrip.test.ts`: "needs its tabs' widths and its header actions'", "reads a group
   overflowing only while its strip is wider than its room", "reads it again when a tab, the strip
   or the header actions change size", "watches a popout's group in its own window", "brings the
-  shown tab into view when its strip narrows past it", "leaves the strip's scroll alone while the
-  focus is in it", "sets no constraint and no size on any group".
-- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. By hand on the
-  development machine: a group dragged narrower than its tabs clips its strip, its tabs at full
-  width and the one at the edge cut, the shown tab kept in view, and the strip's arrows still reach
-  every tab; narrowed and widened back, the window keeps the operator's proportions, as before
+  shown tab into view when its strip narrows past it", "keeps the focused tab in view while the
+  focus is in the strip", "reads a strip again when the focus leaves it", "sets no constraint and
+  no size on any group". `dock/Dock.test.tsx`: "makes one strip watcher and disposes it with the
+  dock".
+- Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`. By hand on the development
+  machine: a group dragged narrower than its tabs clips its strip, its tabs at full width and the
+  one at the edge cut, the shown tab kept in view, and the strip's arrows still reach every tab;
+  after F6, narrowing the window by the window manager keeps the focused tab in view, as W07.T6's
+  chord will; narrowed and widened back, the window keeps the operator's proportions, as before
   W07.
 
 #### W07.T2.b The full group
 
-Size M. `TabStrips.full`; `DockControllerOptions.strips`; `showPosition` through `DockShape`'s
-`full` and `heightPx`; `dock/fullDrops.ts`, installed by `Dock` (Design note 8).
+Size M. `TabStrips.full`; `Dock`'s watcher passed to `DockControllerOptions.strips` and to
+`refuseFullDrops`; `showPosition` through `DockShape`'s `full` and `heightPx`; `dock/fullDrops.ts`,
+installed by `Dock` (Design note 8).
 
 - Tests: `dock/tabStrip.test.ts`: "reads a group full when a tab of the title would not fit at its
   width", "reads a strip that already clips as full", "counts every tab of a dragged group".
@@ -422,9 +443,10 @@ Size M. `TabStrips.full`; `DockControllerOptions.strips`; `showPosition` through
 ### W07.T3 The dock's menu and the TABS control
 
 Size M. `dock/DockMenu.tsx`; `dock/DockTabsControl.tsx` in `DockHeaderActions`; with them, the
-clipped strip's rules: `disableTabsOverflowList`, `scrollbars: "native"`, `.dock-theme`'s
-`overflow: hidden` on the strip and the wheel guard, a dock document setup; their look in
-`.dock-theme` (Design notes 9 and 10).
+clipped strip's rules: `disableTabsOverflowList`, `scrollbars: "native"`, the strip's
+`overflow: hidden` under `.dock-theme` and `.dv-popout-window`, and the passive wheel guard, a dock
+document setup; their look in classes of their own in `styles.css`, not under `.dock-theme`
+(Design notes 9 and 10).
 
 - Tests: `dock/DockMenu.test.tsx`: "opens in its anchor's document with the focus on its first
   item", "moves by the arrows, Home and End, wrapping", "runs an item on Enter, Space or a click,
@@ -433,15 +455,18 @@ clipped strip's rules: `disableTabsOverflowList`, `scrollbars: "native"`, `.dock
   `dock/DockTabsControl.test.tsx`: "stands only while its group's strip overflows", "reads the
   group's tab count, and 1 TAB for one", "lists the tabs in strip order as menuitemradio items, the
   shown one checked and marked •", "shows the chosen tab and focuses it". `dock/Dock.test.tsx`:
-  "builds the dock with no overflow list", "builds the dock so the strip takes no wheel and shows
-  no scrollbar".
+  "builds the dock with no overflow list", "builds the dock so a strip takes no wheel and shows no
+  scrollbar, in the main document and a second window's" (each strip's `scrollWidth` stubbed above
+  its `clientWidth`, a wheel dispatched from a tab leaving `scrollLeft` as it was, no
+  `.dv-scrollbar`, and the `overflow: hidden` rule read for both selectors by `stylesheetRule`).
 - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock`; `ux_lint.py` as in T1;
   `python3 .claude/skills/console-ux/scripts/contrast.py` passes. By hand on the development
   machine: at 1920×1080, copies of `TEST PATTERN` and `LIST TEST` are dragged into one group until
   its strip is full and the next drop is refused; narrowed to 1280×720 CSS px, the strip clips, the
   shown tab stays in view, the wheel over the strip moves nothing, no scrollbar shows, and
   `<n> TABS` appears; Tab reaches it, and Enter, the arrows and Enter show a clipped tab; widened
-  back, the control goes.
+  back, the control goes. The same holds in a popout: a group popped out and narrowed clips, shows
+  no scrollbar and takes no wheel or sideways swipe.
 
 ### W07.T4 The tab's own menu
 
@@ -589,8 +614,8 @@ None: the plan is client-only and moves no generated output.
   from the tabs** (Design note 7). The 2026-12-09 ruling's "groups no narrower than their tabs"
   is not built; its other rules are, and its own fallback, the labelled control, takes the rest.
   The ruling's conditions: the clipped strip never scrolls by the operator's hand (Design note
-  9), the shown tab stays in view (Design note 7), and the guide records the clipped strip as a
-  standing rule (Design note 13).
+  9), the focused tab, or else the shown tab, stays in view (Design note 7), and the guide
+  records the clipped strip as a standing rule (Design note 13).
   - **Why.** A minimum tied to the tabs must be capped where a split's tabs exceed its room, or
     Dockview clips the groups beyond. Dockview's `setConstraints` then saves the split's sizes as
     its proportions at each call (`GridviewPanel.applyConstraints`, `Splitview.relayout`), so
@@ -608,8 +633,12 @@ None: the plan is client-only and moves no generated output.
   main window below the floor at 125% or 150% (W03's Risks), cuts the groups beyond, as today.
 - Limit: the resize acts in the group's nearest split across the axis; an enclosing split's edge
   is reached from a group beside it.
-- Limit: a clipped strip moves only to show the shown or the focused tab, so its other clipped
-  tabs are seen only through `<n> TABS` and the strip's keys (Design note 9).
+- Limit: a clipped strip moves only to keep the focused tab, or else the shown tab, in view, so
+  its other clipped tabs are seen only through `<n> TABS` and the strip's keys (Design note 9).
+- **For W02.T4.c and W03, a finding:** `.dock-theme` reaches no popout, since Dockview carries
+  into a popout's container only a `dockview-theme-*` class (Design note 9). So the whole theme's
+  look stays out of popouts, unless W02's class takes that prefix or W03 adds it to each popout's
+  container. W07 depends on neither.
 - Not verified, by reading only: Chromium's `contextmenu` from the menu key and VoiceOver's
   VO+Shift+M; macOS leaving ⌃⇧ with an arrow to the page; `letterSpacing` on a popout document's
   canvas context; restored popouts' announcements after the quiet `load`. The checks by hand of
