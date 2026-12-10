@@ -31,6 +31,7 @@ import { focusTab } from "./dockKeys";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
 import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
+import { popoutNameOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 
@@ -54,8 +55,11 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
   return options;
 }
 
-/** The part of the dock's bridge to main the controller calls (`HyperionApi.dock`). */
-export type DockBridge = Pick<DockApi, "reportDock" | "saveLayout">;
+/**
+ * The part of the dock's bridge to main the dock calls (`HyperionApi.dock`): the controller's
+ * report, save and raise, and the popouts' watch's close (plan W03).
+ */
+export type DockBridge = Pick<DockApi, "reportDock" | "saveLayout" | "raisePopout" | "closePopout">;
 
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
@@ -213,12 +217,20 @@ export class DockController {
 
   /**
    * Brings a shown instance's tab forward and focuses it: the focus command, which no key binds
-   * yet (the plan's Risks).
+   * yet (the plan's Risks). A panel in a popout also has main raise its window (plan W03, Design
+   * note 7), since a page can't raise its own, by the window's own name.
    */
   focus(instance: PanelInstanceId): void {
     const panel = this.#api.getPanel(instance);
-    if (panel !== undefined) {
-      focusTab(panel);
+    if (panel === undefined) {
+      return;
+    }
+    focusTab(panel);
+    const popout = popoutNameOf(panel.group);
+    if (popout !== null) {
+      void this.#options.bridge?.raisePopout(popout).catch((error: unknown) => {
+        console.warn(`dock: main could not raise the popout ${popout}`, error);
+      });
     }
   }
 

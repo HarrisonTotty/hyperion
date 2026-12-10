@@ -452,6 +452,16 @@ body {
 }
 
 /*
+ * A group's header actions (plan W03, Design note 9): POP OUT or DOCK BACK, a .control the
+ * strip's full height, so that its 2rem target never overflows the strip.
+ */
+.dock-actions {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+/*
  * The tab's menu, which offers HIDE: on --surface-1 (the theme's --dv-context-menu-background-color),
  * its items 2rem high in the tab's type and --accent, a control's, under the pointer on --surface-2
  * and pressed on --surface-0, its sizes in rem.

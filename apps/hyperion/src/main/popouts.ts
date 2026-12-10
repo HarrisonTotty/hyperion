@@ -288,8 +288,8 @@ export interface TrackedContents
 }
 
 /**
- * The `BrowserWindow` calls the tracker makes, which a popout's `BrowserWindow` meets (T1's; T2 and
- * W04 add theirs).
+ * The `BrowserWindow` calls the tracker makes, which a popout's `BrowserWindow` meets (T1's and
+ * T2's; W04 adds the lock's).
  */
 export interface TrackedWindow {
   /** The window's identity, by which `closed` forgets it. */
@@ -297,6 +297,11 @@ export interface TrackedWindow {
   readonly webContents: TrackedContents;
   getBounds(): DipRect;
   setBounds(bounds: DipRect): void;
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  restore(): void;
+  focus(): void;
+  close(): void;
   once(event: "closed", listener: () => void): unknown;
 }
 
@@ -393,5 +398,35 @@ export class PopoutWindows {
   /** Every tracked window. */
   all(): ReadonlyArray<TrackedWindow> {
     return [...this.#windows.values()];
+  }
+
+  /**
+   * Closes the window tracked under `name` (Design note 7), as its close button would: the dock's
+   * `onWillClosePopoutWindow`, or Dock Back of all it holds.
+   *
+   * @remarks
+   * Every close is idempotent: a name it doesn't track, or a window already destroyed, is let be,
+   * since Dockview's own close of the window may have gone first.
+   */
+  close(name: string): void {
+    const window = this.#windows.get(name);
+    if (window !== undefined && !window.isDestroyed()) {
+      window.close();
+    }
+  }
+
+  /**
+   * Raises the window tracked under `name` for a panel the dock focuses in it (Design note 7):
+   * restored if it is minimized, then focused, which its page can't do for itself.
+   */
+  raise(name: string): void {
+    const window = this.#windows.get(name);
+    if (window === undefined || window.isDestroyed()) {
+      return;
+    }
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.focus();
   }
 }

@@ -1,0 +1,157 @@
+/**
+ * Popping out and docking back (plan W03, Design notes 7 to 9): the dock's popout page, Pop Out and
+ * Dock Back of a tab or a group, and the dock's watch of its popouts' windows.
+ *
+ * @remarks
+ * A popout is a window Dockview opens with `window.open` on {@link POPOUT_URL}, which main allows
+ * under Dockview's name for it (`main/popouts.ts`). Its name, the `window.open` target, is read off
+ * the window itself, never derived from a group's ID: a popout restored without its grid reference
+ * opens under a new ID while its group keeps the saved one (Design note 2).
+ */
+
+import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
+
+import type { DockApi, ScreenBox } from "../../../preload/api";
+
+/**
+ * The popout page, Dockview's default, which resolves on the page's own origin: the dev server's
+ * or `app://hyperion` (Design note 1).
+ */
+export const POPOUT_URL = "/popout.html";
+
+/** What Pop Out and Dock Back act on: a tab's panel, or a whole group. */
+export type PopoutItem = IDockviewPanel | DockviewGroupPanel;
+
+/** Whether `item` is a group, which holds panels, rather than a panel. */
+function isGroup(item: PopoutItem): item is DockviewGroupPanel {
+  return "panels" in item;
+}
+
+/** The group `item` stands in, or is. */
+function groupOf(item: PopoutItem): DockviewGroupPanel {
+  return isGroup(item) ? item : item.group;
+}
+
+/** The popout window `group` stands in, or `null` for a group of the main window. */
+export function popoutWindowOf(group: DockviewGroupPanel): Window | null {
+  const location = group.api.location;
+  return location.type === "popout" ? location.getWindow() : null;
+}
+
+/**
+ * The name of the popout window `group` stands in, its `window.open` target, by which main knows
+ * it, or `null` for a group of the main window.
+ */
+export function popoutNameOf(group: DockviewGroupPanel): string | null {
+  return popoutWindowOf(group)?.name ?? null;
+}
+
+/**
+ * The box `item` takes on the desktop, DIP: its group's box in its own window, from that window's
+ * top left (Design note 8), since Dockview's default adds the opener's `screenX` to a box measured
+ * in a popout.
+ */
+export function popoutBox(item: PopoutItem): ScreenBox {
+  const element = groupOf(item).element;
+  const view = element.ownerDocument.defaultView;
+  const rect = element.getBoundingClientRect();
+  return {
+    left: (view?.screenX ?? 0) + rect.left,
+    top: (view?.screenY ?? 0) + rect.top,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+/**
+ * Pops `item` out into a window of its own, at its own box (Design note 8): a tab alone in its
+ * group takes the group, as Dockview does under `closeEmptyGroups`.
+ *
+ * @returns Whether the popout opened; where it didn't, Dockview has put the item back and the
+ * dock's watch logs why.
+ */
+export function popOut(api: DockviewApi, item: PopoutItem): Promise<boolean> {
+  return api.addPopoutGroup(item, { position: popoutBox(item), popoutUrl: POPOUT_URL });
+}
+
+/** Whether `item` stands in a popout window. */
+export function inPopout(item: PopoutItem): boolean {
+  return popoutWindowOf(groupOf(item)) !== null;
+}
+
+/** Whether `item` can be popped out: anything in the main grid, or a part of a popout. */
+export function canPopOut(api: DockviewApi, item: PopoutItem): boolean {
+  const group = groupOf(item);
+  if (group.api.location.type === "grid") {
+    return true;
+  }
+  return inPopout(item) && !isWholePopout(api, item);
+}
+
+/** The groups that stand in the popout window `popout`. */
+function groupsIn(api: DockviewApi, popout: Window): ReadonlyArray<DockviewGroupPanel> {
+  return api.groups.filter((group) => popoutWindowOf(group) === popout);
+}
+
+/** Whether `item` is all its popout holds: its window's one group, or that group's one tab. */
+function isWholePopout(api: DockviewApi, item: PopoutItem): boolean {
+  const group = groupOf(item);
+  const popout = popoutWindowOf(group);
+  return (
+    popout !== null &&
+    groupsIn(api, popout).length === 1 &&
+    (isGroup(item) || group.panels.length === 1)
+  );
+}
+
+/**
+ * Docks `item` back into the main window (Design note 8, Decision 1).
+ *
+ * @remarks
+ * All a popout holds is docked back by closing its window, the user's own path, so that Dockview's
+ * attempt to put it back where it came from runs once. A part of a popout, one tab of several or
+ * one group of a split popout, goes to the right of the main grid: Dockview's public popout doesn't
+ * name the group it came from. A group moves there whole (`moveTo` with no group adds one at the
+ * main grid's edge); a tab moves into a group added there, since a panel's `moveTo` with no group
+ * keeps it in its own.
+ */
+export function dockBack(api: DockviewApi, item: PopoutItem): void {
+  const popout = popoutWindowOf(groupOf(item));
+  if (popout === null) {
+    return;
+  }
+  if (isWholePopout(api, item)) {
+    popout.close();
+  } else if (isGroup(item)) {
+    item.api.moveTo({ position: "right" });
+  } else {
+    item.api.moveTo({ group: api.addGroup({ direction: "right" }) });
+  }
+}
+
+/**
+ * Watches the dock's popouts (Design note 7): a window Dockview lets go, by its own close, its
+ * `beforeunload` or its poll of `closed`, is closed by main too, every close being idempotent; a
+ * popout that could not open is logged, Dockview having put its group back.
+ *
+ * @param dock - The bridge to main, or `null` in a window that has none: a test's dock.
+ * @returns Its end.
+ */
+export function watchPopouts(
+  api: DockviewApi,
+  dock: Pick<DockApi, "closePopout"> | null,
+): () => void {
+  const closing = api.onWillClosePopoutWindow((event) => {
+    // W05 adds the closing window's GPU views' release before this call.
+    void dock?.closePopout(event.id).catch((error: unknown) => {
+      console.warn(`dock: main could not close the popout ${event.id}`, error);
+    });
+  });
+  const failed = api.onDidOpenPopoutWindowFail((failure) => {
+    console.warn(`dock: a popout could not open (${failure.reason})`, failure.error ?? "");
+  });
+  return () => {
+    closing.dispose();
+    failed.dispose();
+  };
+}

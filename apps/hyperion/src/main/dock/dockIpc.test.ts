@@ -31,10 +31,13 @@ function registered(
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
   readonly logged: string[];
+  /** Each popout the handlers closed or raised, as `close <name>` or `raise <name>`. */
+  readonly popouts: string[];
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
   const logged: string[] = [];
+  const popouts: string[] = [];
   registerDockHandlers<FakeEvent>({
     handle: (channel, listener) => {
       handlers.set(channel, listener);
@@ -51,6 +54,14 @@ function registered(
       load: () => [],
       write: () => ({ kind: "written" }),
     },
+    popouts: {
+      close: (name) => {
+        popouts.push(`close ${name}`);
+      },
+      raise: (name) => {
+        popouts.push(`raise ${name}`);
+      },
+    },
     log: (line) => {
       logged.push(line);
     },
@@ -65,6 +76,7 @@ function registered(
     },
     reports,
     logged,
+    popouts,
   };
 }
 
@@ -79,6 +91,34 @@ function failingPresets(): PresetStore {
     { developmentBuild: true },
     () => {},
   );
+}
+
+/** A popout's name, Dockview's `window.open` target. */
+const POPOUT = "1-9b2e4f60-3c1d-4a8e-b5f7-0d6c2a1e8f43";
+
+/** The senders a popout's call is refused from, as for a report, and the main frame's own. */
+const OTHER_FRAMES: ReadonlyArray<FakeEvent> = [
+  { senderFrame: { url: PAGE } },
+  { senderFrame: { url: `${PAGE}#frame` } },
+  { senderFrame: { url: "https://example.com/" } },
+  { senderFrame: null },
+];
+
+/** Calls `channel` from each of `events`, saying for each whether it was accepted or refused. */
+function outcomes(
+  dock: ReturnType<typeof registered>,
+  channel: string,
+  events: ReadonlyArray<FakeEvent>,
+  name: unknown,
+): string[] {
+  return events.map((event) => {
+    try {
+      dock.call(channel, event, name);
+      return "accepted";
+    } catch (error: unknown) {
+      return error instanceof Error ? error.name : "thrown";
+    }
+  });
 }
 
 const REPORT: DockReport = { panels: [{ id: "test-pattern", shown: true, available: true }] };
@@ -244,6 +284,40 @@ describe("the dock's channels in main", () => {
     expect(() => dock.call(DOCK_CHANNELS.writePresets, { senderFrame: main }, "HELM")).toThrow(
       "hyperion:dock:write-presets refused: the presets are out of shape",
     );
+  });
+
+  it("refuses a close from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.closePopout, OTHER_FRAMES, POPOUT),
+      outcomes(dock, DOCK_CHANNELS.closePopout, [{ senderFrame: main }], 7),
+      outcomes(dock, DOCK_CHANNELS.closePopout, [{ senderFrame: main }], POPOUT),
+      dock.popouts,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      ["DockCallRefused"],
+      ["accepted"],
+      [`close ${POPOUT}`],
+    ]);
+  });
+
+  it("refuses a raise from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.raisePopout, OTHER_FRAMES, POPOUT),
+      outcomes(dock, DOCK_CHANNELS.raisePopout, [{ senderFrame: main }], null),
+      outcomes(dock, DOCK_CHANNELS.raisePopout, [{ senderFrame: main }], POPOUT),
+      dock.popouts,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      ["DockCallRefused"],
+      ["accepted"],
+      [`raise ${POPOUT}`],
+    ]);
   });
 
   it("rebuilds the menu from the last report after it dispatches a command", () => {

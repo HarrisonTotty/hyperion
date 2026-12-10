@@ -515,6 +515,13 @@ export interface DockApi {
    * @throws Error where main refuses the list as out of shape.
    */
   writePresets(presets: ReadonlyArray<SavedPreset>): Promise<PresetsWrite>;
+  /**
+   * Asks main to close the popout window under `name`, the `window.open` target Dockview gave it
+   * (plan W03, Design note 7): as Dockview lets one go, or Dock Back of all it holds.
+   */
+  closePopout(name: string): Promise<void>;
+  /** Asks main to raise the popout window under `name`, restored and focused (Design note 7). */
+  raisePopout(name: string): Promise<void>;
 }
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */

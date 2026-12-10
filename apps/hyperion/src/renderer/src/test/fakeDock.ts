@@ -24,6 +24,10 @@ export interface FakeDock {
   readonly saved: ReadonlyArray<SavedLayout>;
   /** Every list of presets the renderer wrote, oldest first. */
   readonly presetWrites: ReadonlyArray<ReadonlyArray<SavedPreset>>;
+  /** Every popout name the renderer asked main to close, oldest first (plan W03). */
+  readonly closed: ReadonlyArray<string>;
+  /** Every popout name the renderer asked main to raise, oldest first. */
+  readonly raised: ReadonlyArray<string>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
@@ -59,6 +63,8 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const reports: DockReport[] = [];
   const saved: SavedLayout[] = [];
   const presetWrites: Array<ReadonlyArray<SavedPreset>> = [];
+  const closed: string[] = [];
+  const raised: string[] = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -90,10 +96,20 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
         presetWrites.push(given);
         return Promise.resolve({ kind: "written" });
       },
+      closePopout: (name) => {
+        closed.push(name);
+        return Promise.resolve();
+      },
+      raisePopout: (name) => {
+        raised.push(name);
+        return Promise.resolve();
+      },
     },
     reports,
     saved,
     presetWrites,
+    closed,
+    raised,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

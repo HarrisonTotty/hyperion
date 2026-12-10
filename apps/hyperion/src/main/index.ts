@@ -1122,6 +1122,7 @@ async function main(): Promise<void> {
     presets: new PresetStore(store, layoutContext, (line) => {
       console.warn(line);
     }),
+    popouts,
     log: (line) => {
       console.warn(line);
     },

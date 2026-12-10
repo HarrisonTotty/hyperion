@@ -336,6 +336,11 @@ describe("the main window", () => {
       },
       getBounds: () => ({ x: 200, y: 100, width: 800, height: 625 }),
       setBounds: () => {},
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: () => {},
+      focus: () => {},
+      close: () => {},
       once: () => child,
     };
     window.webContents.created(child, POPOUT_REQUEST.frameName);

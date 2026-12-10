@@ -29,6 +29,8 @@ export const DOCK_CHANNEL_NAMES = {
   saveLayout: "hyperion:dock:save-layout",
   loadPresets: "hyperion:dock:load-presets",
   writePresets: "hyperion:dock:write-presets",
+  closePopout: "hyperion:dock:close-popout",
+  raisePopout: "hyperion:dock:raise-popout",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -142,6 +144,12 @@ export function dockApi(deps: DockApiDeps): DockApi {
     loadPresets: async () => readPresetsAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.loadPresets)),
     writePresets: async (presets) =>
       readPresetsWrite(await deps.invoke(DOCK_CHANNEL_NAMES.writePresets, presets)),
+    closePopout: async (name) => {
+      await deps.invoke(DOCK_CHANNEL_NAMES.closePopout, name);
+    },
+    raisePopout: async (name) => {
+      await deps.invoke(DOCK_CHANNEL_NAMES.raisePopout, name);
+    },
   };
 }
 

@@ -10,12 +10,14 @@ import { DockContext } from "./dockContext";
 import type { DockFrameContext } from "./dockContext";
 import { type DockBridge, DockController } from "./dockController";
 import { watchDockKeys } from "./dockKeys";
+import { DockHeaderActions } from "./DockHeaderActions";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
 import { fixedValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
+import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 import { HYPERION_DOCK_THEME } from "./theme";
 
@@ -54,7 +56,9 @@ interface DockProps {
  * panels' minimums. It wears {@link HYPERION_DOCK_THEME}, with {@link DockTab} for every tab and
  * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys on the main
  * document ({@link watchDockKeys}, W02.T5). It reports to main and saves its layout through
- * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`.
+ * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
+ * back from {@link DockHeaderActions} and a tab from its menu (plan W03, W03.T2), and main closes
+ * each popout window Dockview lets go ({@link watchPopouts}).
  */
 export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
   // Made once for the dock's life: the stores outlive every frame, and the lock's feed is fixed.
@@ -72,6 +76,8 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
   const [standing, setStanding] = useState<DockController | null>(null);
   // The dock's own keys on the main document while the dock stands; W03 adds each popout's.
   useEffect(() => (api === null ? undefined : watchDockKeys(document, api)), [api]);
+  // Main closes the windows Dockview lets go, and a popout that can't open is logged (plan W03).
+  useEffect(() => (api === null ? undefined : watchPopouts(api, bridge ?? null)), [api, bridge]);
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
   const ready = (event: DockviewReadyEvent): void => {
@@ -96,6 +102,7 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
         defaultTabComponent={DockTab}
         watermarkComponent={DockWatermark}
         getTabContextMenuItems={tabMenuItems}
+        rightHeaderActionsComponent={DockHeaderActions}
         onReady={ready}
         {...DOCK_OPTIONS}
       />

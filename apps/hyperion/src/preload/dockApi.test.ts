@@ -120,6 +120,19 @@ describe("the preload's dock functions", () => {
     expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.report, report]]);
   });
 
+  it("asks main to close and to raise a popout by its window's name", async () => {
+    const renderer = fakeRenderer();
+    const dock = dockMember("main", renderer.deps).dock;
+    const name = "1-9b2e4f60-3c1d-4a8e-b5f7-0d6c2a1e8f43";
+    await dock?.closePopout(name);
+    await dock?.raisePopout(name);
+
+    expect(renderer.invoked).toEqual([
+      [DOCK_CHANNEL_NAMES.closePopout, name],
+      [DOCK_CHANNEL_NAMES.raisePopout, name],
+    ]);
+  });
+
   it("stops hearing commands once stopped", () => {
     const renderer = fakeRenderer();
     const heard = vi.fn<(command: MenuCommand) => void>();

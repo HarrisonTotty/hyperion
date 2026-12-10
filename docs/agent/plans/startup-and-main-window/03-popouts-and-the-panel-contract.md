@@ -371,6 +371,9 @@ and tracks; `holdZoom`, and `backgroundThrottling: false`.
 
 ### W03.T2 Pop Out, Dock Back, closing and raising
 
+**Built** (2026-12-10): see "Deviations in W03.T2, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/popouts.ts` (notes 7 to 9): the dock's `popoutUrl`, `onWillClosePopoutWindow` and
 `onDidOpenPopoutWindowFail`; `POP OUT` and `DOCK BACK` in `tabMenuItems`; `DockHeaderActions`,
 registered as `rightHeaderActionsComponent`; `focus` raising a popout. `closePopout` and
@@ -651,3 +654,20 @@ None: the plan is client-only and moves no generated output.
     `window.open` child. Vite 8.3.0, serving `src/renderer` as electron-vite's renderer server
     does, gave `/popout.html` as the source's bytes, with no script, where `/` carries
     `/@vite/client`.
+- **Deviations in W03.T2, as built (2026-12-10).**
+  - Dock Back of one tab of several moves it into a group added at the main grid's right
+    (`api.addGroup({ direction: "right" })`), since a panel's `moveTo` with no group keeps it in
+    its own; a group's `moveTo({ position: "right" })` adds that group itself.
+  - `dock/popouts.ts` also gives `popoutWindowOf(group)`, `popoutNameOf(group)` (the window's own
+    `name`), `popoutBox(item)`, `inPopout(item)` and `canPopOut(api, item)`; `PopoutItem` is a
+    panel or a group. `DOCK_OPTIONS` takes `popoutUrl: POPOUT_URL`, so a restored popout opens it
+    too. `DockBridge` gains `raisePopout` and `closePopout`, and `Dock` runs `watchPopouts`.
+  - The tab's menu lists `POP OUT`, `DOCK BACK`, then `HIDE`. Dockview's menu takes no key (the
+    rulings), so `DockHeaderActions`' `.control` is the keyboard's path. `PopoutWindows.close` and
+    `raise` let an untracked or destroyed window be, and `dockIpc.ts` refuses a name that isn't a
+    string.
+  - In a pod, headless on the built run: the tab menu's `POP OUT` opened `TEST PATTERN` in a popout
+    reading `WINDOW POPOUT`; `DOCK BACK`, and the window's close by main, each put it back in its
+    place; a minimized popout came back restored and focused on the dock's `focus-panel`. While a
+    popout stands, main logs that a save "leaves out 1 entry": W02's `parseDockview` keeps no
+    popout groups until T6.

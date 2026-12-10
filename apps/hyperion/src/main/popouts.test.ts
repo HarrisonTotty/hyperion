@@ -48,6 +48,10 @@ class FakePopout implements TrackedWindow {
   readonly throttling: boolean[] = [];
   readonly setTo: DipRect[] = [];
   openHandler: ((details: { readonly url: string }) => { action: "deny" }) | null = null;
+  /** What was done to the window, in order: closes, restores and focuses. */
+  readonly done: string[] = [];
+  minimized = false;
+  destroyed = false;
   navigate: NavigateListener | null = null;
   #closed: (() => void) | null = null;
   readonly webContents: TrackedWindow["webContents"];
@@ -82,13 +86,35 @@ class FakePopout implements TrackedWindow {
     this.bounds = bounds;
   }
 
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  isMinimized(): boolean {
+    return this.minimized;
+  }
+
+  restore(): void {
+    this.minimized = false;
+    this.done.push("restored");
+  }
+
+  focus(): void {
+    this.done.push("focused");
+  }
+
+  close(): void {
+    this.done.push("closed");
+  }
+
   once(_event: "closed", listener: () => void): this {
     this.#closed = listener;
     return this;
   }
 
-  /** Emits `closed` as Electron would. */
-  close(): void {
+  /** Emits `closed` as Electron would: the window destroyed, then the event. */
+  closed(): void {
+    this.destroyed = true;
     this.#closed?.();
   }
 }
@@ -408,7 +434,7 @@ describe("the popout windows", () => {
     const windows = tracker();
     windows.track(popout, NAME);
     const before = [windows.get(NAME), windows.nameOf(3), windows.all().length];
-    popout.close();
+    popout.closed();
 
     expect([before, [windows.get(NAME), windows.nameOf(3), windows.all().length]]).toEqual([
       [popout, NAME, 1],
@@ -422,13 +448,52 @@ describe("the popout windows", () => {
     const windows = tracker();
     windows.track(old, NAME);
     windows.track(next, NAME);
-    old.close();
+    old.closed();
 
     expect([windows.get(NAME), windows.nameOf(9), windows.nameOf(3)]).toEqual([
       next,
       NAME,
       undefined,
     ]);
+  });
+});
+
+describe("closing and raising a popout", () => {
+  it("closes a tracked popout by name", () => {
+    const popout = new FakePopout(3);
+    const other = new FakePopout(4);
+    const windows = tracker();
+    windows.track(popout, NAME);
+    windows.track(other, "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
+    windows.close(NAME);
+    popout.closed();
+    // Dockview's own close of the window may come after main's: a second close does nothing.
+    windows.close(NAME);
+
+    expect([popout.done, other.done]).toEqual([["closed"], []]);
+  });
+
+  it("ignores a name it does not track", () => {
+    const popout = new FakePopout(3);
+    const windows = tracker();
+    windows.track(popout, NAME);
+    windows.close("2-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
+    windows.raise("not a popout");
+
+    expect(popout.done).toEqual([]);
+  });
+
+  it("restores and focuses a minimized popout it raises", () => {
+    const minimized = new FakePopout(3);
+    minimized.minimized = true;
+    const shown = new FakePopout(4);
+    const windows = tracker();
+    windows.track(minimized, NAME);
+    windows.track(shown, "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
+    windows.raise(NAME);
+    windows.raise("1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
+
+    expect([minimized.done, shown.done]).toEqual([["restored", "focused"], ["focused"]]);
   });
 });
 

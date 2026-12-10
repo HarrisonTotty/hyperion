@@ -23,6 +23,8 @@ export const DOCK_CHANNELS = {
   saveLayout: "hyperion:dock:save-layout",
   loadPresets: "hyperion:dock:load-presets",
   writePresets: "hyperion:dock:write-presets",
+  closePopout: "hyperion:dock:close-popout",
+  raisePopout: "hyperion:dock:raise-popout",
 } as const;
 
 /** A dock call refused: from another frame than the main window's, or out of shape. */
@@ -46,6 +48,14 @@ export interface DockHandlerDeps<E> {
   readonly presets: {
     load(): ReadonlyArray<SavedPreset>;
     write(value: unknown): PresetsWriteAnswer;
+  };
+  /**
+   * The popouts' windows (`popouts.ts`'s `PopoutWindows`, plan W03, Design note 7): the window under
+   * a name closed or raised, a name it doesn't track let be.
+   */
+  readonly popouts: {
+    close(name: string): void;
+    raise(name: string): void;
   };
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
@@ -79,6 +89,20 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
     return undefined;
   });
   guarded(DOCK_CHANNELS.loadLayout, () => deps.layouts.load());
+  // A popout's window, by the name the dock read off it; the tracker lets an untracked name be.
+  for (const [channel, act] of [
+    [DOCK_CHANNELS.closePopout, (name: string) => deps.popouts.close(name)],
+    [DOCK_CHANNELS.raisePopout, (name: string) => deps.popouts.raise(name)],
+  ] as const) {
+    guarded(channel, ([name]) => {
+      if (typeof name !== "string") {
+        deps.log(`dock: ${channel} refused: the name is not a string`);
+        throw new DockCallRefused(`${channel} refused: the name is out of shape`);
+      }
+      act(name);
+      return undefined;
+    });
+  }
   guarded(DOCK_CHANNELS.saveLayout, ([layout]) => {
     // The store logs why it refused one.
     if (deps.layouts.save(layout).kind === "refused") {
