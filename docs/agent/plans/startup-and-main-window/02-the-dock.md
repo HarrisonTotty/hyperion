@@ -758,6 +758,8 @@ None: the plan is client-only and moves no generated output.
     active group; a held key repeats; Ctrl+] from a panel's content moves the focus to the tab.
   - For W03: `GalaxyMapPanel.tsx` (`instanceof HTMLSelectElement`) and `PlanetViewerDisplay.tsx`
     (`instanceof HTMLCanvasElement`) still test an event's target by its realm's class.
+  - Tests beyond the list: dockKeys.test.tsx "shows the previous tab of the focused group on
+    Ctrl+[, wrapping"; Dock.test.tsx "moves to the next group on F6 in the main window".
 - **Deviations in W02.T6, as built (2026-12-09).**
   - `placement.ts`: `PanelPlace` is `{ window: "main", group, index, neighbour }`, `neighbour`
     `{ kind: "tab", panel, side: "after" | "before" }` or `{ kind: "split", panel, side }` (`left`,
