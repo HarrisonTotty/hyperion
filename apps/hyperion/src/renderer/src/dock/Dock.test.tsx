@@ -44,17 +44,62 @@ describe("the dock's keys", () => {
   });
 });
 
-describe("the dock's live region", () => {
-  it("says nothing in Dockview's own words as a panel is hidden", async () => {
+/**
+ * What Dockview's two live regions hold, polite and assertive: the dock's own, not a panel's
+ * readouts.
+ */
+function spoken(): (string | null)[] {
+  return [...document.querySelectorAll(".dv-live-region, .dv-live-region-assertive")].map(
+    (region) => region.textContent,
+  );
+}
+
+describe("the dock's live region (the UX ruling, val-w02-rest)", () => {
+  it("says a panel's title and HIDDEN as it is hidden", async () => {
     const dock = await readyDock();
 
     await act(async () => {
       panelOf(dock, "list-test").api.close();
     });
 
-    expect(
-      [...document.querySelectorAll("[aria-live]")].map((region) => region.textContent),
-    ).not.toContainEqual(expect.stringMatching(/closed/iu));
+    expect(spoken()).toEqual(["LIST TEST HIDDEN", ""]);
+  });
+
+  it("says its title and SHOWN as it is shown", async () => {
+    const dock = await readyDock();
+    await act(async () => {
+      panelOf(dock, "list-test").api.close();
+    });
+
+    await act(async () => {
+      dock.controller.toggle("list-test");
+    });
+
+    expect(spoken()).toEqual(["LIST TEST SHOWN", ""]);
+  });
+
+  it("says nothing as a tab moves to another group", async () => {
+    const dock = await readyDock();
+
+    await act(async () => {
+      panelOf(dock, "list-test").api.moveTo({ group: panelOf(dock, "test-pattern").group });
+    });
+
+    expect(spoken()).toEqual(["", ""]);
+  });
+
+  it("says nothing as a layout loads", async () => {
+    const dock = await readyDock();
+    const loaded = spoken();
+
+    await act(async () => {
+      dock.controller.restore(dock.controller.defaultSaved());
+    });
+
+    expect([loaded, spoken()]).toEqual([
+      ["", ""],
+      ["", ""],
+    ]);
   });
 });
 

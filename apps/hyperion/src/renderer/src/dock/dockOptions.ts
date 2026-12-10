@@ -3,7 +3,36 @@
  * the tests' fixture, so that both build the same dock.
  */
 
-import type { DockviewOptions } from "dockview-react";
+import type { DockviewOptions, LiveRegionEvent } from "dockview-react";
+
+/**
+ * What the dock's live region says as a panel is shown or hidden, in the ship's words (the UX
+ * ruling, val-w02-rest): its title and `SHOWN` as it opens, and `HIDDEN` as it closes.
+ *
+ * @remarks
+ * Every other event, a group's move to a popout among them, says nothing until W03 rules its words;
+ * Dockview says nothing as a layout loads. `null` silences Dockview's own English.
+ */
+export function dockAnnouncement({ kind, panel }: LiveRegionEvent): string | null {
+  const title = panel.title ?? panel.id;
+  let words: string | null;
+  switch (kind) {
+    case "open":
+      words = `${title} SHOWN`;
+      break;
+    case "close":
+      words = `${title} HIDDEN`;
+      break;
+    case "maximize":
+    case "restore":
+    case "float":
+    case "dock":
+    case "popout":
+      words = null;
+      break;
+  }
+  return words;
+}
 
 /** The dock's own options. */
 export const DOCK_OPTIONS: Required<
@@ -14,7 +43,5 @@ export const DOCK_OPTIONS: Required<
   groupIdGenerator: () => crypto.randomUUID(),
   // No group floats over the grid (Decision 2).
   disableFloatingGroups: true,
-  // Dockview's live region speaks its own English ("LIST TEST closed"), not the ship's words, which
-  // aren't ruled yet: it stays silent until they are.
-  getAnnouncement: () => null,
+  getAnnouncement: dockAnnouncement,
 };
