@@ -221,6 +221,7 @@ body {
   --dv-floating-titlebar-height: 2rem;
   --dv-floating-titlebar-background-color: var(--surface-1);
   --dv-floating-titlebar-border-bottom: none;
+  --dv-context-menu-background-color: var(--surface-1);
 }
 
 /*
@@ -264,10 +265,10 @@ body {
 
 /*
  * A splitter's sash is 4px wide; its hit area is the guide's least pointer target, 2rem across, as
- * Dockview gives it under a coarse pointer alone, taken from the groups' content and never from a
- * tab strip: a side-by-side splitter's starts below the strips, and a stacked one's reaches up into
- * the group above, whose content ends there, not down into the strip below. It overlaps 1rem of a
- * group's edge beside it, where a panel's own scrollbar may stand.
+ * Dockview gives it under a coarse pointer alone, taken from the groups' content: a side-by-side
+ * splitter's 1rem each side, a stacked one's up into the group above, whose content ends there,
+ * since a tab strip always stands below. It overlaps a group's edge, where a panel's own scrollbar
+ * may stand. The tab strips stand over every sash, so that none takes any of a strip.
  */
 .dock-theme .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
   content: "";
@@ -279,7 +280,7 @@ body {
   .dv-split-view-container.dv-horizontal
   > .dv-sash-container
   > .dv-sash:not(.dv-disabled)::before {
-  top: 2rem;
+  top: 0;
   bottom: 0;
   left: calc(2px - 1rem);
   right: calc(2px - 1rem);
@@ -291,8 +292,19 @@ body {
   > .dv-sash:not(.dv-disabled)::before {
   left: 0;
   right: 0;
-  top: -1.75rem;
+  top: calc(2px - 2rem);
   bottom: 0;
+}
+
+/*
+ * The tab strips over the splitters: Dockview's sashes stand at z-index 99 in the one stacking
+ * context the dock's groups share, however they nest, so a strip at 100 takes the pointer from any
+ * sash's hit area beside or below it, and hides the sash's band and the groups' 1px separators
+ * across it. The tab's menu, the overflow list and the drop targets stand over it, from 999.
+ */
+.dock-theme .dv-groupview > .dv-tabs-and-actions-container {
+  position: relative;
+  z-index: 100;
 }
 
 /*
@@ -314,38 +326,56 @@ body {
 }
 
 /*
- * A tab: 2rem high in B612 at 0.875rem, upper case with an annunciation's spacing. Its top rule is
- * the ground's colour but on each group's visible tab, where it is --accent: with that tab's
- * --surface-1 and --text, a shape as well as a colour. The active group is marked by nothing else.
+ * A tab: 2rem high in B612 at 0.875rem, upper case with an annunciation's spacing. Each group's
+ * visible tab carries a 2px --accent top rule: with that tab's --surface-1 and --text, a shape as
+ * well as a colour. The active group is marked by nothing else. The rule is drawn over the tab, not
+ * as a border inside it, so that HIDE stands the tab's full height; it takes no pointer, and
+ * Dockview's focus ring draws on the same box.
  */
 .dock-theme .dv-tab {
   padding: 0 0.75rem;
-  border-top: 2px solid var(--surface-0);
   font-family: var(--font-sans);
   letter-spacing: 0.15em;
   text-transform: uppercase;
 }
 
-.dock-theme .dv-tab.dv-active-tab {
-  border-top-color: var(--accent);
+.dock-theme .dv-tab.dv-active-tab::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
 }
 
 /*
- * A tab under the pointer, and pressed, as `.console__tab` is: as specific as Dockview's own tab
- * colours and later than them, so that they override them.
+ * A tab under the pointer, and pressed, as `.console__tab` is: more specific than Dockview's own
+ * colours for each tab's state, (0,6,0), which come later in the dev server's stylesheet order but
+ * earlier in the built bundle's, so that they override them in both.
  */
-.dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:hover {
+.dock-theme
+  .dv-groupview
+  .dv-tabs-and-actions-container
+  .dv-tabs-container
+  .dv-tab:is(.dv-active-tab, .dv-inactive-tab):hover {
   background: var(--surface-2);
 }
 
-.dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:active {
+.dock-theme
+  .dv-groupview
+  .dv-tabs-and-actions-container
+  .dv-tabs-container
+  .dv-tab:is(.dv-active-tab, .dv-inactive-tab):active {
   background: var(--surface-0);
 }
 
 /*
  * Dockview's overflow control, where a strip holds more tabs than fit: its count and chevron in the
- * hidden tabs' --text-muted, --text under the pointer. Pointer-only, as Dockview builds it; what an
- * overflowing strip should be is the owner's call (the plan's Risks).
+ * hidden tabs' --text-muted, --text under the pointer. Pointer-only, as Dockview builds it: the
+ * guide's temporary exception, which W07's no-licence route ends.
  */
 .dock-theme .dv-tabs-overflow-dropdown-default:hover {
   background-color: transparent;
@@ -372,8 +402,8 @@ body {
 
 /*
  * A tab's HIDE, a button labelled in text in a control's --accent, in the tab's own type: the
- * strip's full height under the tab's 2px top rule, so that it never overflows the strip, and at
- * least 2rem wide, the guide's least pointer target.
+ * tab's full 2rem height, under its top rule, which takes no pointer, and at least 2rem wide, the
+ * guide's least pointer target.
  */
 .dock-tab__hide {
   align-self: stretch;
@@ -399,8 +429,9 @@ body {
 }
 
 /*
- * The tab's menu, which offers HIDE: its items 2rem high in the tab's type and --accent, a
- * control's, under the pointer on --surface-2 and pressed on --surface-0, its sizes in rem.
+ * The tab's menu, which offers HIDE: on --surface-1 (the theme's --dv-context-menu-background-color),
+ * its items 2rem high in the tab's type and --accent, a control's, under the pointer on --surface-2
+ * and pressed on --surface-0, its sizes in rem.
  */
 .dock-theme .dv-context-menu {
   min-width: 10rem;

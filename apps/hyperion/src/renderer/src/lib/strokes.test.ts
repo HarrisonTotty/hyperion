@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import STYLES from "../styles.css?raw";
+import { cssRules } from "../test/cssCascade";
 import { stylesheetRule } from "../test/stylesheet";
 import {
   lineScale,
@@ -287,11 +288,11 @@ describe("the stylesheet's SVG strokes (R07.T16.f; decision-thin-line-contrast, 
   });
 });
 
-/** The selectors of every rule that paints `--surface-2`, as the stylesheet writes them. */
+/** The selectors of every rule that paints `--surface-2`, a list's joined, a wrapped one's on one line. */
 function surface2Rules(): string[] {
-  return [...STYLES.matchAll(/(?:^|\n)([^\n{}]+) \{([^}]*)\}/gu)]
-    .filter(([, , body]) => body?.includes("background: var(--surface-2);") ?? false)
-    .map(([, selector]) => selector?.trim() ?? "");
+  return cssRules(STYLES)
+    .filter((rule) => rule.declarations.get("background")?.value === "var(--surface-2)")
+    .map((rule) => rule.selectors.join(", "));
 }
 
 describe("the strokes changed here and --surface-2 (decision-thin-line-contrast, item 2)", () => {
@@ -303,8 +304,8 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
     expect(surface2Rules()).toEqual([
       ".console__tab:hover",
       // The dock's tabs under the pointer (plan W02, W02.T4.c): `--text-muted` (6.04:1) or `--text`
-      // text and a hidden `HIDE`'s `--text-muted`, with no stroke of these under them.
-      ".dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:hover",
+      // text and `HIDE`'s `--accent` (8.68:1), with no stroke of these under them.
+      ".dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:is(.dv-active-tab, .dv-inactive-tab):hover",
       // The tab's menu's items under the pointer: `--accent` text alone (8.68:1).
       ".dock-theme .dv-context-menu-item:hover",
       ".control:hover",
