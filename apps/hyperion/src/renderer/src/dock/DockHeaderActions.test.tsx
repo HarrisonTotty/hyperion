@@ -4,7 +4,7 @@ import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
-import { secondWindow } from "../test/secondWindow";
+import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockHeaderActions } from "./DockHeaderActions";
 
 /** Renders `group`'s header actions, as Dockview does in its header. */
@@ -22,44 +22,24 @@ function renderActions(api: DockviewApi, group: DockviewGroupPanel): void {
   );
 }
 
-/** Stubs `window.open` to answer with a second window, counting the times it is opened. */
-function popoutWindow(): { readonly window: Window; readonly opens: () => number } {
-  const second = secondWindow();
-  let opens = 0;
-  vi.stubGlobal("open", (_url: string, name: string) => {
-    opens += 1;
-    second.window.name = name;
-    return second.window;
-  });
-  return { window: second.window, opens: () => opens };
-}
-
 describe("a group's header actions", () => {
   it("offers POP OUT on a main-grid group", async () => {
     const user = userEvent.setup();
-    const popout = popoutWindow();
+    const { opened } = popoutWindows();
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
     renderActions(api, panel.group);
 
-    const button = screen.getByRole("button", { name: "POP OUT" });
-    await user.click(button);
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
 
-    expect([screen.queryByRole("button", { name: "DOCK BACK" }), popout.opens()]).toEqual([
-      null,
-      1,
-    ]);
+    expect([screen.queryByRole("button", { name: "DOCK BACK" }), opened.length]).toEqual([null, 1]);
   });
 
   it("offers DOCK BACK on a popout's group", async () => {
-    const popout = popoutWindow();
+    const { opened } = popoutWindows();
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
-    const done = api.addPopoutGroup(panel.group);
-    popout.window.dispatchEvent(new Event("load"));
-    await act(async () => {
-      await done;
-    });
+    await poppedOut(api, panel.group, opened);
     renderActions(api, panel.group);
 
     expect([
@@ -67,5 +47,70 @@ describe("a group's header actions", () => {
       screen.getByRole("button", { name: "DOCK BACK" }).textContent,
       screen.queryByRole("button", { name: "POP OUT" }),
     ]).toEqual(["popout", "DOCK BACK", null]);
+  });
+
+  it("reads PENDING, held back, until its window opens, and opens no second window", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    renderActions(api, panel.group);
+
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
+    const pending = screen.getByRole("button", { name: "PENDING" });
+    await user.click(pending);
+    const whilePending = [pending.getAttribute("aria-disabled"), opened.length];
+    await act(async () => {
+      nthPopout(opened, 0).load();
+      await Promise.resolve();
+    });
+
+    expect([whilePending, screen.queryByRole("button", { name: "PENDING" })]).toEqual([
+      ["true", 1],
+      null,
+    ]);
+  });
+
+  it("turns to POP OUT as its own group docks back from a popout", async () => {
+    const { opened } = popoutWindows();
+    const first = dockFixture();
+    const tab = first.api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    first.api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: tab },
+    });
+    await poppedOut(first.api, tab, opened);
+    // Restored with no grid reference group, the popout's group is the one that docks back.
+    const saved = first.api.toJSON();
+    const restored = {
+      ...saved,
+      popoutGroups: (saved.popoutGroups ?? []).map(
+        ({ gridReferenceGroup: _dropped, ...rest }) => rest,
+      ),
+    };
+    const { api } = dockFixture();
+    vi.useFakeTimers();
+    api.fromJSON(restored);
+    await vi.advanceTimersByTimeAsync(0);
+    const popout = nthPopout(opened, 1);
+    popout.second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    const group = api.getPanel("test-pattern")?.group;
+    if (group === undefined) {
+      throw new Error("the restored layout holds TEST PATTERN");
+    }
+    renderActions(api, group);
+    const actions = { name: /^(?:POP OUT|DOCK BACK)$/u };
+    const before = screen.getByRole("button", actions).textContent;
+    act(() => {
+      popout.second.window.dispatchEvent(new Event("beforeunload"));
+    });
+
+    expect([
+      before,
+      group.api.location.type,
+      screen.getByRole("button", actions).textContent,
+    ]).toEqual(["DOCK BACK", "grid", "POP OUT"]);
   });
 });

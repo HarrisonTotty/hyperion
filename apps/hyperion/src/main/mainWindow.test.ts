@@ -339,6 +339,7 @@ describe("the main window", () => {
       isDestroyed: () => false,
       isMinimized: () => false,
       restore: () => {},
+      show: () => {},
       focus: () => {},
       close: () => {},
       once: () => child,

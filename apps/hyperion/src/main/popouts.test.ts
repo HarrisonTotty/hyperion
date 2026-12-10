@@ -99,6 +99,10 @@ class FakePopout implements TrackedWindow {
     this.done.push("restored");
   }
 
+  show(): void {
+    this.done.push("shown");
+  }
+
   focus(): void {
     this.done.push("focused");
   }
@@ -466,8 +470,11 @@ describe("closing and raising a popout", () => {
     windows.track(popout, NAME);
     windows.track(other, "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
     windows.close(NAME);
+    // Destroyed, its closed not yet heard: a close then does nothing.
+    popout.destroyed = true;
+    windows.close(NAME);
     popout.closed();
-    // Dockview's own close of the window may come after main's: a second close does nothing.
+    // Dockview's own close of the window may come after main's: a later close does nothing.
     windows.close(NAME);
 
     expect([popout.done, other.done]).toEqual([["closed"], []]);
@@ -493,7 +500,10 @@ describe("closing and raising a popout", () => {
     windows.raise(NAME);
     windows.raise("1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
 
-    expect([minimized.done, shown.done]).toEqual([["restored", "focused"], ["focused"]]);
+    expect([minimized.done, shown.done]).toEqual([
+      ["restored", "shown", "focused"],
+      ["shown", "focused"],
+    ]);
   });
 });
 

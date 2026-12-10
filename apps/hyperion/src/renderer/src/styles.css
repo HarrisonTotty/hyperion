@@ -461,10 +461,21 @@ body {
   height: 100%;
 }
 
+/* Inset, as the tab's is, since Dockview's group clips what stands outside its edge. */
+.dock-actions .control:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Pressed on --surface-1, since the strip it stands on is .control's own pressed --surface-0. */
+.dock-actions .control:active {
+  background: var(--surface-1);
+}
+
 /*
- * The tab's menu, which offers HIDE: on --surface-1 (the theme's --dv-context-menu-background-color),
- * its items 2rem high in the tab's type and --accent, a control's, under the pointer on --surface-2
- * and pressed on --surface-0, its sizes in rem.
+ * The tab's menu, which offers POP OUT, DOCK BACK and HIDE (plan W03, W03.T2): on --surface-1
+ * (the theme's --dv-context-menu-background-color), its items 2rem high in the tab's type and
+ * --accent, a control's, under the pointer on --surface-2 and pressed on --surface-0, its sizes in
+ * rem.
  */
 .dock-theme .dv-context-menu {
   min-width: 10rem;

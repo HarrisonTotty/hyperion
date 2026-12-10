@@ -2,8 +2,23 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import type { IDockviewPanel } from "dockview-react";
+
+import { dockFixture } from "../test/dockFixture";
+import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { tabMenuItems } from "./tabMenu";
+
+/** The labels of `panel`'s tab's menu, in order. */
+function labelsOf(api: Parameters<typeof tabMenuItems>[0]["api"], panel: IDockviewPanel): string[] {
+  return tabMenuItems({
+    api,
+    panel,
+    group: panel.group,
+    event: new MouseEvent("contextmenu"),
+  }).map((item) => ("label" in item ? item.label : ""));
+}
 
 describe("a tab's menu", () => {
   it("offers HIDE, which hides the panel at its place", async () => {
@@ -26,5 +41,31 @@ describe("a tab's menu", () => {
       screen.queryByRole("tab", { name: "LIST TEST" }),
       ready.controller.hiddenPlaces.has("list-test"),
     ]).toEqual([null, true]);
+  });
+
+  it("offers POP OUT but not DOCK BACK on a main-grid tab", () => {
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+
+    expect(labelsOf(api, panel)).toEqual(["POP OUT", "HIDE"]);
+  });
+
+  it("offers DOCK BACK but not POP OUT on a popout's only tab", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    await poppedOut(api, panel, opened);
+
+    expect(labelsOf(api, panel)).toEqual(["DOCK BACK", "HIDE"]);
+  });
+
+  it("offers both on one tab of several in a popout", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: panel } });
+    await poppedOut(api, panel.group, opened);
+
+    expect(labelsOf(api, panel)).toEqual(["POP OUT", "DOCK BACK", "HIDE"]);
   });
 });

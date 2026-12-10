@@ -1,68 +1,13 @@
-import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
-import { secondWindow, type TestWindow } from "../test/secondWindow";
+import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { dockBack, popOut, watchPopouts } from "./popouts";
-
-/** A window Dockview opened, as the stubbed `window.open` gave it. */
-interface OpenedPopout {
-  readonly url: string;
-  readonly name: string;
-  readonly features: string;
-  readonly second: TestWindow;
-  /** How many times the dock closed it, as its close button would. */
-  readonly closes: () => number;
-}
-
-/**
- * Stubs `window.open` to answer with a second window, named as Dockview asks, as main's handler
- * would; a close of one runs its `beforeunload`, as a real window's does.
- */
-function popoutWindows(): { readonly opened: OpenedPopout[] } {
-  const opened: OpenedPopout[] = [];
-  vi.stubGlobal("open", (url: string, name: string, features: string) => {
-    const second = secondWindow();
-    second.window.name = name;
-    let closes = 0;
-    Object.defineProperty(second.window, "close", {
-      configurable: true,
-      value: () => {
-        closes += 1;
-        second.window.dispatchEvent(new Event("beforeunload"));
-      },
-    });
-    opened.push({ url, name, features, second, closes: () => closes });
-    return second.window;
-  });
-  return { opened };
-}
-
-/** The window Dockview opened `index`th, which must have been opened. */
-function nth(opened: ReadonlyArray<OpenedPopout>, index: number): OpenedPopout {
-  const popout = opened[index];
-  if (popout === undefined) {
-    throw new Error(`no popout window ${String(index)} was opened`);
-  }
-  return popout;
-}
-
-/** Pops `item` out and lets its window load, as a real one does once it is shown. */
-async function poppedOut(
-  api: DockviewApi,
-  item: IDockviewPanel | DockviewGroupPanel,
-  opened: ReadonlyArray<OpenedPopout>,
-): Promise<OpenedPopout> {
-  const done = popOut(api, item);
-  const popout = nth(opened, opened.length - 1);
-  popout.second.window.dispatchEvent(new Event("load"));
-  expect(await done).toBe(true);
-  return popout;
-}
 
 /** A dock of two panels, `TEST PATTERN` as `a` and `LIST TEST` as `b`, two tabs of one group. */
 function twoTabs(): {
@@ -183,6 +128,24 @@ describe("Pop Out and Dock Back", () => {
     ]).toEqual([0, "grid", "popout", "grid", ["test-pattern"]]);
   });
 
+  it("docks one group of a split popout to the right of the main grid", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, b } = twoTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    // Split inside the popout: LIST TEST to the right of TEST PATTERN, in a group of its own.
+    b.api.moveTo({ group: a.group, position: "right" });
+    const split = api.groups.filter((group) => group.api.location.type === "popout").length;
+    dockBack(api, b.group);
+
+    expect([
+      split,
+      popout.closes(),
+      whereIs(a),
+      whereIs(b),
+      rightmostViews(api.toJSON().grid.root),
+    ]).toEqual([2, 0, "popout", "grid", ["list-test"]]);
+  });
+
   it("asks main to close a window Dockview lets go", async () => {
     const { opened } = popoutWindows();
     const { api, a } = twoTabs();
@@ -263,16 +226,13 @@ describe("Pop Out and Dock Back", () => {
       states: new PanelStates(),
       bridge: dock.api,
     });
+    // Dockview opens a restored popout on a timer of its own, which the test's clock runs.
+    vi.useFakeTimers();
     api.fromJSON(restored);
-    // Dockview opens a restored popout on a timer of its own.
-    await vi.waitFor(() => {
-      expect(opened).toHaveLength(2);
-    });
-    const window = nth(opened, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    const window = nthPopout(opened, 1);
     window.second.window.dispatchEvent(new Event("load"));
-    await vi.waitFor(() => {
-      expect(api.getPopouts()).toHaveLength(1);
-    });
+    await vi.advanceTimersByTimeAsync(0);
     const group = api.getPanel("test-pattern")?.group;
     controller.focus("test-pattern");
     window.second.window.dispatchEvent(new Event("beforeunload"));

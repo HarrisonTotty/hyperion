@@ -22,6 +22,7 @@ import {
   isSafeExternalUrl,
   isSameDocument,
 } from "./navigation";
+import { raiseWindow } from "./profileLaunch";
 import { clampOntoDisplays, type DipRect, type DisplayArea } from "./windowBounds";
 
 /** The popout page's entry, which `pageUrl` turns into the URL a popout must ask for. */
@@ -300,6 +301,7 @@ export interface TrackedWindow {
   isDestroyed(): boolean;
   isMinimized(): boolean;
   restore(): void;
+  show(): void;
   focus(): void;
   close(): void;
   once(event: "closed", listener: () => void): unknown;
@@ -417,16 +419,13 @@ export class PopoutWindows {
 
   /**
    * Raises the window tracked under `name` for a panel the dock focuses in it (Design note 7):
-   * restored if it is minimized, then focused, which its page can't do for itself.
+   * restored if it is minimized, shown and focused, as `raiseWindow` raises the main window, which
+   * its page can't do for itself.
    */
   raise(name: string): void {
     const window = this.#windows.get(name);
-    if (window === undefined || window.isDestroyed()) {
-      return;
+    if (window !== undefined && !window.isDestroyed()) {
+      raiseWindow(window);
     }
-    if (window.isMinimized()) {
-      window.restore();
-    }
-    window.focus();
   }
 }

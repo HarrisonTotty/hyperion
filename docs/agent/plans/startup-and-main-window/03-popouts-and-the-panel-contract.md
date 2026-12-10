@@ -657,13 +657,17 @@ None: the plan is client-only and moves no generated output.
 - **Deviations in W03.T2, as built (2026-12-10).**
   - Dock Back of one tab of several moves it into a group added at the main grid's right
     (`api.addGroup({ direction: "right" })`), since a panel's `moveTo` with no group keeps it in
-    its own; a group's `moveTo({ position: "right" })` adds that group itself.
+    its own; a group's `moveTo({ position: "right" })` adds the right-hand group by itself and
+    moves the group's panels into it.
   - `dock/popouts.ts` also gives `popoutWindowOf(group)`, `popoutNameOf(group)` (the window's own
     `name`), `popoutBox(item)`, `inPopout(item)` and `canPopOut(api, item)`; `PopoutItem` is a
     panel or a group. `DOCK_OPTIONS` takes `popoutUrl: POPOUT_URL`, so a restored popout opens it
     too. `DockBridge` gains `raisePopout` and `closePopout`, and `Dock` runs `watchPopouts`.
-  - The tab's menu lists `POP OUT`, `DOCK BACK`, then `HIDE`. Dockview's menu takes no key (the
-    rulings), so `DockHeaderActions`' `.control` is the keyboard's path. `PopoutWindows.close` and
+  - The tab's menu lists `POP OUT`, `DOCK BACK`, then `HIDE`. Dockview's menu takes no key (W02's
+    Risks; the keyboard-path ruling, val-w02-step3, 2026-12-09), so `DockHeaderActions`'
+    `.control` is the keyboard's path. It reads `PENDING`, held back, while its window opens, and
+    its focus ring is inset. The guide drafts its entry and `POP OUT` and `DOCK BACK`'s rows.
+    `PopoutWindows.raise` is `raiseWindow`'s, so `TrackedWindow` gains `show`. `PopoutWindows.close` and
     `raise` let an untracked or destroyed window be, and `dockIpc.ts` refuses a name that isn't a
     string.
   - In a pod, headless on the built run: the tab menu's `POP OUT` opened `TEST PATTERN` in a popout
@@ -671,3 +675,9 @@ None: the plan is client-only and moves no generated output.
     place; a minimized popout came back restored and focused on the dock's `focus-panel`. While a
     popout stands, main logs that a save "leaves out 1 entry": W02's `parseDockview` keeps no
     popout groups until T6.
+  - Checks by hand still to run, on the owner's Mac and the development machine (X11), which the
+    pod's run stands in for: `POP OUT` beside the main window, the close button, a tab and a
+    group's header dragged both ways, `LIST TEST` scrolling and taking the focus in a popout, and
+    Tab reaching `POP OUT` and `DOCK BACK`. The Shift+F10 check is void: the menu takes no key,
+    so the keyboard pops out a whole group from its header, and one tab alone only with W07's own
+    tab menu (the owner's ruling, 2026-12-10). Design note 9's Shift+F10 path is superseded.

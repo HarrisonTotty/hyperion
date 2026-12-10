@@ -292,12 +292,10 @@ describe("the dock's channels in main", () => {
 
     expect([
       outcomes(dock, DOCK_CHANNELS.closePopout, OTHER_FRAMES, POPOUT),
-      outcomes(dock, DOCK_CHANNELS.closePopout, [{ senderFrame: main }], 7),
       outcomes(dock, DOCK_CHANNELS.closePopout, [{ senderFrame: main }], POPOUT),
       dock.popouts,
     ]).toEqual([
       Array.from({ length: 4 }, () => "DockCallRefused"),
-      ["DockCallRefused"],
       ["accepted"],
       [`close ${POPOUT}`],
     ]);
@@ -309,14 +307,33 @@ describe("the dock's channels in main", () => {
 
     expect([
       outcomes(dock, DOCK_CHANNELS.raisePopout, OTHER_FRAMES, POPOUT),
-      outcomes(dock, DOCK_CHANNELS.raisePopout, [{ senderFrame: main }], null),
       outcomes(dock, DOCK_CHANNELS.raisePopout, [{ senderFrame: main }], POPOUT),
       dock.popouts,
     ]).toEqual([
       Array.from({ length: 4 }, () => "DockCallRefused"),
-      ["DockCallRefused"],
       ["accepted"],
       [`raise ${POPOUT}`],
+    ]);
+  });
+
+  it("refuses a popout's name that is not a string, with a line in main's log", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const frame = [{ senderFrame: main }];
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.closePopout, frame, 7),
+      outcomes(dock, DOCK_CHANNELS.raisePopout, frame, null),
+      dock.logged,
+      dock.popouts,
+    ]).toEqual([
+      ["DockCallRefused"],
+      ["DockCallRefused"],
+      [
+        `dock: ${DOCK_CHANNELS.closePopout} refused: the name is not a string`,
+        `dock: ${DOCK_CHANNELS.raisePopout} refused: the name is not a string`,
+      ],
+      [],
     ]);
   });
 

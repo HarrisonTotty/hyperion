@@ -1,5 +1,5 @@
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 import { dockBack, popOut } from "./popouts";
 
@@ -29,19 +29,29 @@ function useLocationType(
  * @remarks
  * Each is a control, at least 2rem square: it changes only what the console shows. Dockview 8.11.1's
  * tab menu takes no key, so these are the keyboard's way to pop out and dock back, Tab reaching
- * them from the group's tab strip.
+ * them from the group's tab strip. While its window opens, `POP OUT` reads `PENDING`, held back,
+ * so that a second press opens no second window.
  */
 export function DockHeaderActions({ api, containerApi, group }: IDockviewHeaderActionsProps) {
   const location = useLocationType(api);
+  const [pending, setPending] = useState(false);
   let action: { readonly label: string; readonly act: () => void } | null;
   switch (location) {
     case "grid":
       action = {
-        label: "POP OUT",
+        label: pending ? "PENDING" : "POP OUT",
         act: () => {
-          void popOut(containerApi, group).catch((error: unknown) => {
-            console.error("dock: the group could not be popped out", error);
-          });
+          if (pending) {
+            return;
+          }
+          setPending(true);
+          void popOut(containerApi, group)
+            .catch((error: unknown) => {
+              console.error("dock: the group could not be popped out", error);
+            })
+            .finally(() => {
+              setPending(false);
+            });
         },
       };
       break;
@@ -60,7 +70,12 @@ export function DockHeaderActions({ api, containerApi, group }: IDockviewHeaderA
   }
   return action === null ? null : (
     <span className="dock-actions">
-      <button type="button" className="control" onClick={action.act}>
+      <button
+        type="button"
+        className="control"
+        aria-disabled={pending ? "true" : undefined}
+        onClick={action.act}
+      >
         {action.label}
       </button>
     </span>
