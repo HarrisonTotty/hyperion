@@ -96,6 +96,8 @@ describe("Electron's template of the menu", () => {
         ],
       },
       { kind: "submenu", label: "Edit", entries: [{ kind: "role", role: "selectAll" }] },
+      // Greyed, as Instrument Panels is before the dock's first report and in a built run.
+      { kind: "submenu", label: "Instrument Panels", enabled: false, entries: [] },
     ];
 
     expect(electronTemplate(entries, () => {})).toEqual([
@@ -114,6 +116,7 @@ describe("Electron's template of the menu", () => {
         ],
       },
       { label: "Edit", submenu: [{ role: "selectAll" }] },
+      { label: "Instrument Panels", enabled: false, submenu: [] },
     ]);
   });
 });
