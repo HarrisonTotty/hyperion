@@ -506,6 +506,15 @@ export interface DockApi {
    * @throws Error where main refuses it, which the controller logs.
    */
   saveLayout(layout: SavedLayout): Promise<void>;
+  /** The profile's own presets, as main read and checked them from `presets.json` (plan W06). */
+  loadPresets(): Promise<ReadonlyArray<SavedPreset>>;
+  /**
+   * Hands main the profile's presets, the whole list, which it checks and writes to
+   * `presets.json` at once (plan W06, Design note 1).
+   *
+   * @throws Error where main refuses the list as out of shape.
+   */
+  writePresets(presets: ReadonlyArray<SavedPreset>): Promise<PresetsWrite>;
 }
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
@@ -556,6 +565,13 @@ export interface PresetEntry {
   readonly name: string;
   readonly builtIn: boolean;
 }
+
+/**
+ * What main answers a presets write (plan W06, Design note 1): written, or failed with a reason
+ * short enough for `LAYOUT NOT SAVED: <reason>`.
+ */
+export type PresetsWrite =
+  { readonly kind: "written" } | { readonly kind: "failed"; readonly reason: string };
 
 /** What main answers `loadLayout`: the layout it kept, or word to open on the default. */
 export type LayoutAnswer =

@@ -10,9 +10,10 @@
  * holds them equal.
  */
 
-import type { DockReport, LayoutAnswer, MenuCommand } from "../../preload/api";
+import type { DockReport, LayoutAnswer, MenuCommand, SavedPreset } from "../../preload/api";
 import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
+import type { PresetsWriteAnswer } from "./presets";
 
 /** The dock's channels. */
 export const DOCK_CHANNELS = {
@@ -20,6 +21,8 @@ export const DOCK_CHANNELS = {
   menuCommand: "hyperion:dock:menu-command",
   loadLayout: "hyperion:dock:load-layout",
   saveLayout: "hyperion:dock:save-layout",
+  loadPresets: "hyperion:dock:load-presets",
+  writePresets: "hyperion:dock:write-presets",
 } as const;
 
 /** A dock call refused: from another frame than the main window's, or out of shape. */
@@ -38,6 +41,11 @@ export interface DockHandlerDeps<E> {
   readonly layouts: {
     load(): LayoutAnswer;
     save(value: unknown): LayoutSaveAnswer;
+  };
+  /** The presets' store (`presets.ts`' `PresetStore`, plan W06): the presets kept, and a write. */
+  readonly presets: {
+    load(): ReadonlyArray<SavedPreset>;
+    write(value: unknown): PresetsWriteAnswer;
   };
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
@@ -77,6 +85,17 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
       throw new DockCallRefused(`${DOCK_CHANNELS.saveLayout} refused: the layout is out of shape`);
     }
     return undefined;
+  });
+  guarded(DOCK_CHANNELS.loadPresets, () => deps.presets.load());
+  guarded(DOCK_CHANNELS.writePresets, ([presets]) => {
+    // The store logs why it refused one; a write that failed is answered, for the layout bar.
+    const answer = deps.presets.write(presets);
+    if (answer.kind === "refused") {
+      throw new DockCallRefused(
+        `${DOCK_CHANNELS.writePresets} refused: the presets are out of shape`,
+      );
+    }
+    return answer;
   });
 }
 

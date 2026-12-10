@@ -378,6 +378,8 @@ their preload members; `PresetsWrite` in `api.ts` (Design notes 1, 2 and 4).
   "answers failed when a write now cannot be made", "keeps a refused file aside as .invalid, over
   an older one".
 - Accept: `pnpm --filter hyperion exec vitest run src/main` passes; `just ci` passes.
+- **Built** (2026-12-10): see "Deviations in W06.T2, as built" under
+  [Risks](#risks-and-open-points).
 
 ### W06.T3 The wholesale change, the previous layout and the station title
 
@@ -556,3 +558,25 @@ None: the plan is client-only and moves no generated output.
     `<NAME> is a built-in layout; choose another` and
     `a profile keeps 16 layouts; delete one first`. A name the user already has is `replaces`
     even at 16 presets.
+- **Deviations in W06.T2, as built (2026-12-10).**
+  - `main/dock/presets.ts` also holds `PresetStore`, beside W02's `LayoutStore`: it reads
+    `presets.json` from the profile store at `ready`, keeps a refused file aside with a log line,
+    answers `load()`, and checks the renderer's list as the file is read in `write(value)`, which
+    answers `PresetsWriteAnswer` (`refused`, or W06's `PresetsWrite`). `writePresets`' handler
+    throws `DockCallRefused` on a refusal, as `saveLayout`'s does, and answers a failed write.
+    `index.ts` hands `registerDockHandlers` a `presets` member built on the store.
+  - `parsePresets` drops a repeated name and any preset past `MAX_USER_PRESETS` (16), refuses a
+    file of more than `MAX_LAYOUT_ENTRIES` presets, and names a preset with no name of the rule
+    `#<index>`. A panel a kept preset loses goes unlogged.
+  - `ProfileStore.writeNow` answers `failed` with `<file> could not be written: <code>` (Node's
+    code, as `EACCES`), keeps the file's last value on a failure, and drops a write of the file
+    still waiting. `keepAside` renames to `keptAsideName(file)`, `<file>.invalid`, over an older
+    one, with a log line, and leaves alone a file that was missing: the store keeps each file's
+    read (missing, unusable or JSON), which tells a missing file from one that isn't JSON.
+  - The preload's `readPresetsAnswer` keeps an entry with a name of the rule and an object layout,
+    cast as main checked it; `readPresetsWrite` reads anything else as `failed`. W02's `fakeDock`
+    takes `presets` and records `presetWrites`, for W06.T4 and T5.
+  - In a pod, a headless built run driven through the main process's inspector: a `CUSTOM`
+    preset is dropped with a log line and `loadPresets` answers the rest; `writePresets` writes
+    at once; a list out of shape is refused across the bridge; a version-2 file is kept aside over
+    an older `.invalid`, and `loadPresets` answers none.

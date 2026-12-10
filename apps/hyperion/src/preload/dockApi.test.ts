@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DOCK_CHANNELS } from "../main/dock/dockIpc";
-import type { DockReport, MenuCommand, SavedLayout } from "./api";
-import { DOCK_CHANNEL_NAMES, type DockApiDeps, dockMember, readLayoutAnswer } from "./dockApi";
+import type { DockReport, MenuCommand, SavedLayout, SavedPreset } from "./api";
+import {
+  DOCK_CHANNEL_NAMES,
+  type DockApiDeps,
+  dockMember,
+  readLayoutAnswer,
+  readPresetsAnswer,
+  readPresetsWrite,
+} from "./dockApi";
 
 /**
  * `ipcRenderer` as the functions reach it: invokes recorded and answered by `answer`, and main's
@@ -162,6 +169,49 @@ describe("the preload's dock functions", () => {
       { kind: "default" },
       { kind: "default" },
       { kind: "default" },
+    ]);
+  });
+
+  it("loads the presets on their channel and hands back main's list", async () => {
+    const helm: SavedPreset = { name: "HELM", layout: EMPTY_LAYOUT };
+    const renderer = fakeRenderer(() => Promise.resolve([helm]));
+    const presets = await dockMember("main", renderer.deps).dock?.loadPresets();
+
+    expect([presets, renderer.invoked]).toEqual([[helm], [[DOCK_CHANNEL_NAMES.loadPresets]]]);
+  });
+
+  it("writes the presets on their channel and hands back main's outcome", async () => {
+    const helm: SavedPreset = { name: "HELM", layout: EMPTY_LAYOUT };
+    const renderer = fakeRenderer(() => Promise.resolve({ kind: "written" }));
+    const outcome = await dockMember("main", renderer.deps).dock?.writePresets([helm]);
+
+    expect([outcome, renderer.invoked]).toEqual([
+      { kind: "written" },
+      [[DOCK_CHANNEL_NAMES.writePresets, [helm]]],
+    ]);
+  });
+
+  it("reads main's presets, leaving out an entry with no name of the rule or no layout", () => {
+    const helm = { name: "HELM", layout: EMPTY_LAYOUT };
+
+    expect([
+      readPresetsAnswer([helm, { name: "helm", layout: EMPTY_LAYOUT }, { name: "NAV" }, "HELM"]),
+      readPresetsAnswer({ presets: [helm] }),
+      readPresetsAnswer(undefined),
+    ]).toEqual([[helm], [], []]);
+  });
+
+  it("reads main's write outcome, and anything else as failed", () => {
+    expect([
+      readPresetsWrite({ kind: "written" }),
+      readPresetsWrite({ kind: "failed", reason: "presets.json could not be written: EROFS" }),
+      readPresetsWrite({ kind: "failed" }),
+      readPresetsWrite(undefined),
+    ]).toEqual([
+      { kind: "written" },
+      { kind: "failed", reason: "presets.json could not be written: EROFS" },
+      { kind: "failed", reason: "main's answer is out of shape" },
+      { kind: "failed", reason: "main's answer is out of shape" },
     ]);
   });
 });

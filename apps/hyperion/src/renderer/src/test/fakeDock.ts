@@ -1,7 +1,8 @@
 /**
  * A fake of the preload's dock functions (plan W02, W02.T7.a and T8.a), for the renderer's tests:
  * it keeps every report and every layout saved, sends commands as main's menu would, and answers
- * `loadLayout` with the layout it is given.
+ * `loadLayout` with the layout it is given; `loadPresets` answers the presets it is given, and each
+ * `writePresets` is kept and answered written (plan W06, W06.T2).
  */
 
 import type {
@@ -10,6 +11,7 @@ import type {
   LayoutAnswer,
   MenuCommand,
   SavedLayout,
+  SavedPreset,
 } from "../../../preload/api";
 
 /** The fake dock functions, with what the renderer sent through them and a way to send it commands. */
@@ -20,6 +22,8 @@ export interface FakeDock {
   readonly reports: ReadonlyArray<DockReport>;
   /** Every layout the renderer saved, oldest first. */
   readonly saved: ReadonlyArray<SavedLayout>;
+  /** Every list of presets the renderer wrote, oldest first. */
+  readonly presetWrites: ReadonlyArray<ReadonlyArray<SavedPreset>>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
@@ -40,13 +44,21 @@ export interface FakeDockOptions {
   readonly refuseReports?: boolean;
   /** Whether `saveLayout` rejects, as main does a layout it refuses. */
   readonly refuseSaves?: boolean;
+  /** `loadPresets`' answer: none unless given. */
+  readonly presets?: ReadonlyArray<SavedPreset>;
 }
 
 /** The fake dock functions. */
 export function fakeDock(options: FakeDockOptions = {}): FakeDock {
-  const { layout = { kind: "default" }, refuseReports = false, refuseSaves = false } = options;
+  const {
+    layout = { kind: "default" },
+    refuseReports = false,
+    refuseSaves = false,
+    presets = [],
+  } = options;
   const reports: DockReport[] = [];
   const saved: SavedLayout[] = [];
+  const presetWrites: Array<ReadonlyArray<SavedPreset>> = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -73,9 +85,15 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
           ? Promise.reject(new Error(refusal("save-layout", "the layout is out of shape")))
           : Promise.resolve();
       },
+      loadPresets: () => Promise.resolve(presets),
+      writePresets: (given) => {
+        presetWrites.push(given);
+        return Promise.resolve({ kind: "written" });
+      },
     },
     reports,
     saved,
+    presetWrites,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

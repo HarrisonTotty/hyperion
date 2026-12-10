@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { DockReport } from "../../preload/api";
+import type { DockReport, SavedPreset } from "../../preload/api";
+import { DOCK_WROTE } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
   dispatchMenuCommand,
@@ -9,6 +10,7 @@ import {
   registerDockHandlers,
   sendMenuCommand,
 } from "./dockIpc";
+import { PresetStore } from "./presets";
 
 const PAGE = "app://hyperion/index.html";
 
@@ -19,11 +21,12 @@ interface FakeEvent {
 
 /**
  * The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`, over
- * `layouts` or a store that keeps nothing.
+ * `layouts` and `presets` or stores that keep nothing.
  */
 function registered(
   main: SenderFrame,
   layouts?: DockHandlerDeps<FakeEvent>["layouts"],
+  presets?: DockHandlerDeps<FakeEvent>["presets"],
 ): {
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
@@ -43,6 +46,10 @@ function registered(
     layouts: layouts ?? {
       load: () => ({ kind: "default" }),
       save: () => ({ kind: "saved" }),
+    },
+    presets: presets ?? {
+      load: () => [],
+      write: () => ({ kind: "written" }),
     },
     log: (line) => {
       logged.push(line);
@@ -155,6 +162,78 @@ describe("the dock's channels in main", () => {
       ],
       [],
     ]);
+  });
+
+  it("refuses a preset write from a frame other than the main window's", () => {
+    const writes: unknown[] = [];
+    const dock = registered({ url: PAGE }, undefined, {
+      load: () => [],
+      write: (value) => {
+        writes.push(value);
+        return { kind: "written" };
+      },
+    });
+    const refusals = [DOCK_CHANNELS.loadPresets, DOCK_CHANNELS.writePresets].map((channel) => {
+      try {
+        dock.call(channel, { senderFrame: { url: PAGE } }, []);
+        return "accepted";
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : "thrown";
+      }
+    });
+
+    expect([refusals, writes]).toEqual([
+      [
+        "hyperion:dock:load-presets refused: not the main window's page",
+        "hyperion:dock:write-presets refused: not the main window's page",
+      ],
+      [],
+    ]);
+  });
+
+  it("keeps an invalid presets file aside and answers no presets", () => {
+    const main = { url: PAGE };
+    const keptAside: string[] = [];
+    const presets = new PresetStore(
+      {
+        read: () => ({ version: 2, presets: [] }),
+        writeNow: () => ({ kind: "written" }),
+        keepAside: (file) => {
+          keptAside.push(file);
+        },
+      },
+      { developmentBuild: true },
+      () => {},
+    );
+    const dock = registered(main, undefined, presets);
+
+    expect([dock.call(DOCK_CHANNELS.loadPresets, { senderFrame: main }), keptAside]).toEqual([
+      [],
+      ["presets.json"],
+    ]);
+  });
+
+  it("answers a presets write with its outcome, and refuses a list out of shape", () => {
+    const main = { url: PAGE };
+    const helm: SavedPreset = { name: "HELM", layout: { dockview: DOCK_WROTE, hiddenPlaces: {} } };
+    const presets = new PresetStore(
+      {
+        read: () => undefined,
+        writeNow: () => ({ kind: "failed", reason: "presets.json could not be written: ENOSPC" }),
+        keepAside: () => {},
+      },
+      { developmentBuild: true },
+      () => {},
+    );
+    const dock = registered(main, undefined, presets);
+
+    expect(dock.call(DOCK_CHANNELS.writePresets, { senderFrame: main }, [helm])).toEqual({
+      kind: "failed",
+      reason: "presets.json could not be written: ENOSPC",
+    });
+    expect(() => dock.call(DOCK_CHANNELS.writePresets, { senderFrame: main }, "HELM")).toThrow(
+      "hyperion:dock:write-presets refused: the presets are out of shape",
+    );
   });
 
   it("rebuilds the menu from the last report after it dispatches a command", () => {

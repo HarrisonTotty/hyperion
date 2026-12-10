@@ -36,6 +36,7 @@ import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
 import { dispatchMenuCommand, registerDockHandlers } from "./dock/dockIpc";
 import { LayoutStore } from "./dock/layoutStore";
+import { PresetStore } from "./dock/presets";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
@@ -1115,6 +1116,10 @@ async function main(): Promise<void> {
     },
     // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a).
     layouts: new LayoutStore(store, layoutContext, (line) => {
+      console.warn(line);
+    }),
+    // The profile's presets, `presets.json`, read now and written at once (plan W06, W06.T2).
+    presets: new PresetStore(store, layoutContext, (line) => {
       console.warn(line);
     }),
     log: (line) => {

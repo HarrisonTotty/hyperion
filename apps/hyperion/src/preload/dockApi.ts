@@ -10,7 +10,16 @@
  */
 
 import { isPanelId, parseInstanceId } from "../renderer/src/dock/catalogue";
-import type { DockApi, LayoutAnswer, MenuCommand, SavedLayout, Surface } from "./api";
+import { isPresetName } from "../renderer/src/dock/presetNames";
+import type {
+  DockApi,
+  LayoutAnswer,
+  MenuCommand,
+  PresetsWrite,
+  SavedLayout,
+  SavedPreset,
+  Surface,
+} from "./api";
 
 /** The dock's channels (`main/dock/dockIpc.ts`'s `DOCK_CHANNELS`). */
 export const DOCK_CHANNEL_NAMES = {
@@ -18,6 +27,8 @@ export const DOCK_CHANNEL_NAMES = {
   menuCommand: "hyperion:dock:menu-command",
   loadLayout: "hyperion:dock:load-layout",
   saveLayout: "hyperion:dock:save-layout",
+  loadPresets: "hyperion:dock:load-presets",
+  writePresets: "hyperion:dock:write-presets",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -62,6 +73,40 @@ export function readLayoutAnswer(value: unknown): LayoutAnswer {
   return { kind: "saved", layout: layout as SavedLayout };
 }
 
+/**
+ * Reads main's answer to `loadPresets` (plan W06): presets main's own parser checked
+ * (`main/dock/presets.ts`), so each is read again only for a name of the rule and a layout that is
+ * an object; anything else reads as none.
+ */
+export function readPresetsAnswer(value: unknown): ReadonlyArray<SavedPreset> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry: unknown): ReadonlyArray<SavedPreset> => {
+    if (!isRecord(entry) || typeof entry["name"] !== "string" || !isRecord(entry["layout"])) {
+      return [];
+    }
+    if (!isPresetName(entry["name"])) {
+      return [];
+    }
+    // A documented cast at the trust boundary: the main process built each preset with
+    // `parsePresets`, which checked every member, and the bridge only cloned it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return [entry as unknown as SavedPreset];
+  });
+}
+
+/** Reads main's answer to `writePresets`: written, or failed with its reason; else failed. */
+export function readPresetsWrite(value: unknown): PresetsWrite {
+  if (isRecord(value) && value["kind"] === "written") {
+    return { kind: "written" };
+  }
+  if (isRecord(value) && value["kind"] === "failed" && typeof value["reason"] === "string") {
+    return { kind: "failed", reason: value["reason"] };
+  }
+  return { kind: "failed", reason: "main's answer is out of shape" };
+}
+
 /** A listener on one of `ipcRenderer`'s channels. */
 type ChannelListener = (event: unknown, message: unknown) => void;
 
@@ -94,6 +139,9 @@ export function dockApi(deps: DockApiDeps): DockApi {
     saveLayout: async (layout) => {
       await deps.invoke(DOCK_CHANNEL_NAMES.saveLayout, layout);
     },
+    loadPresets: async () => readPresetsAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.loadPresets)),
+    writePresets: async (presets) =>
+      readPresetsWrite(await deps.invoke(DOCK_CHANNEL_NAMES.writePresets, presets)),
   };
 }
 

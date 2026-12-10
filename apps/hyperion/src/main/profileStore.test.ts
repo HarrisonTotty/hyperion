@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +21,7 @@ import type { SavedWindowBounds } from "./windowBounds";
 const DIR = join("/home", "pilot", ".config", "hyperion", "profiles", "bridge");
 const LAYOUT = join(DIR, "layout.json");
 const SETTINGS = join(DIR, "settings.json");
+const PRESETS = join(DIR, "presets.json");
 
 /** A development build, whose dock may hold the development panels. */
 const CONTEXT = { developmentBuild: true } as const;
@@ -480,6 +481,120 @@ describe("the profile's store", () => {
   });
 });
 
+describe("writing at once and keeping a file aside (plan W06, W06.T2)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("writes a file at once, answering written, and drops its write still waiting", () => {
+    const { io, files, done } = fakeIo();
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+
+    store.write("presets.json", { version: 1, presets: ["stale"] });
+    const answer = store.writeNow("presets.json", { version: 1, presets: [] });
+    vi.advanceTimersByTime(10 * WRITE_DEBOUNCE_MS);
+
+    expect([answer, jsonOf(files, PRESETS), store.read("presets.json"), done]).toEqual([
+      { kind: "written" },
+      { version: 1, presets: [] },
+      { version: 1, presets: [] },
+      [`write ${PRESETS}.tmp`, `rename ${PRESETS}.tmp ${PRESETS}`],
+    ]);
+  });
+
+  it("answers failed when a write now cannot be made", () => {
+    const lines: string[] = [];
+    const { io } = fakeIo({ [PRESETS]: '{"version": 1, "presets": []}' });
+    const store = openProfileStore(
+      DIR,
+      {
+        ...io,
+        rename: () => {
+          throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+        },
+      },
+      (line) => lines.push(line),
+      CONTEXT,
+    );
+
+    const answer = store.writeNow("presets.json", { version: 1, presets: ["new"] });
+
+    expect([answer, store.read("presets.json"), lines.length]).toEqual([
+      { kind: "failed", reason: "presets.json could not be written: EACCES" },
+      { version: 1, presets: [] },
+      1,
+    ]);
+    expect(store.writeNow("presets.json", undefined)).toEqual({
+      kind: "failed",
+      reason: "presets.json was given nothing JSON can hold",
+    });
+  });
+
+  it("keeps a refused file aside as .invalid, over an older one", () => {
+    const lines: string[] = [];
+    const { io, files } = fakeIo({
+      [PRESETS]: '{"version": 2, "presets": []}',
+      [`${PRESETS}.invalid`]: "an older one",
+    });
+    const store = openProfileStore(DIR, io, (line) => lines.push(line), CONTEXT);
+
+    store.keepAside("presets.json");
+
+    expect([
+      files.get(PRESETS),
+      files.get(`${PRESETS}.invalid`),
+      store.read("presets.json"),
+    ]).toEqual([undefined, '{"version": 2, "presets": []}', undefined]);
+    expect(lines).toEqual(["profile store: presets.json is kept aside as presets.json.invalid"]);
+  });
+
+  it("keeps a file that isn't JSON aside too", () => {
+    const { io, files } = fakeIo({ [PRESETS]: "{" });
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+
+    store.keepAside("presets.json");
+
+    expect([files.has(PRESETS), files.get(`${PRESETS}.invalid`)]).toEqual([false, "{"]);
+  });
+
+  it("leaves a missing file alone when asked to keep it aside", () => {
+    const lines: string[] = [];
+    const { io, done } = fakeIo();
+    const store = openProfileStore(DIR, io, (line) => lines.push(line), CONTEXT);
+
+    store.keepAside("presets.json");
+
+    expect([done, lines]).toEqual([[], []]);
+  });
+
+  it("logs a file that can't be kept aside, and leaves it as it was", () => {
+    const lines: string[] = [];
+    const { io } = fakeIo({ [PRESETS]: "[]" });
+    const store = openProfileStore(
+      DIR,
+      {
+        ...io,
+        rename: () => {
+          throw new Error("EBUSY: resource busy");
+        },
+      },
+      (line) => lines.push(line),
+      CONTEXT,
+    );
+
+    store.keepAside("presets.json");
+
+    expect([store.read("presets.json"), lines]).toEqual([
+      [],
+      ["profile store: presets.json could not be kept aside: Error: EBUSY: resource busy"],
+    ]);
+  });
+});
+
 describe("the store on the disk", () => {
   let dir = "";
 
@@ -502,6 +617,17 @@ describe("the store on the disk", () => {
       mainWindow: BOUNDS,
     });
     expect(readdirSync(dir)).toEqual(["layout.json"]);
+  });
+
+  it("keeps a file aside on the disk, over an older one", () => {
+    writeFileSync(join(dir, "presets.json"), '{"version": 2}');
+    writeFileSync(join(dir, "presets.json.invalid"), "an older one");
+    const store = openProfileStore(dir, NODE_PROFILE_STORE_IO, () => {}, CONTEXT);
+
+    store.keepAside("presets.json");
+
+    expect(readdirSync(dir)).toEqual(["presets.json.invalid"]);
+    expect(readFileSync(join(dir, "presets.json.invalid"), "utf8")).toBe('{"version": 2}');
   });
 
   it("removes the temporary file when the rename fails", () => {

@@ -27,7 +27,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import type { DockviewLayoutJson, PanelPlace } from "../preload/api";
+import type { DockviewLayoutJson, PanelPlace, PresetsWrite } from "../preload/api";
 import { describeLeftOut, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
@@ -74,11 +74,19 @@ export const DEFAULT_LAYOUT_FILE: LayoutFile = {
   activePreset: null,
 };
 
-/** The profile's other files; `layout.json` is reached through `layout` and `updateLayout` alone. */
-export type ProfileFile = "settings.json"; // W06 adds "presets.json"
+/**
+ * The profile's other files: W03's settings and W06's presets. `layout.json` is reached through
+ * `layout` and `updateLayout` alone, so no other operation of the store can name it.
+ */
+export type ProfileFile = "settings.json" | "presets.json";
 
 /** The profile's files other than `layout.json`, each read when the store opens. */
-const PROFILE_FILES: ReadonlyArray<ProfileFile> = ["settings.json"];
+const PROFILE_FILES: ReadonlyArray<ProfileFile> = ["settings.json", "presets.json"];
+
+/** The name a file is kept aside under (plan W06, Design note 1), over an older one. */
+export function keptAsideName(file: ProfileFile): string {
+  return `${file}.invalid`;
+}
 
 /**
  * A `layout.json` read: the file, with a note of each part the parser took as none or dropped, which
@@ -210,6 +218,19 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
    * it, so that `read` gives what the file holds: a member JSON leaves out is gone there too.
    */
   write(file: ProfileFile, value: unknown): void;
+  /**
+   * Writes a file now, whole and atomic, and answers whether it was written (plan W06, Design note
+   * 1), for a save that shows its outcome; a write of it still waiting is dropped. The value kept
+   * is JSON's copy, once it is written, and the file's last value where the write fails.
+   */
+  writeNow(file: ProfileFile, value: unknown): PresetsWrite;
+  /**
+   * Renames a file that is there to `<file>.invalid`, over an older one, with a log line, and takes
+   * its value as none (plan W06, Design note 1): a file its reader refuses, kept for a person to
+   * look at and out of the way of the next write. A file missing when the store opened, or since
+   * kept aside, is left alone.
+   */
+  keepAside(file: ProfileFile): void;
   /** Writes every pending file now, synchronously: at `will-quit`. */
   flushSync(): void;
 }
@@ -306,34 +327,53 @@ function fileText(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** A file as the store read it: missing, there and not read or not JSON, or its parsed text. */
+type FileRead =
+  | { readonly kind: "missing" }
+  | { readonly kind: "unusable" }
+  | { readonly kind: "json"; readonly value: unknown };
+
 /**
- * A file's parsed text, or `undefined`, with a log line, where it exists and doesn't read or
- * parse; `undefined` alone where it is missing.
+ * A file's parsed text; `unusable`, with a log line, where it exists and doesn't read or parse;
+ * `missing` alone where it isn't there.
  */
 function readJson(
   io: ProfileStoreIo,
   path: string,
   name: string,
   log: (line: string) => void,
-): unknown {
+): FileRead {
   let text: string | undefined;
   try {
     text = io.readText(path);
   } catch (error: unknown) {
     log(`profile store: ${name} could not be read, so it is taken as none: ${String(error)}`);
-    return undefined;
+    return { kind: "unusable" };
   }
   if (text === undefined) {
-    return undefined;
+    return { kind: "missing" };
   }
   try {
     // The client's own file, not server data (Design note 6).
     const value: unknown = JSON.parse(text);
-    return value;
+    return { kind: "json", value };
   } catch (error: unknown) {
     log(`profile store: ${name} is not JSON, so it is taken as none: ${String(error)}`);
-    return undefined;
+    return { kind: "unusable" };
   }
+}
+
+/** A failure's code, as Node's `EACCES`, for a reason short enough to show; else its message. */
+function failureCode(error: unknown): string {
+  if (error instanceof Error) {
+    return "code" in error && typeof error.code === "string" ? error.code : error.message;
+  }
+  return String(error);
+}
+
+/** A read's value, or `undefined` for a file missing or unusable. */
+function valueRead(read: FileRead): unknown {
+  return read.kind === "json" ? read.value : undefined;
 }
 
 /**
@@ -363,7 +403,7 @@ export function createProfileStore<L extends LayoutBase>(
   schema: LayoutSchema<L>,
 ): ProfileStore<L> {
   const layoutPath = join(dir, LAYOUT_FILE_NAME);
-  const parsed = readJson(io, layoutPath, LAYOUT_FILE_NAME, log);
+  const parsed = valueRead(readJson(io, layoutPath, LAYOUT_FILE_NAME, log));
   let layout = schema.defaults;
   /** The members the parser doesn't know, a newer build's, as they were read. */
   let kept: Readonly<Record<string, unknown>> = {};
@@ -379,8 +419,16 @@ export function createProfileStore<L extends LayoutBase>(
       log(`profile store: ${LAYOUT_FILE_NAME} is taken as the defaults: ${read.reason}`);
     }
   }
-  const values = new Map<ProfileFile, unknown>(
+  const reads = new Map<ProfileFile, FileRead>(
     PROFILE_FILES.map((file) => [file, readJson(io, join(dir, file), file, log)]),
+  );
+  /** Each file's value, `undefined` where it is missing or unusable. */
+  const values = new Map<ProfileFile, unknown>(
+    PROFILE_FILES.map((file) => [file, valueRead(reads.get(file) ?? { kind: "missing" })]),
+  );
+  /** The files on disk, read or not: those `keepAside` may rename. */
+  const there = new Set<ProfileFile>(
+    PROFILE_FILES.filter((file) => reads.get(file)?.kind !== "missing"),
   );
   /** Each file waiting to be written, with its timer. */
   const pending = new Map<StoreFile, ReturnType<typeof setTimeout>>();
@@ -388,12 +436,14 @@ export function createProfileStore<L extends LayoutBase>(
   // The known members first; a kept one never stands for a member the store's layout has.
   const valueOf = (name: StoreFile): unknown =>
     name === LAYOUT_FILE_NAME ? { ...layout, ...membersBeyond(kept, layout) } : values.get(name);
-  const writeFile = (name: StoreFile): void => {
+  /** Writes `value` as the file `name`, atomic, logging a failure; the failure, or `null`. */
+  const writeValue = (name: StoreFile, value: unknown): unknown => {
     const path = join(dir, name);
     const temporary = `${path}.tmp`;
     try {
-      io.writeText(temporary, fileText(valueOf(name)));
+      io.writeText(temporary, fileText(value));
       io.rename(temporary, path);
+      return null;
     } catch (error: unknown) {
       try {
         io.remove(temporary);
@@ -401,13 +451,23 @@ export function createProfileStore<L extends LayoutBase>(
         // The write's error is the one told; a leftover temporary file is overwritten next time.
       }
       log(`profile store: ${name} could not be written: ${String(error)}`);
+      return error;
     }
   };
-  const schedule = (name: StoreFile): void => {
+  const writeFile = (name: StoreFile): void => {
+    if (writeValue(name, valueOf(name)) === null && name !== LAYOUT_FILE_NAME) {
+      there.add(name);
+    }
+  };
+  const unschedule = (name: StoreFile): void => {
     const waiting = pending.get(name);
     if (waiting !== undefined) {
       clearTimeout(waiting);
+      pending.delete(name);
     }
+  };
+  const schedule = (name: StoreFile): void => {
+    unschedule(name);
     pending.set(
       name,
       setTimeout(() => {
@@ -434,6 +494,38 @@ export function createProfileStore<L extends LayoutBase>(
       const copy: unknown = JSON.parse(text);
       values.set(file, copy);
       schedule(file);
+    },
+    writeNow: (file, value) => {
+      const text = jsonText(value);
+      if (text === undefined) {
+        log(`profile store: ${file} was given nothing JSON can hold, so it is kept as it was`);
+        return { kind: "failed", reason: `${file} was given nothing JSON can hold` };
+      }
+      unschedule(file);
+      const copy: unknown = JSON.parse(text);
+      const failure = writeValue(file, copy);
+      if (failure !== null) {
+        return { kind: "failed", reason: `${file} could not be written: ${failureCode(failure)}` };
+      }
+      values.set(file, copy);
+      there.add(file);
+      return { kind: "written" };
+    },
+    keepAside: (file) => {
+      if (!there.has(file)) {
+        return;
+      }
+      unschedule(file);
+      const path = join(dir, file);
+      try {
+        io.rename(path, join(dir, keptAsideName(file)));
+      } catch (error: unknown) {
+        log(`profile store: ${file} could not be kept aside: ${String(error)}`);
+        return;
+      }
+      log(`profile store: ${file} is kept aside as ${keptAsideName(file)}`);
+      values.set(file, undefined);
+      there.delete(file);
     },
     flushSync: () => {
       for (const [name, timer] of pending) {
