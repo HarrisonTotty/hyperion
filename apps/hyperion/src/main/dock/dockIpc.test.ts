@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { DockReport, SavedPreset } from "../../preload/api";
+import type { TearOutRequest } from "../../preload/api";
 import { DOCK_WROTE } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
@@ -33,11 +34,14 @@ function registered(
   readonly logged: string[];
   /** Each popout the handlers closed or raised, as `close <name>` or `raise <name>`. */
   readonly popouts: string[];
+  /** Each tear-out request the handlers passed on, as main read it. */
+  readonly tearOuts: TearOutRequest[];
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
   const logged: string[] = [];
   const popouts: string[] = [];
+  const tearOuts: TearOutRequest[] = [];
   registerDockHandlers<FakeEvent>({
     handle: (channel, listener) => {
       handlers.set(channel, listener);
@@ -62,6 +66,10 @@ function registered(
         popouts.push(`raise ${name}`);
       },
     },
+    tearOut: (request) => {
+      tearOuts.push(request);
+      return { kind: "outside", box: { left: 900, top: 400, width: 300, height: 200 } };
+    },
     log: (line) => {
       logged.push(line);
     },
@@ -77,6 +85,7 @@ function registered(
     reports,
     logged,
     popouts,
+    tearOuts,
   };
 }
 
@@ -333,6 +342,40 @@ describe("the dock's channels in main", () => {
         `dock: ${DOCK_CHANNELS.closePopout} refused: the name is not a string`,
         `dock: ${DOCK_CHANNELS.raisePopout} refused: the name is not a string`,
       ],
+      [],
+    ]);
+  });
+
+  it("refuses a tear-out from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const request: TearOutRequest = {
+      sizePx: { width: 300, height: 200 },
+      grabPx: { x: 40, y: 12 },
+    };
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.tearOut, OTHER_FRAMES, request),
+      dock.call(DOCK_CHANNELS.tearOut, { senderFrame: main }, request),
+      dock.tearOuts,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      { kind: "outside", box: { left: 900, top: 400, width: 300, height: 200 } },
+      [request],
+    ]);
+  });
+
+  it("refuses a tear-out out of shape, with a line in main's log", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.tearOut, [{ senderFrame: main }], { sizePx: { width: 0 } }),
+      dock.logged,
+      dock.tearOuts,
+    ]).toEqual([
+      ["DockCallRefused"],
+      [`dock: ${DOCK_CHANNELS.tearOut} refused: the request is out of shape`],
       [],
     ]);
   });

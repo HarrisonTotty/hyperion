@@ -480,6 +480,9 @@ again on a change of scale (note 10).
 
 ### W03.T7 The tear-out
 
+**Built** (2026-12-10): see "Deviations in W03.T7, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/tearOut.ts`, `src/main/tearOut.ts`, `tearOut` in `dockMember` and its handler in
 `dockIpc.ts` (note 12).
 
@@ -763,3 +766,29 @@ None: the plan is client-only and moves no generated output.
     the console; it was disabled on the main window and with nothing focused; the main window's
     close exited 0. Still to run: ⌘W and Ctrl+W themselves on the owner's Mac and the development
     machine, with the popout's menu bar hidden until Alt.
+- **Deviations in W03.T7, as built (2026-12-10).**
+  - The size sent is the dragged item's group's whole box, tab strip included, for a tab and a
+    header alike (T2's `popoutBox` measure), not note 12's content box, so the popout's own strip
+    leaves the panel its size. The grab offset runs from that box's top left, in the drag's window,
+    and main holds it within the box. A `ScreenBox` is the frame's top left, so the tab lands a
+    title bar below the grab point: the check by hand judges it.
+  - After main answers, `watchTearOut` pops out an item that still stands through `popOut`, which
+    takes the tear-out's box as an optional third argument (T2's record) and keeps T2's refusals,
+    `PENDING` and the focus's move: a drag of all a popout holds, let go outside, does nothing
+    (lean, 2026-12-10; its window's title bar moves it). W04's lock check goes beside these checks.
+  - `main/tearOut.ts` exports `DipPoint` and `TearOutWindow` (`getBounds`, `isVisible`,
+    `isMinimized`); `index.ts` hands it `BrowserWindow.getAllWindows()` and
+    `getDisplayNearestPoint`'s `{ id, workArea }`. `DockHandlerDeps` gains `tearOut(request)`; the
+    channel refuses a request out of shape with a log line; the preload's `readTearOutAnswer` reads
+    an answer out of shape as `inside`. `DockBridge` gains `tearOut`; `fakeDock` gains a `tearOut`
+    option (inside unless given) and `tearOuts`.
+  - Settled by test on Dockview 8.11.1's real drag source: `onWillDragPanel` fires within the tab's
+    `dragstart`, so `PANEL_DRAG_TYPE` is the drag's only type (a fact Risks listed unverified).
+  - In a pod, headless on the built run, with a temporary patch since reverted (the console given a
+    dock bridge, the main window `nodeIntegrationInSubFrames`): the main window's top frame was
+    answered; a subframe of it (`app://hyperion/popout.html`) and the console were refused, main
+    logging each.
+  - Checks by hand still to run, on the owner's Mac and the development machine (X11), as the
+    task's Accept lists them: the drag itself, beside the main window and by a header; a drop on
+    the tab strip, the console and a text editor; macOS's slide-back; two displays; Windows at two
+    scale factors.

@@ -18,6 +18,7 @@ const DOM_TESTS = [
   "src/renderer/src/displays/view/check/viewsProbe.test.ts",
   "src/renderer/src/dock/popouts.test.ts",
   "src/renderer/src/dock/savedDockview.test.ts",
+  "src/renderer/src/dock/tearOut.test.ts",
   "src/renderer/src/dock/theme.test.ts",
   "src/renderer/src/lib/connection.test.ts",
   "src/renderer/src/lib/strokes.test.ts",

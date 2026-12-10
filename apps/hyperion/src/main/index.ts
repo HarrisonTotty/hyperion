@@ -72,6 +72,7 @@ import {
 } from "./mainWindow";
 import { PageProfiler } from "./pageProfile";
 import { POPOUT_PAGE, type PopoutContext, PopoutWindows } from "./popouts";
+import { tearOutAnswer } from "./tearOut";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
@@ -1137,6 +1138,12 @@ async function main(): Promise<void> {
       console.warn(line);
     }),
     popouts,
+    // The tear-out (plan W03, Design note 12): the cursor now, against every HYPERION window.
+    tearOut: (request) => {
+      const cursor = screen.getCursorScreenPoint();
+      const { id, workArea } = screen.getDisplayNearestPoint(cursor);
+      return tearOutAnswer(cursor, BrowserWindow.getAllWindows(), { id, workArea }, request);
+    },
     log: (line) => {
       console.warn(line);
     },

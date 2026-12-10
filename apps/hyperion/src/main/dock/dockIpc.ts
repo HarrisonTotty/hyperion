@@ -11,6 +11,8 @@
  */
 
 import type { DockReport, LayoutAnswer, MenuCommand, SavedPreset } from "../../preload/api";
+import type { TearOutAnswer, TearOutRequest } from "../../preload/api";
+import { parseTearOutRequest } from "../tearOut";
 import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
 import type { PresetsWriteAnswer } from "./presets";
@@ -25,6 +27,7 @@ export const DOCK_CHANNELS = {
   writePresets: "hyperion:dock:write-presets",
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
+  tearOut: "hyperion:dock:tear-out",
 } as const;
 
 /** A dock call refused: from another frame than the main window's, or out of shape. */
@@ -57,6 +60,11 @@ export interface DockHandlerDeps<E> {
     close(name: string): void;
     raise(name: string): void;
   };
+  /**
+   * Where a drag that nothing took ended, for a request main has read (`tearOut.ts`'s
+   * `tearOutAnswer`, plan W03, Design note 12): the cursor's place as main reads it now.
+   */
+  readonly tearOut: (request: TearOutRequest) => TearOutAnswer;
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
@@ -103,6 +111,14 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
       return undefined;
     });
   }
+  guarded(DOCK_CHANNELS.tearOut, ([request]) => {
+    const read = parseTearOutRequest(request);
+    if (read === null) {
+      deps.log(`dock: ${DOCK_CHANNELS.tearOut} refused: the request is out of shape`);
+      throw new DockCallRefused(`${DOCK_CHANNELS.tearOut} refused: the request is out of shape`);
+    }
+    return deps.tearOut(read);
+  });
   guarded(DOCK_CHANNELS.saveLayout, ([layout]) => {
     // The store logs why it refused one.
     if (deps.layouts.save(layout).kind === "refused") {

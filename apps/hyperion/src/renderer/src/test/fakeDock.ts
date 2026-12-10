@@ -13,6 +13,7 @@ import type {
   SavedLayout,
   SavedPreset,
 } from "../../../preload/api";
+import type { TearOutAnswer, TearOutRequest } from "../../../preload/api";
 
 /** The fake dock functions, with what the renderer sent through them and a way to send it commands. */
 export interface FakeDock {
@@ -28,6 +29,8 @@ export interface FakeDock {
   readonly closed: ReadonlyArray<string>;
   /** Every popout name the renderer asked main to raise, oldest first. */
   readonly raised: ReadonlyArray<string>;
+  /** Every tear-out the renderer asked main about, oldest first (plan W03, W03.T7). */
+  readonly tearOuts: ReadonlyArray<TearOutRequest>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
@@ -50,6 +53,8 @@ export interface FakeDockOptions {
   readonly refuseSaves?: boolean;
   /** `loadPresets`' answer: none unless given. */
   readonly presets?: ReadonlyArray<SavedPreset>;
+  /** `tearOut`'s answer: inside unless given. */
+  readonly tearOut?: TearOutAnswer;
 }
 
 /** The fake dock functions. */
@@ -65,6 +70,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const presetWrites: Array<ReadonlyArray<SavedPreset>> = [];
   const closed: string[] = [];
   const raised: string[] = [];
+  const tearOuts: TearOutRequest[] = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -104,12 +110,17 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
         raised.push(name);
         return Promise.resolve();
       },
+      tearOut: (request) => {
+        tearOuts.push(request);
+        return Promise.resolve(options.tearOut ?? { kind: "inside" });
+      },
     },
     reports,
     saved,
     presetWrites,
     closed,
     raised,
+    tearOuts,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

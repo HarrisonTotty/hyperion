@@ -37,6 +37,25 @@ export interface ScreenBox {
   readonly height: number;
 }
 
+/**
+ * What the renderer tells main of a tab or group dragged to where nothing took it (plan W03, Design
+ * note 12): its size, and where in it the drag took hold, CSS px, which are DIP while the zoom is
+ * held.
+ */
+export interface TearOutRequest {
+  /** The dragged item's group's box: the size its popout opens at. */
+  readonly sizePx: { readonly width: number; readonly height: number };
+  /** The drag's start from that box's top left. */
+  readonly grabPx: { readonly x: number; readonly y: number };
+}
+
+/**
+ * Main's answer to a tear-out: the cursor stood in a HYPERION window, where the drop is cancelled,
+ * or outside every one, with the box its popout opens at on the cursor's display.
+ */
+export type TearOutAnswer =
+  { readonly kind: "inside" } | { readonly kind: "outside"; readonly box: ScreenBox };
+
 /** A GPU-process crash, as the main process reports it to the renderer. */
 export interface GpuProcessGoneReport {
   /** Electron's reason for the exit, such as `crashed` or `killed`. */
@@ -528,6 +547,13 @@ export interface DockApi {
    * @throws Error where main refuses the call, which the dock logs.
    */
   raisePopout(name: string): Promise<void>;
+  /**
+   * Asks main where a drag that nothing took ended (plan W03, Design note 12): inside a HYPERION
+   * window, or outside every one at a box to pop the item out at.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  tearOut(request: TearOutRequest): Promise<TearOutAnswer>;
 }
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */

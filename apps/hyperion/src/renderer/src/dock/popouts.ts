@@ -112,10 +112,12 @@ export function onPopoutOpening(listener: () => void): () => void {
  * empty window opens. Once the window has opened, the keyboard's focus follows the item, to its
  * shown tab in its new window.
  *
+ * @param box - Where the window opens, DIP: the tear-out's, under the cursor (Design note 12);
+ *   its own box, {@link popoutBox}, unless given.
  * @returns Whether the popout opened; where it didn't, Dockview has put the item back and the
  * dock's watch logs why.
  */
-export function popOut(api: DockviewApi, item: PopoutItem): Promise<boolean> {
+export function popOut(api: DockviewApi, item: PopoutItem, box?: ScreenBox): Promise<boolean> {
   if (!canPopOut(api, item)) {
     return Promise.resolve(false);
   }
@@ -123,7 +125,7 @@ export function popOut(api: DockviewApi, item: PopoutItem): Promise<boolean> {
   const shown = isGroup(item) ? item.activePanel : item;
   setOpening(group, true);
   return api
-    .addPopoutGroup(item, { position: popoutBox(item), popoutUrl: POPOUT_URL })
+    .addPopoutGroup(item, { position: box ?? popoutBox(item), popoutUrl: POPOUT_URL })
     .then((opened) => {
       if (opened && shown !== undefined) {
         focusTab(shown);

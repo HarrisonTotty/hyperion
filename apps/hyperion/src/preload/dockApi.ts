@@ -20,6 +20,7 @@ import type {
   SavedPreset,
   Surface,
 } from "./api";
+import type { TearOutAnswer } from "./api";
 
 /** The dock's channels (`main/dock/dockIpc.ts`'s `DOCK_CHANNELS`). */
 export const DOCK_CHANNEL_NAMES = {
@@ -31,6 +32,7 @@ export const DOCK_CHANNEL_NAMES = {
   writePresets: "hyperion:dock:write-presets",
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
+  tearOut: "hyperion:dock:tear-out",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -114,6 +116,33 @@ export function readPresetsWrite(value: unknown): PresetsWrite {
   return { kind: "failed", reason: "main's answer is out of shape" };
 }
 
+/** A finite number of `value`'s member `key`, or `null`. */
+function finiteMember(value: Readonly<Record<string, unknown>>, key: string): number | null {
+  const member = value[key];
+  return typeof member === "number" && Number.isFinite(member) ? member : null;
+}
+
+/**
+ * Reads main's answer to `tearOut` (plan W03, Design note 12): `outside` with a box of four finite
+ * numbers, its size positive, or else `inside`, where the drop is cancelled and nothing opens.
+ */
+export function readTearOutAnswer(value: unknown): TearOutAnswer {
+  if (!isRecord(value) || value["kind"] !== "outside" || !isRecord(value["box"])) {
+    return { kind: "inside" };
+  }
+  const box = value["box"];
+  const left = finiteMember(box, "left");
+  const top = finiteMember(box, "top");
+  const width = finiteMember(box, "width");
+  const height = finiteMember(box, "height");
+  if (left === null || top === null || width === null || height === null) {
+    return { kind: "inside" };
+  }
+  return width > 0 && height > 0
+    ? { kind: "outside", box: { left, top, width, height } }
+    : { kind: "inside" };
+}
+
 /** A listener on one of `ipcRenderer`'s channels. */
 type ChannelListener = (event: unknown, message: unknown) => void;
 
@@ -155,6 +184,8 @@ export function dockApi(deps: DockApiDeps): DockApi {
     raisePopout: async (name) => {
       await deps.invoke(DOCK_CHANNEL_NAMES.raisePopout, name);
     },
+    tearOut: async (request) =>
+      readTearOutAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.tearOut, request)),
   };
 }
 

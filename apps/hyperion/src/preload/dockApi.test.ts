@@ -10,6 +10,7 @@ import {
   readPresetsAnswer,
   readPresetsWrite,
 } from "./dockApi";
+import { readTearOutAnswer } from "./dockApi";
 
 /**
  * `ipcRenderer` as the functions reach it: invokes recorded and answered by `answer`, and main's
@@ -159,6 +160,36 @@ describe("the preload's dock functions", () => {
     expect(renderer.invoked).toEqual([
       [DOCK_CHANNEL_NAMES.closePopout, name],
       [DOCK_CHANNEL_NAMES.raisePopout, name],
+    ]);
+  });
+
+  it("asks main where a tear-out landed on its channel and hands back main's answer", async () => {
+    const box = { left: 900, top: 400, width: 300, height: 200 };
+    const renderer = fakeRenderer(() => Promise.resolve({ kind: "outside", box }));
+    const request = { sizePx: { width: 300, height: 200 }, grabPx: { x: 40, y: 12 } };
+
+    expect([
+      await dockMember("main", renderer.deps).dock?.tearOut(request),
+      renderer.invoked,
+    ]).toEqual([{ kind: "outside", box }, [[DOCK_CHANNEL_NAMES.tearOut, request]]]);
+  });
+
+  it("reads main's tear-out answer, and anything else as inside", () => {
+    const box = { left: 900, top: 400, width: 300, height: 200 };
+    expect([
+      readTearOutAnswer({ kind: "outside", box }),
+      readTearOutAnswer({ kind: "inside" }),
+      readTearOutAnswer({ kind: "outside", box: { ...box, width: 0 } }),
+      readTearOutAnswer({ kind: "outside", box: { ...box, left: Number.NaN } }),
+      readTearOutAnswer({ kind: "outside" }),
+      readTearOutAnswer(undefined),
+    ]).toEqual([
+      { kind: "outside", box },
+      { kind: "inside" },
+      { kind: "inside" },
+      { kind: "inside" },
+      { kind: "inside" },
+      { kind: "inside" },
     ]);
   });
 

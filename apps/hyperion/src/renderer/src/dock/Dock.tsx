@@ -19,6 +19,7 @@ import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { watchTearOut } from "./tearOut";
 import { HYPERION_DOCK_THEME } from "./theme";
 
 // Each panel's Dockview component key is its panel ID; every one is rendered by the one frame.
@@ -78,6 +79,8 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
   useEffect(() => (api === null ? undefined : watchDockKeys(document, api)), [api]);
   // Main closes the windows Dockview lets go, and a popout that can't open is logged (plan W03).
   useEffect(() => (api === null ? undefined : watchPopouts(api, bridge ?? null)), [api, bridge]);
+  // A tab or a header dragged to where nothing took it opens in a popout (plan W03, Design note 12).
+  useEffect(() => (api === null ? undefined : watchTearOut(api, bridge ?? null)), [api, bridge]);
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
   const ready = (event: DockviewReadyEvent): void => {
