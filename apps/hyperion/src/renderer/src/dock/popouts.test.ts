@@ -7,7 +7,7 @@ import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
-import { dockBack, popOut, watchPopouts } from "./popouts";
+import { dockBack, popOut, popoutReports, watchPopouts } from "./popouts";
 
 /** A dock of two panels, `TEST PATTERN` as `a` and `LIST TEST` as `b`, two tabs of one group. */
 function twoTabs(): {
@@ -302,6 +302,52 @@ describe("Pop Out and Dock Back", () => {
 
     expect([controller.isShown("test-pattern"), [...controller.hiddenPlaces.keys()]]).toEqual([
       true,
+      [],
+    ]);
+  });
+});
+
+describe("a popout's report (plan W03, W03.T6)", () => {
+  it("reports a popout's minimum as its largest panel's at the current rem", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    // TEST PATTERN, 24 × 22 rem, and LIST TEST, 16 × 12, together in one popout, at 20 px a rem.
+    const popout = await poppedOut(api, a.group, opened);
+
+    expect(popoutReports(api, 20)).toEqual([
+      { name: popout.name, minimumPx: { width: 480, height: 440 } },
+    ]);
+  });
+
+  it("reports a restored popout once its window opens, and none once it closes", async () => {
+    const { opened } = popoutWindows();
+    const first = twoTabs();
+    await poppedOut(first.api, first.a.group, opened);
+    const saved = first.api.toJSON();
+    const { api } = dockFixture();
+    const dock = fakeDock();
+    const controller = new DockController(api, {
+      developmentBuild: true,
+      remPx: () => 16,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: dock.api,
+    });
+    // Dockview opens a restored popout on a timer of its own, with no change of structure.
+    vi.useFakeTimers();
+    api.fromJSON(saved);
+    await vi.advanceTimersByTimeAsync(0);
+    const restored = nthPopout(opened, 1);
+    restored.second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    const open = dock.reports.at(-1)?.popouts;
+    restored.second.window.dispatchEvent(new Event("beforeunload"));
+    await vi.advanceTimersByTimeAsync(0);
+    const closed = dock.reports.at(-1)?.popouts;
+    controller.dispose();
+
+    expect([open, closed]).toEqual([
+      [{ name: restored.name, minimumPx: { width: 384, height: 352 } }],
       [],
     ]);
   });

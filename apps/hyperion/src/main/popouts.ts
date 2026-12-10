@@ -13,7 +13,7 @@
 
 import type { BrowserWindowConstructorOptions, HandlerDetails } from "electron";
 
-import type { ScreenBox } from "../preload/api";
+import type { PopoutReport, ScreenBox } from "../preload/api";
 import type { PageEntry } from "./appScheme";
 import { pageOf } from "./ipcSender";
 import {
@@ -289,8 +289,8 @@ export interface TrackedContents
 }
 
 /**
- * The `BrowserWindow` calls the tracker makes, which a popout's `BrowserWindow` meets (T1's and
- * T2's; W04 adds the lock's).
+ * The `BrowserWindow` calls the tracker makes, which a popout's `BrowserWindow` meets (T1's, T2's
+ * and T6's; W04 adds the lock's).
  */
 export interface TrackedWindow {
   /** The window's identity, by which `closed` forgets it. */
@@ -298,6 +298,12 @@ export interface TrackedWindow {
   readonly webContents: TrackedContents;
   getBounds(): DipRect;
   setBounds(bounds: DipRect): void;
+  /** Its outer size, DIP: `[width, height]`. */
+  getSize(): number[];
+  /** Its content's size, DIP: `[width, height]`. */
+  getContentSize(): number[];
+  /** Bounds its outer size from below, DIP. */
+  setMinimumSize(width: number, height: number): void;
   isDestroyed(): boolean;
   isMinimized(): boolean;
   restore(): void;
@@ -332,6 +338,35 @@ function guardPopout(
       console.warn("blocked a popout's navigation to:", url);
     }
   });
+}
+
+/** The area two boxes share, DIP², 0 where they don't meet. */
+function overlapArea(a: DipRect, b: DipRect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * The work area of the display `box` overlaps most, else the primary's, as the clamp chooses one;
+ * `null` with no display connected.
+ */
+function workAreaOf(
+  box: DipRect,
+  context: Pick<PopoutContext, "displays" | "primaryId">,
+): DipRect | null {
+  let area =
+    (context.displays.find((display) => display.id === context.primaryId) ?? context.displays[0])
+      ?.workArea ?? null;
+  let most = 0;
+  for (const display of context.displays) {
+    const overlap = overlapArea(box, display.workArea);
+    if (overlap > most) {
+      most = overlap;
+      area = display.workArea;
+    }
+  }
+  return area;
 }
 
 /** Whether two boxes are the same. */
@@ -414,6 +449,34 @@ export class PopoutWindows {
     const window = this.#windows.get(name);
     if (window !== undefined && !window.isDestroyed()) {
       window.close();
+    }
+  }
+
+  /**
+   * Sets each reported popout's minimum (Design note 10): its content's minimum and its frame
+   * (`getSize()` less `getContentSize()`, as W01's floor takes it), capped at the work area of the
+   * display it stands on most. A name it doesn't track, or a window destroyed, is let be.
+   *
+   * @remarks
+   * Main can't know a popout's panels as it opens, so the minimum comes from the dock's report after
+   * the window stands, and again at each report that changes it: a panel moved in or out, or the
+   * interface scale (W03.T4). CSS px are DIP while the zoom is held (Design note 5).
+   */
+  setMinimumSizes(popouts: ReadonlyArray<PopoutReport>): void {
+    const context = this.#deps.context();
+    for (const { name, minimumPx } of popouts) {
+      const window = this.#windows.get(name);
+      if (window !== undefined && !window.isDestroyed()) {
+        const [outerWidth = 0, outerHeight = 0] = window.getSize();
+        const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+        const width = Math.ceil(minimumPx.width + Math.max(0, outerWidth - contentWidth));
+        const height = Math.ceil(minimumPx.height + Math.max(0, outerHeight - contentHeight));
+        const area = workAreaOf(window.getBounds(), context);
+        window.setMinimumSize(
+          area === null ? width : Math.min(width, area.width),
+          area === null ? height : Math.min(height, area.height),
+        );
+      }
     }
   }
 

@@ -418,6 +418,7 @@ describe("DockController", () => {
         { id: "list-test", shown: false, available: true },
         { id: "test-pattern:2", shown: true, available: true },
       ],
+      popouts: [],
     });
   });
 

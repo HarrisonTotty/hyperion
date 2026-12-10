@@ -130,7 +130,10 @@ function outcomes(
   });
 }
 
-const REPORT: DockReport = { panels: [{ id: "test-pattern", shown: true, available: true }] };
+const REPORT: DockReport = {
+  panels: [{ id: "test-pattern", shown: true, available: true }],
+  popouts: [],
+};
 
 describe("the dock's channels in main", () => {
   it("refuses a report from any frame but the main window's main frame", () => {

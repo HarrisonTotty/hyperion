@@ -37,7 +37,7 @@ import {
   type ShowPosition,
   showPosition,
 } from "./placement";
-import { popoutNameOf, popoutWindowOf } from "./popouts";
+import { popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 
@@ -100,6 +100,8 @@ export class DockController {
   #baseline: DockviewLayoutJson | null = null;
   readonly #stationWatchers = new Set<() => void>();
   readonly #layoutChange: HostDisposable;
+  // A popout opening or closing, which a restored one does with no change of structure (W03.T6).
+  readonly #popoutChanges: ReadonlyArray<HostDisposable>;
   // Where each shown panel stood at the last read, so that one gone since is hidden at its place.
   #places: ReadonlyMap<string, PanelPlace> = new Map();
   // Each hidden first copy's place, by panel ID (Design note 6).
@@ -121,6 +123,11 @@ export class DockController {
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
+    this.#popoutChanges = [api.onDidAddPopoutGroup, api.onDidRemovePopoutGroup].map((event) =>
+      event(() => {
+        this.#sendReport();
+      }),
+    );
   }
 
   /**
@@ -246,7 +253,12 @@ export class DockController {
   /**
    * The dock as it stands, for View > Instrument Panels: every panel's first copy in the
    * catalogue's order, then each shown further copy, by panel and copy, each with whether this
-   * build offers it.
+   * build offers it; and each popout window with its content's minimum at the current rem, which
+   * main sets on it (plan W03, Design note 10).
+   *
+   * @remarks
+   * A change of the interface scale is reported again, the minimums with it: W03.T4's
+   * `set-interface-scale`, as every command, ends in a report, at the rem it has set.
    */
   report(): DockReport {
     const developmentBuild = this.#options.developmentBuild;
@@ -275,6 +287,7 @@ export class DockController {
         })),
         ...further,
       ],
+      popouts: popoutReports(this.#api, this.#options.remPx()),
     };
   }
 
@@ -437,6 +450,9 @@ export class DockController {
   /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
     this.#layoutChange.dispose();
+    for (const change of this.#popoutChanges) {
+      change.dispose();
+    }
     this.#stationWatchers.clear();
     this.#cancelSave();
   }

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { changed, DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
+import { changed, DOCK_WROTE, POPPED_OUT, SAVED } from "../fixtures/dockLayout";
 import { LAYOUT_FILE_NAME, openProfileStore, type ProfileStoreIo } from "../profileStore";
 import type { SavedWindowBounds } from "../windowBounds";
-import { LayoutStore } from "./layoutStore";
+import { freezeAtQuit, LayoutStore, type QuitSignals } from "./layoutStore";
 import type { LayoutContext } from "./parseSavedLayout";
 
 /** The profile's directory, and its layout file there. */
@@ -162,6 +162,77 @@ describe("the layout store", () => {
       'profile store: layout.json: its dock layout leaves out the panel "test-pattern", which this build doesn\'t hold',
       'profile store: layout.json: its dock layout leaves out the panel "list-test", which this build doesn\'t hold',
       'profile store: layout.json: its dock layout leaves out the panel "test-pattern:2", which this build doesn\'t hold',
+    ]);
+  });
+});
+
+/** The app and the main window as the freeze hears them, each event fired by the test. */
+function quitSignals(): QuitSignals & {
+  readonly quit: () => void;
+  readonly closeMainWindow: () => void;
+} {
+  const listeners = new Map<string, () => void>();
+  return {
+    app: {
+      once: (event, listener) => {
+        listeners.set(event, listener);
+      },
+    },
+    mainWindow: {
+      once: (event, listener) => {
+        listeners.set(event, listener);
+      },
+    },
+    quit: () => {
+      listeners.get("before-quit")?.();
+    },
+    closeMainWindow: () => {
+      listeners.get("close")?.();
+    },
+  };
+}
+
+describe("the layout store's freeze at the quit (plan W03, W03.T6)", () => {
+  /** The layout with its popouts, then the one Dockview leaves once they dock back. */
+  const WITH_POPOUTS = { ...SAVED, dockview: POPPED_OUT, activePreset: null };
+
+  it("takes no save after the quit begins", () => {
+    const { layouts, onDisk } = stores({ version: 1, mainWindow: BOUNDS });
+    const signals = quitSignals();
+    freezeAtQuit(layouts, signals);
+    layouts.save(WITH_POPOUTS);
+    signals.quit();
+    // The popouts docked back, and the page's pagehide save after it.
+    const answer = layouts.save(SAVED);
+
+    expect([answer, onDisk()]).toMatchObject([
+      { kind: "frozen" },
+      { dockview: { popoutGroups: [{}, {}] } },
+    ]);
+  });
+
+  it("takes no save once the main window is closing", () => {
+    const { layouts, onDisk } = stores({ version: 1, mainWindow: BOUNDS });
+    const signals = quitSignals();
+    freezeAtQuit(layouts, signals);
+    layouts.save(WITH_POPOUTS);
+    signals.closeMainWindow();
+    const answer = layouts.save(SAVED);
+
+    expect([answer, onDisk()]).toMatchObject([
+      { kind: "frozen" },
+      { dockview: { popoutGroups: [{}, {}] } },
+    ]);
+  });
+
+  it("tells the first save it lets go, once", () => {
+    const { layouts, logged } = stores({ ...SAVED, mainWindow: BOUNDS });
+    layouts.freeze();
+    layouts.save(SAVED);
+    layouts.save(SAVED);
+
+    expect(logged).toEqual([
+      "dock: a layout saved after the quit began is let go: the one before it stays",
     ]);
   });
 });

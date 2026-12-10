@@ -460,6 +460,9 @@ panel brought under it.
 
 ### W03.T6 Popouts across a restart
 
+**Built** (2026-12-10): see "Deviations in W03.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `parseDockview`'s popout groups and the layout store's freeze (note 11);
 `DockReport.popouts`, `parseDockReport` and `setMinimumSizes` with the frame and the cap, reported
 again on a change of scale (note 10).
@@ -792,3 +795,28 @@ None: the plan is client-only and moves no generated output.
     task's Accept lists them: the drag itself, beside the main window and by a header; a drop on
     the tab strip, the console and a text editor; macOS's slide-back; two displays; Windows at two
     scale factors.
+- **Deviations in W03.T6, as built (2026-12-10).**
+  - `DockviewLayoutJson.popoutGroups` keeps Dockview's two forms, `DockviewPopoutGroupJson`
+    (`data`) and `DockviewPopoutGridJson` (`grid`), each with `gridReferenceGroup` and
+    `position: ScreenBox | null`, told apart by `"grid" in`. No `url` is kept: the parser leaves
+    the layout's out, and `dockviewLayout` gives Dockview `POPOUT_URL`. Main can't import the
+    renderer's `POPOUT_URL`, since `dock/popouts.ts` needs the DOM's types.
+  - The main grid keeps an empty group that a kept popout names, forced hidden. A popout's
+    reference to a group that the main grid doesn't keep is dropped. `activeGroup` may be a
+    popout's group.
+  - The controller also reports at `onDidAddPopoutGroup` and `onDidRemovePopoutGroup`, since a
+    restored popout opens with no change of structure. `popoutReports(api, remPx)` is in
+    `dock/popouts.ts`. W03.T4 need only set the rem before `run` ends: its last report then sends
+    the new minimums. `parseDockReport` refuses a report with no `popouts` list.
+  - `TrackedWindow` gains `getSize`, `getContentSize` and `setMinimumSize`. Main calls
+    `setMinimumSizes` at each report it accepts, capped at the work area of the display the
+    window overlaps most.
+  - `LayoutStore.freeze()` takes no save after it and runs the profile store's `flushSync`.
+    `LayoutSaveAnswer` gains `frozen`, which `dockIpc.ts` doesn't refuse. The store logs one line
+    for the first save it lets go. `index.ts` calls `freezeAtQuit(layouts, { app, mainWindow })`.
+  - In a pod, headless on the built run (a 1920 × 1080 screen): a popout came back after Quit,
+    and two after closing the main window, under their saved names, read from `window.name`, at
+    their boxes and minimums. Dock Back after a relaunch went to the empty group. A change 1 s or
+    more before the quit was kept, and one 100 ms before was lost.
+  - For W03.T8: `placesOf` reads the main grid alone, so a panel popped out reads as hidden. A
+    first copy gains a hidden place, and a further copy's state is discarded (since W03.T2).

@@ -47,6 +47,10 @@ class FakePopout implements TrackedWindow {
   readonly zoomModes: string[] = [];
   readonly throttling: boolean[] = [];
   readonly setTo: DipRect[] = [];
+  /** Each minimum it was given, `[width, height]`. */
+  readonly minimums: Array<readonly [number, number]> = [];
+  /** Its frame and menu bar: the outer size less the content's. */
+  frame = { width: 0, height: 25 };
   openHandler: ((details: { readonly url: string }) => { action: "deny" }) | null = null;
   /** What was done to the window, in order: closes, restores and focuses. */
   readonly done: string[] = [];
@@ -84,6 +88,18 @@ class FakePopout implements TrackedWindow {
   setBounds(bounds: DipRect): void {
     this.setTo.push(bounds);
     this.bounds = bounds;
+  }
+
+  getSize(): number[] {
+    return [this.bounds.width, this.bounds.height];
+  }
+
+  getContentSize(): number[] {
+    return [this.bounds.width - this.frame.width, this.bounds.height - this.frame.height];
+  }
+
+  setMinimumSize(width: number, height: number): void {
+    this.minimums.push([width, height]);
   }
 
   isDestroyed(): boolean {
@@ -503,6 +519,45 @@ describe("closing and raising a popout", () => {
     expect([minimized.done, shown.done]).toEqual([
       ["restored", "shown", "focused"],
       ["shown", "focused"],
+    ]);
+  });
+});
+
+describe("a popout's minimum (plan W03, W03.T6)", () => {
+  it("sets each popout's minimum with its frame, capped at its work area", () => {
+    // The primary, and a 1280 × 800 display to its right with a 40 DIP task bar.
+    const context: PopoutContext = {
+      ...CONTEXT,
+      displays: [
+        ...CONTEXT.displays,
+        { id: 8, workArea: { x: 1920, y: 0, width: 1280, height: 760 } },
+      ],
+    };
+    const windows = new PopoutWindows({
+      context: () => context,
+      openExternal: () => Promise.resolve(),
+    });
+    const primary = new FakePopout(3);
+    const right = new FakePopout(4, { x: 2000, y: 100, width: 800, height: 625 });
+    right.frame = { width: 2, height: 31 };
+    const gone = new FakePopout(5);
+    windows.track(primary, NAME);
+    windows.track(right, "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
+    windows.track(gone, "1-5e7a9c1b-3d2f-4a6e-8b0c-9f1e3d5a7b42");
+    gone.destroyed = true;
+    windows.setMinimumSizes([
+      { name: NAME, minimumPx: { width: 384, height: 352.5 } },
+      { name: "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8", minimumPx: { width: 1600, height: 900 } },
+      { name: "1-5e7a9c1b-3d2f-4a6e-8b0c-9f1e3d5a7b42", minimumPx: { width: 384, height: 352 } },
+      { name: "2-9b2e4f60-3c1d-4a8e-b5f7-0d6c2a1e8f43", minimumPx: { width: 384, height: 352 } },
+    ]);
+
+    // The content's minimum and the frame, in whole DIP; the right one capped at its display's
+    // work area; nothing for a destroyed window or a name not tracked.
+    expect([primary.minimums, right.minimums, gone.minimums]).toEqual([
+      [[384, 378]],
+      [[1280, 760]],
+      [],
     ]);
   });
 });

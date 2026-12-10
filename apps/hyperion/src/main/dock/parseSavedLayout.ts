@@ -7,30 +7,38 @@
  * commented out and `fromJSON` checks only the root's shape and the groups' IDs, so every check
  * here is the parser's own. Of Dockview's part it keeps the grid's size and orientation and a branch
  * root; each node's type, data, size and `visible`; each group's ID, views and active view; each
- * panel's ID, component and title; and the active group where it names a group kept. Floating,
- * popout and edge groups are left out (W03 adds the popouts). A panel unknown, unavailable in this
+ * panel's ID, component and title; and the active group where it names a group kept. Of each
+ * popout window (plan W03, Design note 11) it keeps its one group or its window's grid, by the
+ * grid's rules, its box where it has four finite numbers, and the main grid's group it came from
+ * where that is kept; never its URL, whatever the layout says, so that the dock opens it on the
+ * popout page alone. Floating and edge groups are left out. A panel unknown, unavailable in this
  * build or a further copy of a one-copy panel is dropped from the panels, the views and the hidden
- * places, groups and branches left empty are pruned, and each dropped instance is named in
+ * places, groups, branches and popouts left empty are pruned, but for an empty group of the main
+ * grid a popout names as the one it came from, kept hidden, and each dropped instance is named in
  * `dropped`, which the store's notes log ({@link describeLeftOut}): `dropped` names the panels
  * this build can't hold, and those alone. Entries left out though their panel is in this build, or
  * for their shape, are counted in `leftOut`: a view naming no panel the layout holds, a panel in no
- * group of the grid (a floating or an edge group's), and a hidden place of a further copy or out
- * of shape. Anything else out of shape refuses the dock part whole, as does a layout past the caps:
- * deeper than {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES} nodes, views, panels
- * or places.
+ * group of the grid or a popout (a floating or an edge group's), and a hidden place of a further
+ * copy or out of shape. Anything else out of shape refuses the dock part whole, as does a layout
+ * past the caps: deeper than {@link MAX_GRID_DEPTH}, or more than {@link MAX_LAYOUT_ENTRIES}
+ * nodes, views, panels, popouts or places.
  * Only plain objects are read: a `Map` or a `Set`, which the bridge's structured clone carries, is
  * out of shape.
  */
 
 import type {
   DockviewBranchJson,
+  DockviewGridJson,
   DockviewGroupJson,
   DockviewLayoutJson,
   DockviewNodeJson,
   DockviewPanelJson,
+  DockviewPopoutJson,
+  DockviewPopoutPlaceJson,
   PanelNeighbour,
   PanelPlace,
   SavedLayout,
+  ScreenBox,
 } from "../../preload/api";
 import {
   catalogueEntry,
@@ -204,8 +212,21 @@ interface GridWalk {
   readonly groups: Set<string>;
   /** The panels placed in a group, to refuse one placed twice and to find those in none. */
   readonly placed: Set<string>;
+  /** The groups the popouts came from, kept in the main grid, hidden, though left empty. */
+  readonly keepEmpty: Set<string>;
   nodes: number;
 }
+
+/** A popout read: kept, with the group it names as its origin, dropped as left empty, or refused. */
+type PopoutRead =
+  | {
+      readonly kind: "kept";
+      readonly groups: { readonly data: DockviewGroupJson } | { readonly grid: DockviewGridJson };
+      readonly reference: string | undefined;
+      readonly position: ScreenBox | null;
+    }
+  | { readonly kind: "dropped" }
+  | LayoutRefusal;
 
 /** A node's size and `visible`, or a refusal. */
 function nodeFrame(
@@ -254,17 +275,12 @@ function readViews(
   return kept;
 }
 
-/** A leaf read: kept, or pruned where none of its views is. */
-function readLeaf(node: Readonly<Record<string, unknown>>, walk: GridWalk): NodeRead {
-  const frame = nodeFrame(node);
-  if ("kind" in frame) {
-    return frame;
-  }
-  const group = node["data"];
-  if (!isRecord(group)) {
+/** A group read, its views those kept, none where none is; or a refusal. */
+function readGroup(value: unknown, walk: GridWalk): DockviewGroupJson | LayoutRefusal {
+  if (!isRecord(value)) {
     return refused("a leaf holds no group");
   }
-  const id = group["id"];
+  const id = value["id"];
   if (!isName(id)) {
     return refused("a group has no ID");
   }
@@ -272,25 +288,39 @@ function readLeaf(node: Readonly<Record<string, unknown>>, walk: GridWalk): Node
     return refused(`its group ${quoted(id)} stands twice`);
   }
   walk.groups.add(id);
-  const views = readViews(group, walk);
+  const views = readViews(value, walk);
   if ("kind" in views) {
     return views;
   }
-  const [first] = views;
-  if (first === undefined) {
-    return { kind: "pruned" };
-  }
-  const active = group["activeView"];
+  const active = value["activeView"];
   if (active !== undefined && typeof active !== "string") {
     return refused(`its group ${quoted(id)}'s active view is not a panel's ID`);
   }
-  const data: DockviewGroupJson = {
-    id,
-    views,
-    // The view shown where it is kept, else the first, so that every group shows one.
-    activeView: active !== undefined && views.includes(active) ? active : first,
-  };
-  return { kind: "kept", node: { type: "leaf", data, ...frame } };
+  const [first] = views;
+  // The view shown where it is kept, else the first, so that every group holding one shows one.
+  const shown = active !== undefined && views.includes(active) ? active : first;
+  return shown === undefined ? { id, views } : { id, views, activeView: shown };
+}
+
+/**
+ * A leaf read: kept, or pruned where none of its views is, but for a group a popout came from,
+ * kept empty and hidden, so that Dock Back returns there (Design note 11).
+ */
+function readLeaf(node: Readonly<Record<string, unknown>>, walk: GridWalk): NodeRead {
+  const frame = nodeFrame(node);
+  if ("kind" in frame) {
+    return frame;
+  }
+  const data = readGroup(node["data"], walk);
+  if ("kind" in data) {
+    return data;
+  }
+  if (data.views.length > 0) {
+    return { kind: "kept", node: { type: "leaf", data, ...frame } };
+  }
+  return walk.keepEmpty.has(data.id)
+    ? { kind: "kept", node: { type: "leaf", data, size: frame.size, visible: false } }
+    : { kind: "pruned" };
 }
 
 /** A branch's children as kept, those left empty pruned, or a refusal. */
@@ -379,9 +409,147 @@ function isPositiveLength(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-/** The IDs of the groups `node` holds. */
+/** A grid's frame: its record, size and orientation; or a refusal. */
+function readGridFrame(
+  value: unknown,
+):
+  | (Omit<DockviewGridJson, "root"> & { readonly grid: Readonly<Record<string, unknown>> })
+  | LayoutRefusal {
+  if (!isRecord(value)) {
+    return refused("it has no grid");
+  }
+  const width = value["width"];
+  const height = value["height"];
+  const orientation = value["orientation"];
+  if (!isPositiveLength(width) || !isPositiveLength(height)) {
+    return refused("its grid's size is not finite and more than 0");
+  }
+  if (orientation !== "HORIZONTAL" && orientation !== "VERTICAL") {
+    return refused("its grid's orientation is neither HORIZONTAL nor VERTICAL");
+  }
+  return { grid: value, width, height, orientation };
+}
+
+/** A popout's grid read: its size, orientation and root; or a refusal. */
+function readGrid(value: unknown, walk: GridWalk): DockviewGridJson | LayoutRefusal {
+  const frame = readGridFrame(value);
+  if ("kind" in frame) {
+    return frame;
+  }
+  const root = readRoot(frame.grid["root"], walk);
+  if ("kind" in root) {
+    return root;
+  }
+  return { root, width: frame.width, height: frame.height, orientation: frame.orientation };
+}
+
+/** The IDs of the groups `node` holds that show a panel. */
 function groupsOf(node: DockviewNodeJson): ReadonlyArray<string> {
-  return node.type === "leaf" ? [node.data.id] : node.data.flatMap(groupsOf);
+  if (node.type === "branch") {
+    return node.data.flatMap(groupsOf);
+  }
+  return node.data.views.length > 0 ? [node.data.id] : [];
+}
+
+/** The IDs of every group `node` holds, those kept empty among them. */
+function everyGroupOf(node: DockviewNodeJson): ReadonlyArray<string> {
+  return node.type === "leaf" ? [node.data.id] : node.data.flatMap(everyGroupOf);
+}
+
+/**
+ * A popout's box: `null` for none, as Dockview's `Box | null`; `undefined` where it is not four
+ * finite numbers.
+ */
+function readBox(value: unknown): ScreenBox | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const [left, top, width, height] = ["left", "top", "width", "height"].map((key) => value[key]);
+  return typeof left === "number" &&
+    typeof top === "number" &&
+    typeof width === "number" &&
+    typeof height === "number" &&
+    [left, top, width, height].every((each) => Number.isFinite(each))
+    ? { left, top, width, height }
+    : undefined;
+}
+
+/**
+ * A popout read (Design note 11): its group, or its window's grid where Dockview gave one, by the
+ * grid's rules; dropped where it holds no panel kept.
+ */
+function readPopout(value: unknown, walk: GridWalk): PopoutRead {
+  if (!isRecord(value)) {
+    return refused("a popout is not an object");
+  }
+  const position = readBox(value["position"]);
+  if (position === undefined) {
+    return refused("a popout's box is not four finite numbers");
+  }
+  const reference = value["gridReferenceGroup"];
+  if (reference !== undefined && !isName(reference)) {
+    return refused("a popout's reference group is not a group's ID");
+  }
+  const grid = value["grid"];
+  // As Dockview's `fromJSON` reads it: its grid where it has one, else its one group.
+  if (grid !== undefined && grid !== null) {
+    const read = readGrid(grid, walk);
+    if ("kind" in read) {
+      return read;
+    }
+    return read.root.data.length === 0
+      ? { kind: "dropped" }
+      : { kind: "kept", groups: { grid: read }, reference, position };
+  }
+  const data = readGroup(value["data"], walk);
+  if ("kind" in data) {
+    return data;
+  }
+  return data.views.length === 0
+    ? { kind: "dropped" }
+    : { kind: "kept", groups: { data }, reference, position };
+}
+
+/** A popout as kept: its groups, the main grid's group it came from where it has one, its box. */
+function keptPopout(
+  held: Extract<PopoutRead, { readonly kind: "kept" }>["groups"],
+  reference: string | undefined,
+  position: ScreenBox | null,
+): DockviewPopoutJson {
+  const place: DockviewPopoutPlaceJson =
+    reference === undefined ? { position } : { gridReferenceGroup: reference, position };
+  return "grid" in held ? { ...place, grid: held.grid } : { ...place, data: held.data };
+}
+
+/** The popouts read: those kept, or a refusal; none where the layout has none. */
+function readPopouts(
+  value: unknown,
+  walk: GridWalk,
+): ReadonlyArray<Extract<PopoutRead, { readonly kind: "kept" }>> | LayoutRefusal {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return refused("its popouts are not a list");
+  }
+  const popouts: ReadonlyArray<unknown> = value;
+  if (popouts.length > MAX_LAYOUT_ENTRIES) {
+    return refused(`it holds more than ${String(MAX_LAYOUT_ENTRIES)} popouts`);
+  }
+  const kept: Array<Extract<PopoutRead, { readonly kind: "kept" }>> = [];
+  for (const popout of popouts) {
+    const read = readPopout(popout, walk);
+    if (read.kind === "refused") {
+      return read;
+    }
+    if (read.kind === "kept") {
+      kept.push(read);
+    }
+  }
+  return kept;
 }
 
 /** Reads Dockview's part, or refuses it with its reason (Design note 11). */
@@ -389,18 +557,9 @@ export function parseDockview(value: unknown, context: LayoutContext): DockviewR
   if (!isRecord(value)) {
     return refused("its dock layout is not an object");
   }
-  const grid = value["grid"];
-  if (!isRecord(grid)) {
-    return refused("it has no grid");
-  }
-  const width = grid["width"];
-  const height = grid["height"];
-  const orientation = grid["orientation"];
-  if (!isPositiveLength(width) || !isPositiveLength(height)) {
-    return refused("its grid's size is not finite and more than 0");
-  }
-  if (orientation !== "HORIZONTAL" && orientation !== "VERTICAL") {
-    return refused("its grid's orientation is neither HORIZONTAL nor VERTICAL");
+  const frame = readGridFrame(value["grid"]);
+  if ("kind" in frame) {
+    return frame;
   }
   const dropped = new Set<string>();
   const panels = readPanels(value["panels"], context, dropped);
@@ -413,20 +572,55 @@ export function parseDockview(value: unknown, context: LayoutContext): DockviewR
     missingViews: 0,
     groups: new Set(),
     placed: new Set(),
+    keepEmpty: new Set(),
     nodes: 1,
   };
-  const root = readRoot(grid["root"], walk);
+  // The popouts first, so that the main grid keeps the groups they came from.
+  const popouts = readPopouts(value["popoutGroups"], walk);
+  if ("kind" in popouts) {
+    return popouts;
+  }
+  for (const { reference } of popouts) {
+    if (reference !== undefined) {
+      walk.keepEmpty.add(reference);
+    }
+  }
+  const root = readRoot(frame.grid["root"], walk);
   if ("kind" in root) {
     return root;
   }
-  // A panel in no group of the grid, a floating or an edge group's, is left out, and counted.
+  const grid: DockviewGridJson = {
+    root,
+    width: frame.width,
+    height: frame.height,
+    orientation: frame.orientation,
+  };
+  // A panel in no group of the grid or a popout, a floating or an edge group's, is left out, and
+  // counted.
   const kept = new Map([...panels].filter(([id]) => walk.placed.has(id)));
-  const groups = new Set(groupsOf(root));
+  // The groups that show a panel, the main grid's and the popouts', which the active group may be.
+  const groups = new Set([
+    ...groupsOf(grid.root),
+    ...popouts.flatMap(({ groups: held }) =>
+      "grid" in held ? groupsOf(held.grid.root) : [held.data.id],
+    ),
+  ]);
+  // A popout names the group it came from where the main grid keeps it, else none, so that Dock
+  // Back takes Dockview's own way.
+  const mainGroups = new Set(everyGroupOf(grid.root));
+  const popoutGroups = popouts.map(({ groups: held, reference, position }) =>
+    keptPopout(
+      held,
+      reference !== undefined && mainGroups.has(reference) ? reference : undefined,
+      position,
+    ),
+  );
   const activeGroup = value["activeGroup"];
   const dockview: DockviewLayoutJson = {
-    grid: { root, width, height, orientation },
+    grid,
     panels: Object.fromEntries(kept),
     ...(typeof activeGroup === "string" && groups.has(activeGroup) ? { activeGroup } : {}),
+    ...(popoutGroups.length > 0 ? { popoutGroups } : {}),
   };
   return {
     kind: "dockview",

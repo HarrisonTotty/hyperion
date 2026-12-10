@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { changed, DOCK_WROTE, GROUPS, PLACE, SAVED } from "../fixtures/dockLayout";
+import type { DockviewLayoutJson } from "../../preload/api";
+import { changed, DOCK_WROTE, GROUPS, PLACE, POPPED_OUT, SAVED } from "../fixtures/dockLayout";
 import { parseLayoutFile } from "../profileStore";
 import { LayoutStore } from "./layoutStore";
 import {
   describeLeftOut,
   MAX_GRID_DEPTH,
   MAX_LAYOUT_ENTRIES,
+  parseDockview,
   parseHiddenPlaces,
   parseSavedLayout,
 } from "./parseSavedLayout";
@@ -150,7 +152,7 @@ describe("the dock's saved layout", () => {
       throw new Error("W01's file reads");
     }
     const store = new LayoutStore(
-      { layout: () => read.layout, updateLayout: () => {} },
+      { layout: () => read.layout, updateLayout: () => {}, flushSync: () => {} },
       DEVELOPMENT,
       () => {},
     );
@@ -277,5 +279,102 @@ describe("the hidden places", () => {
       dropped: [],
       leftOut: 0,
     });
+  });
+});
+
+/** {@link POPPED_OUT}'s popouts as the parser keeps them: everything but the page they named. */
+const KEPT_POPOUTS = POPPED_OUT.popoutGroups.map(({ url: _page, ...kept }) => kept);
+
+/** Dockview's part read from `value` in a development build, which must read. */
+function keptDockview(value: unknown): DockviewLayoutJson {
+  const read = parseDockview(value, DEVELOPMENT);
+  if (read.kind === "refused") {
+    throw new Error(`the layout is refused: ${read.reason}`);
+  }
+  return read.dockview;
+}
+
+describe("the popouts (plan W03, W03.T6)", () => {
+  it("keeps a popout's groups, grid and box", () => {
+    expect(keptDockview(POPPED_OUT).popoutGroups).toEqual(KEPT_POPOUTS);
+  });
+
+  it("keeps a popout's empty reference group", () => {
+    // Both groups the popouts came from, though no panel is left in them, so Dock Back returns
+    // there; each kept hidden, as Dockview left it.
+    expect(keptDockview(POPPED_OUT).grid).toEqual(POPPED_OUT.grid);
+  });
+
+  it("keeps an active group that stands in a popout", () => {
+    expect(keptDockview(POPPED_OUT).activeGroup).toBe(GROUPS.splitRight);
+  });
+
+  it("reads any popout URL as the popout page", () => {
+    // The layout's page is never kept, so the dock opens the popout on its own page.
+    const elsewhere = ["https://example.com/", "javascript:alert(1)", 7, undefined].reduce<unknown>(
+      (layout, url, index) => changed(layout, ["popoutGroups", index % 2, "url"], url),
+      POPPED_OUT,
+    );
+
+    expect(keptDockview(elsewhere).popoutGroups).toEqual(KEPT_POPOUTS);
+  });
+
+  it("drops a popout emptied of panels", () => {
+    // A built run holds neither test panel: both popouts go, and the empty groups they came from
+    // with them.
+    expect(parseDockview(POPPED_OUT, BUILT)).toEqual({
+      kind: "dockview",
+      dockview: {
+        grid: { ...POPPED_OUT.grid, root: { type: "branch", data: [], size: 800 } },
+        panels: {},
+      },
+      dropped: ["test-pattern", "list-test", "test-pattern:2"],
+      leftOut: 0,
+    });
+  });
+
+  it("refuses a box that is not finite", () => {
+    const reasons = [
+      { top: Number.NaN, left: 1700, width: 640, height: 480 },
+      { top: 120, left: Number.POSITIVE_INFINITY, width: 640, height: 480 },
+      { top: 120, left: 1700, width: "640", height: 480 },
+      { top: 120, left: 1700, width: 640 },
+      [120, 1700, 640, 480],
+    ].map((box) => {
+      const read = parseDockview(
+        changed(POPPED_OUT, ["popoutGroups", 0, "position"], box),
+        DEVELOPMENT,
+      );
+      return read.kind === "refused" ? read.reason : "read";
+    });
+
+    expect(new Set(reasons)).toEqual(new Set(["a popout's box is not four finite numbers"]));
+  });
+
+  it("keeps a popout's reference only where the main grid keeps that group", () => {
+    const named = changed(POPPED_OUT, ["popoutGroups", 0, "gridReferenceGroup"], GROUPS.below);
+
+    expect(keptDockview(named).popoutGroups).toEqual([
+      { position: POPPED_OUT.popoutGroups[0].position, data: POPPED_OUT.popoutGroups[0].data },
+      KEPT_POPOUTS[1],
+    ]);
+  });
+
+  it("refuses a group that stands both in a popout and in the main grid", () => {
+    const twice = changed(POPPED_OUT, ["popoutGroups", 0, "data", "id"], GROUPS.right);
+    const read = parseDockview(twice, DEVELOPMENT);
+
+    expect(read.kind === "refused" ? read.reason : "read").toBe(
+      `its group "${GROUPS.right}" stands twice`,
+    );
+  });
+
+  it("keeps the popouts through the whole file", () => {
+    const file = { ...SAVED, dockview: POPPED_OUT, activePreset: null };
+    const read = parseSavedLayout(file, DEVELOPMENT);
+
+    expect(read.kind === "layout" ? read.layout.dockview.popoutGroups : read.kind).toEqual(
+      KEPT_POPOUTS,
+    );
   });
 });

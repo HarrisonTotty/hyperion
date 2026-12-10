@@ -12,6 +12,7 @@ const REPORT: DockReport = {
     { id: "test-pattern:4", shown: true, available: true },
     { id: "test-pattern:2", shown: true, available: true },
   ],
+  popouts: [],
 };
 
 /** A built run's dock: neither test panel offered. */
@@ -20,6 +21,7 @@ const NONE_AVAILABLE: DockReport = {
     { id: "test-pattern", shown: false, available: false },
     { id: "list-test", shown: false, available: false },
   ],
+  popouts: [],
 };
 
 /** An entry as one line: a submenu's label, or a checkbox's mark, label and command. */
@@ -84,6 +86,7 @@ describe("View > Instrument Panels", () => {
         { id: "test-pattern", shown: false, available: true },
         { id: "list-test", shown: true, available: true },
       ],
+      popouts: [],
     };
     const debug = submenus(instrumentPanelsMenu(hidden, true))[0];
 
@@ -101,6 +104,7 @@ describe("View > Instrument Panels", () => {
           available: true,
         })),
       ],
+      popouts: [],
     };
     const debug = submenus(instrumentPanelsMenu(full, true))[0];
 

@@ -9,6 +9,7 @@ const REPORT = {
     { id: "list-test", shown: false, available: true },
     { id: "test-pattern:2", shown: true, available: true },
   ],
+  popouts: [],
 };
 
 /** The report with its panels replaced by `panels`. */
@@ -72,6 +73,47 @@ describe("the dock's report", () => {
       "list-test's shown and available are not both true or false",
       "panel 0 is not an object",
       "panel 0 has no ID",
+    ]);
+  });
+});
+
+describe("the report's popouts (plan W03, W03.T6)", () => {
+  /** Two popouts of the first dock, by their windows' names. */
+  const POPOUTS = [
+    {
+      name: "1-9b2e4f60-3c1d-4a8e-b5f7-0d6c2a1e8f43",
+      minimumPx: { width: 384, height: 352 },
+    },
+    { name: "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8", minimumPx: { width: 256, height: 192 } },
+  ];
+
+  it("reads each popout's name and minimum", () => {
+    expect(parseDockReport({ ...REPORT, popouts: POPOUTS })).toEqual({
+      kind: "report",
+      report: { ...REPORT, popouts: POPOUTS },
+    });
+  });
+
+  it("refuses a popout without a popout's name or a minimum of two lengths, and a duplicate", () => {
+    const [first] = POPOUTS;
+    const withPopouts = (popouts: unknown): unknown => ({ ...REPORT, popouts });
+
+    expect([
+      verdict({ panels: REPORT.panels }),
+      verdict(withPopouts([{ ...first, name: "main" }])),
+      verdict(withPopouts([{ ...first, minimumPx: { width: Number.NaN, height: 352 } }])),
+      verdict(withPopouts([{ ...first, minimumPx: { width: 384, height: -1 } }])),
+      verdict(withPopouts([{ ...first, minimumPx: { width: 16_385, height: 352 } }])),
+      verdict(withPopouts([{ name: first?.name }])),
+      verdict(withPopouts([first, first])),
+    ]).toEqual([
+      "it has no list of popouts",
+      "popout 0 has no popout's name",
+      `popout "${first?.name ?? ""}"'s minimum is not two lengths of 0 to 16384 px`,
+      `popout "${first?.name ?? ""}"'s minimum is not two lengths of 0 to 16384 px`,
+      `popout "${first?.name ?? ""}"'s minimum is not two lengths of 0 to 16384 px`,
+      `popout "${first?.name ?? ""}" has no minimum`,
+      `it lists the popout ${first?.name ?? ""} twice`,
     ]);
   });
 });

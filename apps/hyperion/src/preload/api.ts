@@ -570,6 +570,18 @@ export interface DockReportPanel {
 export interface DockReport {
   /** Every panel's first copy, in the catalogue's order, then each shown further copy. */
   readonly panels: ReadonlyArray<DockReportPanel>;
+  /** Each popout window open, by its name, with its content's minimum (plan W03, W03.T6). */
+  readonly popouts: ReadonlyArray<PopoutReport>;
+}
+
+/**
+ * One popout window of the dock's report (plan W03, Design note 10): its name, the `window.open`
+ * target Dockview gave it, read off the window, and the least content size its panels take.
+ */
+export interface PopoutReport {
+  readonly name: string;
+  /** Its content's minimum, CSS px: its panels' largest `minimum` at the current rem, each way. */
+  readonly minimumPx: { readonly width: number; readonly height: number };
 }
 
 /**
@@ -618,14 +630,47 @@ export type LayoutAnswer =
 
 /**
  * The part of Dockview's saved layout (8.11.1's `SerializedDockview`) the dock keeps: the grid of
- * the main window, and its panels. W03 adds the popouts' groups.
+ * the main window, its panels, and the popout windows' groups (plan W03, W03.T6).
  */
 export interface DockviewLayoutJson {
   readonly grid: DockviewGridJson;
-  /** Each panel by its instance ID. */
+  /** Each panel by its instance ID, in the main grid and the popouts alike. */
   readonly panels: Readonly<Record<string, DockviewPanelJson>>;
-  /** The group that had the focus, where it is one of the grid's. */
+  /** The group that had the focus, where it is one of the grid's or a popout's that shows a panel. */
   readonly activeGroup?: string;
+  /** Each popout window, where any stood, as Dockview leaves the member out where none does. */
+  readonly popoutGroups?: ReadonlyArray<DockviewPopoutJson>;
+}
+
+/**
+ * A popout window as Dockview saves it (plan W03, Design note 11): its one group, or its window's
+ * own grid where it holds several, in Dockview's two forms, told apart by their member as
+ * Dockview's own `fromJSON` tells them.
+ */
+export type DockviewPopoutJson = DockviewPopoutGroupJson | DockviewPopoutGridJson;
+
+/**
+ * What each popout's record holds besides its groups: where it came from and its box. Its page is
+ * never kept: the dock opens every popout on `POPOUT_URL`, whatever a layout says.
+ */
+export interface DockviewPopoutPlaceJson {
+  /**
+   * The main grid's group Dock Back returns it to: the group it came from, left empty and hidden
+   * where the whole group popped out.
+   */
+  readonly gridReferenceGroup?: string;
+  /** Its window's box when saved, as Dockview's `dimensions()` gives it, or `null` for none. */
+  readonly position: ScreenBox | null;
+}
+
+/** A popout of one group, Dockview's form for it. */
+export interface DockviewPopoutGroupJson extends DockviewPopoutPlaceJson {
+  readonly data: DockviewGroupJson;
+}
+
+/** A popout of several groups: its window's grid. */
+export interface DockviewPopoutGridJson extends DockviewPopoutPlaceJson {
+  readonly grid: DockviewGridJson;
 }
 
 /**

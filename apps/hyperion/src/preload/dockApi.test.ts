@@ -144,7 +144,10 @@ describe("the preload's dock functions", () => {
 
   it("sends a report on its own channel", async () => {
     const renderer = fakeRenderer();
-    const report: DockReport = { panels: [{ id: "list-test", shown: false, available: true }] };
+    const report: DockReport = {
+      panels: [{ id: "list-test", shown: false, available: true }],
+      popouts: [],
+    };
     await dockMember("main", renderer.deps).dock?.reportDock(report);
 
     expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.report, report]]);

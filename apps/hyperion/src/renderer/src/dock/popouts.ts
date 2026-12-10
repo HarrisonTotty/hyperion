@@ -11,7 +11,8 @@
 
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
-import type { DockApi, ScreenBox } from "../../../preload/api";
+import type { DockApi, PopoutReport, ScreenBox } from "../../../preload/api";
+import { catalogueEntry, parseInstanceId } from "./catalogue";
 import { focusTab } from "./dockKeys";
 
 /**
@@ -196,6 +197,44 @@ export function dockBack(api: DockviewApi, item: PopoutItem): void {
   } else {
     item.api.moveTo({ group: api.addGroup({ direction: "right" }) });
   }
+}
+
+/**
+ * Each popout window open, by its name, with its content's minimum at `remPx` (Design note 10):
+ * the largest `minimum` among the panels of all its groups, each way, in the order Dockview opened
+ * them. Main adds the window's frame and sets it, since it can't know a popout's panels as it opens
+ * one.
+ *
+ * @remarks
+ * A group's minimum is its active panel's (W02), and a split popout's true floor is larger, which
+ * Dockview's nested grid doesn't expose; the largest panel's is the floor every tab can stand in.
+ *
+ * @param remPx - CSS px in one rem, at the current interface scale.
+ */
+export function popoutReports(api: DockviewApi, remPx: number): ReadonlyArray<PopoutReport> {
+  // Dockview's `getWindow()` gives `null` once a window has gone, whatever its type says.
+  return api.getPopouts().flatMap(({ window }: { readonly window: Window | null }) => {
+    if (window === null) {
+      return [];
+    }
+    let widthRem = 0;
+    let heightRem = 0;
+    for (const group of groupsIn(api, window)) {
+      for (const panel of group.panels) {
+        const instance = parseInstanceId(panel.id);
+        if (instance !== null) {
+          const { minimum } = catalogueEntry(instance.panel);
+          widthRem = Math.max(widthRem, minimum.widthRem);
+          heightRem = Math.max(heightRem, minimum.heightRem);
+        }
+      }
+    }
+    const report: PopoutReport = {
+      name: window.name,
+      minimumPx: { width: widthRem * remPx, height: heightRem * remPx },
+    };
+    return [report];
+  });
 }
 
 /**

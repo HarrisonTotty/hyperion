@@ -35,7 +35,7 @@ import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
 import { dispatchMenuCommand, registerDockHandlers } from "./dock/dockIpc";
-import { LayoutStore } from "./dock/layoutStore";
+import { freezeAtQuit, LayoutStore } from "./dock/layoutStore";
 import { PresetStore } from "./dock/presets";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { type FocusedWindow, focusedWindowOf } from "./menu/focusedWindow";
@@ -1116,6 +1116,12 @@ async function main(): Promise<void> {
         popoutName: (window) => popouts.nameOf(window.id),
       }),
   );
+  // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
+  // frozen as the quit begins or the main window closes (plan W03, Design note 11).
+  const layouts = new LayoutStore(store, layoutContext, (line) => {
+    console.warn(line);
+  });
+  freezeAtQuit(layouts, { app, mainWindow });
   // The dock's channels take the main window's main frame alone (plan W02, Design note 13).
   const page = pageUrl("index");
   registerDockHandlers<IpcMainInvokeEvent>({
@@ -1128,11 +1134,10 @@ async function main(): Promise<void> {
     onReport: (report) => {
       dockReport = report;
       menu.redraw();
+      // Each popout's minimum, from its panels, which main can't know as it opens (plan W03).
+      popouts.setMinimumSizes(report.popouts);
     },
-    // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a).
-    layouts: new LayoutStore(store, layoutContext, (line) => {
-      console.warn(line);
-    }),
+    layouts,
     // The profile's presets, `presets.json`, read now and written at once (plan W06, W06.T2).
     presets: new PresetStore(store, layoutContext, (line) => {
       console.warn(line);
