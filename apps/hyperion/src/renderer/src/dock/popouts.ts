@@ -12,6 +12,7 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
 import type { DockApi, ScreenBox } from "../../../preload/api";
+import { focusTab } from "./dockKeys";
 
 /**
  * The popout page, Dockview's default, which resolves on the page's own origin: the dev server's
@@ -63,15 +64,75 @@ export function popoutBox(item: PopoutItem): ScreenBox {
   };
 }
 
+/** The groups a popout is opening from, its window not yet loaded. */
+const opening = new Set<DockviewGroupPanel>();
+
+/** What hears a popout begin or end opening. */
+const openingListeners = new Set<() => void>();
+
+/** Marks a popout from `group` as opening, or as opened, and tells every listener. */
+function setOpening(group: DockviewGroupPanel, isOpening: boolean): void {
+  if (isOpening) {
+    opening.add(group);
+  } else {
+    opening.delete(group);
+  }
+  for (const listener of openingListeners) {
+    listener();
+  }
+}
+
+/**
+ * Whether a popout from `item`'s group is opening, its window not yet loaded: the header's `POP
+ * OUT` reads `PENDING` meanwhile, and nothing more of the group pops out.
+ */
+export function isPopoutOpening(item: PopoutItem): boolean {
+  return opening.has(groupOf(item));
+}
+
+/**
+ * Registers `listener` for every popout that begins or ends opening.
+ *
+ * @returns Its removal.
+ */
+export function onPopoutOpening(listener: () => void): () => void {
+  openingListeners.add(listener);
+  return () => {
+    openingListeners.delete(listener);
+  };
+}
+
 /**
  * Pops `item` out into a window of its own, at its own box (Design note 8): a tab alone in its
  * group takes the group, as Dockview does under `closeEmptyGroups`.
+ *
+ * @remarks
+ * It refuses what {@link canPopOut} refuses: a group with no panels, such as the hidden one a
+ * popped-out group leaves, and anything of a group whose popout is opening, so that no second,
+ * empty window opens. Once the window has opened, the keyboard's focus follows the item, to its
+ * shown tab in its new window.
  *
  * @returns Whether the popout opened; where it didn't, Dockview has put the item back and the
  * dock's watch logs why.
  */
 export function popOut(api: DockviewApi, item: PopoutItem): Promise<boolean> {
-  return api.addPopoutGroup(item, { position: popoutBox(item), popoutUrl: POPOUT_URL });
+  if (!canPopOut(api, item)) {
+    return Promise.resolve(false);
+  }
+  const group = groupOf(item);
+  const shown = isGroup(item) ? item.activePanel : item;
+  setOpening(group, true);
+  return api
+    .addPopoutGroup(item, { position: popoutBox(item), popoutUrl: POPOUT_URL })
+    .then((opened) => {
+      if (opened && shown !== undefined) {
+        focusTab(shown);
+      }
+      return opened;
+    })
+    .finally(() => {
+      setOpening(group, false);
+    });
 }
 
 /** Whether `item` stands in a popout window. */
@@ -79,9 +140,15 @@ export function inPopout(item: PopoutItem): boolean {
   return popoutWindowOf(groupOf(item)) !== null;
 }
 
-/** Whether `item` can be popped out: anything in the main grid, or a part of a popout. */
+/**
+ * Whether `item` can be popped out: anything in the main grid, or a part of a popout, but never a
+ * group with no panels, nor anything of a group whose popout is opening.
+ */
 export function canPopOut(api: DockviewApi, item: PopoutItem): boolean {
   const group = groupOf(item);
+  if (group.panels.length === 0 || isPopoutOpening(item)) {
+    return false;
+  }
   if (group.api.location.type === "grid") {
     return true;
   }

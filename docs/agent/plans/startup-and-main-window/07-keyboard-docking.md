@@ -654,3 +654,8 @@ None: the plan is client-only and moves no generated output.
   no popout receives. The Risks' "the focused tab, or else the shown tab" kept in view is a reading
   of the ruling's "the shown tab", on the guide's "Focus is always visible" and because the strip's
   arrows move only the focus.
+- **From W03.T2's validation (2026-12-10, val-w03-t2, as the UX decision agent).** A popout that
+  fails to open is logged in W03.T2 and shown on screen by W07, beside the dock's outcome words and
+  the refusals that say why (Design note 12), before a built run offers its first real panel.
+  Since W03.T2's theme fix every popout's `body` carries `dock-theme`, so a `.dock-theme` rule now
+  reaches popouts; W07's own classes (Design note 9) still serve.

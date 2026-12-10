@@ -30,7 +30,13 @@ import { defaultLayout } from "./defaultLayout";
 import { focusTab } from "./dockKeys";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
-import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
+import {
+  dockShapeOf,
+  placesOf,
+  popoutPlacesOf,
+  type ShowPosition,
+  showPosition,
+} from "./placement";
 import { popoutNameOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
@@ -438,12 +444,15 @@ export class DockController {
   }
 
   /**
-   * Reads where each shown panel stands: a first copy gone since the last read is hidden at the
-   * place it had, a further copy gone is discarded with its state, and a panel shown again has no
-   * hidden place.
+   * Reads where each shown panel stands, in the main grid or a popout (plan W03): a first copy gone
+   * since the last read is hidden at the place it had, a further copy gone is discarded with its
+   * state, and a panel shown again has no hidden place.
    */
   #readPlaces(): void {
-    const now = placesOf(this.#kept());
+    const popouts = this.#api.groups
+      .filter((group) => group.api.location.type === "popout")
+      .map((group) => ({ id: group.id, views: group.panels.map((panel) => panel.id) }));
+    const now = new Map([...placesOf(this.#kept()), ...popoutPlacesOf(popouts)]);
     for (const [id, place] of this.#places) {
       const parsed = parseInstanceId(id);
       if (!now.has(id) && parsed !== null) {

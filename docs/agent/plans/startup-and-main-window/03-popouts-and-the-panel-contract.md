@@ -667,9 +667,9 @@ None: the plan is client-only and moves no generated output.
     Risks; the keyboard-path ruling, val-w02-step3, 2026-12-09), so `DockHeaderActions`'
     `.control` is the keyboard's path. It reads `PENDING`, held back, while its window opens, and
     its focus ring is inset. The guide drafts its entry and `POP OUT` and `DOCK BACK`'s rows.
-    `PopoutWindows.raise` is `raiseWindow`'s, so `TrackedWindow` gains `show`. `PopoutWindows.close` and
-    `raise` let an untracked or destroyed window be, and `dockIpc.ts` refuses a name that isn't a
-    string.
+    `PopoutWindows.raise` is `raiseWindow`'s, so `TrackedWindow` gains `show`.
+    `PopoutWindows.close` and `raise` let an untracked or destroyed window be, and `dockIpc.ts`
+    refuses a name that isn't a string.
   - In a pod, headless on the built run: the tab menu's `POP OUT` opened `TEST PATTERN` in a popout
     reading `WINDOW POPOUT`; `DOCK BACK`, and the window's close by main, each put it back in its
     place; a minimized popout came back restored and focused on the dock's `focus-panel`. While a
@@ -688,3 +688,48 @@ None: the plan is client-only and moves no generated output.
     Tab reaching `POP OUT` and `DOCK BACK`. The Shift+F10 check is void: the menu takes no key,
     so the keyboard pops out a whole group from its header, and one tab alone only with W07's own
     tab menu (the owner's ruling, 2026-12-10). Design note 9's Shift+F10 path is superseded.
+  - The shared test fake `test/popoutWindows.ts` stubs `window.open` with second windows named as
+    Dockview asks: `popoutWindows({ holdLoad })`, each window's `load()` and `closes()`,
+    `poppedOut(api, item, opened)` and `nthPopout(opened, index)`. `test/fakeDock.ts` records
+    `closed` and `raised`. `popOut(api, item)` always takes `popoutBox(item)`; T7 and T8 widen it
+    with a box of their own.
+- **W03.T2, the validation's fixes (2026-12-10, val-w03-t2).**
+  - A popped-out group leaves its source group empty and hidden in the main grid (Design note 11).
+    That group kept its `POP OUT`, out of sight and in the main window's Tab order, and pressing it
+    brought an empty group into the main grid. Now `DockHeaderActions` offers nothing on a group
+    with no panels or one not shown (`api.isVisible`, heard on `onDidVisibilityChange`), and
+    `canPopOut` and `popOut` refuse a group with no panels.
+  - The pending state is the group's, in `popouts.ts` (`isPopoutOpening(item)`,
+    `onPopoutOpening(listener)`), not one header's React state. `popOut` refuses anything of a
+    group whose popout is opening, and `canPopOut` reads it for the tab's menu, so the menu's
+    `POP OUT` opens no second, empty window while the header reads `PENDING`.
+  - Once a popout opens, `popOut` focuses its item's shown tab in the new window through W02's
+    `focusTab`, so the keyboard's focus follows the group and shows.
+  - The places read the popouts' groups too (found by lane w01-t2, building W03.T6).
+    `placesOf` reads the main grid alone, so the controller's `#readPlaces` took a popped-out panel
+    as hidden: a first copy gained a hidden place, and a further copy's state was discarded as it
+    popped out.
+    - `placement.ts`'s `popoutPlacesOf(groups)` gives each popout panel its popout group and index,
+      with no neighbour, until W03.T8 gives a popout a place of its own.
+    - A panel hidden from a popout is shown again on the right of the main grid, never at its old
+      main-grid place, whose group stands hidden and empty while the popout does.
+    - Tests (`popouts.test.ts`): "keeps a further copy's state as it pops out" and "gives a
+      popped-out first copy no hidden place".
+  - Tests: "offers nothing on the hidden group a popout left", "moves the focus into the popout"
+    and "opens no second window from the tab's menu while the header's is pending"
+    (`DockHeaderActions.test.tsx`); "refuses to pop out an empty group" (`popouts.test.ts`).
+  - The guide's drafts: `PENDING` also stands for a popout window's opening, the header's
+    `POP OUT` alone reads it, a group with no panels carries no action, and the header is the
+    keyboard's way for a whole group only. The `DOCK BACK` row no longer cites `DOCKED`, which the
+    word list doesn't hold.
+- **Ruled 2026-12-10 (val-w03-t2, as the UX decision agent).**
+  - `POP OUT` and `DOCK BACK` stand as drafted. The brainstorm names the menu's items "Pop Out,
+    Dock Back and Hide", and two unlike verbs keep the commands hard to confuse. If a ship `DOCK`
+    command or the `DOCKED` status ever stands in the dock's chrome or in one list with them,
+    `DOCK BACK` is renamed then.
+  - A popout that fails to open stays logged in W03.T2 (Design note 7), the group staying where it
+    was and `POP OUT` returning. W07 shows its reason on screen, with its drafts of the dock's
+    outcome words, before a built run offers its first real panel; W03.T10's status line, in a
+    popout a failure never opens, doesn't.
+  - Silence in the dock's live region through pop out and dock back stands; words for them are
+    W07.T1's announcer's.

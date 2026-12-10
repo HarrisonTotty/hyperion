@@ -108,6 +108,36 @@ export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelP
   return places;
 }
 
+/** A popout's group, as the dock reads it: its ID, and its panels' IDs in tab order. */
+export interface PopoutGroupShape {
+  readonly id: string;
+  readonly views: ReadonlyArray<string>;
+}
+
+/**
+ * Where each panel standing in a popout stands, by panel ID (plan W03): a popped-out panel is
+ * shown, so that it is never taken as hidden, a first copy gaining a hidden place or a further
+ * copy losing its state.
+ *
+ * @remarks
+ * A place names the main window alone until W03.T8 gives a popout one of its own, so each takes its
+ * popout group and its index there, with no neighbour. A panel hidden from a popout is then shown
+ * again on the right of the main grid, {@link showPosition} finding no such group in the main
+ * grid's shape; never at its main-grid place from before it popped out, whose group stands there
+ * hidden and empty while the popout does.
+ */
+export function popoutPlacesOf(
+  groups: ReadonlyArray<PopoutGroupShape>,
+): ReadonlyMap<string, PanelPlace> {
+  const places = new Map<string, PanelPlace>();
+  for (const group of groups) {
+    group.views.forEach((panel, index) => {
+      places.set(panel, { window: { kind: "main" }, group: group.id, index, neighbour: null });
+    });
+  }
+  return places;
+}
+
 /** The dock's groups and their panels, from its saved form. */
 export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
   const groups = new Map<string, ReadonlyArray<string>>();

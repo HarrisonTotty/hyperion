@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
@@ -6,10 +6,15 @@ import { describe, expect, it, vi } from "vitest";
 import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockHeaderActions } from "./DockHeaderActions";
+import { tabMenuItems } from "./tabMenu";
 
-/** Renders `group`'s header actions, as Dockview does in its header. */
-function renderActions(api: DockviewApi, group: DockviewGroupPanel): void {
-  render(
+/**
+ * Renders `group`'s header actions, as Dockview does in its header.
+ *
+ * @returns The element they stand in.
+ */
+function renderActions(api: DockviewApi, group: DockviewGroupPanel): HTMLElement {
+  return render(
     <DockHeaderActions
       api={group.api}
       containerApi={api}
@@ -19,7 +24,7 @@ function renderActions(api: DockviewApi, group: DockviewGroupPanel): void {
       isGroupActive
       headerPosition="top"
     />,
-  );
+  ).container;
 }
 
 describe("a group's header actions", () => {
@@ -112,5 +117,64 @@ describe("a group's header actions", () => {
       group.api.location.type,
       screen.getByRole("button", actions).textContent,
     ]).toEqual(["DOCK BACK", "grid", "POP OUT"]);
+  });
+
+  it("offers nothing on the hidden group a popout left", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    api.addPanel({ id: "list-test", component: "list-test", position: { direction: "right" } });
+    const source = panel.group;
+    await poppedOut(api, source, opened);
+    const actions = renderActions(api, source);
+
+    expect([
+      source.api.isVisible,
+      source.panels.length,
+      within(actions).queryByRole("button"),
+    ]).toEqual([false, 0, null]);
+  });
+
+  it("moves the focus into the popout", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    renderActions(api, panel.group);
+
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
+    const popout = nthPopout(opened, 0);
+    await act(async () => {
+      popout.load();
+      await Promise.resolve();
+    });
+    const focused = popout.second.window.document.activeElement;
+
+    expect([focused?.getAttribute("role"), focused?.textContent]).toEqual([
+      "tab",
+      expect.stringContaining("test-pattern"),
+    ]);
+  });
+
+  it("opens no second window from the tab's menu while the header's is pending", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: panel } });
+    const params = { api, panel, group: panel.group, event: new MouseEvent("contextmenu") };
+    // The menu, opened before the header's press, and chosen while it reads PENDING.
+    const menuPopOut = tabMenuItems(params).find(
+      (item) => "label" in item && item.label === "POP OUT",
+    );
+    renderActions(api, panel.group);
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
+    if (menuPopOut === undefined || !("action" in menuPopOut)) {
+      throw new Error("the main grid's tab offers POP OUT");
+    }
+    menuPopOut.action();
+    const labels = tabMenuItems(params).map((item) => ("label" in item ? item.label : ""));
+
+    expect([opened.length, labels]).toEqual([1, ["HIDE"]]);
   });
 });

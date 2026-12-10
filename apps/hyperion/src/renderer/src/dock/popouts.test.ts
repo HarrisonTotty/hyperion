@@ -6,7 +6,7 @@ import { fakeDock } from "../test/fakeDock";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
-import { PanelStates } from "./panelState";
+import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popOut, watchPopouts } from "./popouts";
 
 /** A dock of two panels, `TEST PATTERN` as `a` and `LIST TEST` as `b`, two tabs of one group. */
@@ -245,5 +245,64 @@ describe("Pop Out and Dock Back", () => {
       dock.raised,
       dock.closed,
     ]).toEqual([true, false, [window.name], [window.name]]);
+  });
+
+  it("refuses to pop out an empty group", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const empty = api.addGroup({ direction: "right" });
+
+    expect([await popOut(api, empty), opened.length]).toEqual([false, 0]);
+  });
+
+  it("keeps a further copy's state as it pops out", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const states = new PanelStates();
+    const controller = new DockController(api, {
+      developmentBuild: true,
+      remPx: () => 16,
+      newGroupId: () => crypto.randomUUID(),
+      states,
+      bridge: null,
+    });
+    controller.restore(controller.defaultSaved());
+    const marks = new PanelStateKey("marks", 0);
+    const copy = controller.newCopy("test-pattern");
+    const panel = copy === null ? undefined : api.getPanel(copy);
+    if (copy === null || panel === undefined) {
+      throw new Error("TEST PATTERN opens a further copy");
+    }
+    states.of(copy).write(marks, 7);
+    await poppedOut(api, panel, opened);
+    // Dockview tells its layout's changes a microtask late, which the controller reads.
+    await Promise.resolve();
+
+    expect([controller.isShown(copy), states.of(copy).read(marks)]).toEqual([true, 7]);
+  });
+
+  it("gives a popped-out first copy no hidden place", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const controller = new DockController(api, {
+      developmentBuild: true,
+      remPx: () => 16,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+    });
+    controller.restore(controller.defaultSaved());
+    const panel = api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout holds TEST PATTERN");
+    }
+    await poppedOut(api, panel, opened);
+    await Promise.resolve();
+
+    expect([controller.isShown("test-pattern"), [...controller.hiddenPlaces.keys()]]).toEqual([
+      true,
+      [],
+    ]);
   });
 });
