@@ -41,17 +41,18 @@ The app works at the end of every plan. No plan leaves `just ci` failing.
 
 The plans follow the brainstorm's
 [Suggested order of attack](../../brainstorming/startup-and-main-window.md#suggested-order-of-attack),
-one plan to a step, W01 to W06. They were written in parallel on 2026-12-08 against the tree at
-`0271f7e57` and each other's drafts. W04 and W05 can run side by side once W03 has landed. W06.T1 and T2 can
-run beside them; W06.T3 waits for W04.T1, and W06.T4 to T6 for W04.T1 and T3, since W06 classes
-its commands in W04's `lockRefuses` and reads its `MenuState.locked`.
+one plan to a step from W01 to W06. They were written in parallel on 2026-12-08 against the tree
+at `0271f7e57` and each other's drafts. W04 and W05 can run side by side once W03 has landed.
+W06.T1 and T2 can run beside them; W06.T3 waits for W04.T1, and W06.T4 to T6 for W04.T1 and T3,
+since W06 classes its commands in W04's `lockRefuses` and reads its `MenuState.locked`.
 
-W07, which has no step of its own and comes after step 4, was added on 2026-12-10, against the tree
-at `5264d00`, after the owner ruled out the commercial `dockview-enterprise` (see [Awaiting the
-owner](#awaiting-the-owner)). W07.T1 to T3 can run once W03 has landed, and W07.T4 to T6 once W04.T1
-and T2 have, since W07 classes its commands in W04's `lockRefuses`. W07.T7 adds its keys to W06.T7's
-draft and `PAGE_CHORDS`, so it follows W06.T7. W07.T2 and T3, the tab strip that never overflows,
-land before any plan offers a real panel in a built run (the UX ruling of 2026-12-09).
+W07, which has no step of its own and comes after step 4, was added on 2026-12-10, against the
+tree at `5264d00`, after the owner ruled out the commercial `dockview-enterprise` (see
+[Awaiting the owner](#awaiting-the-owner)). W07.T1 to T3 can run once W03 has landed, and W07.T4 to
+T6 once W04.T1 and T2 have, since W07 classes its commands in W04's `lockRefuses`. W07.T7 adds its
+keys to W06.T7's draft and `PAGE_CHORDS`, so it follows W06.T7. W07.T2 and T3, the tab strip that
+never overflows, land before any plan offers a real panel in a built run (the UX ruling of
+2026-12-09).
 
 ## Scope by plan
 
@@ -99,10 +100,10 @@ first builds it and the later one extends it.
   the key conflicts, as drafts.
 - **W07** (the keyboard's docking): the dock's announcements in the ship's words, Dockview's own
   routed through them; each group no narrower than its tabs, Dockview's overflow list removed, a
-  panel shown into a full group split beside it and a drop into it refused, and a `<n> TABS`
-  control where a strip still can't hold; HYPERION's own menu, and the tab's menu on Shift+F10;
-  the keyboard move on Ctrl+M, between groups, to their sides, between windows and out to a
-  popout; the keyboard's resize on Ctrl+Shift with the arrows; each refused under the lock; its
+  panel shown into a full group split beside it and a drop into it refused with its reason, and a
+  `<n> TABS` control where the window's room runs out; HYPERION's own menu, and the tab's menu on
+  Shift+F10; the keyboard move on Ctrl+M, between groups, to their sides, between windows and out to
+  a popout; the keyboard's resize on Ctrl+Shift with the arrows; each refused under the lock; its
   keys and words, as drafts.
 
 ## Shared names
@@ -150,50 +151,50 @@ Paths are under `apps/hyperion/src/`.
 
 ### Renderer
 
-| Name                                                                                                             | Home                                      | Owner, then extended by              |
-| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------ |
-| `MainWindow`                                                                                                     | `renderer/src/mainWindow/MainWindow.tsx`  | W01; W02, W04, W06 (`LayoutBar.tsx`) |
-| `HeaderStrip`                                                                                                    | `renderer/src/components/HeaderStrip.tsx` | W01; W03, W04                        |
-| `LockMark`                                                                                                       | `renderer/src/components/LockMark.tsx`    | W04                                  |
-| `PanelId`, `PanelCategory`, `PanelCatalogueEntry`, `PANEL_CATALOGUE`, instance IDs (pure; main imports it)       | `renderer/src/dock/catalogue.ts`          | W02; W05                             |
-| `PanelDefinition`, `PANELS`                                                                                      | `renderer/src/dock/registry.ts`           | W02; W05                             |
-| `PanelProps`, `PanelHost`, `HostValue`, `HostWindow`, `HostFeeds`, `createPanelHost`                             | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                        |
-| `PanelStore`, `PanelStateKey`, `PanelStates`, `usePanelState`                                                    | `renderer/src/dock/panelState.ts`         | W02                                  |
-| `DockController` (`restore`, `run`, `report`, `saved`, `flush`, `focus`, `station`)                              | `renderer/src/dock/dockController.ts`     | W02; W03, W04, W05, W06, W07         |
-| `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`, `tabMenuItems`, `HYPERION_DOCK_THEME`                          | `renderer/src/dock/`                      | W02; W03, W04, W05, W07              |
-| `DOCK_OPTIONS`                                                                                                   | `renderer/src/dock/dockOptions.ts`        | W02; W07                             |
-| The kept form of Dockview's layout                                                                               | `renderer/src/dock/savedDockview.ts`      | W02; W05                             |
-| `watchDockKeys`                                                                                                  | `renderer/src/dock/dockKeys.ts`           | W02; W03                             |
-| The hidden panels' places                                                                                        | `renderer/src/dock/placement.ts`          | W02; W03, W07 (the full group)       |
-| `sameArrangement`                                                                                                | `renderer/src/dock/arrangement.ts`        | W02; W06                             |
-| `DEFAULT_PRESET`                                                                                                 | `renderer/src/dock/presets.ts`            | W02; W06                             |
-| `CUSTOM_TITLE`, `isPresetName`, the built-ins' names (a leaf module; the preload and main import it)             | `renderer/src/dock/presetNames.ts`        | W06, from W02's `presets.ts`         |
-| `defaultLayout`                                                                                                  | `renderer/src/dock/defaultLayout.ts`      | W02; W06                             |
-| `addDockDocumentSetup`, `openDockDocument`                                                                       | `renderer/src/dock/dockDocuments.ts`      | W03; W04, W05, W07                   |
-| `DockHeaderActions`                                                                                              | `renderer/src/dock/DockHeaderActions.tsx` | W03; W04, W07 (`DockTabsControl`)    |
-| `PopoutStatusLine`                                                                                               | `renderer/src/dock/PopoutStatusLine.tsx`  | W03; W04                             |
-| `watchTearOut`, `PANEL_DRAG_TYPE`                                                                                | `renderer/src/dock/tearOut.ts`            | W03; W04                             |
-| `rootFontSizePx`, `setInterfaceScale`                                                                            | `renderer/src/dock/interfaceScale.ts`     | W03                                  |
-| `ViewLock`, `ViewLockContext`, `useViewLocked`, `lockOptions`, `lockRefuses`                                     | `renderer/src/dock/viewLock.ts`           | W04; W06, W07 (`DockCommand`)        |
-| `guardLockedTabKeys`                                                                                             | `renderer/src/dock/lockedTabKeys.ts`      | W04                                  |
-| `createWholesale`                                                                                                | `renderer/src/dock/wholesale.ts`          | W06                                  |
-| `freshGroupIds`                                                                                                  | `renderer/src/dock/groupIds.ts`           | W06                                  |
-| `DockGpuProvider`, `useDockEngine`, `panelRenderer`, `withRegistryRenderers`                                     | `renderer/src/dock/gpu/`                  | W05                                  |
-| `DockAnnouncer`, `createDockAnnouncer`, `dockAnnouncement`, `VIEW_LOCKED_REFUSAL`                                | `renderer/src/dock/announcer.ts`          | W07                                  |
-| `StripMeasure`, `TabStrips`, `watchTabStrips`, `stripNeedPx`, `domStripMeasure`                                  | `renderer/src/dock/tabStrip.ts`           | W07                                  |
-| `refuseFullDrops`                                                                                                | `renderer/src/dock/fullDrops.ts`          | W07                                  |
-| `DockMenu`, `DockMenuItem`, `DockMenuProps`                                                                      | `renderer/src/dock/DockMenu.tsx`          | W07                                  |
-| `DockTabsControl`                                                                                                | `renderer/src/dock/DockTabsControl.tsx`   | W07                                  |
-| `MoveSide`, `MoveTarget`, `ResizeDirection`, `LayoutCommand`, `DockCommand`                                      | `renderer/src/dock/dockCommands.ts`       | W07                                  |
-| `MoveOffer`, `MoveKey`, `MoveState`, `MoveStep`, `groupOrder`, `moveOffer`, `startMove`, `stepMove`, `moveWords` | `renderer/src/dock/keyboardMove.ts`       | W07                                  |
-| `LayoutKeyPress`, `LayoutKeysDeps`, `isMoveChord`, `resizeChord`, `watchLayoutKeys`                              | `renderer/src/dock/layoutKeys.ts`         | W07                                  |
-| `MovePreview`                                                                                                    | `renderer/src/dock/MovePreview.tsx`       | W07                                  |
-| `RESIZE_STEP_REM`, `ResizeEdge`, `resizeEdge`                                                                    | `renderer/src/dock/resize.ts`             | W07                                  |
-| `GpuSurface`, `maySubmit`                                                                                        | `renderer/src/dock/panels/gpu/`           | W05                                  |
-| `windowViewsOf`, `holdChildView` (moved from the smoke scene)                                                    | `renderer/src/view/windowViews.ts`        | W05                                  |
-| `TEST PATTERN`, `LIST TEST`, `GPU TEST`                                                                          | `renderer/src/dock/panels/test/`          | W02; W05 (`GPU TEST`)                |
-| `dockFixture`, `fakePanelHost`, `secondWindow`, `openerWindow`, `fakeDock`                                       | `renderer/src/test/`                      | W02                                  |
-| `fakeStripMeasure`                                                                                               | `renderer/src/test/`                      | W07                                  |
+| Name                                                                                                         | Home                                      | Owner, then extended by                                                                   |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `MainWindow`                                                                                                 | `renderer/src/mainWindow/MainWindow.tsx`  | W01; W02, W04, W06 (`LayoutBar.tsx`)                                                      |
+| `HeaderStrip`                                                                                                | `renderer/src/components/HeaderStrip.tsx` | W01; W03, W04                                                                             |
+| `LockMark`                                                                                                   | `renderer/src/components/LockMark.tsx`    | W04                                                                                       |
+| `PanelId`, `PanelCategory`, `PanelCatalogueEntry`, `PANEL_CATALOGUE`, instance IDs (pure; main imports it)   | `renderer/src/dock/catalogue.ts`          | W02; W05                                                                                  |
+| `PanelDefinition`, `PANELS`                                                                                  | `renderer/src/dock/registry.ts`           | W02; W05                                                                                  |
+| `PanelProps`, `PanelHost`, `HostValue`, `HostWindow`, `HostFeeds`, `createPanelHost`                         | `renderer/src/dock/panelHost.ts`          | W02; W03, W04                                                                             |
+| `PanelStore`, `PanelStateKey`, `PanelStates`, `usePanelState`                                                | `renderer/src/dock/panelState.ts`         | W02                                                                                       |
+| `DockController` (`restore`, `run`, `report`, `saved`, `flush`, `focus`, `station`), `DockControllerOptions` | `renderer/src/dock/dockController.ts`     | W02; W03, W04, W05, W06, W07 (options `strips`, `announcer`, `popOut`, `raiseMainWindow`) |
+| `Dock`, `PanelFrame`, `DockTab`, `DockWatermark`, `tabMenuItems`, `HYPERION_DOCK_THEME`                      | `renderer/src/dock/`                      | W02; W03, W04, W05, W07                                                                   |
+| `DOCK_OPTIONS`                                                                                               | `renderer/src/dock/dockOptions.ts`        | W02; W07                                                                                  |
+| The kept form of Dockview's layout                                                                           | `renderer/src/dock/savedDockview.ts`      | W02; W05                                                                                  |
+| `watchDockKeys`                                                                                              | `renderer/src/dock/dockKeys.ts`           | W02; W03                                                                                  |
+| The hidden panels' places, `showPosition`, `DockShape`                                                       | `renderer/src/dock/placement.ts`          | W02; W03, W07 (`DockShape`'s `full`, `heightPx`)                                          |
+| `sameArrangement`                                                                                            | `renderer/src/dock/arrangement.ts`        | W02; W06                                                                                  |
+| `DEFAULT_PRESET`                                                                                             | `renderer/src/dock/presets.ts`            | W02; W06                                                                                  |
+| `CUSTOM_TITLE`, `isPresetName`, the built-ins' names (a leaf module; the preload and main import it)         | `renderer/src/dock/presetNames.ts`        | W06, from W02's `presets.ts`                                                              |
+| `defaultLayout`                                                                                              | `renderer/src/dock/defaultLayout.ts`      | W02; W06                                                                                  |
+| `addDockDocumentSetup`, `openDockDocument`                                                                   | `renderer/src/dock/dockDocuments.ts`      | W03; W04, W05, W07                                                                        |
+| `DockHeaderActions`                                                                                          | `renderer/src/dock/DockHeaderActions.tsx` | W03; W04, W07 (`DockTabsControl`)                                                         |
+| `PopoutStatusLine`                                                                                           | `renderer/src/dock/PopoutStatusLine.tsx`  | W03; W04                                                                                  |
+| `watchTearOut`, `PANEL_DRAG_TYPE`                                                                            | `renderer/src/dock/tearOut.ts`            | W03; W04                                                                                  |
+| `rootFontSizePx`, `setInterfaceScale`                                                                        | `renderer/src/dock/interfaceScale.ts`     | W03                                                                                       |
+| `ViewLock`, `ViewLockContext`, `useViewLocked`, `lockOptions`, `lockRefuses`                                 | `renderer/src/dock/viewLock.ts`           | W04; W06, W07 (`DockCommand`)                                                             |
+| `guardLockedTabKeys`                                                                                         | `renderer/src/dock/lockedTabKeys.ts`      | W04                                                                                       |
+| `createWholesale`                                                                                            | `renderer/src/dock/wholesale.ts`          | W06                                                                                       |
+| `freshGroupIds`                                                                                              | `renderer/src/dock/groupIds.ts`           | W06                                                                                       |
+| `DockGpuProvider`, `useDockEngine`, `panelRenderer`, `withRegistryRenderers`                                 | `renderer/src/dock/gpu/`                  | W05                                                                                       |
+| `DockAnnouncer`, `createDockAnnouncer`, `dockAnnouncement`, `VIEW_LOCKED_REFUSAL`                            | `renderer/src/dock/announcer.ts`          | W07                                                                                       |
+| `StripMeasure`, `TabStrips`, `watchTabStrips`, `domStripMeasure`                                             | `renderer/src/dock/tabStrip.ts`           | W07                                                                                       |
+| `refuseFullDrops`                                                                                            | `renderer/src/dock/fullDrops.ts`          | W07                                                                                       |
+| `DockMenu`, `DockMenuItem`, `DockMenuProps`                                                                  | `renderer/src/dock/DockMenu.tsx`          | W07                                                                                       |
+| `DockTabsControl`                                                                                            | `renderer/src/dock/DockTabsControl.tsx`   | W07                                                                                       |
+| `MoveSide`, `MoveTarget`, `ResizeDirection`, `LayoutCommand`, `DockCommand`                                  | `renderer/src/dock/dockCommands.ts`       | W07                                                                                       |
+| `MoveOffer`, `groupOrder`, `moveOffer`, `startMove`, `stepMove`, `moveWords`                                 | `renderer/src/dock/keyboardMove.ts`       | W07                                                                                       |
+| `LayoutKeysDeps`, `isMoveChord`, `resizeChord`, `watchLayoutKeys`                                            | `renderer/src/dock/layoutKeys.ts`         | W07                                                                                       |
+| `MovePreview`                                                                                                | `renderer/src/dock/MovePreview.tsx`       | W07                                                                                       |
+| `RESIZE_STEP_REM`, `resizeEdge`                                                                              | `renderer/src/dock/resize.ts`             | W07                                                                                       |
+| `GpuSurface`, `maySubmit`                                                                                    | `renderer/src/dock/panels/gpu/`           | W05                                                                                       |
+| `windowViewsOf`, `holdChildView` (moved from the smoke scene)                                                | `renderer/src/view/windowViews.ts`        | W05                                                                                       |
+| `TEST PATTERN`, `LIST TEST`, `GPU TEST`                                                                      | `renderer/src/dock/panels/test/`          | W02; W05 (`GPU TEST`)                                                                     |
+| `dockFixture`, `fakePanelHost`, `secondWindow`, `openerWindow`, `fakeDock`                                   | `renderer/src/test/`                      | W02                                                                                       |
+| `fakeStripMeasure`                                                                                           | `renderer/src/test/`                      | W07                                                                                       |
 
 The renderer imports from the preload only `api.ts`, and only its types
 (`.claude/rules/typescript-dev.md`), so every shape that crosses the bridge is typed there and
