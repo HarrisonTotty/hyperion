@@ -208,6 +208,131 @@ describe("the popouts' window.open", () => {
       webPreferences: { backgroundThrottling: false },
     });
   });
+
+  it("ignores every feature but the box", () => {
+    // The whole options, every one main's own: nothing of the request's but its clamped box.
+    expect(popoutOptionsOf(popoutOpenDecision(request(), CONTEXT))).toEqual({
+      x: 200,
+      y: 100,
+      width: 800,
+      height: 600,
+      useContentSize: true,
+      backgroundColor: "#05080d",
+      autoHideMenuBar: true,
+      show: true,
+      frame: true,
+      transparent: false,
+      opacity: 1,
+      focusable: true,
+      alwaysOnTop: false,
+      kiosk: false,
+      skipTaskbar: false,
+      closable: true,
+      movable: true,
+      resizable: true,
+      minimizable: true,
+      maximizable: true,
+      fullscreenable: true,
+      enableLargerThanScreen: false,
+      minWidth: 0,
+      minHeight: 0,
+      maxWidth: 16_384,
+      maxHeight: 16_384,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
+        webviewTag: false,
+        webSecurity: true,
+        javascript: true,
+        backgroundThrottling: false,
+      },
+    });
+  });
+
+  it("denies a request whose features ask for more than its box", () => {
+    const box = "top=100,left=200,width=800,height=600";
+    expect(
+      [
+        `${box},show=no`,
+        `${box},opacity=0`,
+        `${box},focusable=no`,
+        `${box},minWidth=5000,minHeight=5000`,
+        `${box},maxWidth=100,maxHeight=100`,
+        `${box},alwaysOnTop=yes`,
+        `${box},kiosk=yes`,
+        `${box},fullscreen=yes`,
+        `${box},frame=no`,
+        `${box},transparent=yes`,
+        `${box},webviewTag=yes`,
+        `${box},popup`,
+        `${box},`,
+        "top=100,left=200,width=800,height=600,width=20000",
+        "TOP=100,left=200,width=800,height=600",
+        "top=100, left=200,width=800,height=600",
+        "top=100,left=200,width=800,height=600px",
+        "top=0x10,left=200,width=800,height=600",
+      ].map((features) => popoutOpenDecision(request({ features }), CONTEXT)),
+    ).toEqual(Array.from({ length: 18 }, () => ({ kind: "deny" })));
+  });
+
+  it("reads a box as Dockview writes a float", () => {
+    expect(
+      popoutOptionsOf(
+        popoutOpenDecision(
+          request({ features: "top=100.5,left=1e-7,width=800.25,height=6e2" }),
+          CONTEXT,
+        ),
+      ),
+    ).toMatchObject({ x: 0, y: 101, width: 800, height: 600 });
+  });
+
+  it("keeps a popout shown, whatever the page asks", () => {
+    const shown = request({ features: "top=100,left=200,width=800,height=600,show=no" });
+    expect([
+      popoutOpenDecision(shown, CONTEXT),
+      popoutOptionsOf(popoutOpenDecision(request(), CONTEXT))["show"],
+    ]).toEqual([{ kind: "deny" }, true]);
+  });
+
+  it("keeps a popout opaque, whatever the page asks", () => {
+    const clear = request({ features: "top=100,left=200,width=800,height=600,opacity=0" });
+    const options = popoutOptionsOf(popoutOpenDecision(request(), CONTEXT));
+    expect([
+      popoutOpenDecision(clear, CONTEXT),
+      options["opacity"],
+      options["transparent"],
+    ]).toEqual([{ kind: "deny" }, 1, false]);
+  });
+
+  it("keeps a popout focusable, whatever the page asks", () => {
+    const unfocusable = request({
+      features: "top=100,left=200,width=800,height=600,focusable=no",
+    });
+    expect([
+      popoutOpenDecision(unfocusable, CONTEXT),
+      popoutOptionsOf(popoutOpenDecision(request(), CONTEXT))["focusable"],
+    ]).toEqual([{ kind: "deny" }, true]);
+  });
+
+  it("keeps a popout's size free of a minimum or maximum the page asks for", () => {
+    const forced = request({
+      features: "top=100,left=200,width=800,height=600,minWidth=5000,minHeight=5000",
+    });
+    const options = popoutOptionsOf(popoutOpenDecision(request(), CONTEXT));
+    expect([
+      popoutOpenDecision(forced, CONTEXT),
+      [options["minWidth"], options["minHeight"], options["maxWidth"], options["maxHeight"]],
+    ]).toEqual([{ kind: "deny" }, [0, 0, 16_384, 16_384]]);
+  });
+
+  it("denies the popout page with a query, which its guard would hold blank", () => {
+    expect([
+      popoutOpenDecision(request({ url: "app://hyperion/popout.html?x=1" }), CONTEXT).kind,
+      popoutOpenDecision(request({ url: "app://hyperion/popout.html#y" }), CONTEXT).kind,
+    ]).toEqual(["deny", "popout"]);
+  });
 });
 
 describe("the popout windows", () => {

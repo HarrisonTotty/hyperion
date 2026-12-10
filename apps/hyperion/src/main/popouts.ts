@@ -68,17 +68,48 @@ export function parseScreenBox(value: unknown): ScreenBox | null {
   return { left, top, width, height };
 }
 
+/** The four features a popout's request may carry: its box, as Dockview 8.11.1 writes it. */
+const BOX_FEATURES = ["top", "left", "width", "height"] as const;
+
+/** One of {@link BOX_FEATURES}. */
+type BoxFeature = (typeof BOX_FEATURES)[number];
+
+/** A number as JavaScript writes one, Dockview's `${value}` of a float: `-12`, `0.5`, `1e-7`. */
+const DECIMAL = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/u;
+
+function isBoxFeature(key: string): key is BoxFeature {
+  return BOX_FEATURES.some((each) => each === key);
+}
+
 /**
- * The box a `window.open` features string asks for (`top=…,left=…,width=…,height=…`, as Dockview
- * writes it), each value a decimal number, or `null` where one is missing or malformed.
+ * The box a `window.open` features string asks for, or `null` unless the string is exactly
+ * `top`, `left`, `width` and `height`, each once, each `key=number`, as Dockview writes it
+ * (`top=…,left=…,width=…,height=…`).
+ *
+ * @remarks
+ * Electron turns every other feature into a window option (`show=no`, `opacity=0`,
+ * `minWidth=5000`), so a request that names one, or repeats one, is refused whole rather than
+ * read in part: the page chooses its box and nothing else.
  */
 function featuresBox(features: string): ScreenBox | null {
-  const values = new Map<string, number>();
+  const values = new Map<BoxFeature, number>();
   for (const part of features.split(",")) {
-    const [key = "", value = ""] = part.split("=").map((each) => each.trim());
-    if (/^-?\d+(?:\.\d+)?$/u.test(value)) {
-      values.set(key.toLowerCase(), Number(value));
+    const match = /^([a-z]+)=(.*)$/u.exec(part);
+    const key = match?.[1];
+    const value = match?.[2];
+    if (
+      key === undefined ||
+      value === undefined ||
+      !isBoxFeature(key) ||
+      values.has(key) ||
+      !DECIMAL.test(value)
+    ) {
+      return null;
     }
+    values.set(key, Number(value));
+  }
+  if (values.size !== BOX_FEATURES.length) {
+    return null;
   }
   return parseScreenBox({
     left: values.get("left"),
@@ -113,13 +144,20 @@ function clampBox(box: DipRect, context: Pick<PopoutContext, "displays" | "prima
 /**
  * A popout's options (Design note 3): its box clamped, its content that size, the console's
  * background, the menu bar hidden, and the opener's sandbox, isolation and Node integration with no
- * preload and no background throttling.
+ * preload and no background throttling; every other option a page could choose pinned.
  *
  * @remarks
  * Electron maps a size to the frame unless `useContentSize` is set, while Dockview saves the
  * content's, so a popout would shrink by its frame at each restart. A sandbox unlike the opener's
  * would put the popout in a process of its own, where `window.open` returns `null`. No `parent`,
  * since a child window stays above its parent.
+ *
+ * Electron spreads these over the options it parses from the request's features, so each window
+ * option a features string can name is set here too, behind {@link featuresBox}'s refusal of any
+ * feature but the box: shown, framed, opaque, focusable, in the task bar, closable, movable and
+ * resizable, never above other windows or in kiosk mode, with no minimum or maximum of the page's.
+ * `fullscreen` alone is left unset, since an explicit `false` hides the full-screen button on
+ * macOS; `fullscreenable` keeps it.
  */
 function popoutOptions(box: ScreenBox, context: PopoutContext): BrowserWindowConstructorOptions {
   const clamped = clampBox(
@@ -134,27 +172,55 @@ function popoutOptions(box: ScreenBox, context: PopoutContext): BrowserWindowCon
     useContentSize: true,
     backgroundColor: "#05080d",
     autoHideMenuBar: true,
+    show: true,
+    frame: true,
+    transparent: false,
+    opacity: 1,
+    focusable: true,
+    alwaysOnTop: false,
+    kiosk: false,
+    skipTaskbar: false,
+    closable: true,
+    movable: true,
+    resizable: true,
+    minimizable: true,
+    maximizable: true,
+    fullscreenable: true,
+    enableLargerThanScreen: false,
+    minWidth: 0,
+    minHeight: 0,
+    maxWidth: MAX_BOX_DIP,
+    maxHeight: MAX_BOX_DIP,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
+      webSecurity: true,
+      javascript: true,
       backgroundThrottling: false,
     },
   };
 }
 
 /**
- * How the main window answers a `window.open` (Design note 2): a popout where the URL, cut by
- * `pageOf`, is the popout page and the name is a popout's; the browser for a web link; else a
- * denial.
+ * How the main window answers a `window.open` (Design note 2): a popout where the URL is the popout
+ * page (a fragment aside), the name a popout's and the features its box alone; the browser for a
+ * web link; else a denial.
  *
  * @remarks
- * The popout page under another name is denied, never handed to the browser, though the dev
- * server serves it over `http:`.
+ * Any request for the popout page that fails, under another name, with a query or with another
+ * feature, is denied, never handed to the browser, though the dev server serves it over `http:`.
  */
 export function popoutOpenDecision(details: OpenDetails, context: PopoutContext): OpenDecision {
   if (pageOf(details.url) === pageOf(context.popoutUrl)) {
-    const box = isPopoutName(details.frameName) ? featuresBox(details.features) : null;
+    // As the popout's will-navigate guard compares it, so that no allowed window's first load is
+    // blocked: a fragment may differ, a query may not.
+    const box =
+      isSameDocument(details.url, context.popoutUrl) && isPopoutName(details.frameName)
+        ? featuresBox(details.features)
+        : null;
     return box === null
       ? { kind: "deny" }
       : { kind: "popout", options: popoutOptions(box, context) };

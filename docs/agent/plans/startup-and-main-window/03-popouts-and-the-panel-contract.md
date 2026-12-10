@@ -627,9 +627,15 @@ None: the plan is client-only and moves no generated output.
     widen. `PopoutWindows` takes `{ context, openExternal }`, `context()` being `index.ts`'s
     `popoutContext()`, read at each `track`, as `openMainWindow`'s `popoutContext` is at each
     request. The frame's clamp of Design note 4 is `track`'s first step.
-  - A popout request is also denied when its features give no box `parseScreenBox` takes (all four
-    values finite, its size positive and at most 16,384 DIP): Dockview always writes all four, and
-    logs the denial as `blocked`.
+  - A popout request is also denied unless its features are exactly `top`, `left`, `width` and
+    `height`, each once as `key=number`, giving a box `parseScreenBox` takes, and unless its URL is
+    the page itself (a fragment aside, as its guard compares). Electron turns any other feature
+    into a window option, so the validation found `show=no`, `opacity=0`, `focusable=no` and
+    `minWidth=5000` applied. Dockview writes exactly the four, and logs a denial as `blocked`.
+  - `popoutOptions` also pins each window option a features string can name: shown, framed,
+    opaque, focusable, closable, movable and resizable; never above others, in kiosk mode or
+    larger than the screen; minimum 0 and maximum 16,384 DIP. `fullscreen` is left unset, since
+    an explicit `false` hides macOS's full-screen button, and `fullscreenable` is pinned `true`.
   - Electron 45 doesn't apply a `window.open` child's `backgroundThrottling: false` from the
     handler's options: a built run's popout read `getBackgroundThrottling()` `true`, so `track`
     calls `setBackgroundThrottling(false)`, and the option stays.
