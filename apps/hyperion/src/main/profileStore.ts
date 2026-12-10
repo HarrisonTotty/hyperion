@@ -12,8 +12,11 @@
  * a newer build's, are kept as they were read and written back after its own. What the parser
  * takes as none or drops, it notes, and the store logs each note. Each file is written whole,
  * debounced 500 ms, to a temporary file beside it, synced, and renamed over it, as `stills.ts`'
- * writer does, and flushed synchronously at `will-quit`. The files are the client's own, not
- * server data, so they are read with `JSON.parse`.
+ * writer does, and flushed synchronously at `will-quit`. W06 adds two operations on the profile's
+ * other files: `writeNow`, written at once with its outcome, for a save that shows it; and
+ * `keepAside`, which renames a file its reader refuses to `<file>.invalid`. A file the store couldn't
+ * keep aside is never written over, so that no write loses what a newer client wrote. The files
+ * are the client's own, not server data, so they are read with `JSON.parse`.
  */
 
 import {
@@ -228,7 +231,8 @@ export interface ProfileStore<L extends LayoutBase = LayoutFile> {
    * Renames a file that is there to `<file>.invalid`, over an older one, with a log line, and takes
    * its value as none (plan W06, Design note 1): a file its reader refuses, kept for a person to
    * look at and out of the way of the next write. A file missing when the store opened, or since
-   * kept aside, is left alone.
+   * kept aside, is left alone. Where the rename fails, the file stays and is never written over
+   * this session: `writeNow` answers `failed`, and `write` logs and writes nothing.
    */
   keepAside(file: ProfileFile): void;
   /** Writes every pending file now, synchronously: at `will-quit`. */
@@ -363,6 +367,10 @@ function readJson(
   }
 }
 
+/** A write of a file as the store made it: written, or failed with the error it met. */
+type ValueWrite =
+  { readonly kind: "written" } | { readonly kind: "failed"; readonly error: unknown };
+
 /** A failure's code, as Node's `EACCES`, for a reason short enough to show; else its message. */
 function failureCode(error: unknown): string {
   if (error instanceof Error) {
@@ -437,13 +445,16 @@ export function createProfileStore<L extends LayoutBase>(
   const valueOf = (name: StoreFile): unknown =>
     name === LAYOUT_FILE_NAME ? { ...layout, ...membersBeyond(kept, layout) } : values.get(name);
   /** Writes `value` as the file `name`, atomic, logging a failure; the failure, or `null`. */
-  const writeValue = (name: StoreFile, value: unknown): unknown => {
+  /** The files a reader refused and the store couldn't keep aside: never written over. */
+  const stuck = new Set<ProfileFile>();
+  /** Writes `value` as the file `name`, atomic, logging a failure. */
+  const writeValue = (name: StoreFile, value: unknown): ValueWrite => {
     const path = join(dir, name);
     const temporary = `${path}.tmp`;
     try {
       io.writeText(temporary, fileText(value));
       io.rename(temporary, path);
-      return null;
+      return { kind: "written" };
     } catch (error: unknown) {
       try {
         io.remove(temporary);
@@ -451,11 +462,15 @@ export function createProfileStore<L extends LayoutBase>(
         // The write's error is the one told; a leftover temporary file is overwritten next time.
       }
       log(`profile store: ${name} could not be written: ${String(error)}`);
-      return error;
+      return { kind: "failed", error };
     }
   };
   const writeFile = (name: StoreFile): void => {
-    if (writeValue(name, valueOf(name)) === null && name !== LAYOUT_FILE_NAME) {
+    if (name !== LAYOUT_FILE_NAME && stuck.has(name)) {
+      log(`profile store: ${name} could not be kept aside, so it is not written over`);
+      return;
+    }
+    if (writeValue(name, valueOf(name)).kind === "written" && name !== LAYOUT_FILE_NAME) {
       there.add(name);
     }
   };
@@ -485,6 +500,10 @@ export function createProfileStore<L extends LayoutBase>(
     },
     read: (file) => values.get(file),
     write: (file, value) => {
+      if (stuck.has(file)) {
+        log(`profile store: ${file} could not be kept aside, so it is not written over`);
+        return;
+      }
       const text = jsonText(value);
       if (text === undefined) {
         log(`profile store: ${file} was given nothing JSON can hold, so it is kept as it was`);
@@ -502,10 +521,20 @@ export function createProfileStore<L extends LayoutBase>(
         return { kind: "failed", reason: `${file} was given nothing JSON can hold` };
       }
       unschedule(file);
+      if (stuck.has(file)) {
+        log(`profile store: ${file} could not be kept aside, so it is not written over`);
+        return {
+          kind: "failed",
+          reason: `${file} could not be kept aside, so it is not written over`,
+        };
+      }
       const copy: unknown = JSON.parse(text);
-      const failure = writeValue(file, copy);
-      if (failure !== null) {
-        return { kind: "failed", reason: `${file} could not be written: ${failureCode(failure)}` };
+      const written = writeValue(file, copy);
+      if (written.kind === "failed") {
+        return {
+          kind: "failed",
+          reason: `${file} could not be written: ${failureCode(written.error)}`,
+        };
       }
       values.set(file, copy);
       there.add(file);
@@ -521,6 +550,7 @@ export function createProfileStore<L extends LayoutBase>(
         io.rename(path, join(dir, keptAsideName(file)));
       } catch (error: unknown) {
         log(`profile store: ${file} could not be kept aside: ${String(error)}`);
+        stuck.add(file);
         return;
       }
       log(`profile store: ${file} is kept aside as ${keptAsideName(file)}`);

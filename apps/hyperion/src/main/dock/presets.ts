@@ -7,7 +7,7 @@
  * The file is `{ "version": 1, "presets": [{ "name", "layout" }] }`, beside `layout.json` in the
  * profile's `userData`, and is written only on a save or a delete, whole and at once. A preset's
  * layout is read as a restored layout is (`parseDockview`, `parseHiddenPlaces`), so a panel the build
- * doesn't hold is dropped from it. A preset is dropped whole where its name breaks the rule, is
+ * doesn't hold is dropped from it, and the log names it. A preset is dropped whole where its name breaks the rule, is
  * `CUSTOM` or a built-in's, or repeats one before it, where its layout is refused, or past the
  * sixteenth. A file of another version, or out of shape, is refused: the store keeps it aside as
  * `presets.json.invalid` and the profile starts with none, since the next save would overwrite
@@ -24,6 +24,7 @@ import {
 } from "../../renderer/src/dock/presetNames";
 import type { ProfileStore } from "../profileStore";
 import {
+  describeLeftOut,
   type LayoutContext,
   MAX_LAYOUT_ENTRIES,
   parseDockview,
@@ -39,11 +40,16 @@ const PRESETS_VERSION = 1;
 /** The most dropped presets the log names one by one. */
 const NAMED_DROPPED = 8;
 
-/** A presets file read: the presets kept, and each one dropped, for the log. */
+/** A presets file read: the presets kept, each one dropped, and what the kept ones lost, for the log. */
 export interface ParsedPresets {
   readonly presets: ReadonlyArray<SavedPreset>;
   /** A dropped preset's name, or `#<index>` for one with no name a preset may take. */
   readonly dropped: ReadonlyArray<string>;
+  /**
+   * The log's words for what a kept preset's layout left out, as `describeLeftOut` gives them for
+   * a restored layout, each after its preset's name: `"HELM": the panel …`.
+   */
+  readonly leftOut: ReadonlyArray<string>;
 }
 
 /** Whether `value` is a plain object, as JSON makes one, whose members can be read by name. */
@@ -55,8 +61,15 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** A user's preset read, or `null` where its layout is out of shape and the preset dropped. */
-function readPreset(name: string, value: unknown, context: LayoutContext): SavedPreset | null {
+/**
+ * A user's preset read, with the log's words for what its layout left out; `null` where its layout
+ * is out of shape and the preset dropped.
+ */
+function readPreset(
+  name: string,
+  value: unknown,
+  context: LayoutContext,
+): { readonly preset: SavedPreset; readonly leftOut: ReadonlyArray<string> } | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -68,7 +81,14 @@ function readPreset(name: string, value: unknown, context: LayoutContext): Saved
   if (hidden.kind === "refused") {
     return null;
   }
-  return { name, layout: { dockview: dockview.dockview, hiddenPlaces: hidden.places } };
+  const leftOut = describeLeftOut({
+    dropped: [...new Set([...dockview.dropped, ...hidden.dropped])],
+    leftOut: dockview.leftOut + hidden.leftOut,
+  }).map((what) => `${JSON.stringify(name)}: ${what}`);
+  return {
+    preset: { name, layout: { dockview: dockview.dockview, hiddenPlaces: hidden.places } },
+    leftOut,
+  };
 }
 
 /**
@@ -83,28 +103,32 @@ export function parsePresets(value: unknown, context: LayoutContext): ParsedPres
   if (!Array.isArray(given) || given.length > MAX_LAYOUT_ENTRIES) {
     return null;
   }
+  // Each entry is the file's or the renderer's, of no shape yet.
+  const entries: ReadonlyArray<unknown> = given;
   const presets: SavedPreset[] = [];
   const dropped: string[] = [];
-  for (const [index, entry] of given.entries()) {
+  const leftOut: string[] = [];
+  for (const [index, entry] of entries.entries()) {
     const name: unknown = isRecord(entry) ? entry["name"] : undefined;
     if (typeof name !== "string" || !isPresetName(name)) {
       dropped.push(`#${String(index)}`);
       continue;
     }
-    const preset =
+    const read =
       name === CUSTOM_TITLE ||
       BUILT_IN_PRESET_NAMES.includes(name) ||
       presets.some((kept) => kept.name === name) ||
       presets.length >= MAX_USER_PRESETS
         ? null
         : readPreset(name, isRecord(entry) ? entry["layout"] : undefined, context);
-    if (preset === null) {
+    if (read === null) {
       dropped.push(name);
     } else {
-      presets.push(preset);
+      presets.push(read.preset);
+      leftOut.push(...read.leftOut);
     }
   }
-  return { presets, dropped };
+  return { presets, dropped, leftOut };
 }
 
 /** The presets file's value: its version and the presets. */
@@ -141,7 +165,8 @@ export class PresetStore {
    *
    * @param file - The profile store, which read the profile's files when it opened.
    * @param context - The build, which decides the panels a preset may hold.
-   * @param log - Where a refused file, or a preset or panel dropped, is told, one line each.
+   * @param log - Where a refused file, a preset dropped and what a kept one lost are told, one line
+   * each, the presets dropped named to the eighth and then counted.
    */
   constructor(
     file: Pick<ProfileStore, "read" | "writeNow" | "keepAside">,
@@ -165,6 +190,9 @@ export class PresetStore {
     for (const what of describeDropped(read.dropped)) {
       log(`dock: ${PRESETS_FILE} drops ${what}`);
     }
+    for (const what of read.leftOut) {
+      log(`dock: ${PRESETS_FILE}'s preset ${what}`);
+    }
     this.#presets = read.presets;
   }
 
@@ -179,8 +207,9 @@ export class PresetStore {
    * kept once it is written.
    */
   write(value: unknown): PresetsWriteAnswer {
-    const read = parsePresets(presetsFile(Array.isArray(value) ? value : []), this.#context);
-    if (!Array.isArray(value) || read === null || read.dropped.length > 0) {
+    // The renderer's value, wrapped as the file is and read as the file is, of no shape until then.
+    const read = parsePresets({ version: PRESETS_VERSION, presets: value }, this.#context);
+    if (read === null || read.dropped.length > 0) {
       const reason = "the presets are out of shape";
       this.#log(`dock: a presets write is refused: ${reason}`);
       return { kind: "refused", reason };

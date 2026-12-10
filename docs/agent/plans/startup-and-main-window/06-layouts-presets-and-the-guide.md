@@ -580,6 +580,15 @@ None: the plan is client-only and moves no generated output.
   - The preload's `readPresetsAnswer` keeps an entry with a name of the rule and an object layout,
     cast as main checked it; `readPresetsWrite` reads anything else as `failed`. W02's `fakeDock`
     takes `presets` and records `presetWrites`, for W06.T4 and T5.
+  - The log names the first eight presets a read drops, as
+    `dock: presets.json drops the preset "<NAME>"`, then `<n> more presets`, and each panel a
+    kept preset loses, as `LayoutStore` names a layout's (`ParsedPresets.leftOut`, a member beside
+    Provides' two).
+  - `writeNow` also answers `failed` with `<file> was given nothing JSON can hold`. A file the
+    store couldn't keep aside is never written over that session: `writeNow` answers `failed`
+    with `<file> could not be kept aside, so it is not written over`, and `write` logs and writes
+    nothing. `presetsFileText` is the text the store writes for the value `PresetStore` hands
+    `writeNow`; the tests read it back.
   - In a pod, a headless built run driven through the main process's inspector: a `CUSTOM`
     preset is dropped with a log line and `loadPresets` answers the rest; `writePresets` writes
     at once; a list out of shape is refused across the bridge; a version-2 file is kept aside over

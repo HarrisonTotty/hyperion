@@ -60,6 +60,7 @@ describe("presets.json's reading", () => {
     expect(parsePresets(JSON.parse(presetsFileText(presets)), DEVELOPMENT)).toEqual({
       presets,
       dropped: [],
+      leftOut: [],
     });
   });
 
@@ -69,6 +70,7 @@ describe("presets.json's reading", () => {
     expect(parsePresets(file([broken, preset("NAV")]), DEVELOPMENT)).toEqual({
       presets: [preset("NAV")],
       dropped: ["HELM"],
+      leftOut: [],
     });
   });
 
@@ -89,7 +91,18 @@ describe("presets.json's reading", () => {
         },
       ],
       dropped: [],
+      leftOut: [
+        '"HELM": the panel "test-pattern", which this build doesn\'t hold',
+        '"HELM": the panel "list-test", which this build doesn\'t hold',
+        '"HELM": the panel "test-pattern:2", which this build doesn\'t hold',
+      ],
     });
+  });
+
+  it("refuses a file of more than 512 presets", () => {
+    expect(
+      parsePresets(file(Array.from({ length: 513 }, () => preset("HELM"))), DEVELOPMENT),
+    ).toBeNull();
   });
 
   it("refuses a file of another version", () => {
@@ -107,7 +120,7 @@ describe("presets.json's reading", () => {
   it("drops a preset named CUSTOM or after a built-in", () => {
     expect(
       parsePresets(file([preset("CUSTOM"), preset("DEFAULT"), preset("HELM")]), DEVELOPMENT),
-    ).toEqual({ presets: [preset("HELM")], dropped: ["CUSTOM", "DEFAULT"] });
+    ).toEqual({ presets: [preset("HELM")], dropped: ["CUSTOM", "DEFAULT"], leftOut: [] });
   });
 
   it("names each preset it drops", () => {
@@ -145,6 +158,34 @@ describe("the presets main keeps", () => {
       [preset("HELM")],
       [],
       ['dock: presets.json drops the preset "CUSTOM"'],
+    ]);
+  });
+
+  it("names eight dropped presets in the log, then counts the rest", () => {
+    const lines: string[] = [];
+    const tenRepeats = Array.from({ length: 11 }, () => preset("HELM"));
+    const presets = new PresetStore(fakeStore(file(tenRepeats)).store, DEVELOPMENT, (line) =>
+      lines.push(line),
+    );
+
+    expect([presets.load().length, lines.length, lines.at(-1)]).toEqual([
+      1,
+      9,
+      "dock: presets.json drops 2 more presets",
+    ]);
+  });
+
+  it("logs what a kept preset's layout leaves out", () => {
+    const lines: string[] = [];
+    const presets = new PresetStore(fakeStore(file([preset("HELM")])).store, BUILT, (line) =>
+      lines.push(line),
+    );
+
+    expect(presets.load().map(({ name }) => name)).toEqual(["HELM"]);
+    expect(lines).toEqual([
+      'dock: presets.json\'s preset "HELM": the panel "test-pattern", which this build doesn\'t hold',
+      'dock: presets.json\'s preset "HELM": the panel "list-test", which this build doesn\'t hold',
+      'dock: presets.json\'s preset "HELM": the panel "test-pattern:2", which this build doesn\'t hold',
     ]);
   });
 

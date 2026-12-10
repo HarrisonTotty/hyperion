@@ -68,6 +68,19 @@ function registered(
   };
 }
 
+/** A presets store over no file, whose every write fails for want of space. */
+function failingPresets(): PresetStore {
+  return new PresetStore(
+    {
+      read: () => undefined,
+      writeNow: () => ({ kind: "failed", reason: "presets.json could not be written: ENOSPC" }),
+      keepAside: () => {},
+    },
+    { developmentBuild: true },
+    () => {},
+  );
+}
+
 const REPORT: DockReport = { panels: [{ id: "test-pattern", shown: true, available: true }] };
 
 describe("the dock's channels in main", () => {
@@ -213,24 +226,21 @@ describe("the dock's channels in main", () => {
     ]);
   });
 
-  it("answers a presets write with its outcome, and refuses a list out of shape", () => {
+  it("answers a presets write with its outcome", () => {
     const main = { url: PAGE };
     const helm: SavedPreset = { name: "HELM", layout: { dockview: DOCK_WROTE, hiddenPlaces: {} } };
-    const presets = new PresetStore(
-      {
-        read: () => undefined,
-        writeNow: () => ({ kind: "failed", reason: "presets.json could not be written: ENOSPC" }),
-        keepAside: () => {},
-      },
-      { developmentBuild: true },
-      () => {},
-    );
-    const dock = registered(main, undefined, presets);
+    const dock = registered(main, undefined, failingPresets());
 
     expect(dock.call(DOCK_CHANNELS.writePresets, { senderFrame: main }, [helm])).toEqual({
       kind: "failed",
       reason: "presets.json could not be written: ENOSPC",
     });
+  });
+
+  it("refuses a presets list out of shape", () => {
+    const main = { url: PAGE };
+    const dock = registered(main, undefined, failingPresets());
+
     expect(() => dock.call(DOCK_CHANNELS.writePresets, { senderFrame: main }, "HELM")).toThrow(
       "hyperion:dock:write-presets refused: the presets are out of shape",
     );

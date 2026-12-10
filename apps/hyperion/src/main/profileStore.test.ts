@@ -528,10 +528,16 @@ describe("writing at once and keeping a file aside (plan W06, W06.T2)", () => {
       { version: 1, presets: [] },
       1,
     ]);
-    expect(store.writeNow("presets.json", undefined)).toEqual({
-      kind: "failed",
-      reason: "presets.json was given nothing JSON can hold",
-    });
+  });
+
+  it("answers failed for a value JSON can't hold, keeping the file as it was", () => {
+    const { io, done } = fakeIo({ [PRESETS]: '{"version": 1, "presets": []}' });
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+
+    expect([store.writeNow("presets.json", undefined), done]).toEqual([
+      { kind: "failed", reason: "presets.json was given nothing JSON can hold" },
+      [],
+    ]);
   });
 
   it("keeps a refused file aside as .invalid, over an older one", () => {
@@ -569,6 +575,68 @@ describe("writing at once and keeping a file aside (plan W06, W06.T2)", () => {
     store.keepAside("presets.json");
 
     expect([done, lines]).toEqual([[], []]);
+  });
+
+  it("never writes over a file it couldn't keep aside", () => {
+    const lines: string[] = [];
+    const { io, files } = fakeIo({ [PRESETS]: '{"version": 2, "presets": ["newer"]}' });
+    const store = openProfileStore(
+      DIR,
+      {
+        ...io,
+        rename: (from, to) => {
+          if (from === PRESETS) {
+            throw new Error("EBUSY: resource busy");
+          }
+          io.rename(from, to);
+        },
+      },
+      (line) => lines.push(line),
+      CONTEXT,
+    );
+
+    store.keepAside("presets.json");
+    const now = store.writeNow("presets.json", { version: 1, presets: [] });
+    store.write("presets.json", { version: 1, presets: [] });
+    store.flushSync();
+
+    expect([now, files.get(PRESETS), files.has(`${PRESETS}.tmp`)]).toEqual([
+      {
+        kind: "failed",
+        reason: "presets.json could not be kept aside, so it is not written over",
+      },
+      '{"version": 2, "presets": ["newer"]}',
+      false,
+    ]);
+    expect(lines.slice(1)).toEqual([
+      "profile store: presets.json could not be kept aside, so it is not written over",
+      "profile store: presets.json could not be kept aside, so it is not written over",
+    ]);
+  });
+
+  it("drops a write still waiting when it keeps a file aside", () => {
+    const { io, files } = fakeIo({ [PRESETS]: '{"version": 2}' });
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+
+    store.write("presets.json", { version: 1, presets: [] });
+    store.keepAside("presets.json");
+    vi.advanceTimersByTime(10 * WRITE_DEBOUNCE_MS);
+
+    expect([files.has(PRESETS), files.get(`${PRESETS}.invalid`)]).toEqual([
+      false,
+      '{"version": 2}',
+    ]);
+  });
+
+  it("keeps aside a file a write made after the store opened on none", () => {
+    const { io, files } = fakeIo();
+    const store = openProfileStore(DIR, io, () => {}, CONTEXT);
+
+    store.write("presets.json", { version: 1, presets: [] });
+    store.flushSync();
+    store.keepAside("presets.json");
+
+    expect([files.has(PRESETS), files.has(`${PRESETS}.invalid`)]).toEqual([false, true]);
   });
 
   it("logs a file that can't be kept aside, and leaves it as it was", () => {
