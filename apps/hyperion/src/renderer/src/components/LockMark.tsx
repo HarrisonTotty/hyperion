@@ -11,9 +11,10 @@ export const VIEW_LOCKED = "VIEW LOCKED";
  *
  * @remarks
  * Upper-case `--text-muted` with no rule: the banner's rule marks modes of operation, and the lock
- * is the station layout's state. It is text, never colour alone, in an `output` mounted with the
- * strip and empty while unlocked, so that a change is announced. Where no lock is given, on the
- * development console, it renders nothing.
+ * is the station layout's state. It is text, never colour alone, in an `output` mounted once a
+ * lock is given (in the main window, as the layout answers) and empty while unlocked, so that each
+ * later change is announced. Where none is given, on the development console or before the layout
+ * answers, it renders nothing.
  */
 export function LockMark() {
   const lock = useContext(ViewLockContext);

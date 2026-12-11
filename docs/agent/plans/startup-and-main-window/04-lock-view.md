@@ -484,6 +484,12 @@ None: the plan is client-only and moves no generated output.
     - "puts VIEW LOCKED after the station title" (`HeaderStrip.test.tsx`).
   - **For W04.T2.** Under the lock `DockHeaderActions` renders neither `POP OUT` nor `DOCK BACK`
     (Design note 4). T2 takes `DOCK BACK` out of the locked fit test's header and renames that test.
+    - Until T2, a locked popout's corner group narrower than 288 px cuts `DOCK BACK`, by up to
+      32 px at `LIST TEST`'s 256 px floor (val-w04-t5b, measured headless; ruled to stand, as
+      transitional). The floor then falls to the mark and the dropdown, about 185 px.
+    - T2 drops `DOCK BACK` from `renderInHeader`'s locked header, which covers both locked fit
+      tests ("counts VIEW LOCKED, giving the link way sooner so that DOCK BACK stands" and "gives
+      the link way as the view locks in a narrow header"), and renames the first.
   - **The pod's run.** Headless, on the built run, the lock set and cleared over the dock's
     menu-command channel (`set-lock`):
     - The strip's mark was empty while unlocked: out of the flow, 0 px wide.
@@ -517,5 +523,10 @@ None: the plan is client-only and moves no generated output.
     their windows, the View menu's word, which the mark's place in the console's own chrome tells
     apart from the `VIEW` display and its pictures, which no lock holds (the UX ruling of
     2026-12-11)".
-  - For the owner (the reviewer's consider): renaming to `Lock Layout` / `LAYOUT LOCKED` would remove
-    the overlap with the `VIEW` display, but would change W04.T3's menu as built.
+  - **Ruled 2026-12-11 (val-w04-t5b, as the UX decision agent): keep `VIEW LOCKED`.** It repeats
+    the menu item's own words, so a glance leads to View > Lock View, the one control that clears
+    it. `LAYOUT LOCKED` would give one lock two names ("One name per thing") and point at View >
+    Station Layouts, which the lock disables. The overlap with the `VIEW` display is the kind the
+    `DEFAULT` and `DOCK BACK` rulings allow, told apart by the mark's place in the console's own
+    chrome (amendment (b)). If a panel titled `VIEW` ever shares a group header with the mark, that
+    panel's title takes the qualifier. Nothing waits on the owner.
