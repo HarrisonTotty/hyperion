@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { secondWindow } from "../test/secondWindow";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { addDockDocumentSetup, type DockDocumentSetup, openDockDocument } from "./dockDocuments";
@@ -63,10 +64,17 @@ function canvasesOf(document: Document): () => ReadonlyArray<ReadonlyArray<unkno
   return () => requests.mock.calls;
 }
 
-/** A development build's dock, rendered, once Dockview is ready. */
+/**
+ * A development build's dock, rendered, once Dockview is ready, under the status area a popout's
+ * status line reads (W03.T10), as `MainWindow` gives it.
+ */
 async function readyDock(): Promise<DockReady> {
   const onReady = vi.fn<(dock: DockReady) => void>();
-  render(<Dock developmentBuild onReady={onReady} />);
+  render(
+    <StatusAreaHarness>
+      <Dock developmentBuild onReady={onReady} />
+    </StatusAreaHarness>,
+  );
   await act(async () => undefined);
   const ready = onReady.mock.calls[0]?.[0];
   if (ready === undefined) {
