@@ -269,7 +269,10 @@ describe("DockController", () => {
 
     dock.controller.restore(saved(refused, "HELM"));
 
-    expect(dock.controller.station.get()).toBe("DEFAULT");
+    expect([dock.controller.station.get(), dock.controller.basePreset]).toEqual([
+      "DEFAULT",
+      "DEFAULT",
+    ]);
   });
 
   it("takes the preset again at a restore after CUSTOM, telling its watchers once", () => {

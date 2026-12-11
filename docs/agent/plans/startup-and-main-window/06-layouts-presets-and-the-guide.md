@@ -666,6 +666,20 @@ None: the plan is client-only and moves no generated output.
     - A target Dockview refused failed, the snapshot loaded back.
     - A change while locked failed. Importing a locked layout left the client unlocked.
     - Restore Previous went back, before a relaunch and after one.
+  - The validation's fixes (2026-12-11, from the W06.T3 validator, built in W06.T4's lane):
+    - The name test, which counts a target as the current arrangement where its active preset is
+      the snapshot's, is taken only for a preset and Reset, as `targetLayout`'s switch says of each
+      target (`byName`). Restore Previous and an import compare by `sameArrangement` alone.
+      Before, a previous layout under the active preset's name, which Save Layout As… over a
+      rearranged preset leaves, kept the layout just loaded as the previous one, so a second
+      Restore Previous didn't go back (Design note 7).
+    - `wholesale.test.ts` adds "goes back on a second restore where both layouts carry one
+      preset's name", which fails with the old test. It also adds "keeps the previous layout on
+      re-applying a preset whose split the panels' minimums move as it loads", which fails without
+      the name test, and "keeps the layout an import replaces under the active preset's name as the
+      previous one", which fails with an import compared by name.
+    - `dockController.test.tsx`'s "reads DEFAULT after a defaulted load, whatever preset it was
+      given" also holds the base preset at `DEFAULT`.
 - **Deviations in W06.T4, as built (2026-12-11).**
   - `stationLayoutsMenu(dock, locked)` returns the `MenuSubmenu`, as `instrumentPanelsMenu` does,
     not `readonly MenuEntry[]`: "disables the submenu before the first report" is the submenu's

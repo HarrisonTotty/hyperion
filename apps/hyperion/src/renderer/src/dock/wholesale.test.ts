@@ -109,6 +109,38 @@ function wholesaleDock(
   };
 }
 
+/**
+ * `HELM` with `LIST TEST`'s group 100 px of the fixture's 1,200, under its 16 rem minimum (256 px
+ * at 16 px to the rem), which moves the split as it loads.
+ */
+function squeezedHelm(): SavedPreset {
+  const helm = helmPreset();
+  const { grid } = helm.layout.dockview;
+  const [left, right] = grid.root.data;
+  if (left === undefined || right === undefined) {
+    throw new Error("HELM holds two groups side by side");
+  }
+  return {
+    ...helm,
+    layout: {
+      ...helm.layout,
+      dockview: {
+        ...helm.layout.dockview,
+        grid: {
+          ...grid,
+          root: {
+            ...grid.root,
+            data: [
+              { ...left, size: 100 },
+              { ...right, size: 1100 },
+            ],
+          },
+        },
+      },
+    },
+  };
+}
+
 /** The dock's main grid made custom: `LIST TEST` moved into `TEST PATTERN`'s group. */
 function customise(api: DockviewApi): DockviewLayoutJson {
   const pattern = api.getPanel("test-pattern");
@@ -313,6 +345,64 @@ describe("the wholesale change (plan W06, W06.T3)", () => {
     refusing.mockImplementation(fromJSON);
 
     expect(await apply({ kind: "preset", name: "HELM" })).toEqual({ kind: "applied" });
+  });
+
+  it("goes back on a second restore where both layouts carry one preset's name", async () => {
+    const { api, controller, apply } = wholesaleDock();
+    await apply({ kind: "preset", name: "HELM" });
+    await apply({ kind: "restore-previous" });
+    const custom = customise(api);
+    await Promise.resolve();
+    // As W06.T5's Save Layout As… HELM leaves it: the custom arrangement under HELM's name, HELM's
+    // own layout the previous one, under the same name.
+    controller.restore({ ...controller.saved(), activePreset: "HELM", basePreset: "HELM" });
+    await apply({ kind: "restore-previous" });
+    const back = columns(api);
+    await apply({ kind: "restore-previous" });
+    const previous = controller.previous;
+
+    expect([
+      back,
+      sameArrangement(keptLayout(api.toJSON()), custom),
+      previous === null ? null : sameArrangement(previous.dockview, custom),
+    ]).toEqual([HELM_COLUMNS, true, false]);
+  });
+
+  it("keeps the previous layout on re-applying a preset whose split the panels' minimums move as it loads", async () => {
+    const squeezed = squeezedHelm();
+    const { api, controller, apply } = wholesaleDock({ presets: [squeezed] });
+    const custom = customise(api);
+    await Promise.resolve();
+    await apply({ kind: "preset", name: "HELM" });
+    // Read back, the split is more than a point off the stored one: only the name says it's HELM.
+    const moved = !sameArrangement(squeezed.layout.dockview, controller.saved().dockview);
+    await apply({ kind: "preset", name: "HELM" });
+    const previous = controller.previous;
+
+    expect([moved, previous === null ? null : sameArrangement(previous.dockview, custom)]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("keeps the layout an import replaces under the active preset's name as the previous one", async () => {
+    const { api, controller, apply } = wholesaleDock();
+    await apply({ kind: "preset", name: "HELM" });
+    const helm = keptLayout(api.toJSON());
+    // A file under HELM's name over another arrangement: the default's.
+    await apply({
+      kind: "import",
+      layout: {
+        ...controller.saved(),
+        dockview: controller.defaultLayout(),
+        hiddenPlaces: {},
+        activePreset: "HELM",
+        basePreset: "HELM",
+      },
+    });
+    const previous = controller.previous;
+
+    expect(previous === null ? null : sameArrangement(previous.dockview, helm)).toBe(true);
   });
 
   it("goes back on a second restore", async () => {

@@ -54,13 +54,22 @@ function presetLayout(controller: DockController, name: string): TargetLayout | 
   return layout === undefined ? null : { ...layout, activePreset: name, basePreset: name };
 }
 
-/** A target read: the layout it loads, or why there is none. */
+/**
+ * A target read: the layout it loads, and whether its name alone says it's the current
+ * arrangement, or why there is none.
+ */
 type TargetRead =
-  | { readonly kind: "layout"; readonly layout: TargetLayout }
+  | { readonly kind: "layout"; readonly layout: TargetLayout; readonly byName: boolean }
   | { readonly kind: "failed"; readonly reason: string };
 
 /**
  * The layout `target` loads, or why there is none.
+ *
+ * @remarks
+ * A preset or the default re-applied is the current arrangement by its name alone, its shares as
+ * read back being a point off maybe. A previous layout or an import is compared by its arrangement
+ * alone: it may carry a preset's name over another arrangement, which a save under that name
+ * leaves (W06.T3's validation).
  *
  * @throws Error where the built-in `DEFAULT` is missing, a broken invariant.
  */
@@ -72,7 +81,7 @@ function targetLayout(controller: DockController, target: WholesaleTarget): Targ
       read =
         layout === null
           ? { kind: "failed", reason: `no layout is named ${target.name}` }
-          : { kind: "layout", layout };
+          : { kind: "layout", layout, byName: true };
       break;
     }
     case "reset": {
@@ -80,17 +89,17 @@ function targetLayout(controller: DockController, target: WholesaleTarget): Targ
       if (layout === null) {
         throw new Error(`dock: the built-in ${DEFAULT_PRESET} layout is missing`);
       }
-      read = { kind: "layout", layout };
+      read = { kind: "layout", layout, byName: true };
       break;
     }
     case "restore-previous":
       read =
         controller.previous === null
           ? { kind: "failed", reason: "there is no previous layout" }
-          : { kind: "layout", layout: controller.previous };
+          : { kind: "layout", layout: controller.previous, byName: false };
       break;
     case "import":
-      read = { kind: "layout", layout: target.layout };
+      read = { kind: "layout", layout: target.layout, byName: false };
       break;
   }
   return read;
@@ -128,10 +137,11 @@ async function change(
   const snapshot = controller.saved();
   const newId = (): string => controller.newGroupId();
   const goal = chosen.layout;
-  // A second Reset to Default would otherwise discard the custom layout the first one kept. The
-  // active preset re-applied counts as the same, its shares as read back being a point off maybe.
+  // A second Reset to Default would otherwise discard the custom layout the first one kept.
   const same =
-    (snapshot.activePreset !== null && snapshot.activePreset === goal.activePreset) ||
+    (chosen.byName &&
+      snapshot.activePreset !== null &&
+      snapshot.activePreset === goal.activePreset) ||
     sameArrangement(goal.dockview, snapshot.dockview);
   const answer = controller.restore({
     ...snapshot,
