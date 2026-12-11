@@ -475,6 +475,9 @@ order.
     states `LAYOUT NOT DELETED: <why>` in `--status-caution`. It has no hazard striping, which is
     `ARM`'s. Deleting the station layout the title names leaves the title `CUSTOM`, and
     `SAVE LAYOUT AS` still offers the name.
+    A station layout is the console's own arrangement, not the ship's state, so deleting one is
+    not a hazardous command: Delete Layout… and `DELETE <NAME>` are its two acts (needs the
+    owner's confirmation).
   - A change that fails states `LAYOUT NOT APPLIED: <why>`, plain, a refusal, with `DISMISS`.
 - A width in `px` is in CSS pixels, and a size in `rem`. On a canvas, in an SVG and in a view,
   every line and casing is drawn at its width, and every dash at its length, times the larger of
