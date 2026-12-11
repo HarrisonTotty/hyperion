@@ -1,4 +1,5 @@
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
@@ -7,7 +8,6 @@ import {
   type DragTransfer,
   type DropEvent,
   type DropSource,
-  dockviewLiveRegion,
   refuseFullDrops,
   TAB_STRIP_FULL,
 } from "./fullDrops";
@@ -40,17 +40,20 @@ interface FakeDropEvent extends DropEvent {
   readonly prevented: () => boolean;
 }
 
+/** A fake Dockview event of `kind` at `position` over `group`, its pointer over `target`. */
 function dropEvent(
   kind: DropEvent["kind"],
   position: DropEvent["position"],
   group: DockviewGroupPanel | undefined,
   data: DragTransfer | undefined,
+  target: EventTarget | null = null,
 ): FakeDropEvent {
   let prevented = false;
   return {
     kind,
     position,
     group,
+    nativeEvent: { target },
     getData: () => data,
     preventDefault: () => {
       prevented = true;
@@ -136,67 +139,101 @@ function dragOf(api: DockviewApi, panel: string): DragTransfer {
   return { viewId: api.id, groupId: groupOf(api, panel).id, panelId: panel };
 }
 
+/** The refusal's words as they stand, found by their state, or none. */
+function refusalShown(): HTMLElement | null {
+  return screen.queryByText("TAB STRIP FULL:");
+}
+
+/** Which of a refusing dock's events a case fires. */
+type Fired = "overlay" | "drop";
+
+/** Fires `event` as `fired`, an overlay about to show or a drop about to land. */
+function fire(dock: ReturnType<typeof refusing>, fired: Fired, event: DropEvent): void {
+  if (fired === "overlay") {
+    dock.overlay(event);
+  } else {
+    dock.drop(event);
+  }
+}
+
 describe("a full group's drops (plan W07, W07.T2.b)", () => {
-  it("refuses a full group's strip and centre", () => {
+  it.each([
+    ["the strip", "tab", "center"],
+    ["the centre", "content", "center"],
+  ] as const)("refuses a full group's strip and centre: %s", (_case, kind, position) => {
     const { api, overlay } = refusing();
-    const target = groupOf(api, "b");
-    const onTab = dropEvent("tab", "center", target, dragOf(api, "a"));
-    const onCentre = dropEvent("content", "center", target, dragOf(api, "a"));
-    overlay(onTab);
-    overlay(onCentre);
+    const over = dropEvent(kind, position, groupOf(api, "b"), dragOf(api, "a"));
+    overlay(over);
 
-    expect([onTab.prevented(), onCentre.prevented()]).toEqual([true, true]);
+    expect(over.prevented()).toBe(true);
   });
 
-  it("refuses a drop on its header's empty space", () => {
-    const { api, overlay, drop } = refusing();
-    const target = groupOf(api, "b");
-    const over = dropEvent("header_space", "center", target, dragOf(api, "a"));
+  it.each([
+    ["the overlay over it", "overlay", "header_space"],
     // The drop itself arrives as a tab at the strip's end (`tabsContainer.ts`).
-    const landed = dropEvent("tab", "center", target, dragOf(api, "a"));
-    overlay(over);
-    drop(landed);
+    ["the drop, as a tab at the end", "drop", "tab"],
+  ] as const)("refuses a drop on its header's empty space: %s", (_case, fired, kind) => {
+    const dock = refusing();
+    const event = dropEvent(kind, "center", groupOf(dock.api, "b"), dragOf(dock.api, "a"));
+    fire(dock, fired, event);
 
-    expect([over.prevented(), landed.prevented()]).toEqual([true, true]);
+    expect(event.prevented()).toBe(true);
   });
 
-  it("takes a drop on its edge", () => {
-    const { api, overlay, drop } = refusing();
-    const target = groupOf(api, "b");
-    const over = dropEvent("content", "left", target, dragOf(api, "a"));
-    const landed = dropEvent("content", "left", target, dragOf(api, "a"));
-    const onLayoutEdge = dropEvent("edge", "right", undefined, dragOf(api, "a"));
-    overlay(over);
-    drop(landed);
-    drop(onLayoutEdge);
+  it.each(["overlay", "drop"] as const)("takes a drop on its edge: the %s", (fired) => {
+    const dock = refusing();
+    const event = dropEvent("content", "left", groupOf(dock.api, "b"), dragOf(dock.api, "a"));
+    fire(dock, fired, event);
 
-    expect([over.prevented(), landed.prevented(), onLayoutEdge.prevented()]).toEqual([
-      false,
-      false,
-      false,
-    ]);
+    expect(event.prevented()).toBe(false);
   });
 
-  it("takes a reorder within it", () => {
-    const { api, overlay, drop } = refusing();
-    const target = groupOf(api, "b");
-    const over = dropEvent("tab", "center", target, dragOf(api, "b"));
-    const landed = dropEvent("tab", "center", target, dragOf(api, "b"));
-    overlay(over);
-    drop(landed);
-
-    expect([over.prevented(), landed.prevented()]).toEqual([false, false]);
-  });
-
-  it("refuses the drop as well as the overlay", () => {
+  it("takes a drop on the dock's own edge away from a strip", () => {
     const { api, drop } = refusing();
-    const target = groupOf(api, "b");
-    const onTab = dropEvent("tab", "center", target, dragOf(api, "a"));
-    const onCentre = dropEvent("content", "center", target, dragOf(api, "a"));
-    drop(onTab);
-    drop(onCentre);
+    const content = groupOf(api, "b").element.querySelector(".dv-content-container");
+    const onEdge = dropEvent("edge", "right", undefined, dragOf(api, "a"), content);
+    drop(onEdge);
 
-    expect([onTab.prevented(), onCentre.prevented()]).toEqual([true, true]);
+    expect(onEdge.prevented()).toBe(false);
+  });
+
+  it("refuses a drop on the dock's own edge where it stands over a full strip", () => {
+    const { api, overlay } = refusing();
+    // Dockview's root target takes the top of the top row's strips once theirs is prevented.
+    const tab = groupOf(api, "b").model.tabsListElement.querySelector(".dv-tab");
+    const onEdge = dropEvent("edge", "top", undefined, dragOf(api, "a"), tab);
+    overlay(onEdge);
+
+    expect(onEdge.prevented()).toBe(true);
+  });
+
+  it.each(["overlay", "drop"] as const)("takes a reorder within it: the %s", (fired) => {
+    const dock = refusing();
+    const event = dropEvent("tab", "center", groupOf(dock.api, "b"), dragOf(dock.api, "b"));
+    fire(dock, fired, event);
+
+    expect(event.prevented()).toBe(false);
+  });
+
+  it("takes a drag of another dock's", () => {
+    const { api, overlay } = refusing();
+    // Its panel and group IDs as this dock's own, so that only the dock it comes from tells it.
+    const elsewhere = { ...dragOf(api, "a"), viewId: "another dock" };
+    const over = dropEvent("tab", "center", groupOf(api, "b"), elsewhere);
+    overlay(over);
+
+    expect(over.prevented()).toBe(false);
+  });
+
+  it.each([
+    ["on the strip", "tab", "center"],
+    ["in the centre", "content", "center"],
+  ] as const)("refuses the drop as well as the overlay: %s", (_case, kind, position) => {
+    const { api, drop } = refusing();
+    const landed = dropEvent(kind, position, groupOf(api, "b"), dragOf(api, "a"));
+    drop(landed);
+
+    expect(landed.prevented()).toBe(true);
   });
 
   it("asks the strips with every title of a dragged group", () => {
@@ -222,30 +259,51 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
   it("shows the refusal's reason over the full group", () => {
     const { api, overlay } = refusing();
     const target = groupOf(api, "b");
-    const header = target.model.tabsListElement.closest<HTMLElement>(
-      ".dv-tabs-and-actions-container",
-    );
-    if (header === null) {
-      throw new Error("a group's strip stands in its header row");
+    overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
+
+    expect(refusalShown()?.parentElement?.textContent).toBe(TAB_STRIP_FULL);
+  });
+
+  it("stands over the strip's tabs and empty space, from the row's top down", () => {
+    const { api, overlay } = refusing();
+    const target = groupOf(api, "b");
+    const header = target.model.tabsListElement.closest(".dv-tabs-and-actions-container");
+    const space = header?.querySelector(":scope > .dv-void-container") ?? null;
+    if (header === null || space === null) {
+      throw new Error("a group's strip stands in its header row, beside its empty space");
     }
     vi.spyOn(header, "getBoundingClientRect").mockReturnValue(new DOMRect(600, 0, 600, 32));
+    vi.spyOn(target.model.tabsListElement, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(600, 0, 200, 32),
+    );
+    vi.spyOn(space, "getBoundingClientRect").mockReturnValue(new DOMRect(800, 0, 300, 32));
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
-    const reason = document.querySelector<HTMLElement>(".dock-drop-refusal");
+    const style = refusalShown()?.closest<HTMLElement>(".dock-drop-refusal")?.style;
+
+    expect([style?.left, style?.top, style?.width, style?.minHeight, style?.height]).toEqual([
+      "600px",
+      "0px",
+      "500px",
+      "32px",
+      "",
+    ]);
+  });
+
+  it("sets its state tracked and its sentence untracked, as a status", () => {
+    const { api, overlay } = refusing();
+    overlay(dropEvent("tab", "center", groupOf(api, "b"), dragOf(api, "a")));
 
     expect([
-      reason?.textContent,
-      reason?.style.left,
-      reason?.style.top,
-      reason?.style.width,
-      reason?.style.height,
-    ]).toEqual([TAB_STRIP_FULL, "600px", "0px", "600px", "32px"]);
+      refusalShown()?.className,
+      screen.getByText("drop on an edge to split the group").className,
+    ]).toEqual(["status-text__state", "status-text__sentence"]);
   });
 
   it.each([
     [
       "leaves the group",
-      (target: DockviewGroupPanel): void => {
-        target.element.dispatchEvent(
+      (dock: ReturnType<typeof refusing>): void => {
+        groupOf(dock.api, "b").element.dispatchEvent(
           new MouseEvent("dragleave", { bubbles: true, relatedTarget: document.body }),
         );
       },
@@ -262,14 +320,18 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
         document.body.dispatchEvent(new Event("drop", { bubbles: true }));
       },
     ],
-  ])("takes the reason away when the drag leaves or ends: %s", (_case, end) => {
-    const { api, overlay } = refusing();
-    const target = groupOf(api, "b");
-    overlay(dropEvent("content", "center", target, dragOf(api, "a")));
-    const shown = document.querySelector(".dock-drop-refusal") !== null;
-    end(target);
+    [
+      "moves where it is taken",
+      (dock: ReturnType<typeof refusing>): void => {
+        dock.overlay(dropEvent("content", "left", groupOf(dock.api, "b"), dragOf(dock.api, "a")));
+      },
+    ],
+  ])("takes the reason away when the drag leaves or ends: it %s", (_case, end) => {
+    const dock = refusing();
+    dock.overlay(dropEvent("content", "center", groupOf(dock.api, "b"), dragOf(dock.api, "a")));
+    end(dock);
 
-    expect([shown, document.querySelector(".dock-drop-refusal")]).toEqual([true, null]);
+    expect(refusalShown()).toBeNull();
   });
 
   it("announces a refused drop once a drag", () => {
@@ -279,11 +341,10 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
     overlay(dropEvent("content", "center", target, dragOf(api, "a")));
     drop(dropEvent("tab", "center", target, dragOf(api, "a")));
-    const firstDrag = announce.mock.calls.length;
     dragStarts();
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
 
-    expect([firstDrag, announce.mock.calls]).toEqual([1, [[TAB_STRIP_FULL], [TAB_STRIP_FULL]]]);
+    expect(announce.mock.calls).toEqual([[TAB_STRIP_FULL], [TAB_STRIP_FULL]]);
   });
 
   it("reads a drag in a second window's group", async () => {
@@ -295,18 +356,8 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
 
     expect([
-      popout.second.document.querySelector(".dock-drop-refusal")?.textContent,
-      document.querySelector(".dock-drop-refusal"),
-    ]).toEqual([TAB_STRIP_FULL, null]);
-  });
-});
-
-describe("the refusal's announcer until W07.T1's", () => {
-  it("speaks in Dockview's polite live region of the main document", () => {
-    const { api } = dockFixture();
-    const region = document.querySelector(".dv-live-region");
-    dockviewLiveRegion(api, document).announce(TAB_STRIP_FULL);
-
-    expect(region?.textContent).toBe(TAB_STRIP_FULL);
+      within(popout.second.document.body).queryByText("TAB STRIP FULL:") !== null,
+      refusalShown(),
+    ]).toEqual([true, null]);
   });
 });

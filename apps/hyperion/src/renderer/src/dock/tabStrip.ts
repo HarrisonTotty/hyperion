@@ -117,8 +117,6 @@ interface StripWatch {
   /** Each element whose size it hears: the strip, its tabs and the header's actions. */
   readonly heard: Map<HTMLElement, Heard>;
   needPx: number;
-  /** Its header row's width for what it holds, as last read. */
-  rowPx: number;
   /** A tab's width less its title's, as last read, and the tab whose type a title is measured in. */
   fixedPx: number;
   typeTab: HTMLElement | undefined;
@@ -127,7 +125,7 @@ interface StripWatch {
 }
 
 /** Whether an event's target is a node, of whatever realm: a popout's is its own window's. */
-function isNode(target: EventTarget | null): target is Node {
+export function isNode(target: EventTarget | null): target is Node {
   return target !== null && "nodeType" in target;
 }
 
@@ -282,7 +280,6 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
     watch.needPx =
       sum(tabs.map((tab) => measure.widthPx(tab))) +
       sum(actions.map((action) => measure.widthPx(action)));
-    watch.rowPx = header === null ? 0 : measure.rowPx(header);
     const kept = keptTabs(group, strip, tabs);
     // A tab's fixed part, its width less its title's, from the shown tab, else the first.
     const typeTab = shownTab(group, tabs) ?? tabs[0];
@@ -367,7 +364,6 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
       group,
       heard,
       needPx: 0,
-      rowPx: 0,
       fixedPx: 0,
       typeTab: undefined,
       stop: () => {
@@ -440,7 +436,10 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
           (title) => watch.fixedPx + (typeTab === undefined ? 0 : measure.titlePx(typeTab, title)),
         ),
       );
-      return watch.needPx + addingPx > watch.rowPx;
+      // The row's width as it stands, read now: while the tabs fit, Dockview's void container takes
+      // a change of the header's width, which no element heard reports (the review).
+      const header = group.model.tabsListElement.closest<HTMLElement>(HEADER);
+      return watch.needPx + addingPx > (header === null ? 0 : measure.rowPx(header));
     },
     dispose: () => {
       for (const disposable of events) {

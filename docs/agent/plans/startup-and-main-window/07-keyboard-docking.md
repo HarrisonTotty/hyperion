@@ -745,21 +745,39 @@ None: the plan is client-only and moves no generated output.
     takes, so that it can become `Pick<TabStrips, "full">`. A tab of a title is its
     `StripMeasure.titlePx` (added, with `rowPx`: the header row's `clientWidth`) and the shown
     tab's fixed part, else the first tab's; a strip that clips is full.
-  - **`DockShape`** also gains `minimumHeightPx(group)`, the group's own minimum, since "both
-    panels' minimums" needs it: `dockShapeOf(layout, sizes: DockSizes)`, and
-    `showPosition(place, dock, shown: ShownPanel)`, the panel's title and minimum. The split is
-    placed against the group's first panel.
+  - **`DockShape`** also gains `minimumHeightPx(group)`: `dockShapeOf(layout, sizes: DockSizes)`,
+    and `showPosition(place, dock, shown: ShownPanel)`, the panel's title and minimum. The split is
+    placed against the group's first panel. The group's minimum is the tallest of its panels'
+    catalogue minimums, not Dockview's, its shown panel's alone (the review, lean, 2026-12-11).
   - **`DockControllerOptions.strips?: Pick<TabStrips, "full">`**, optional as `lock` is: none, no
     strip is full. `Dock` gives it `stripsHandOff()`'s strips at `ready`, and its effect hands
     them its watcher (T2.a's record).
+  - **`stripsHandOff()`** (`tabStrip.ts`): the dock's one `TabStrips` for anything made outside
+    `Dock`'s strip effect. It forwards `needPx`, `overflowing` and `full` to the watcher last
+    handed; while none is, no group is full or overflowing and none has a need. Its
+    `overflowing(group)` is one value a group, whose watchers are told again at each hand-over;
+    its `dispose` only lets the watcher go. W07.T3's `<n> TABS` and W07.T5.b's
+    `LayoutKeysDeps.strips` take these strips. Before the effect hands one over, as at the
+    controller's first restore, no show splits.
+  - **`full` reads the header row's width as it stands**, at each call: while the tabs fit,
+    Dockview's void container takes a change of the header's width, which no element heard
+    reports (the review).
   - **`refuseFullDrops(source, strips, announcer)`** takes `DropSource`, the part of
-    `DockviewApi` it reads, so that its tests drive fake events, and `DropAnnouncer`
-    (`announce(text)`), which W07.T1's `DockAnnouncer` meets. A drag's first refusal is announced
-    again after Dockview's next `onWillDragPanel` or `onWillDragGroup`.
-  - **Hand-over to W07.T1:** until it lands, `Dock` passes `dockviewLiveRegion(api, document)`,
-    Dockview's own polite live region in the dock document whose window has the focus. W07.T1
-    passes its announcer there and removes `dockviewLiveRegion` and its test.
-  - **The refusal's look** (lean, 2026-12-11): `.dock-drop-refusal`, its words on a plate in
-    `--surface-2` under a 1px `--line-strong` rule, in `--text`, over the group's header row or
-    content. W07.T5.b's preview label, unbuilt, sets the label style the note names; one should
-    follow the other.
+    `DockviewApi` it reads, so that its tests drive fake events, and W07.T1's announcer
+    (`Pick<DockAnnouncer, "announce">`), which `Dock` passes: the refusal speaks in the dock's own
+    output of the window that has the focus. A drag's first refusal is announced again after
+    Dockview's next `onWillDragPanel` or `onWillDragGroup`.
+  - **The words go** at a `dragleave` whose `relatedTarget` is outside the group, at `drop`,
+    `dragend`, `pointerup` or `pointercancel` in the group's document, at Dockview's
+    `onWillDrop`, and at any overlay not refused. A drop on the dock's own edge, Dockview's
+    `edge`, whose band runs along the top of the top row's strips, is refused where its target
+    stands in a full group's header row, as that strip is (the review). A drag of another dock's
+    passes.
+  - **`fakeStripMeasure()`** measures a title at `TITLE_CHARACTER_PX` (10 px) a character and a
+    header row at its laid-out width.
+  - **The refusal's look** (the UX review, lean, 2026-12-11): `.dock-drop-refusal`, its words on a
+    plate in `--surface-0` under a 1px `--line` rule, a panel's, in `--text`, set as `StatusText`
+    sets a status (the state tracked, the sentence not) and left-aligned. Over the content it
+    covers the content; over the strip, the tabs and the header's empty space, past neither the
+    header actions nor a popout's status line, from the row's top down as its words wrap. W07.T5.b's
+    preview label, unbuilt, sets the label style the note names; one should follow the other.

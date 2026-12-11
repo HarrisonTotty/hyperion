@@ -6,6 +6,7 @@ import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { type FakeStripMeasure, fakeStripMeasure } from "../test/fakeStripMeasure";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { stubCanvas } from "../test/RecordingContext2D";
 import { secondWindow } from "../test/secondWindow";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { domStripMeasure, stripsHandOff, type TabStrips, watchTabStrips } from "./tabStrip";
@@ -357,6 +358,15 @@ describe("the full group (W07.T2.b)", () => {
     expect(strips.full(group, [])).toBe(true);
   });
 
+  it("reads a group full at its header's width as it stands, though its tabs still fit", () => {
+    const { group, measure, strips } = threeTabs(100, 500);
+    // The header narrows while the tabs fit: the strip, as wide as its tabs, keeps its size, so
+    // nothing heard changes.
+    measure.layOut(partsOf(group).header, 450);
+
+    expect(strips.full(group, ["NEW"])).toBe(true);
+  });
+
   it("counts every tab of a dragged group", () => {
     const { group, strips } = threeTabs(100, 520);
 
@@ -366,15 +376,38 @@ describe("the full group (W07.T2.b)", () => {
 });
 
 describe("the strips handed on", () => {
-  it("forwards to the watcher handed it, and reads no group full while none is", () => {
+  it("forwards full to the watcher handed it", () => {
     const { group, strips } = threeTabs(100, 380);
     const handOff = stripsHandOff();
-    const before = handOff.strips.full(group, ["X"]);
     handOff.hand(strips);
-    const handed = handOff.strips.full(group, ["X"]);
+
+    expect(handOff.strips.full(group, ["X"])).toBe(true);
+  });
+
+  it("reads no group full once the watcher handed it is let go", () => {
+    const { group, strips } = threeTabs(100, 380);
+    const handOff = stripsHandOff();
+    handOff.hand(strips);
     handOff.hand(null);
 
-    expect([before, handed, handOff.strips.full(group, ["X"])]).toEqual([false, true, false]);
+    expect(handOff.strips.full(group, ["X"])).toBe(false);
+  });
+
+  it("reads the overflow of the watcher handed it", () => {
+    const { group, strips } = threeTabs(100, 300);
+    const handOff = stripsHandOff();
+    handOff.hand(strips);
+
+    expect(handOff.strips.overflowing(group.id).get()).toBe(true);
+  });
+
+  it("gives one overflow value a group, whichever watcher it forwards to", () => {
+    const { group, strips } = threeTabs(100, 300);
+    const handOff = stripsHandOff();
+    const before = handOff.strips.overflowing(group.id);
+    handOff.hand(strips);
+
+    expect(handOff.strips.overflowing(group.id)).toBe(before);
   });
 
   it("tells an overflow's watchers as the watcher handed changes", () => {
@@ -384,11 +417,64 @@ describe("the strips handed on", () => {
     onTestFinished(handOff.strips.overflowing(group.id).watch(told));
     handOff.hand(strips);
 
-    expect([told.mock.calls.length, handOff.strips.overflowing(group.id).get()]).toEqual([1, true]);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells an overflow's watchers of its watcher's changes", () => {
+    const { group, measure, strips } = threeTabs(100, 300);
+    const handOff = stripsHandOff();
+    handOff.hand(strips);
+    const told = vi.fn<() => void>();
+    onTestFinished(handOff.strips.overflowing(group.id).watch(told));
+    measure.layOut(partsOf(group).header, 600);
+
+    expect(told).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("the DOM's strip measure", () => {
+  it("measures a title at its tab's font and letter spacing", () => {
+    const recorder = stubCanvas();
+    const tab = document.createElement("div");
+    Object.assign(tab.style, {
+      fontStyle: "italic",
+      fontWeight: "700",
+      fontSize: "14px",
+      fontFamily: "B612",
+      letterSpacing: "normal",
+    });
+    document.body.append(tab);
+    onTestFinished(() => {
+      tab.remove();
+    });
+    domStripMeasure().titlePx(tab, "NEW");
+
+    expect([recorder.sets("font").at(-1), recorder.sets("letterSpacing").at(-1)]).toEqual([
+      "italic 700 14px B612",
+      "0px",
+    ]);
+  });
+
+  it("measures a title upper-cased where its tab is", () => {
+    const recorder = stubCanvas();
+    const tab = document.createElement("div");
+    tab.style.textTransform = "uppercase";
+    document.body.append(tab);
+    onTestFinished(() => {
+      tab.remove();
+    });
+    domStripMeasure().titlePx(tab, "New tab");
+
+    expect(recorder.calls("measureText").map(({ args }) => args[0])).toEqual(["NEW TAB"]);
+  });
+
+  it("reads a header row's width inside its border", () => {
+    const header = document.createElement("div");
+    Object.defineProperty(header, "clientWidth", { configurable: true, value: 480 });
+
+    expect(domStripMeasure().rowPx(header)).toBe(480);
+  });
+
   it("tells the strip's scroll listeners of its scroll at once, as Dockview's scrollbar learns it", () => {
     const strip = document.createElement("div");
     document.body.append(strip);

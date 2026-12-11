@@ -22,7 +22,7 @@ import { DockHeaderActions } from "./DockHeaderActions";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
-import { dockviewLiveRegion, refuseFullDrops } from "./fullDrops";
+import { refuseFullDrops } from "./fullDrops";
 import { type HostFeeds, useHostValue } from "./panelHost";
 import { DockGpuProvider } from "./gpu/DockGpuProvider";
 import { DockViews } from "./gpu/dockViews";
@@ -164,14 +164,14 @@ export function Dock({
     }
     const strips = watchTabStrips(api, domStripMeasure());
     handOff.hand(strips);
-    // Until W07.T1's announcer, the refusal speaks in Dockview's own live region.
-    const stopRefusing = refuseFullDrops(api, strips, dockviewLiveRegion(api, document));
+    // The refusal speaks through the dock's announcer, in the window that has the focus (W07.T1).
+    const stopRefusing = refuseFullDrops(api, strips, announcer);
     return () => {
       stopRefusing();
       handOff.hand(null);
       strips.dispose();
     };
-  }, [api, handOff]);
+  }, [api, handOff, announcer]);
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
       developmentBuild,

@@ -36,7 +36,7 @@ export interface DockSizes {
   readonly full: (group: string, title: string) => boolean;
   /** `group`'s height, CSS px. */
   readonly heightPx: (group: string) => number;
-  /** The least height `group` takes, CSS px: its panels' minimums'. */
+  /** The least height `group` takes with any of its tabs shown, CSS px: its tallest minimum. */
   readonly minimumHeightPx: (group: string) => number;
 }
 
@@ -151,7 +151,9 @@ export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelP
  * that it is shown beside its neighbour, wherever that now stands, rather than into a group no one
  * sees.
  */
-export function dockGroupsOf(layout: DockviewLayoutJson): ReadonlyMap<string, ReadonlyArray<string>> {
+export function dockGroupsOf(
+  layout: DockviewLayoutJson,
+): ReadonlyMap<string, ReadonlyArray<string>> {
   const groups = new Map<string, ReadonlyArray<string>>();
   const visit = (node: GridNode): void => {
     const children = childrenOf(node);

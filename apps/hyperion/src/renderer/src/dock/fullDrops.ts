@@ -8,22 +8,13 @@
  * group-level `locked` is not used: it refuses a reorder within the group too (`tab.ts`).
  */
 
-import type {
-  DockviewApi,
-  DockviewGroupDropLocation,
-  DockviewGroupPanel,
-  Position,
-} from "dockview-react";
+import type { DockviewGroupDropLocation, DockviewGroupPanel, Position } from "dockview-react";
 
-import type { TabStrips } from "./tabStrip";
+import type { DockAnnouncer } from "./announcer";
+import { isNode, type TabStrips } from "./tabStrip";
 
 /** The words a refused drop shows over the full group, and announces (Design note 8). */
 export const TAB_STRIP_FULL = "TAB STRIP FULL: drop on an edge to split the group";
-
-/** What a refused drop is announced through: W07.T1's `DockAnnouncer` meets it. */
-export interface DropAnnouncer {
-  readonly announce: (text: string) => void;
-}
 
 /** A drag's payload, Dockview's `PanelTransfer`, as the refusal reads it. */
 export interface DragTransfer {
@@ -41,6 +32,8 @@ export interface DropEvent {
   readonly kind: DockviewGroupDropLocation;
   readonly position: Position;
   readonly group: DockviewGroupPanel | undefined;
+  /** The drag's own event, whose target is what stands under the pointer. */
+  readonly nativeEvent: { readonly target: EventTarget | null };
   readonly getData: () => DragTransfer | undefined;
   readonly preventDefault: () => void;
 }
@@ -68,11 +61,6 @@ interface Standing {
   readonly area: RefusedArea;
   readonly element: HTMLElement;
   readonly stop: () => void;
-}
-
-/** Whether an event's target is a node, of whatever realm: a popout's is its own window's. */
-function isNode(target: EventTarget | null): target is Node {
-  return target !== null && "nodeType" in target;
 }
 
 /** The titles a drag would add to a group: its panel's, or every panel's of a dragged group. */
@@ -106,13 +94,49 @@ function intoArea(event: DropEvent): RefusedArea | null {
   return area;
 }
 
-/** The element the refusal's words cover in `group`: its header row, or its content. */
-function coveredBy(group: DockviewGroupPanel, area: RefusedArea): HTMLElement {
-  const covered =
-    area === "strip"
-      ? group.model.tabsListElement.closest<HTMLElement>(".dv-tabs-and-actions-container")
-      : group.element.querySelector<HTMLElement>(".dv-content-container");
-  return covered ?? group.element;
+/** `group`'s header row, which its strip, its empty space and its actions share. */
+function headerRowOf(group: DockviewGroupPanel): HTMLElement | null {
+  return group.model.tabsListElement.closest<HTMLElement>(".dv-tabs-and-actions-container");
+}
+
+/**
+ * Where the refusal's words stand over `group`, CSS px in its window, and whether they may grow
+ * below it: over its content, or, for its strip, from its tabs to the end of the header's empty
+ * space, past neither its actions nor a popout's status line, from the row's top down.
+ */
+function boxOver(
+  group: DockviewGroupPanel,
+  area: RefusedArea,
+): { readonly box: DOMRect; readonly grows: boolean } {
+  const header = headerRowOf(group);
+  if (area === "content" || header === null) {
+    const content = group.element.querySelector<HTMLElement>(".dv-content-container");
+    return { box: (content ?? group.element).getBoundingClientRect(), grows: false };
+  }
+  const row = header.getBoundingClientRect();
+  const tabs = group.model.tabsListElement.getBoundingClientRect();
+  const end =
+    header.querySelector<HTMLElement>(":scope > .dv-void-container")?.getBoundingClientRect()
+      .right ?? tabs.right;
+  return { box: new DOMRect(tabs.left, row.top, end - tabs.left, row.height), grows: true };
+}
+
+/**
+ * The refusal's words in `document`: its state and colon tracked as an annunciation is, its
+ * sentence untracked, as `StatusText` sets a status (the guide's Typography).
+ */
+function refusalWords(document: Document): HTMLElement {
+  const words = document.createElement("p");
+  words.className = "dock-drop-refusal__words";
+  const end = TAB_STRIP_FULL.indexOf(":") + 1;
+  const state = document.createElement("span");
+  state.className = "status-text__state";
+  state.textContent = TAB_STRIP_FULL.slice(0, end);
+  const sentence = document.createElement("span");
+  sentence.className = "status-text__sentence";
+  sentence.textContent = TAB_STRIP_FULL.slice(end);
+  words.append(state, sentence);
+  return words;
 }
 
 /**
@@ -123,7 +147,8 @@ function coveredBy(group: DockviewGroupPanel, area: RefusedArea): HTMLElement {
  * @remarks
  * A group is full for the titles the drag would add ({@link TabStrips.full}): its panel's, or every
  * panel's of a dragged group. A reorder within the group passes, as does a drag of another dock's.
- * A drop on a group's edge splits it, and is taken.
+ * A drop on a group's edge splits it, and is taken; one on the dock's own edge is taken too, but
+ * where it stands over a full strip, which is refused as the strip is.
  *
  * While the drag stands over a refused strip or centre, {@link TAB_STRIP_FULL} stands where the
  * overlay would, in the group's own document; it goes when the drag leaves the group, is dropped
@@ -134,7 +159,7 @@ function coveredBy(group: DockviewGroupPanel, area: RefusedArea): HTMLElement {
 export function refuseFullDrops(
   source: DropSource,
   strips: Pick<TabStrips, "full">,
-  announcer: DropAnnouncer,
+  announcer: Pick<DockAnnouncer, "announce">,
 ): () => void {
   let standing: Standing | null = null;
   // Whether this drag's refusal has been announced: each new drag starts unannounced.
@@ -151,10 +176,7 @@ export function refuseFullDrops(
       const { ownerDocument: document } = group.element;
       const element = document.createElement("div");
       element.className = "dock-drop-refusal";
-      const words = document.createElement("p");
-      words.className = "dock-drop-refusal__words";
-      words.textContent = TAB_STRIP_FULL;
-      element.append(words);
+      element.append(refusalWords(document));
       document.body.append(element);
       // The drag leaving the group, or its end, takes the words away, in whichever window.
       const left = (event: DragEvent): void => {
@@ -183,21 +205,34 @@ export function refuseFullDrops(
         },
       };
     }
-    // Where the overlay would stand, as the group now lies in its window.
-    const box = coveredBy(group, area).getBoundingClientRect();
+    // Where the overlay would stand, as the group now lies in its window; over the strip it grows
+    // down into the group as its words wrap, never above the group.
+    const { box, grows } = boxOver(group, area);
+    const height = `${String(box.height)}px`;
     Object.assign(standing.element.style, {
       left: `${String(box.left)}px`,
       top: `${String(box.top)}px`,
       width: `${String(box.width)}px`,
-      height: `${String(box.height)}px`,
+      height: grows ? "" : height,
+      minHeight: grows ? height : "",
     });
   };
 
-  // The group a drop of `event` would put tabs into that its strip has no room for, or none.
+  // The group whose header row stands under the pointer, for a drop on the dock's own edge: its
+  // band runs along the top of the top row's strips, and Dockview's root target takes a drag there
+  // once a strip's own overlay is prevented (the review).
+  const stripUnder = (target: EventTarget | null): DockviewGroupPanel | undefined =>
+    isNode(target)
+      ? source.groups.find((each) => headerRowOf(each)?.contains(target) === true)
+      : undefined;
+
+  // The group a drop of `event` would put tabs into that its strip has no room for, or none. A drop
+  // on the dock's edge over a strip is a drop on that strip.
   const refusedIn = (event: DropEvent): { group: DockviewGroupPanel; area: RefusedArea } | null => {
-    const { group } = event;
+    const under = event.kind === "edge" ? stripUnder(event.nativeEvent.target) : undefined;
+    const group = under ?? event.group;
     const data = event.getData();
-    const area = intoArea(event);
+    const area = under === undefined ? intoArea(event) : "strip";
     if (group === undefined || data === undefined || area === null) {
       return null;
     }
@@ -246,31 +281,5 @@ export function refuseFullDrops(
       each.dispose();
     }
     leave();
-  };
-}
-
-/**
- * The refusal's announcer until W07.T1's (plan W07, W07.T2.b): Dockview's own polite live region,
- * where W02's words go, in the dock document whose window has the focus, else the main one's, as
- * Dockview picks it (`liveRegionService.ts`).
- */
-export function dockviewLiveRegion(
-  api: Pick<DockviewApi, "getPopouts">,
-  main: Document,
-): DropAnnouncer {
-  return {
-    announce: (text) => {
-      const popouts = api
-        .getPopouts()
-        .flatMap(({ window }: { readonly window: Window | null }) =>
-          window === null ? [] : [window.document],
-        );
-      const document = popouts.find((each) => each.hasFocus()) ?? main;
-      const region = document.querySelector(".dv-live-region");
-      if (region !== null) {
-        region.textContent = "";
-        region.textContent = text;
-      }
-    },
   };
 }

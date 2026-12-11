@@ -1091,7 +1091,17 @@ export class DockController {
         return found !== undefined && strips !== undefined && strips.full(found, [title]);
       },
       heightPx: (group) => this.#api.getGroup(group)?.height ?? 0,
-      minimumHeightPx: (group) => this.#api.getGroup(group)?.minimumHeight ?? 0,
+      // The tallest of its panels' minimums, not Dockview's group minimum, its shown panel's
+      // alone: a split below must hold any of its tabs shown (the review).
+      minimumHeightPx: (group) => {
+        const found = this.#api.getGroup(group);
+        const remPx = this.#options.remPx();
+        const minimums = (found?.panels ?? []).map((panel) => {
+          const parsed = parseInstanceId(panel.id);
+          return parsed === null ? 0 : catalogueEntry(parsed.panel).minimum.heightRem * remPx;
+        });
+        return Math.max(found?.minimumHeight ?? 0, ...minimums);
+      },
     });
   }
 

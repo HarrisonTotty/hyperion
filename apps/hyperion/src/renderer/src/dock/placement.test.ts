@@ -115,20 +115,22 @@ describe("a full group (plan W07, W07.T2.b)", () => {
   const ONE_GROUP = layout(split([group("g1", ["a", "a2"])]));
   const IN_G1: PanelPlace = { window: { kind: "main" }, group: "g1", index: 1, neighbour: null };
 
-  it("shows a panel into its full group below it where the height holds both", () => {
-    // 500 px holds the group's 300 px and the panel's 200 px.
-    expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 500)), SHOWN)).toEqual({
-      kind: "split",
-      panel: "a",
-      side: "below",
+  describe("shows a panel into its full group", () => {
+    it("below it where the height holds both", () => {
+      // 500 px holds the group's 300 px and the panel's 200 px.
+      expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 500)), SHOWN)).toEqual({
+        kind: "split",
+        panel: "a",
+        side: "below",
+      });
     });
-  });
 
-  it("to its right where it does not", () => {
-    expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 499)), SHOWN)).toEqual({
-      kind: "split",
-      panel: "a",
-      side: "right",
+    it("to its right where it does not", () => {
+      expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 499)), SHOWN)).toEqual({
+        kind: "split",
+        panel: "a",
+        side: "right",
+      });
     });
   });
 

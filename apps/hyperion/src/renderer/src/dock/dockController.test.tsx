@@ -401,6 +401,44 @@ describe("DockController", () => {
     expect(gridShape(fixture.api.toJSON().grid.root)).toEqual([[["test-pattern"], ["list-test"]]]);
   });
 
+  it("shows a hidden panel right of its full group whose tallest minimum the height can't hold beside it", async () => {
+    const fixture = dockFixture();
+    const full = new Set<string>();
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+      strips: { full: (group) => full.has(group.id) },
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    controller.restore(controller.defaultSaved());
+    await Promise.resolve();
+    const copy = controller.newCopy("test-pattern");
+    const group = fixture.api.getPanel("test-pattern")?.group;
+    const listTest = fixture.api.getPanel("list-test");
+    if (copy === null || group === undefined || listTest === undefined) {
+      throw new Error("the default layout holds both test panels, and a copy opens");
+    }
+    fixture.api.getPanel(copy)?.api.moveTo({ group, index: 1 });
+    listTest.api.moveTo({ group, index: 2 });
+    await Promise.resolve();
+    controller.hide("test-pattern");
+    listTest.api.setActive();
+    // LIST TEST shown (12 rem), its copy of TEST PATTERN not (22 rem): 800 px holds 12 rem and
+    // TEST PATTERN's own 22 rem, at 20 px to the rem, but not 22 and 22.
+    full.add(group.id);
+    controller.toggle("test-pattern");
+
+    expect(gridShape(fixture.api.toJSON().grid.root)).toEqual([
+      ["test-pattern:2", "list-test"],
+      ["test-pattern"],
+    ]);
+  });
+
   it("opens copy 2 to the right of copy 1", async () => {
     const dock = await defaultDock();
 
