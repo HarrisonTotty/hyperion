@@ -432,6 +432,8 @@ export class DockController {
     this.#baseline = this.#kept();
     this.#places = placesOf(this.#baseline);
     this.#hiddenPlaces.clear();
+    // A show still waiting on main's answer was of the layout this one replaces.
+    this.#restoring.clear();
     if (answer === "restored") {
       for (const [panel, place] of Object.entries(layout.hiddenPlaces)) {
         if (isPanelId(panel) && this.available.includes(panel) && !this.isShown(panel)) {
@@ -628,8 +630,8 @@ export class DockController {
    *
    * @remarks
    * A show of the panel while main is asked does nothing more, and one that the dock has shown
-   * meanwhile, or a controller disposed, adds nothing. The dock may change while main answers, so
-   * the place is read again then. Where the popout can't open, Dockview leaves the panel where it
+   * meanwhile, a load since (`restore`), or a controller disposed, adds nothing. The dock may change
+   * while main answers, so the place is read again then. Where the popout can't open, Dockview leaves the panel where it
    * was added and the dock's watch logs why.
    */
   #showInPopout(panel: PanelId, box: ScreenBox): void {
@@ -647,8 +649,8 @@ export class DockController {
     }
     this.#restoring.add(panel);
     const show = (answer: RestoredBox): void => {
-      this.#restoring.delete(panel);
-      if (this.#disposed || this.isShown(panel)) {
+      // A load since the ask (`restore`) forgot it; W04's lock check goes beside these.
+      if (!this.#restoring.delete(panel) || this.#disposed || this.isShown(panel)) {
         return;
       }
       const shape = dockShapeOf(this.#kept());
@@ -660,10 +662,17 @@ export class DockController {
       }
       this.#sendReport();
     };
-    void bridge.restoredBox(box).then(show, (error: unknown) => {
-      console.warn(`dock: main refused the box of ${panel}'s popout`, error);
-      show({ kind: "gone" });
-    });
+    void bridge
+      .restoredBox(box)
+      .catch((error: unknown): RestoredBox => {
+        console.warn(`dock: main refused the box of ${panel}'s popout`, error);
+        return { kind: "gone" };
+      })
+      .then(show)
+      .catch((error: unknown) => {
+        this.#restoring.delete(panel);
+        console.warn(`dock: ${panel} could not be shown again`, error);
+      });
   }
 
   /** Adds a copy of `panel` at `position`, titled and sized from the registry. */

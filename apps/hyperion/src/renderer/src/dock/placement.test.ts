@@ -163,11 +163,26 @@ describe("a popout's places (plan W03, W03.T8)", () => {
     ]);
   });
 
-  it("shows nothing into a hidden group, but beside its neighbour in a popout", () => {
-    // A panel hidden from g0 beside `c`, before g0's panels popped out.
+  it("shows nothing into a hidden group", () => {
+    // A panel hidden from g0 beside `a`, which has since moved to g1.
     const place: PanelPlace = {
       window: { kind: "main" },
       group: "g0",
+      index: 0,
+      neighbour: { kind: "tab", panel: "a", side: "after" },
+    };
+
+    expect(showPosition(place, dockShapeOf(POPPED))).toEqual({
+      kind: "group",
+      group: "g1",
+      index: 1,
+    });
+  });
+
+  it("shows a panel beside its neighbour in a popout", () => {
+    const place: PanelPlace = {
+      window: { kind: "main" },
+      group: "gone",
       index: 1,
       neighbour: { kind: "tab", panel: "c", side: "after" },
     };

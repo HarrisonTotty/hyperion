@@ -834,35 +834,45 @@ None: the plan is client-only and moves no generated output.
     size, its frame included in its minimum.
 - **Deviations in W03.T8, as built (2026-12-11).**
   - `PanelWindowPlace` is a union, its popout member `{ kind: "popout"; box: ScreenBox }`.
-    `restoredBox` is on `hyperion:dock:restored-box`. The preload's `readRestoredBox` reads an
-    answer out of shape as `gone`. `DockBridge` gains `restoredBox`. `fakeDock` answers
-    `connected` at the box asked unless its `restoredBox` option says otherwise, and records
+    `restoredBox` is on `hyperion:dock:restored-box`. `DockHandlerDeps` gains `restoredBox(box)`,
+    which `index.ts` answers from `screen.getAllDisplays()`. The channel refuses a box
+    `parseScreenBox` refuses, with a log line. The preload's `readRestoredBox` reads an answer out
+    of shape as `gone`. `DockBridge` gains `restoredBox`. `fakeDock` answers `connected` at the box
+    asked unless its `restoredBox` option gives an answer or `refused`, and records
     `restoredBoxes`.
-  - `restoredBoxAnswer(box, displays)` answers `connected` where the box overlaps a work area,
-    clamped by `clampOntoDisplays`.
+  - `restoredBoxAnswer(box, displays)` answers `connected` where the box overlaps a work area, not
+    a display's bounds, since `DisplayArea` holds only the work area, as the clamp does
+    (`windowBounds.ts` exports `overlapArea`). The box goes on the display it overlaps most.
   - `placesOf` reads the popouts from the kept form (W03.T6), replacing W03.T2's
-    `popoutPlacesOf`. Each place takes its popout's saved `position` as its box, and its
-    neighbours are of its own window. A popout saved with no box gives main-window places.
-  - `dockShapeOf` leaves out hidden groups and takes in the popouts' groups. A panel hidden from a
-    group that later popped out whole was shown into that group, now empty and hidden (found by
-    this lane). It is now shown beside its neighbour, in the popout.
-  - Show asks `restoredBox` only where the place's group is gone and `showPosition` lands outside
-    every standing popout. Where it lands beside a neighbour in a popout, the panel goes there
-    (lean, 2026-12-11). Otherwise the panel is added by W02's rule and popped out at the box main
-    answers (`popOut(api, panel, box)`). It is left where added on `gone`, a refusal, or no bridge.
-    A second show while main answers does nothing.
+    `popoutPlacesOf`. Each place takes its popout's `position` as its box, its neighbours of its
+    own window, and a popout with no box gives main-window places. A panel hidden from a popout
+    that stands goes back into its group there, no longer to the main grid's right.
+  - `dockShapeOf` leaves out hidden groups and takes in the popouts' groups, which W07's `full`
+    and `heightPx` meet too. A panel hidden from a group that later popped out whole was shown into
+    that group, now empty and hidden (found by this lane); it is now shown beside its neighbour.
+  - Show asks `restoredBox` only for a popout place whose group is gone and whose `showPosition`
+    lands outside every standing popout. Where it lands beside a neighbour in a popout, the panel
+    goes there unasked (lean, 2026-12-11): a split popout that lost the panel's group still stands,
+    and note 13's path would open a second window at its box. Otherwise, at main's answer, the
+    place is read again, the panel is added by W02's rule and popped out at the box main answers
+    (`popOut(api, panel, box)`), or left where added on `gone`, a refusal or no bridge. A second
+    show while main answers does nothing, nor does an answer after `dispose` or a `restore`.
+  - The answer checks no lock: W04's lock check goes beside its `isShown` check in
+    `#showInPopout`.
   - `hide` reads the places first, and the controller reads them again at
-    `onDidPopoutGroupPositionChange` and `onDidPopoutGroupSizeChange`, so a place keeps the box
-    the window had as the panel was hidden. A box `parseScreenBox` refuses leaves the place in the
-    main window, counted as left out.
-  - A panel reopened in a popout leaves Dockview's empty, hidden group at the main grid's right
-    while the popout stands, as Pop Out of a lone tab does. Hide-and-show cycles leave one, not
-    more.
+    `onDidPopoutGroupPositionChange` and `onDidPopoutGroupSizeChange`. A tab's `HIDE`, its menu's
+    `HIDE` and Delete close the panel without `hide`, so they keep the box Dockview last told: it
+    tells a move 100 ms after it ends, polled on the opener's frames, so none while the main window
+    is minimized (W05's minimized-opener check).
+  - `parseHiddenPlaces` keeps a place whose box `parseScreenBox` refuses, in the main window, and
+    counts the box as left out.
   - In a pod, headless on the built run (a 1920 × 1080 screen):
     - A popout moved to (300, 200) at 700 × 500 closed when `TEST PATTERN`, alone in it, was hidden
       from View > Instrument Panels. Showing it reopened a popout at that box, before a relaunch
       and after one.
     - `LIST TEST`, hidden from `TEST PATTERN`'s group before that group popped out, was shown into
       the popout beside `TEST PATTERN`.
+    - A panel reopened in a popout left Dockview's empty, hidden group at the main grid's right
+      while the popout stood, as Pop Out of a lone tab does; three hide-and-show cycles left one.
   - Checks by hand still to run, on the owner's Mac (the task's Accept): hiding `TEST PATTERN`,
     alone in a popout, closes the popout, and showing it reopens it there.

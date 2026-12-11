@@ -104,8 +104,8 @@ export function parseSavedWindowBounds(value: unknown): SavedWindowBounds | null
   return { normal, maximized, fullScreen, displayId };
 }
 
-/** The area two boxes share, DIP², 0 where they don't meet. */
-function overlapArea(a: DipRect, b: DipRect): number {
+/** The area two boxes share, DIP², 0 where they don't meet: the clamp's choice of display. */
+export function overlapArea(a: DipRect, b: DipRect): number {
   const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
   const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
   return width > 0 && height > 0 ? width * height : 0;

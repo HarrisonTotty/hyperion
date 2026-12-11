@@ -13,7 +13,7 @@
  */
 
 import type { RestoredBox, ScreenBox, TearOutAnswer, TearOutRequest } from "../preload/api";
-import { clampOntoDisplays, type DipRect, type DisplayArea } from "./windowBounds";
+import { clampOntoDisplays, type DipRect, type DisplayArea, overlapArea } from "./windowBounds";
 
 /** A point on the desktop in DIP, as Electron's `Point`. */
 export interface DipPoint {
@@ -125,18 +125,11 @@ export function tearOutAnswer(
   return { kind: "outside", box };
 }
 
-/** Whether two boxes share any area. */
-function overlaps(a: DipRect, b: DipRect): boolean {
-  return (
-    Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) &&
-    Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
-  );
-}
-
 /**
  * Where a closed popout's box stands now (plan W03, Design note 13): `connected` where it overlaps
  * a connected display's work area, the box put by {@link clampOntoDisplays} on the display it
- * overlaps most; else `gone`, so that the panel stays in the main window.
+ * overlaps most; else `gone`, so that the panel stays in the main window. Work areas, not the
+ * displays' bounds, since {@link DisplayArea} holds the work area alone, as the clamp reads it.
  *
  * @param box - The popout's box as its panel was hidden: its frame's top left and its content's
  *   size, DIP, as `parseScreenBox` read it.
@@ -148,7 +141,7 @@ export function restoredBoxAnswer(
 ): RestoredBox {
   const rect: DipRect = { x: box.left, y: box.top, width: box.width, height: box.height };
   const [first] = displays;
-  if (first === undefined || !displays.some((display) => overlaps(rect, display.workArea))) {
+  if (first === undefined || !displays.some((display) => overlapArea(rect, display.workArea) > 0)) {
     return { kind: "gone" };
   }
   // The display it overlaps most takes it; the primary is never reached, the box overlapping one.

@@ -713,16 +713,16 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
   const BOX: ScreenBox = { left: 1700, top: 120, width: 640, height: 480 };
 
   /**
-   * The default dock, reporting to `dock`, with `TEST PATTERN`'s group popped out at {@link BOX},
-   * then `TEST PATTERN` hidden, which closes its popout.
+   * The default dock, reporting to `dock` where one is given, with `TEST PATTERN`'s group popped
+   * out at {@link BOX}, then `TEST PATTERN` hidden, which closes its popout.
    */
-  async function hiddenFromClosedPopout(dock: ReturnType<typeof fakeDock>): Promise<{
+  async function hiddenFromClosedPopout(dock: ReturnType<typeof fakeDock> | null): Promise<{
     readonly api: DockviewApi;
     readonly controller: DockController;
     readonly opened: ReadonlyArray<OpenedPopout>;
   }> {
     const { opened } = popoutWindows();
-    const { controller, fixture } = await defaultDock(dock.api);
+    const { controller, fixture } = await defaultDock(dock?.api ?? null);
     const panel = fixture.api.getPanel("test-pattern");
     if (panel === undefined) {
       throw new Error("the default layout holds TEST PATTERN");
@@ -730,24 +730,26 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
     placeWindow(await poppedOut(fixture.api, panel.group, opened), BOX);
     controller.hide("test-pattern");
     await settled();
+    if (fixture.api.getPopouts().length > 0) {
+      throw new Error("hiding the one panel of a popout closes it");
+    }
     return { api: fixture.api, controller, opened };
   }
 
   it("shows a panel whose popout has closed in a new popout at its box", async () => {
     const dock = fakeDock();
     const { api, controller, opened } = await hiddenFromClosedPopout(dock);
-    const closed = [opened.length, api.getPopouts().length];
     controller.toggle("test-pattern");
-    await settled();
-    nthPopout(opened, 1).second.window.dispatchEvent(new Event("load"));
-    await settled();
+    const reopened = await vi.waitFor(() => nthPopout(opened, 1));
+    reopened.second.window.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => {
+      expect(standing(api, "test-pattern")).toBe("popout");
+    });
 
-    expect([
-      closed,
-      dock.restoredBoxes,
-      nthPopout(opened, 1).features,
-      standing(api, "test-pattern"),
-    ]).toEqual([[1, 0], [BOX], "top=120,left=1700,width=640,height=480", "popout"]);
+    expect([dock.restoredBoxes, reopened.features]).toEqual([
+      [BOX],
+      "top=120,left=1700,width=640,height=480",
+    ]);
   });
 
   it("shows it in the main window when its display is gone", async () => {
@@ -761,6 +763,27 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
       1,
       "grid",
     ]);
+  });
+
+  it("shows it in the main window, with a warning, where main refuses its box", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const dock = fakeDock({ restoredBox: "refused" });
+    const { api, controller, opened } = await hiddenFromClosedPopout(dock);
+    controller.toggle("test-pattern");
+    await settled();
+
+    expect([
+      opened.length,
+      standing(api, "test-pattern"),
+      warned.mock.calls.map(([first]) => first),
+    ]).toEqual([1, "grid", ["dock: main refused the box of test-pattern's popout"]]);
+  });
+
+  it("shows it in the main window with no bridge to ask", async () => {
+    const { api, controller, opened } = await hiddenFromClosedPopout(null);
+    controller.toggle("test-pattern");
+
+    expect([opened.length, standing(api, "test-pattern")]).toEqual([1, "grid"]);
   });
 
   it("shows it in its group while its popout is open", async () => {
@@ -786,6 +809,31 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
     ]).toEqual([[], "popout", true]);
   });
 
+  it("shows a panel hidden from a split popout beside its neighbour there", async () => {
+    const { opened } = popoutWindows();
+    const dock = fakeDock();
+    const { controller, fixture } = await defaultDock(dock.api);
+    const pattern = fixture.api.getPanel("test-pattern");
+    const list = fixture.api.getPanel("list-test");
+    if (pattern === undefined || list === undefined) {
+      throw new Error("the default layout holds both test panels");
+    }
+    // LIST TEST split to TEST PATTERN's right in one popout, then hidden: its group goes, the
+    // popout stands.
+    await poppedOut(fixture.api, pattern.group, opened);
+    list.api.moveTo({ group: pattern.group, position: "right" });
+    controller.hide("list-test");
+    await settled();
+    controller.toggle("list-test");
+    await settled();
+
+    expect([dock.restoredBoxes, opened.length, standing(fixture.api, "list-test")]).toEqual([
+      [],
+      1,
+      "popout",
+    ]);
+  });
+
   it("shows a panel hidden before its group popped out beside its neighbour, not into the empty group", async () => {
     const { opened } = popoutWindows();
     const { controller, fixture } = await defaultDock();
@@ -809,6 +857,31 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
     ]).toEqual(["popout", true]);
   });
 
+  it("keeps the box a popout was resized to, hidden from its tab", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const panel = fixture.api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout holds TEST PATTERN");
+    }
+    const popout = await poppedOut(fixture.api, panel.group, opened);
+    await settled();
+    // Resized and moved after the last read; Dockview tells a resize 100 ms after it ends.
+    vi.useFakeTimers();
+    placeWindow(popout, BOX);
+    popout.second.window.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(100);
+    vi.useRealTimers();
+    // The tab's HIDE, which closes the panel without the controller.
+    panel.api.close();
+    await settled();
+
+    expect(controller.hiddenPlaces.get("test-pattern")?.window).toEqual({
+      kind: "popout",
+      box: BOX,
+    });
+  });
+
   it("asks main once for two shows before it answers", async () => {
     const dock = fakeDock({ restoredBox: { kind: "gone" } });
     const { api, controller } = await hiddenFromClosedPopout(dock);
@@ -820,5 +893,25 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
       dock.restoredBoxes,
       api.panels.filter((panel) => panel.id === "test-pattern").length,
     ]).toEqual([[BOX], 1]);
+  });
+
+  it("adds nothing once the dock is disposed before main answers", async () => {
+    const dock = fakeDock({ restoredBox: { kind: "gone" } });
+    const { api, controller } = await hiddenFromClosedPopout(dock);
+    controller.toggle("test-pattern");
+    controller.dispose();
+    await settled();
+
+    expect(standing(api, "test-pattern")).toBe("none");
+  });
+
+  it("adds nothing to a layout loaded before main answers", async () => {
+    const dock = fakeDock({ restoredBox: { kind: "gone" } });
+    const { api, controller } = await hiddenFromClosedPopout(dock);
+    controller.toggle("test-pattern");
+    controller.restore(saved(keptLayout(api.toJSON())));
+    await settled();
+
+    expect(standing(api, "test-pattern")).toBe("none");
   });
 });

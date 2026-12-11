@@ -58,8 +58,11 @@ export interface FakeDockOptions {
   readonly presets?: ReadonlyArray<SavedPreset>;
   /** `tearOut`'s answer: inside unless given. */
   readonly tearOut?: TearOutAnswer;
-  /** `restoredBox`'s answer: unless given, `connected` at the box asked about, as main clamps one. */
-  readonly restoredBox?: RestoredBox;
+  /**
+   * `restoredBox`'s answer, or `refused` to reject as main does a box it refuses: unless given,
+   * `connected` at the box asked about, as main clamps one.
+   */
+  readonly restoredBox?: RestoredBox | "refused";
 }
 
 /** The fake dock functions. */
@@ -122,7 +125,10 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
       },
       restoredBox: (box) => {
         restoredBoxes.push(box);
-        return Promise.resolve(options.restoredBox ?? { kind: "connected", box });
+        const answer = options.restoredBox ?? { kind: "connected", box };
+        return answer === "refused"
+          ? Promise.reject(new Error(refusal("restored-box", "the box is out of shape")))
+          : Promise.resolve(answer);
       },
     },
     reports,
