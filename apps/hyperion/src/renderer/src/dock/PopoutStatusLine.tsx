@@ -1,11 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { LockMark, VIEW_LOCKED } from "../components/LockMark";
 import { StatusArea, type StatusAreaPart } from "../components/StatusArea";
 import { useStatusArea } from "../components/statusAreaContext";
 import { LINK_STATUS_LABEL } from "../lib/serverLink";
 import { GRAPHICS_WORDS, graphicsModeAnnunciation, useGraphicsStatus } from "../view/engine/status";
-import { GIVE_WAY_ORDER, partsGivingWay, type StatusLineRoom } from "./statusLineFit";
+import {
+  GIVE_WAY_ORDER,
+  partsGivingWay,
+  type StatusLinePart,
+  type StatusLineRoom,
+} from "./statusLineFit";
+import { useViewLocked } from "./viewLock";
 
 /** Every form the link status takes, its widest among them. */
 const LINK_FORMS: ReadonlyArray<string> = Object.values(LINK_STATUS_LABEL);
@@ -54,7 +61,7 @@ interface Kept {
  */
 function roomOf(
   line: HTMLElement,
-  present: Readonly<Record<StatusAreaPart, boolean>>,
+  present: Readonly<Record<StatusLinePart, boolean>>,
   kept: Kept,
 ): StatusLineRoom | null {
   // The line stands in its popout's document, whose own window reads its styles.
@@ -74,7 +81,7 @@ function roomOf(
     DROPDOWN_REM * remPx,
     widestPx(header, ".dv-tabs-overflow-dropdown-root"),
   );
-  const sizer = (part: StatusAreaPart): number =>
+  const sizer = (part: StatusLinePart): number =>
     present[part] ? widestPx(line, `.popout-status__sizer [data-part="${part}"]`) : 0;
   return {
     headerPx: header.clientWidth,
@@ -82,6 +89,7 @@ function roomOf(
     tabsPx: header.querySelector(".dv-tabs-container")?.scrollWidth ?? 0,
     dropdownPx: kept.dropdownPx,
     partPx: {
+      lock: sizer("lock"),
       mode: present.mode ? widestPx(line, ':scope > [aria-label="Mode"]') : 0,
       graphics: sizer("graphics"),
       utc: sizer("utc"),
@@ -103,33 +111,37 @@ function roomOf(
  * `DOCK BACK`, rather than in a strip of its own over the grid. It draws {@link StatusArea}, as
  * `HeaderStrip` does, with the values `HeaderStrip` shows, from `StatusAreaContext`, so that the two
  * can't differ. Its clock runs on the main window's timers, which a minimized main window doesn't
- * throttle (Design note 6). It is a region of its own, "Status area", apart from its group's.
+ * throttle (Design note 6). It is a region of its own, "Status area", apart from its group's. It
+ * starts with Lock View's mark, `LockMark` (plan W04, Design note 14), as the strip carries it
+ * after its title.
  *
  * Where the header can't hold its tabs, the line and the controls whole, the line gives way (the UX
  * ruling val-w03-t10, {@link partsGivingWay}): the time, then the graphics mode banner, then the
- * tab strip's room, then the link status, never the mode banner. Each part counts at the widest
+ * tab strip's room, then the link status, never the mode banner or the lock's mark, which the fit
+ * counts all the same, so that neither pushes `DOCK BACK` out. Each part counts at the widest
  * form it can take, measured in the line's own styles from a hidden sizer of every form, so that
  * none comes and goes with its readings; the link status stands in `StatusArea`'s slot, as wide
  * as its widest label, as in the header strip (the UX ruling val-w03-t10). It measures at each
  * render and at each resize of the header or itself, through its own window's `ResizeObserver`,
  * since a popout's splitter drags fire no layout change; and only once the popout's stylesheets
- * hold. With every part gone and no mode, the line holds nothing and names no
- * region.
+ * hold. With every part gone, no mode and no lock, the line holds nothing and names no region.
  */
 export function PopoutStatusLine() {
   const status = useStatusArea();
   const graphicsShown = graphicsModeAnnunciation(useGraphicsStatus()) !== null;
+  const locked = useViewLocked();
   const lineRef = useRef<HTMLElement>(null);
   const kept = useRef<Kept>({ paddingPx: 0, dropdownPx: 0 });
   const fitRef = useRef<() => void>(() => undefined);
   const [cutCount, setCutCount] = useState(0);
   const cut: ReadonlySet<StatusAreaPart> = new Set(GIVE_WAY_ORDER.slice(0, cutCount));
-  // Every part given way, and no mode: the line holds nothing, so it names no region.
-  const empty = cutCount === GIVE_WAY_ORDER.length && status.modeBanner === null;
+  // Every part given way, no mode and no lock: the line holds nothing, so it names no region.
+  const empty = cutCount === GIVE_WAY_ORDER.length && status.modeBanner === null && !locked;
 
   // Measures after each render, before paint, so that a part given way never shows for a frame.
   useLayoutEffect(() => {
-    const present: Record<StatusAreaPart, boolean> = {
+    const present: Record<StatusLinePart, boolean> = {
+      lock: locked,
       mode: status.modeBanner !== null,
       graphics: graphicsShown,
       utc: true,
@@ -177,8 +189,12 @@ export function PopoutStatusLine() {
       className={empty ? "popout-status popout-status--empty" : "popout-status"}
       aria-label={empty ? undefined : "Status area"}
     >
+      <LockMark />
       <StatusArea linkStatus={status.linkStatus} modeBanner={status.modeBanner} cut={cut} />
       <div className="popout-status__sizer" aria-hidden="true">
+        <span className="lock-mark" data-part="lock">
+          {VIEW_LOCKED}
+        </span>
         <p className="field" data-part="utc">
           <span className="field__label">UTC</span>
           <span className="field__value">{UTC_FORM}</span>

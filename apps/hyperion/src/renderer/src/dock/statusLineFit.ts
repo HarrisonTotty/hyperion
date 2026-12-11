@@ -5,7 +5,13 @@
 
 import type { StatusAreaPart } from "../components/StatusArea";
 
-/** The parts that give way, in the order they do; the mode banner never gives way. */
+/**
+ * A part of a popout's status line: the status area's, and Lock View's mark at its start (plan W04,
+ * W04.T5), which never gives way.
+ */
+export type StatusLinePart = StatusAreaPart | "lock";
+
+/** The parts that give way, in the order they do; the mode banner and the lock's mark never do. */
 export const GIVE_WAY_ORDER = ["utc", "graphics", "link"] as const satisfies ReadonlyArray<
   Exclude<StatusAreaPart, "mode">
 >;
@@ -30,7 +36,7 @@ export interface StatusLineRoom {
    */
   readonly dropdownPx: number;
   /** Each part at its widest; 0 for a part that stands nowhere, such as no mode banner. */
-  readonly partPx: Readonly<Record<StatusAreaPart, number>>;
+  readonly partPx: Readonly<Record<StatusLinePart, number>>;
   /** The gap between two parts. */
   readonly gapPx: number;
   /** The line's padding on each side. */
@@ -44,7 +50,11 @@ export interface StatusLineRoom {
  * widest.
  */
 function lineWidthPx(room: StatusLineRoom, cut: number): number {
-  const shown = [room.partPx.mode, ...GIVE_WAY_ORDER.slice(cut).map((part) => room.partPx[part])];
+  const shown = [
+    room.partPx.lock,
+    room.partPx.mode,
+    ...GIVE_WAY_ORDER.slice(cut).map((part) => room.partPx[part]),
+  ];
   const widths = shown.filter((width) => width > 0);
   if (widths.length === 0) {
     return 0;

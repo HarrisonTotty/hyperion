@@ -13,7 +13,7 @@ function room(headerPx: number, partPx: Partial<StatusLineRoom["partPx"]> = {}):
     controlsPx: 110,
     tabsPx: 160,
     dropdownPx: 48,
-    partPx: { mode: 0, graphics: 180, utc: 110, link: 100, ...partPx },
+    partPx: { lock: 0, mode: 0, graphics: 180, utc: 110, link: 100, ...partPx },
     gapPx: 16,
     paddingPx: 12,
     remPx: 16,
@@ -65,5 +65,16 @@ describe("a popout's status line in a narrow header", () => {
   it("reckons a part that stands nowhere at nothing", () => {
     // No graphics mode: the time, the link and the gap between them, 12 + 110 + 16 + 100 + 12.
     expect(partsGivingWay(room(250 + 160 + 110, { graphics: 0 }), 0)).toBe(0);
+  });
+
+  it("counts the lock's mark, which never gives way", () => {
+    // 12 + 120 + 16 + 100 + 12 = 260 px of mark and link, beside the dropdown and the controls,
+    // down to 418 px; at 120 px everything else has gone, the mark still counted.
+    const locked = (headerPx: number): StatusLineRoom => room(headerPx, { lock: 120 });
+    expect([
+      partsGivingWay(locked(418), 0),
+      partsGivingWay(locked(417), 0),
+      partsGivingWay(locked(120), 0),
+    ]).toEqual([2, 3, 3]);
   });
 });

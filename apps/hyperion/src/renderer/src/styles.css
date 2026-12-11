@@ -496,6 +496,23 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * Lock View's mark (plan W04, Design note 14, a draft): VIEW LOCKED in upper-case --text-muted with
+ * no rule, after the header strip's title and at the start of a popout's status line. Empty while
+ * unlocked, it stands out of the flow, so that it takes no gap, and stays a live region.
+ */
+.lock-mark {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lock-mark:empty {
+  position: absolute;
+}
+
 /* Every part given way: nothing to pad. */
 .popout-status--empty {
   padding: 0;

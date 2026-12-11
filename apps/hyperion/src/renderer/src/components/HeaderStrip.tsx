@@ -1,3 +1,4 @@
+import { LockMark } from "./LockMark";
 import { StatusArea } from "./StatusArea";
 import type { StatusAreaState } from "./StatusArea";
 
@@ -8,7 +9,8 @@ interface HeaderStripProps extends StatusAreaState {
 
 /**
  * The header strip every surface draws, the development console's and the main window's (plan
- * W01, Design note 14): the ship's name, the station title, and the status area.
+ * W01, Design note 14): the ship's name, the station title, Lock View's mark (plan W04), and the
+ * status area.
  *
  * @remarks
  * See "Layout" in `docs/frontend/ux-guidelines.md`: the strip never scrolls away and looks
@@ -23,6 +25,7 @@ export function HeaderStrip({ title, linkStatus, modeBanner }: HeaderStripProps)
       <div className="console__identity">
         <span className="console__ship">HYPERION</span>
         <h1 className="console__title">{title}</h1>
+        <LockMark />
       </div>
       <div className="console__status">
         <StatusArea linkStatus={linkStatus} modeBanner={modeBanner} />
