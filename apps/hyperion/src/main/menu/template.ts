@@ -12,7 +12,8 @@
  * items that change the layout under it.
  */
 
-import type { DockReport, MenuCommand } from "../../preload/api";
+import type { DockReport, InterfaceScale, MenuCommand } from "../../preload/api";
+import { steppedScale } from "../interfaceScale";
 import type { FocusedWindow } from "./focusedWindow";
 import { instrumentPanelsMenu } from "./instrumentPanels";
 import type { HelpLink } from "./links";
@@ -44,6 +45,8 @@ export interface MenuState {
    * under it.
    */
   readonly locked: boolean;
+  /** The interface scale main read and saves (plan W03, Design note 14), which View steps. */
+  readonly interfaceScale: InterfaceScale;
 }
 
 /** What an item of HYPERION's own asks of main when it is clicked. */
@@ -299,8 +302,27 @@ function lockViewItem(locked: boolean): MenuCheckboxItem {
 }
 
 /**
- * View: Instrument Panels ▸ (plan W02, W02.T7.b) and Lock View (plan W04), then the full-screen
- * item, labelled by the focused window's state, then Developer ▸.
+ * Actual Size, Zoom In and Zoom Out (plan W03, Design note 14): HYPERION's own items, not Electron's
+ * zoom roles, each the command to set the scale it names, disabled where that is the scale already.
+ */
+function interfaceScaleEntries(scale: InterfaceScale): readonly MenuEntry[] {
+  const item = (label: string, accelerator: string, to: InterfaceScale): MenuActionItem =>
+    actionItem(
+      label,
+      { kind: "command", command: { kind: "set-interface-scale", scale: to } },
+      { accelerator, enabled: to !== scale },
+    );
+  return [
+    item("Actual Size", "CmdOrCtrl+0", 1),
+    item("Zoom In", "CmdOrCtrl+=", steppedScale(scale, 1)),
+    item("Zoom Out", "CmdOrCtrl+-", steppedScale(scale, -1)),
+  ];
+}
+
+/**
+ * View: Instrument Panels ▸ (plan W02, W02.T7.b) and Lock View (plan W04), then the interface
+ * scale's items (plan W03), then the full-screen item, labelled by the focused window's state,
+ * then Developer ▸.
  *
  * @remarks
  * W06's Station Layouts ▸ goes between Instrument Panels and Lock View, as the brainstorm's menu
@@ -318,6 +340,8 @@ function viewMenu(state: MenuState): MenuSubmenu {
     entries: [
       instrumentPanelsMenu(state.dock, state.developmentBuild, state.locked),
       lockViewItem(state.locked),
+      SEPARATOR,
+      ...interfaceScaleEntries(state.interfaceScale),
       SEPARATOR,
       roleItem("togglefullscreen", state.fullScreen ? "Exit Full Screen" : "Enter Full Screen"),
       ...(developer.entries.length > 0 ? [SEPARATOR, developer] : []),

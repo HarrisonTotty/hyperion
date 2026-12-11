@@ -75,11 +75,12 @@ export function lockOptions(locked: boolean): LockOptions {
 
 /**
  * Whether the lock refuses `command` (Design note 5): a show, a hide, a new copy and a popout's
- * docking back change the layout and are refused; the lock itself and a focus are not.
+ * docking back change the layout and are refused; the lock itself, a focus and the interface scale
+ * (W03.T4) are not.
  *
  * @remarks
  * An exhaustive switch with no default, so that a command kind a later plan adds fails to compile
- * until it is classed here: W03.T4's `set-interface-scale` is allowed, and W06's are its own.
+ * until it is classed here: W06's are its own.
  */
 export function lockRefuses(command: MenuCommand): boolean {
   let refused: boolean;
@@ -91,6 +92,7 @@ export function lockRefuses(command: MenuCommand): boolean {
       break;
     case "focus-panel":
     case "set-lock":
+    case "set-interface-scale":
       refused = false;
       break;
   }

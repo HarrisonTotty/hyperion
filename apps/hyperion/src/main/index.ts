@@ -21,6 +21,7 @@ import {
 import type {
   DockReport,
   FramePacingName,
+  InterfaceScale,
   GeometryOverride,
   PerfLaunch,
   QualitySettingName,
@@ -76,6 +77,7 @@ import { restoredBoxAnswer, tearOutAnswer } from "./tearOut";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
+import { readSettingsFile, type SettingsFile } from "./settings";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -309,6 +311,7 @@ function setApplicationMenu(
   dock: () => DockReport | null,
   focused: () => FocusedWindow,
   locked: () => boolean,
+  interfaceScale: () => InterfaceScale,
 ): ApplicationMenu {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
   return installApplicationMenu({
@@ -321,6 +324,7 @@ function setApplicationMenu(
     dock,
     focused,
     locked,
+    interfaceScale,
     setMenu: (template) => {
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     },
@@ -1049,6 +1053,22 @@ async function main(): Promise<void> {
     store.flushSync();
   });
   const saved = store.layout().mainWindow;
+  // The interface scale (plan W03, Design note 14): `settings.json`'s, read now, a fault giving
+  // 100% with a log line, and saved at each change, which also sets the main window's floor again.
+  const settingsRead = readSettingsFile(store.read("settings.json"));
+  if (settingsRead.fault !== null) {
+    console.warn(`settings: settings.json gives the defaults: ${settingsRead.fault}`);
+  }
+  let interfaceScale = settingsRead.settings.interfaceScale;
+  const floorChanges = new Set<() => void>();
+  const floorChanged = (): void => {
+    for (const changed of floorChanges) {
+      changed();
+    }
+  };
+  screen.on("display-added", floorChanged);
+  screen.on("display-removed", floorChanged);
+  screen.on("display-metrics-changed", floorChanged);
   const displays: ReadonlyArray<DisplayArea> = screen
     .getAllDisplays()
     .map(({ id, workArea }) => ({ id, workArea }));
@@ -1081,6 +1101,13 @@ async function main(): Promise<void> {
     },
     popouts,
     popoutContext,
+    floor: {
+      scale: () => interfaceScale,
+      workAreaOf: (box) => screen.getDisplayMatching(box).workArea,
+      watch: (changed) => {
+        floorChanges.add(changed);
+      },
+    },
   });
   // The development console in a window of its own, beside it with `--dev-console` (Design note
   // 10); closing it leaves the main window.
@@ -1111,6 +1138,13 @@ async function main(): Promise<void> {
       openExternal: (url) => shell.openExternal(url),
       // A command for the dock goes to the main window, the menu drawn again after (W02.T7.b).
       sendCommand: (command) => {
+        if (command.kind === "set-interface-scale") {
+          // Saved and the floor set before the dock sets it; the menu is drawn again after.
+          interfaceScale = command.scale;
+          const settings: SettingsFile = { version: 1, interfaceScale };
+          store.write("settings.json", settings);
+          floorChanged();
+        }
         if (!mainWindow.isDestroyed()) {
           dispatchMenuCommand(mainWindow.webContents, command, () => {
             menu.redraw();
@@ -1130,6 +1164,7 @@ async function main(): Promise<void> {
         popoutName: (window) => popouts.nameOf(window.id),
       }),
     () => lock.locked,
+    () => interfaceScale,
   );
   // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
   // frozen as the quit begins or the main window closes (plan W03, Design note 11).
@@ -1174,6 +1209,7 @@ async function main(): Promise<void> {
         box,
         screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
       ),
+    interfaceScale: () => interfaceScale,
     log: (line) => {
       console.warn(line);
     },

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { InterfaceScale } from "../../preload/api";
+import { INTERFACE_SCALES } from "../interfaceScale";
 import { isSafeExternalUrl } from "../navigation";
 import { HELP_LINKS } from "./links";
 import {
@@ -20,6 +22,7 @@ const PACKAGED: MenuState = {
   dock: null,
   focusedWindow: { kind: "none" },
   locked: false,
+  interfaceScale: 1,
 };
 
 /** A development build, which offers the console. */
@@ -179,7 +182,66 @@ describe("the application menu's template", () => {
       "Instrument Panels ▸",
       "☐ Lock View [command]",
       "—",
+      "Actual Size [command, disabled]",
+      "Zoom In [command]",
+      "Zoom Out [command]",
+      "—",
       "Enter Full Screen (togglefullscreen)",
+    ]);
+  });
+
+  it("gives Zoom In and Zoom Out the next and previous steps", () => {
+    const steps = INTERFACE_SCALES.map((interfaceScale) =>
+      ["Zoom In", "Zoom Out"].map((label) => {
+        const entry = menu(
+          menuTemplate({ ...PACKAGED, interfaceScale }, "linux"),
+          "View",
+        ).entries.find((each) => each.kind === "action" && each.label === label);
+        return entry?.kind === "action" && entry.action.kind === "command"
+          ? `${entry.accelerator ?? ""} ${JSON.stringify(entry.action.command)}`
+          : null;
+      }),
+    );
+
+    expect(steps).toEqual([
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":0.9}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":0.8}',
+      ],
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":1}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":0.8}',
+      ],
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":1.1}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":0.9}',
+      ],
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":1.25}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":1}',
+      ],
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":1.5}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":1.1}',
+      ],
+      [
+        'CmdOrCtrl+= {"kind":"set-interface-scale","scale":1.5}',
+        'CmdOrCtrl+- {"kind":"set-interface-scale","scale":1.25}',
+      ],
+    ]);
+  });
+
+  it("disables Zoom In at 150%, Zoom Out at 80% and Actual Size at 100%", () => {
+    const disabled = (interfaceScale: InterfaceScale): readonly string[] =>
+      menu(menuTemplate({ ...PACKAGED, interfaceScale }, "linux"), "View")
+        .entries.filter((each) => each.kind === "action" && !each.enabled)
+        .map(described);
+
+    expect([disabled(0.8), disabled(1), disabled(1.5), disabled(1.1)]).toEqual([
+      ["Zoom Out [command, disabled]"],
+      ["Actual Size [command, disabled]"],
+      ["Zoom In [command, disabled]"],
+      [],
     ]);
   });
 

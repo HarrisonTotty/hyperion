@@ -35,6 +35,7 @@ import {
 import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
 import { focusTab } from "./dockKeys";
+import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
 import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
@@ -379,6 +380,14 @@ export class DockController {
         this.#lock.set(command.locked);
         this.flush();
         return;
+      case "set-interface-scale":
+        // Every dock document's root font size, then the panels' minimums at the main document's
+        // new rem (plan W03, Design note 14; W02's Design note 12), laid out again so that they
+        // bind at once.
+        setInterfaceScale(command.scale);
+        this.#applyRegistry();
+        this.#api.layout(this.#api.width, this.#api.height, true);
+        break;
     }
     this.#sendReport();
   }

@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { openerWindow, secondWindow } from "../test/secondWindow";
+import { openDockDocument } from "./dockDocuments";
+import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostEvent, HostSource } from "./panelHost";
 import { createPanelHost, fixedValue } from "./panelHost";
 
@@ -246,6 +248,25 @@ describe("createPanelHost", () => {
     });
     expect([host.remPx.get(), resized.mock.calls.length]).toEqual([20, 0]);
     stop();
+  });
+
+  it("hears a change of scale with no resize", async () => {
+    const popout = secondWindow();
+    // Its dock document's canvas warm-up gets no context, as jsdom draws none.
+    vi.spyOn(popout.window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(popout.document));
+    const host = createPanelHost(new FakeSource(popout.window, "popout"), UNLOCKED);
+    const changed = vi.fn<() => void>();
+    const resized = vi.fn<() => void>();
+    popout.window.addEventListener("resize", resized);
+    onTestFinished(host.remPx.watch(changed));
+
+    setInterfaceScale(1.25);
+
+    await vi.waitFor(() => {
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+    expect([host.remPx.get(), resized.mock.calls.length]).toEqual([20, 0]);
   });
 
   it("stops listening once no watch is left", () => {

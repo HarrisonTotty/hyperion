@@ -11,7 +11,7 @@
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import type { DockReport, MenuCommand } from "../../preload/api";
+import type { DockReport, InterfaceScale, MenuCommand } from "../../preload/api";
 
 import { isSafeExternalUrl } from "../navigation";
 import { drawsAlike, type FocusedWindow } from "./focusedWindow";
@@ -194,6 +194,8 @@ export interface ApplicationMenuHost {
   readonly focused: () => FocusedWindow;
   /** Main's copy of Lock View now (`dockIpc.ts`' `LockCopy`, plan W04, Design note 13). */
   readonly locked: () => boolean;
+  /** The interface scale main read and saves (plan W03, Design note 14). */
+  readonly interfaceScale: () => InterfaceScale;
   /** Sets the menu: `Menu.setApplicationMenu(Menu.buildFromTemplate(template))`. */
   readonly setMenu: (template: ElectronMenuItem[]) => void;
   /** {@link menuDispatch}'s. */
@@ -215,7 +217,8 @@ function sameMenuState(a: MenuState, b: MenuState): boolean {
     // A report main accepts is a new object, so it redraws; the same one doesn't.
     a.dock === b.dock &&
     drawsAlike(a.focusedWindow, b.focusedWindow) &&
-    a.locked === b.locked
+    a.locked === b.locked &&
+    a.interfaceScale === b.interfaceScale
   );
 }
 
@@ -238,6 +241,7 @@ export function installApplicationMenu(host: ApplicationMenuHost): ApplicationMe
     dock: host.dock(),
     focusedWindow: host.focused(),
     locked: host.locked(),
+    interfaceScale: host.interfaceScale(),
   });
   const draw = (state: MenuState): void => {
     drawn = state;

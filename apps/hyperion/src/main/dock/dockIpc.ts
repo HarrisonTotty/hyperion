@@ -10,7 +10,13 @@
  * holds them equal.
  */
 
-import type { DockReport, LayoutAnswer, MenuCommand, SavedPreset } from "../../preload/api";
+import type {
+  DockReport,
+  InterfaceScale,
+  LayoutAnswer,
+  MenuCommand,
+  SavedPreset,
+} from "../../preload/api";
 import type { TearOutAnswer, TearOutRequest } from "../../preload/api";
 import type { RestoredBox, ScreenBox } from "../../preload/api";
 import { parseScreenBox } from "../popouts";
@@ -31,6 +37,7 @@ export const DOCK_CHANNELS = {
   raisePopout: "hyperion:dock:raise-popout",
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
+  interfaceScale: "hyperion:dock:interface-scale",
 } as const;
 
 /**
@@ -102,6 +109,8 @@ export interface DockHandlerDeps<E> {
    * `restoredBoxAnswer`, plan W03, Design note 13): on a connected display, clamped, or gone.
    */
   readonly restoredBox: (box: ScreenBox) => RestoredBox;
+  /** The interface scale main read and saves (plan W03, Design note 14). */
+  readonly interfaceScale: () => InterfaceScale;
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
@@ -173,6 +182,7 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
     return undefined;
   });
   guarded(DOCK_CHANNELS.loadPresets, () => deps.presets.load());
+  guarded(DOCK_CHANNELS.interfaceScale, () => deps.interfaceScale());
   guarded(DOCK_CHANNELS.writePresets, ([presets]) => {
     // The store logs why it refused one; a write that failed is answered, for the layout bar.
     const answer = deps.presets.write(presets);

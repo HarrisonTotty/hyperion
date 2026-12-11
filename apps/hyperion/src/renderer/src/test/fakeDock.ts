@@ -8,6 +8,7 @@
 import type {
   DockApi,
   DockReport,
+  InterfaceScale,
   LayoutAnswer,
   MenuCommand,
   SavedLayout,
@@ -63,6 +64,8 @@ export interface FakeDockOptions {
    * `connected` at the box asked about, as main clamps one.
    */
   readonly restoredBox?: RestoredBox | "refused";
+  /** `interfaceScale`'s answer (plan W03): 100% unless given. */
+  readonly interfaceScale?: InterfaceScale;
 }
 
 /** The fake dock functions. */
@@ -72,6 +75,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
     refuseReports = false,
     refuseSaves = false,
     presets = [],
+    interfaceScale = 1,
   } = options;
   const reports: DockReport[] = [];
   const saved: SavedLayout[] = [];
@@ -130,6 +134,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
           ? Promise.reject(new Error(refusal("restored-box", "the box is out of shape")))
           : Promise.resolve(answer);
       },
+      interfaceScale: () => Promise.resolve(interfaceScale),
     },
     reports,
     saved,

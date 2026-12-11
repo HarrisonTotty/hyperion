@@ -15,14 +15,14 @@ describe("the lock's classes of command", () => {
   });
 
   it("classes set-lock, set-interface-scale and focus-panel as allowed", () => {
-    // W03.T4's set-interface-scale joins this list, allowed, with the kind it adds.
     const allowed: ReadonlyArray<MenuCommand> = [
       { kind: "set-lock", locked: false },
       { kind: "set-lock", locked: true },
+      { kind: "set-interface-scale", scale: 1.25 },
       { kind: "focus-panel", panel: "list-test" },
     ];
 
-    expect(allowed.map(lockRefuses)).toEqual([false, false, false]);
+    expect(allowed.map(lockRefuses)).toEqual([false, false, false, false]);
   });
 });
 

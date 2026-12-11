@@ -9,10 +9,12 @@
  * reaches the renderer. The development console gets no dock: its surface has none.
  */
 
+import { isInterfaceScale } from "../main/interfaceScale";
 import { isPanelId, parseInstanceId } from "../renderer/src/dock/catalogue";
 import { isPresetName } from "../renderer/src/dock/presetNames";
 import type {
   DockApi,
+  InterfaceScale,
   LayoutAnswer,
   MenuCommand,
   PresetsWrite,
@@ -35,6 +37,7 @@ export const DOCK_CHANNEL_NAMES = {
   raisePopout: "hyperion:dock:raise-popout",
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
+  interfaceScale: "hyperion:dock:interface-scale",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -44,8 +47,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 /**
  * Reads a command main sent: one of the closed set, its panel an instance ID (a panel's ID for
- * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), or `set-lock` with a boolean (plan
- * W04); `undefined` for anything else.
+ * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), `set-lock` with a boolean (plan
+ * W04), or `set-interface-scale` at one of the six scales; `undefined` for anything else.
  */
 export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (!isRecord(value)) {
@@ -61,6 +64,10 @@ export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (kind === "close-popout") {
     const name = value["name"];
     return typeof name === "string" && name.length > 0 ? { kind, name } : undefined;
+  }
+  if (kind === "set-interface-scale") {
+    const scale = value["scale"];
+    return isInterfaceScale(scale) ? { kind, scale } : undefined;
   }
   const panel = value["panel"];
   if (typeof panel !== "string") {
@@ -174,6 +181,11 @@ export function readRestoredBox(value: unknown): RestoredBox {
     : { kind: "gone" };
 }
 
+/** Reads main's answer to `interfaceScale`: one of the six, else 100%. */
+export function readInterfaceScale(value: unknown): InterfaceScale {
+  return isInterfaceScale(value) ? value : 1;
+}
+
 /** A listener on one of `ipcRenderer`'s channels. */
 type ChannelListener = (event: unknown, message: unknown) => void;
 
@@ -219,6 +231,8 @@ export function dockApi(deps: DockApiDeps): DockApi {
       readTearOutAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.tearOut, request)),
     restoredBox: async (box) =>
       readRestoredBox(await deps.invoke(DOCK_CHANNEL_NAMES.restoredBox, box)),
+    interfaceScale: async () =>
+      readInterfaceScale(await deps.invoke(DOCK_CHANNEL_NAMES.interfaceScale)),
   };
 }
 

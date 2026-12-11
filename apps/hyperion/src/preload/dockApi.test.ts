@@ -154,6 +154,42 @@ describe("the preload's dock functions", () => {
     expect(heard.mock.calls).toEqual([]);
   });
 
+  it("hands on set-interface-scale at one of the six scales", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const scale of [0.8, 0.9, 1, 1.1, 1.25, 1.5]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "set-interface-scale", scale });
+    }
+
+    expect(heard.mock.calls.map(([command]) => command)).toEqual(
+      [0.8, 0.9, 1, 1.1, 1.25, 1.5].map((scale) => ({ kind: "set-interface-scale", scale })),
+    );
+  });
+
+  it("drops set-interface-scale at any other", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const scale of [1.2, 2, 0, -1, "1.25", null, undefined, Number.NaN]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "set-interface-scale", scale });
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("asks main for the interface scale on its channel, reading anything else as 100%", async () => {
+    const answers: unknown[] = [1.25, 1.3, "1.5", null];
+    const renderer = fakeRenderer(() => Promise.resolve(answers.shift()));
+    const dock = dockMember("main", renderer.deps).dock;
+    const read = await Promise.all([0, 1, 2, 3].map(async () => dock?.interfaceScale()));
+
+    expect([read, renderer.invoked]).toEqual([
+      [1.25, 1, 1, 1],
+      Array.from({ length: 4 }, () => [DOCK_CHANNEL_NAMES.interfaceScale]),
+    ]);
+  });
+
   it("gives the development console no dock", () => {
     const renderer = fakeRenderer();
 

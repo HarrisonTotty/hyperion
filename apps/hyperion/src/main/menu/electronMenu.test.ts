@@ -38,6 +38,7 @@ describe("Electron's template of the menu", () => {
           dock: null,
           focusedWindow: { kind: "none" },
           locked: false,
+          interfaceScale: 1,
         },
         "linux",
       ),
@@ -322,6 +323,7 @@ function installed(
     dock: () => dock,
     focused: () => focusedOf(focused, main),
     locked: () => locked,
+    interfaceScale: () => 1,
     setMenu: (template) => {
       const view = itemAt(template, ["View"]).submenu ?? [];
       drawn.push(String(view.find((item) => item.role === "togglefullscreen")?.label));

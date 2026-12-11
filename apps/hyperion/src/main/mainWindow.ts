@@ -12,7 +12,7 @@
 
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
 
-import type { FramePacingName, QualitySettingName, Surface } from "../preload/api";
+import type { FramePacingName, InterfaceScale, QualitySettingName, Surface } from "../preload/api";
 import { developmentBuildSwitch } from "../preload/developmentBuildLaunch";
 import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { type GraphicsLaunch, graphicsArguments } from "../preload/graphicsLaunch";
@@ -21,6 +21,7 @@ import { planetViewerSwitch } from "../preload/planetViewerLaunch";
 import { qualitySwitch } from "../preload/qualityLaunch";
 import { serverUrlSwitch } from "../preload/serverUrl";
 import { surfaceSwitch } from "../preload/surfaceLaunch";
+import { scaledFloorDip } from "./interfaceScale";
 import { type GuardedContents, guardWindow } from "./navigation";
 import {
   holdZoom,
@@ -35,12 +36,7 @@ import {
 } from "./popouts";
 import { profileTitle } from "./profile";
 import { holdTitle, type TitledWindow } from "./profileLaunch";
-import {
-  DEFAULT_ROOT_FONT_PX,
-  type DipRect,
-  minimumWindowDip,
-  type SavedWindowBounds,
-} from "./windowBounds";
+import type { DipRect, DipSize, SavedWindowBounds } from "./windowBounds";
 
 /** The main window's title, before its profile's name (Design note 8). */
 export const MAIN_WINDOW_TITLE = "HYPERION";
@@ -187,6 +183,19 @@ export interface MainWindowBounds {
   readonly record: (bounds: SavedWindowBounds) => void;
 }
 
+/**
+ * Where the main window's floor is read (plan W03, Design note 14): the interface scale in force,
+ * the work area of the display a box stands on, and what changes either.
+ */
+export interface MainWindowFloor {
+  /** The scale main read from `settings.json`, or set since. */
+  readonly scale: () => InterfaceScale;
+  /** The work area of the display a box matches most: `screen.getDisplayMatching(box).workArea`. */
+  readonly workAreaOf: (box: DipRect) => DipSize;
+  /** Calls `changed` at each change of the scale or of a display, for the floor to be set again. */
+  readonly watch: (changed: () => void) => void;
+}
+
 /** What {@link openMainWindow} is handed: the window's options, and Electron's steps around it. */
 export interface MainWindowOpening<W extends MainBrowserWindow> {
   /** {@link mainWindowOptions}'. */
@@ -207,21 +216,49 @@ export interface MainWindowOpening<W extends MainBrowserWindow> {
   readonly popouts: Pick<PopoutWindows, "track">;
   /** The popout page and the desktop now, which each `window.open` is decided on. */
   readonly popoutContext: () => PopoutContext;
+  /** Where its floor is read (plan W03, Design note 14). */
+  readonly floor: MainWindowFloor;
+}
+
+/**
+ * Holds the main window's minimum at the console floor (plan W03, Design note 14): at the interface
+ * scale's root font size with its frame and menu bar, capped at its display's work area, since at
+ * 125% and 150% 80 rem passes a laptop's. It is set again as the window moves, as the scale changes
+ * and as a display does, where the floor changes.
+ *
+ * @returns The call that sets it now, which the reveal makes first.
+ */
+export function holdMainWindowFloor(window: MainBrowserWindow, floor: MainWindowFloor): () => void {
+  let set: DipSize | null = null;
+  const hold = (): void => {
+    const [outerWidth = 0, outerHeight = 0] = window.getSize();
+    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+    const minimum = scaledFloorDip(
+      floor.scale(),
+      { width: outerWidth - contentWidth, height: outerHeight - contentHeight },
+      floor.workAreaOf(window.getNormalBounds()),
+    );
+    if (set === null || set.width !== minimum.width || set.height !== minimum.height) {
+      set = minimum;
+      window.setMinimumSize(minimum.width, minimum.height);
+    }
+  };
+  window.on("move", hold);
+  floor.watch(hold);
+  return hold;
 }
 
 /**
  * Shows the main window at its first frame (Design notes 7 and 8): its minimum set to the console
- * floor with its frame and menu bar, then maximized and focused, or shown and put in full screen,
- * as its record has it, or else shown.
+ * floor by `holdFloor` ({@link holdMainWindowFloor}'s), then maximized and focused, or shown and
+ * put in full screen, as its record has it, or else shown.
  */
-export function revealMainWindow(window: MainBrowserWindow, saved: SavedWindowBounds | null): void {
-  const [outerWidth = 0, outerHeight = 0] = window.getSize();
-  const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
-  const minimum = minimumWindowDip(DEFAULT_ROOT_FONT_PX, {
-    width: outerWidth - contentWidth,
-    height: outerHeight - contentHeight,
-  });
-  window.setMinimumSize(minimum.width, minimum.height);
+export function revealMainWindow(
+  window: MainBrowserWindow,
+  saved: SavedWindowBounds | null,
+  holdFloor: () => void,
+): void {
+  holdFloor();
   if (saved?.fullScreen === true) {
     window.show();
     window.setFullScreen(true);
@@ -268,8 +305,9 @@ export function recordWindowBounds(window: MainBrowserWindow, bounds: MainWindow
  */
 export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowOpening<W>): W {
   const window = opening.create(opening.options);
+  const holdFloor = holdMainWindowFloor(window, opening.floor);
   window.once("ready-to-show", () => {
-    revealMainWindow(window, opening.bounds.saved);
+    revealMainWindow(window, opening.bounds.saved, holdFloor);
   });
   guardWindow(window.webContents, opening.openExternal);
   // After guardWindow, whose handler this replaces: setWindowOpenHandler keeps the last.

@@ -568,7 +568,20 @@ export interface DockApi {
    * @throws Error where main refuses the call, which the dock logs.
    */
   restoredBox(box: ScreenBox): Promise<RestoredBox>;
+  /**
+   * The interface scale main read from `settings.json` (plan W03, Design note 14), which the main
+   * surface awaits before its first render; 100% where main's answer is out of shape.
+   *
+   * @throws Error where main refuses the call, which the page takes as 100%.
+   */
+  interfaceScale(): Promise<InterfaceScale>;
 }
+
+/**
+ * The interface scale (plan W03, Decision 9): the root font size of every dock document, 16 px at
+ * 1, in the guide's six steps from 80% to 150%.
+ */
+export type InterfaceScale = 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
 export interface DockReportPanel {
@@ -808,6 +821,11 @@ export type MenuCommand =
       /** View > Lock View (plan W04, Design note 5): the lock set or cleared. */
       readonly kind: "set-lock";
       readonly locked: boolean;
+    }
+  | {
+      /** View's Actual Size, Zoom In or Zoom Out (plan W03, Design note 14), which main saved. */
+      readonly kind: "set-interface-scale";
+      readonly scale: InterfaceScale;
     };
 
 /**

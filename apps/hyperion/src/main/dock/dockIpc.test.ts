@@ -86,6 +86,7 @@ function registered(
       restoredBoxes.push(box);
       return { kind: "connected", box };
     },
+    interfaceScale: () => 1.25,
     log: (line) => {
       logged.push(line);
     },
@@ -330,6 +331,16 @@ describe("the dock's channels in main", () => {
       ["accepted"],
       [`close ${POPOUT}`],
     ]);
+  });
+
+  it("refuses a scale request from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.interfaceScale, OTHER_FRAMES, undefined),
+      dock.call(DOCK_CHANNELS.interfaceScale, { senderFrame: main }),
+    ]).toEqual([Array.from({ length: 4 }, () => "DockCallRefused"), 1.25]);
   });
 
   it("refuses a raise from any frame but the main window's", () => {

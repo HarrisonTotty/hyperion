@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import { openDockDocument } from "./dock/dockDocuments";
+import { savedInterfaceScale, setInterfaceScale } from "./dock/interfaceScale";
 import { warmCanvas2d } from "./lib/canvasWarmUp";
 import { watchStrokeProperties } from "./lib/strokes";
 import { MainWindow } from "./mainWindow/MainWindow";
@@ -34,7 +35,9 @@ const root = surfaceRoot(window.hyperion);
 if (root.kind === "main-window") {
   // The main window's document is the dock's first (plan W03, Design note 15), which takes its
   // strokes and its warmed canvas as each popout's does, and every setup the dock adds. It lasts as
-  // long as the page does.
+  // long as the page does. Its root font size, every dock document's, is the interface scale main
+  // read, awaited before the first render (plan W03, Design note 14).
+  setInterfaceScale(await savedInterfaceScale(window.hyperion.dock));
   openDockDocument(document);
 } else {
   // The SVG strokes' widths at the display's ratio, before the first render and on each change of

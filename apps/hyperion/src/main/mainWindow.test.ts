@@ -1,6 +1,7 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
+import type { InterfaceScale } from "../preload/api";
 import { developmentBuildSwitch } from "../preload/developmentBuildLaunch";
 import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { graphicsArguments } from "../preload/graphicsLaunch";
@@ -14,6 +15,7 @@ import {
   type MainBrowserWindow,
   type MainContents,
   type MainWindowBounds,
+  type MainWindowFloor,
   type MainWindowLaunch,
   mainWindowOptions,
   openMainWindow,
@@ -100,7 +102,7 @@ class FakeContents implements MainContents {
 class FakeWindow implements MainBrowserWindow {
   readonly done: string[] = [];
   readonly #once = new Map<string, () => void>();
-  readonly #bounds = new Map<BoundsEvent, (event: { preventDefault(): void }) => void>();
+  readonly #bounds = new Map<BoundsEvent, Array<(event: { preventDefault(): void }) => void>>();
   readonly webContents: FakeContents;
   /** Its normal bounds, its outer size less its content's, and its state, which a test sets. */
   normal: DipRect = BOX;
@@ -123,7 +125,7 @@ class FakeWindow implements MainBrowserWindow {
     if (event === "page-title-updated") {
       this.done.push("held its title");
     } else {
-      this.#bounds.set(event, listener);
+      this.#bounds.set(event, [...(this.#bounds.get(event) ?? []), listener]);
     }
     return this;
   }
@@ -170,7 +172,9 @@ class FakeWindow implements MainBrowserWindow {
 
   /** Emits a change of its bounds or state as Electron would. */
   change(event: BoundsEvent): void {
-    this.#bounds.get(event)?.({ preventDefault: () => {} });
+    for (const listener of this.#bounds.get(event) ?? []) {
+      listener({ preventDefault: () => {} });
+    }
   }
 
   once(event: "ready-to-show" | "closed", listener: () => void): this {
@@ -200,15 +204,23 @@ function boundsInto(
   };
 }
 
+/** A floor at 100% on a display whose work area no floor passes, which tells no change. */
+const FLOOR: MainWindowFloor = {
+  scale: () => 1,
+  workAreaOf: () => ({ width: 3840, height: 2160 }),
+  watch: () => {},
+};
+
 /**
  * The main window `openMainWindow` opens over a fake, of `profile`, quitting through `quit`, its
- * popouts tracked by `track`.
+ * popouts tracked by `track`, its floor read from `floor`.
  */
 function opened(
   profile = "default",
   quit: () => void = () => {},
   bounds: MainWindowBounds = boundsInto([]),
   track: (window: TrackedWindow, name: string) => void = () => {},
+  floor: MainWindowFloor = FLOOR,
 ): FakeWindow {
   return openMainWindow({
     options: mainWindowOptions(LAUNCH, BOX),
@@ -222,6 +234,7 @@ function opened(
     quit,
     popouts: { track },
     popoutContext: () => CONTEXT,
+    floor,
   });
 }
 
@@ -382,6 +395,40 @@ describe("the main window", () => {
     window.emit("ready-to-show");
 
     expect(window.done.slice(-2)).toEqual(["minimum 1284 × 749", "shown"]);
+  });
+
+  it("holds its floor at the scale, capped at its display's work area, as either changes", () => {
+    let scale: InterfaceScale = 1.5;
+    let workArea = { width: 1440, height: 860 };
+    const watching: Array<() => void> = [];
+    const window = opened(
+      "default",
+      () => {},
+      boundsInto([]),
+      () => {},
+      {
+        scale: () => scale,
+        workAreaOf: () => workArea,
+        watch: (listener) => {
+          watching.push(listener);
+        },
+      },
+    );
+    window.frame = { width: 4, height: 29 };
+    window.emit("ready-to-show");
+    // 80 × 45 rem at 24 px is 1924 × 1109 DIP with the frame: capped at the laptop's work area.
+    const revealed = window.done.slice(-2);
+    scale = 1;
+    for (const changed of watching) {
+      changed();
+    }
+    workArea = { width: 1000, height: 700 };
+    window.change("move");
+
+    expect([revealed, window.done.slice(-2)]).toEqual([
+      ["minimum 1440 × 860", "shown"],
+      ["minimum 1284 × 749", "minimum 1000 × 700"],
+    ]);
   });
 
   it("comes back maximized and focused when it was closed maximized", () => {
