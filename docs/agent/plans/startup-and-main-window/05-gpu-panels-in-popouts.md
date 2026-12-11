@@ -276,6 +276,9 @@ src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`.
 
 ### W05.T2 The dock's one engine
 
+**Built** (2026-12-11): see "Deviations in W05.T2, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/gpu/DockGpuProvider.tsx` (Design notes 1 and 2) with `useDockEngine`; the windows'
 holds, a `WeakMap` from `Window` to `WindowViews`; `closing(window)` in W03's handler, and the
 `pagehide` setup on each dock document; `useViewEngine`'s `wanted`; the provider in W02's `Dock`.
@@ -510,3 +513,27 @@ None: the plan is client-only and moves no generated output.
     (Design note 1).
   - Tests beyond the list: `displayAt.test.ts` "matches a box as Electron's rectangle";
     `dockApi.test.ts` "reads main's display, and anything out of shape as none".
+- **Deviations in W05.T2, as built (2026-12-11).**
+  - `DockGpu.displayAt(box)` is `HyperionApi.dock`'s (T5's, which landed first): the provider takes
+    the bridge (`bridge`, which `Dock` passes and `DockBridge` gains) and answers `null` without
+    one. `useDockGpu()` is exported beside `useDockEngine`: T3's surface takes the engine from `useDockEngine()`, and
+    `viewsIn` and `framePacing` from `useDockGpu()`. `demand` is a function-typed member.
+  - The windows' holds are `DockViews` (`dock/gpu/dockViews.ts`), made once in `Dock` and given to
+    the provider (`views`) and to `watchPopouts` (a third, optional argument whose `closing` runs
+    before `closePopout`), since `Dock` stands above the provider's context.
+  - A close's `releaseIn` reaches the open dock documents' windows, heard by `addDockDocumentSetup`.
+    A window past its `closing` or its `pagehide` is forgotten and `viewsIn` throws for it: T3's
+    surface makes no view in a window past its closing, nor reads `window.closed` alone for it.
+  - The demand is an external store the provider reads by `useSyncExternalStore`, latched at the
+    first; its withdrawal changes nothing. `useViewEngine(source, false)` asks for nothing and needs
+    no `GraphicsStatusContext` (W02's and W03's `Dock` tests have none); wanted, it still throws
+    without one, so T6's tests mount a store.
+  - `Dock` takes an optional `framePacing`, `"display"` by default as `ViewDisplay`'s;
+    `MainWindow` passes `window.hyperion.framePacing`.
+  - Design note 1's "asks no adapter" holds for the dock alone: R01's `feedGraphicsStatus` asks its
+    one adapter for the status outside the safe mode. In a pod, headless built runs on SwiftShader
+    with no GPU panel: one adapter request, the feed's, no device and no engine chunk; in the safe
+    mode none.
+  - For T3: the dock's unmount may dispose of the engine before the surfaces' unmount releases
+    their views (React cleans up a deleted tree's effects from the top), so a view's disposal after
+    its engine's must be harmless.

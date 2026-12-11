@@ -125,6 +125,7 @@ export function MainWindow() {
                     bridge={window.hyperion.dock}
                     layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
                     onReady={setDock}
+                    framePacing={window.hyperion.framePacing}
                   />
                 )}
               </StatusAreaContext>

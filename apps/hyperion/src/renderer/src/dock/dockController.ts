@@ -69,11 +69,18 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
 
 /**
  * The part of the dock's bridge to main the dock calls (`HyperionApi.dock`): the controller's
- * report, save and raise, the popouts' watch's close, and the tear-out's question (plan W03).
+ * report, save and raise, the popouts' watch's close, and the tear-out's question (plan W03); and
+ * the GPU panels' display (plan W05).
  */
 export type DockBridge = Pick<
   DockApi,
-  "reportDock" | "saveLayout" | "raisePopout" | "closePopout" | "tearOut" | "restoredBox"
+  | "reportDock"
+  | "saveLayout"
+  | "raisePopout"
+  | "closePopout"
+  | "tearOut"
+  | "restoredBox"
+  | "displayAt"
 >;
 
 /** What a {@link DockController} is made with besides its dock. */

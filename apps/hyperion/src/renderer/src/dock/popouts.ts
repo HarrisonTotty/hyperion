@@ -15,6 +15,7 @@ import type { DockApi, PopoutReport, ScreenBox } from "../../../preload/api";
 import { catalogueEntry, parseInstanceId } from "./catalogue";
 import { openDockDocument } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
+import type { DockViews } from "./gpu/dockViews";
 
 /**
  * The popout page, Dockview's default, which resolves on the page's own origin: the dev server's
@@ -255,11 +256,14 @@ export function popoutReports(api: DockviewApi, remPx: number): ReadonlyArray<Po
  * watch's end, when Dockview tells no removal.
  *
  * @param dock - The bridge to main, or `null` in a window that has none: a test's dock.
+ * @param views - The dock's GPU views by window (plan W05, Design note 2), whose `closing` drops a
+ *   closing window's views before main closes it, or `null` for none.
  * @returns Its end.
  */
 export function watchPopouts(
   api: DockviewApi,
   dock: Pick<DockApi, "closePopout"> | null,
+  views: Pick<DockViews, "closing"> | null = null,
 ): () => void {
   const documents = new Map<Window, () => void>();
   const open = (popout: Window): void => {
@@ -286,7 +290,8 @@ export function watchPopouts(
     closeGone(new Set(api.getPopouts().map((popout) => popout.window)));
   });
   const closing = api.onWillClosePopoutWindow((event) => {
-    // W05 adds the closing window's GPU views' release before this call.
+    // The window's GPU views drop while it still stands, before main closes it (plan W05).
+    views?.closing(event.window);
     void dock?.closePopout(event.id).catch((error: unknown) => {
       console.warn(`dock: main could not close the popout ${event.id}`, error);
     });

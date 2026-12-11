@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 import { launchCompileBudget } from "../../view/engine/launchCompileBudget";
 import { loadRenderEngine } from "../../view/engine/loadEngine";
@@ -8,7 +8,6 @@ import {
   GraphicsStatusContext,
   type GraphicsStatusStore,
   navigatorGpu,
-  useGraphicsStatus,
 } from "../../view/engine/status";
 import type { RenderEngine } from "../../view/engine/types";
 
@@ -34,6 +33,17 @@ export const DEFAULT_ENGINE_SOURCE: ViewEngineSource = {
   load: (outcome, status) => loadRenderEngine(outcome, status, launchCompileBudget()),
 };
 
+/** The engine not made yet: one object, so that a caller's memo of the state holds. */
+const PENDING: ViewEngineState = { kind: "pending" };
+
+/** No engine to be had: one object, as {@link PENDING}. */
+const UNAVAILABLE: ViewEngineState = { kind: "unavailable" };
+
+/** A subscription to nothing, for a hook with no store while its engine isn't wanted. */
+function subscribeToNothing(): () => void {
+  return () => undefined;
+}
+
 /** Whether the graphics' standing condition rules out a view, so that no adapter is asked for. */
 function ruledOut({ condition }: GraphicsStatus): boolean {
   return (
@@ -55,17 +65,31 @@ function ruledOut({ condition }: GraphicsStatus): boolean {
  * graphics status store. The safe mode, a disabled session and a missing WebGPU or adapter ask
  * for nothing.
  *
- * @throws Error when no `GraphicsStatusContext` provider is above the caller, a wiring bug.
+ * While `wanted` is false nothing is asked for, and the engine stays `pending`, or `unavailable`
+ * where the graphics status already rules a view out (plan W05, Design note 1): the dock's provider
+ * stands in every dock and makes its engine only at a GPU panel's first demand. Nor does it need a graphics status store until then, so that a dock holding no GPU panel,
+ * a test's among them, runs without one.
+ *
+ * @param wanted - Whether the engine is to be made now: true unless the caller holds it back.
+ * @throws Error when no `GraphicsStatusContext` provider is above a caller that wants the engine, a
+ *   wiring bug.
  */
-export function useViewEngine(source: ViewEngineSource = DEFAULT_ENGINE_SOURCE): ViewEngineState {
+export function useViewEngine(
+  source: ViewEngineSource = DEFAULT_ENGINE_SOURCE,
+  wanted = true,
+): ViewEngineState {
   const store = useContext(GraphicsStatusContext);
-  if (store === null) {
+  if (store === null && wanted) {
     throw new Error("useViewEngine needs a GraphicsStatusContext provider");
   }
-  const unavailable = ruledOut(useGraphicsStatus());
-  const [state, setState] = useState<ViewEngineState>({ kind: "pending" });
+  const status = useSyncExternalStore(
+    store?.subscribe ?? subscribeToNothing,
+    () => store?.getSnapshot() ?? null,
+  );
+  const unavailable = status !== null && ruledOut(status);
+  const [state, setState] = useState<ViewEngineState>(PENDING);
   useEffect(() => {
-    if (unavailable) {
+    if (unavailable || !wanted || store === null) {
       return undefined;
     }
     const life = { ended: false };
@@ -78,7 +102,7 @@ export function useViewEngine(source: ViewEngineSource = DEFAULT_ENGINE_SOURCE):
         return;
       }
       if (outcome.kind !== "adapter") {
-        setState({ kind: "unavailable" });
+        setState(UNAVAILABLE);
         return;
       }
       const engine = await source.load(outcome, store);
@@ -92,17 +116,17 @@ export function useViewEngine(source: ViewEngineSource = DEFAULT_ENGINE_SOURCE):
     make().catch((error: unknown) => {
       console.error("the view's engine could not be made:", error);
       if (!ended()) {
-        setState({ kind: "unavailable" });
+        setState(UNAVAILABLE);
       }
     });
     return () => {
       life.ended = true;
       made.engine?.dispose();
-      setState({ kind: "pending" });
+      setState(PENDING);
     };
-  }, [store, source, unavailable]);
+  }, [store, source, unavailable, wanted]);
   if (unavailable) {
-    return { kind: "unavailable" };
+    return UNAVAILABLE;
   }
-  return state;
+  return wanted ? state : PENDING;
 }

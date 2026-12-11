@@ -160,6 +160,36 @@ describe("Pop Out and Dock Back", () => {
     expect([dock.closed, whereIs(a)]).toEqual([[popout.name], "grid"]);
   });
 
+  it("drops a closing window's GPU views before main closes it", async () => {
+    const { opened } = popoutWindows();
+    const { api, a } = twoTabs();
+    const order: string[] = [];
+    const closings: Window[] = [];
+    const stop = watchPopouts(
+      api,
+      {
+        closePopout: (name) => {
+          order.push(`main closes ${name}`);
+          return Promise.resolve();
+        },
+      },
+      {
+        closing: (window) => {
+          closings.push(window);
+          order.push("its views drop");
+        },
+      },
+    );
+    const popout = await poppedOut(api, a, opened);
+    popout.second.window.dispatchEvent(new Event("beforeunload"));
+    stop();
+
+    expect([order, closings.map((window) => window === popout.second.window)]).toEqual([
+      ["its views drop", `main closes ${popout.name}`],
+      [true],
+    ]);
+  });
+
   it("logs a popout that could not open", async () => {
     const warned: unknown[][] = [];
     vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {

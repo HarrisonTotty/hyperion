@@ -1,5 +1,5 @@
 import { DockviewReact } from "dockview-react";
-import type { SavedLayout } from "../../../preload/api";
+import type { FramePacingName, SavedLayout } from "../../../preload/api";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -16,6 +16,8 @@ import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
 import { type HostFeeds, useHostValue } from "./panelHost";
+import { DockGpuProvider } from "./gpu/DockGpuProvider";
+import { DockViews } from "./gpu/dockViews";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
@@ -48,6 +50,11 @@ interface DockProps {
   readonly layout?: SavedLayout | undefined;
   /** Called once Dockview is ready and the layout loaded, the default's title `DEFAULT`. */
   readonly onReady: (ready: DockReady) => void;
+  /**
+   * How the GPU panels' views are paced, the launch's `--frame-pacing` (plan W05): a mount without
+   * it, a test's, counts frames, as `VIEW`'s does.
+   */
+  readonly framePacing?: FramePacingName | undefined;
 }
 
 /**
@@ -66,9 +73,16 @@ interface DockProps {
  * document ({@link watchDockKeys}, W02.T5; W03.T3). It reports to main and saves its layout through
  * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
  * back from {@link DockHeaderActions} and a tab from its menu (plan W03, W03.T2), and main closes
- * each popout window Dockview lets go ({@link watchPopouts}).
+ * each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
+ * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2).
  */
-export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
+export function Dock({
+  developmentBuild,
+  bridge,
+  layout,
+  onReady,
+  framePacing = "display",
+}: DockProps) {
   // The lock `MainWindow` gives, taken once for the dock's life, or one of the dock's own.
   const given = useContext(ViewLockContext);
   const [lock] = useState(() => given ?? createViewLock(false));
@@ -78,6 +92,8 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
     states: new PanelStates(),
     feeds: { locked: lock },
   }));
+  // The GPU panels' views by window, which a popout's close reaches too (plan W05, Design note 2).
+  const [views] = useState(() => new DockViews());
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
   const frame = useMemo<DockFrameContext>(
@@ -94,7 +110,10 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
     [api],
   );
   // Main closes the windows Dockview lets go, and a popout that can't open is logged (plan W03).
-  useEffect(() => (api === null ? undefined : watchPopouts(api, bridge ?? null)), [api, bridge]);
+  useEffect(
+    () => (api === null ? undefined : watchPopouts(api, bridge ?? null, views)),
+    [api, bridge, views],
+  );
   // A tab or a header dragged to where nothing took it opens in a popout (plan W03, Design note 12).
   useEffect(() => (api === null ? undefined : watchTearOut(api, bridge ?? null)), [api, bridge]);
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
@@ -117,18 +136,20 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
     <DockContext value={frame}>
       {/* The lock the dock holds, given or its own, for the chrome under it (plan W04). */}
       <ViewLockContext value={lock}>
-        <DockviewReact
-          className="dock"
-          theme={HYPERION_DOCK_THEME}
-          components={COMPONENTS}
-          defaultTabComponent={DockTab}
-          watermarkComponent={DockWatermark}
-          getTabContextMenuItems={tabMenuItems}
-          rightHeaderActionsComponent={DockHeaderActions}
-          onReady={ready}
-          {...DOCK_OPTIONS}
-          {...lockOptions(locked)}
-        />
+        <DockGpuProvider views={views} framePacing={framePacing} bridge={bridge}>
+          <DockviewReact
+            className="dock"
+            theme={HYPERION_DOCK_THEME}
+            components={COMPONENTS}
+            defaultTabComponent={DockTab}
+            watermarkComponent={DockWatermark}
+            getTabContextMenuItems={tabMenuItems}
+            rightHeaderActionsComponent={DockHeaderActions}
+            onReady={ready}
+            {...DOCK_OPTIONS}
+            {...lockOptions(locked)}
+          />
+        </DockGpuProvider>
       </ViewLockContext>
     </DockContext>
   );
