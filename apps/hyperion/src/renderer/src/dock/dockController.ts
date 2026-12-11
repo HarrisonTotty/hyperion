@@ -119,6 +119,10 @@ export class DockController {
   #places: ReadonlyMap<string, PanelPlace> = new Map();
   // Each hidden first copy's place, by panel ID (Design note 6).
   readonly #hiddenPlaces = new Map<PanelId, PanelPlace>();
+  // The popout window each shown panel stood in at the last read, and the one each hidden first
+  // copy left, for this run alone: a place's box can't tell its popout from another (W03.T8).
+  #shownWindows: ReadonlyMap<string, Window> = new Map();
+  readonly #hiddenWindows = new Map<PanelId, Window>();
   // The report last sent, as JSON's text, whole, so that one that tells nothing new is not sent
   // again and a member a later plan adds is compared too (Design note 9).
   #reportedText: string | null = null;
@@ -210,7 +214,14 @@ export class DockController {
       !shape.groups.has(place.group) &&
       !this.#standsInPopout(position)
     ) {
-      this.#showInPopout(parsed.panel, place.window.box);
+      // Its popout may stand still, a split one that lost the panel's group with it: shown there,
+      // never in a second window over it (W03.T8's validation).
+      const standing = this.#standingPopoutOf(parsed.panel, place.window.box);
+      if (standing === null) {
+        this.#showInPopout(parsed.panel, place.window.box);
+      } else {
+        this.#addCopy(parsed.panel, 1, standing);
+      }
       return;
     }
     this.#addCopy(parsed.panel, 1, position);
@@ -457,7 +468,9 @@ export class DockController {
     // read now are the ones the late change finds, so the load hides nothing.
     this.#baseline = this.#kept();
     this.#places = placesOf(this.#baseline);
+    this.#shownWindows = this.#popoutWindowsOfPanels();
     this.#hiddenPlaces.clear();
+    this.#hiddenWindows.clear();
     // A show still waiting on main's answer was of the layout this one replaces.
     this.#restoring.clear();
     if (answer === "restored") {
@@ -548,6 +561,12 @@ export class DockController {
       if (!now.has(id) && parsed !== null) {
         if (parsed.copy === 1) {
           this.#hiddenPlaces.set(parsed.panel, place);
+          const left = this.#shownWindows.get(id);
+          if (left === undefined) {
+            this.#hiddenWindows.delete(parsed.panel);
+          } else {
+            this.#hiddenWindows.set(parsed.panel, left);
+          }
         }
         this.#options.states.hidden(instanceId(parsed.panel, parsed.copy));
       }
@@ -556,9 +575,51 @@ export class DockController {
       const parsed = parseInstanceId(id);
       if (parsed !== null && parsed.copy === 1) {
         this.#hiddenPlaces.delete(parsed.panel);
+        this.#hiddenWindows.delete(parsed.panel);
       }
     }
     this.#places = now;
+    this.#shownWindows = this.#popoutWindowsOfPanels();
+  }
+
+  /** The popout window each panel standing in one stands in, by panel ID. */
+  #popoutWindowsOfPanels(): ReadonlyMap<string, Window> {
+    const windows = new Map<string, Window>();
+    for (const group of this.#api.groups) {
+      const window = popoutWindowOf(group);
+      if (window !== null) {
+        for (const panel of group.panels) {
+          windows.set(panel.id, window);
+        }
+      }
+    }
+    return windows;
+  }
+
+  /**
+   * Where a first copy hidden from a popout is shown in that popout while it stands, beside the
+   * active panel of one of its groups, or `null` where it has closed.
+   *
+   * @remarks
+   * The popout is the window the panel left, while this run holds it; after a restart, a popout
+   * standing at the place's very box, as Dockview reopened it there.
+   */
+  #standingPopoutOf(panel: PanelId, box: ScreenBox): ShowPosition | null {
+    const left = this.#hiddenWindows.get(panel);
+    const group = this.#api.groups.find((each) => {
+      const window = popoutWindowOf(each);
+      if (window === null || each.panels.length === 0) {
+        return false;
+      }
+      return left === undefined
+        ? window.screenX === box.left &&
+            window.screenY === box.top &&
+            window.innerWidth === box.width &&
+            window.innerHeight === box.height
+        : window === left;
+    });
+    const beside = group?.activePanel ?? group?.panels[0];
+    return beside === undefined ? null : { kind: "split", panel: beside.id, side: "right" };
   }
 
   /** The kept part of Dockview's layout as it stands. */

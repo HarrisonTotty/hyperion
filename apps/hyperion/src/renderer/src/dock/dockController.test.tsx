@@ -9,6 +9,7 @@ import { fakeDock } from "../test/fakeDock";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
+import { dockBack, popoutWindowOf } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import { createViewLock, type ViewLock } from "./viewLock";
@@ -996,5 +997,143 @@ describe("Lock View (plan W04)", () => {
     controller.restore({ ...controller.defaultSaved(), locked: false });
 
     expect([lock.get(), controller.saved().locked]).toEqual([true, true]);
+  });
+});
+
+describe("showing a panel hidden from a popout that stands (plan W03, W03.T8's validation)", () => {
+  /** A popout's box. */
+  const BOX: ScreenBox = { left: 1700, top: 120, width: 640, height: 480 };
+
+  /**
+   * The default dock, reporting to `dock`, with one popout at {@link BOX}: `TEST PATTERN` and its
+   * copy 2 as tabs of one group, `LIST TEST` split to their right, then hidden, its group gone.
+   */
+  async function hiddenFromSplitPopout(dock: ReturnType<typeof fakeDock>): Promise<{
+    readonly api: DockviewApi;
+    readonly controller: DockController;
+    readonly opened: ReadonlyArray<OpenedPopout>;
+    readonly popout: OpenedPopout;
+  }> {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(dock.api);
+    const pattern = fixture.api.getPanel("test-pattern");
+    const list = fixture.api.getPanel("list-test");
+    if (pattern === undefined || list === undefined) {
+      throw new Error("the default layout holds both test panels");
+    }
+    const popout = await poppedOut(fixture.api, pattern.group, opened);
+    placeWindow(popout, BOX);
+    controller.newCopy("test-pattern");
+    fixture.api.getPanel("test-pattern:2")?.api.moveTo({ group: pattern.group });
+    list.api.moveTo({ group: pattern.group, position: "right" });
+    controller.hide("list-test");
+    await settled();
+    return { api: fixture.api, controller, opened, popout };
+  }
+
+  it("shows it in its popout, not a second window over it, its neighbour gone to the main window", async () => {
+    const dock = fakeDock();
+    const { api, controller, opened, popout } = await hiddenFromSplitPopout(dock);
+    // LIST TEST's neighbour, TEST PATTERN, docked back alone: the popout stands with its copy 2.
+    const pattern = api.getPanel("test-pattern");
+    if (pattern === undefined) {
+      throw new Error("TEST PATTERN stands in the popout");
+    }
+    dockBack(api, pattern);
+    await settled();
+    controller.toggle("list-test");
+    await settled();
+    const list = api.getPanel("list-test");
+
+    expect([
+      dock.restoredBoxes,
+      opened.length,
+      list === undefined ? null : popoutWindowOf(list.group) === popout.second.window,
+    ]).toEqual([[], 1, true]);
+  });
+
+  it("shows it in the popout standing at its very box after a restart", async () => {
+    const dock = fakeDock();
+    const first = await hiddenFromSplitPopout(dock);
+    const layout = first.controller.saved();
+    const { opened } = popoutWindows();
+    const { controller, fixture } = controlled(dock.api);
+    const api = fixture.api;
+    // Dockview reopens a restored popout on a timer of its own.
+    vi.useFakeTimers();
+    controller.restore(layout);
+    await vi.advanceTimersByTimeAsync(0);
+    const reopened = nthPopout(opened, 0);
+    placeWindow(reopened, BOX);
+    reopened.second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    // LIST TEST's neighbour docked back, so that only the popout's box tells its window.
+    const pattern = api.getPanel("test-pattern");
+    if (pattern === undefined) {
+      throw new Error("TEST PATTERN stands in the restored popout");
+    }
+    dockBack(api, pattern);
+    await settled();
+    controller.toggle("list-test");
+    await settled();
+    const list = api.getPanel("list-test");
+
+    expect([
+      dock.restoredBoxes,
+      opened.length,
+      list === undefined ? null : popoutWindowOf(list.group) === reopened.second.window,
+    ]).toEqual([[], 1, true]);
+  });
+
+  it("shows it in the popout it left though that has moved since", async () => {
+    const dock = fakeDock();
+    const { api, controller, opened, popout } = await hiddenFromSplitPopout(dock);
+    const pattern = api.getPanel("test-pattern");
+    if (pattern === undefined) {
+      throw new Error("TEST PATTERN stands in the popout");
+    }
+    dockBack(api, pattern);
+    // Moved and resized after LIST TEST was hidden, unheard: its place keeps the old box.
+    placeWindow(popout, { left: 300, top: 200, width: 700, height: 500 });
+    await settled();
+    controller.toggle("list-test");
+    await settled();
+    const list = api.getPanel("list-test");
+
+    expect([
+      dock.restoredBoxes,
+      opened.length,
+      list === undefined ? null : popoutWindowOf(list.group) === popout.second.window,
+    ]).toEqual([[], 1, true]);
+  });
+
+  it("keeps the box a popout was moved to, hidden from its tab", async () => {
+    // Dockview polls a popout's place on the opener's frames and tells a move 100 ms after it.
+    vi.useFakeTimers();
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const panel = fixture.api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout holds TEST PATTERN");
+    }
+    const popout = await poppedOut(fixture.api, panel.group, opened);
+    await vi.advanceTimersByTimeAsync(50);
+    const size = {
+      width: popout.second.window.innerWidth,
+      height: popout.second.window.innerHeight,
+    };
+    Object.defineProperty(popout.second.window, "screenX", { configurable: true, value: 1700 });
+    Object.defineProperty(popout.second.window, "screenY", { configurable: true, value: 120 });
+    await vi.advanceTimersByTimeAsync(200);
+    vi.useRealTimers();
+    // The tab's HIDE, which closes the panel without the controller.
+    panel.api.close();
+    await settled();
+
+    expect(controller.hiddenPlaces.get("test-pattern")?.window).toEqual({
+      kind: "popout",
+      box: { left: 1700, top: 120, ...size },
+    });
   });
 });

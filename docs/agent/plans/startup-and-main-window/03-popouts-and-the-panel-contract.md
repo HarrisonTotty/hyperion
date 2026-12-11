@@ -590,6 +590,10 @@ None: the plan is client-only and moves no generated output.
   "a minimum size from its panels". Main answers `window.open` before the renderer has said which
   panels the window will hold, so the options carry no minimum, and main sets it once the window
   exists, from `DockReport.popouts` (Design note 10).
+- **Brainstorm correction** ("Showing and hiding panels"): a panel whose popout closed, and whose
+  neighbour now stands in another popout, is shown beside that neighbour without asking main. The
+  brainstorm's lean, a new popout at the old bounds, holds where the neighbour stands in the main
+  window, or none is found (the decision agent's ruling, val-w03-t8, 2026-12-11; W03.T8 as built).
 - **For the README.** `INTERFACE_SCALES` lives in `src/main/interfaceScale.ts`, since main steps
   and saves the scale; `dock/interfaceScale.ts` keeps the root font size. New homes:
   `dock/dockDocuments.ts`, `dock/DockHeaderActions.tsx`, `dock/tearOut.ts`,
@@ -878,3 +882,14 @@ None: the plan is client-only and moves no generated output.
       while the popout stood, as Pop Out of a lone tab does; three hide-and-show cycles left one.
   - Checks by hand still to run, on the owner's Mac (the task's Accept): hiding `TEST PATTERN`,
     alone in a popout, closes the popout, and showing it reopens it there.
+- **W03.T8, the validation's fixes (2026-12-11, val-w03-t8).**
+  - A split popout that still stood, its panel's group gone and that panel's neighbour hidden or
+    docked back, got a second window opened over it when the panel was shown, and the stacked
+    window was saved across a quit. The controller now keeps the popout window each hidden first
+    copy left, for the run alone. While that window stands, the panel is shown in it, split to the
+    right of one of its groups' active panel. After a restart, the popout standing at the
+    place's very box counts as the one it left. Otherwise note 13's path runs.
+  - Tests (`dockController.test.tsx`): "shows it in its popout, not a second window over it, its
+    neighbour gone to the main window", "shows it in the popout standing at its very box after a
+    restart", "shows it in the popout it left though that has moved since", and, for the move
+    listener, "keeps the box a popout was moved to, hidden from its tab".
