@@ -392,28 +392,37 @@ None: the plan is client-only and moves no generated output.
 - **Deviations in W04.T4, as built (2026-12-11).**
   - **`applyPopoutLock(window, locked, platform)`** takes a `Pick` of `TrackedWindow`'s three
     calls, which any `TrackedWindow` meets. It calls `setMovable`, `setResizable` and
-    `setClosable(!locked)` on `darwin` and `win32` alone; every other platform is taken as Linux is,
+    `setClosable`, each with `!locked`, on `darwin` and `win32` alone; every other platform is taken as Linux is,
     touching nothing. Its TSDoc states the Linux caveat.
   - **`PopoutWindowsDeps` gains `platform`**, which `index.ts` gives as `process.platform`.
   - **`PopoutWindows`.**
     - `setLocked(locked)` applies the lock to every popout. A popout tracked while it holds comes up
       locked after W03's clamp.
-    - `setMinimumSizes` keeps each popout's last minimum by name, and applies none while the lock
-      holds the windows (macOS and Windows). On Linux the minimums still apply, no lock holding the
-      window there.
-    - As the lock clears, each popout takes its last minimum after `setResizable(true)`: W03.T6's
-      validator's note, since `setMinimumSizes` kept none.
-    - `unlockForQuit()` makes every popout closable, and leaves the lock set.
+    - `setMinimumSizes` keeps each tracked popout's last minimum by name, and applies none while
+      the lock holds the windows (macOS and Windows). On Linux the minimums still apply, no lock
+      holding the window there. A late report of a window gone keeps nothing, so that a popout
+      restored under its name takes none of its minimum.
+    - As the lock clears, each popout takes its last minimum after `setResizable(true)`. This
+      follows W03.T6's record: `setMinimumSizes` kept no minimums, so W04.T4 keeps the last ones.
+    - `unlockForQuit()` makes every popout closable on macOS and Windows, and on Linux does
+      nothing. It leaves the lock set.
     - `close(name)` calls `setClosable(true)` before `close()` on macOS and Windows.
     - The minimums kept are forgotten at the window's `closed`.
-  - **The lock in `index.ts`.** `index.ts` calls `popouts.setLocked(...)` at each accepted report,
-    before `setMinimumSizes`, with the report's `locked`, which W04.T1 provides. Until it lands, the
-    line reads `"locked" in report && report.locked === true`, false for every report, since
-    `parseDockReport` keeps only the fields it knows. T1's rebase makes it `report.locked`.
-    - Main's copy seeded at `ready` from the validated layout (Design note 8) is T3's
-      (`MenuState.locked`), so `popouts.setLocked` is called there too when T3 lands.
-    - `app.on("before-quit")` calls `unlockForQuit()`.
-  - **The quit, checked (W03.T6's validator's second note).** In the source, nothing in HYPERION
+  - **The lock in `index.ts`,** from W04.T3's `LockCopy`. `index.ts` calls
+    `popouts.setLocked(lock.locked)` as the copy is made at `ready`, seeded from the layout the dock
+    is answered, so that every popout the dock reopens at launch comes up locked before the first
+    report (Design note 8). It calls it again at each accepted report, before `setMinimumSizes`,
+    the copy having taken the report's `locked` (W04.T1) first.
+    - Built before T1, the call passed `lockedUntilW04T1`, typed `"locked" extends keyof DockReport
+? never : false`. That read false for every report, and failed to compile once T1 gave
+      `DockReport` its `locked` (TS2322, checked on the rebase onto T1), so the rebase made the call
+      `report.locked`.
+    - `setLocked` ignores an unchanged lock, since `onReport` can't see the old value, the copy
+      having taken the new one before it.
+    - `app.on("before-quit")` calls `unlockForQuit()`. It is registered as `PopoutWindows` is
+      made, before `freezeAtQuit`, so it runs before the layout's freeze: T1's record's "must run
+      before the freeze" holds, and no quit is left for the freeze to outlast.
+  - **The quit, checked (W03.T6's record: the freeze is never lifted).** In the source, nothing in HYPERION
     cancels a close or a quit. No `close`, `before-quit` or `will-quit` listener calls
     `preventDefault`, and no page sets a `beforeunload` return value: Dockview's popout listener
     only closes the popout.
@@ -434,6 +443,17 @@ None: the plan is client-only and moves no generated output.
   - **The pod's run.** Headless, on the built run: with a popout open, `app.quit()` emitted
     `before-quit` with both windows standing. Each window closed, then `will-quit` and `quit 0`, and
     the process exited 0, about 15 ms after the call.
-    - A popout tracked while locked couldn't be run: until W04.T1 nothing in a built run sets the
-      lock. On Linux `applyPopoutLock` touches nothing anyway.
-    - The macOS, Windows and X11 checks are the owner's (W04.T4's Accept).
+    - On W04.T1, the lock set over the dock's menu-command channel (`set-lock`, as T3's menu will
+      send it), then `TEST PATTERN` popped out by its header: the popout's tab read
+      `draggable="false"`, as the main window's did, so Dockview's lock reaches popout groups (this
+      plan's "read in the source, not run"). The probe wrapped `setMovable`, `setResizable` and
+      `setClosable`: main called none on Linux, and both windows stayed movable, resizable and
+      closable. Quit with the locked popout open quit, exit 0.
+    - The macOS, Windows and X11 checks are the owner's (W04.T4's Accept). The Accept's relaunch
+      row, the popouts reopened locked, needs both W04.T1 and W04.T3's seed.
+    - Open for the Windows check: `setResizable(false)` pins a Windows window's limits to its
+      size, so a popout locked while maximized or in full screen may not come back to its old
+      size as it is restored or leaves full screen.
+  - **Tests beyond the plan's:** "forgets a closed popout's minimum". "locks a popout tracked while
+    the lock is set" pins the lock after W03's clamp. "makes every popout closable at the quit"
+    checks that the quit makes the windows closable alone, on two open popouts and one gone.

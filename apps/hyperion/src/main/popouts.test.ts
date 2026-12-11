@@ -87,6 +87,7 @@ class FakePopout implements TrackedWindow {
 
   setBounds(bounds: DipRect): void {
     this.setTo.push(bounds);
+    this.done.push("bounds set");
     this.bounds = bounds;
   }
 
@@ -605,10 +606,17 @@ describe("a popout under the lock (plan W04, W04.T4)", () => {
   it("locks a popout tracked while the lock is set", () => {
     const windows = tracker([], "win32");
     windows.setLocked(true);
-    const popout = new FakePopout(3);
+    // Off the display's right edge, so that W03's clamp moves it first: `setResizable(false)`
+    // pins a Windows window to its size, which the clamp must have set before.
+    const popout = new FakePopout(3, { x: 1700, y: 100, width: 800, height: 625 });
     windows.track(popout, NAME);
 
-    expect(lockCalls(popout)).toEqual(["movable false", "resizable false", "closable false"]);
+    expect(popout.done).toEqual([
+      "bounds set",
+      "movable false",
+      "resizable false",
+      "closable false",
+    ]);
   });
 
   it("unlocks every popout when the lock clears", () => {
@@ -661,17 +669,37 @@ describe("a popout under the lock (plan W04, W04.T4)", () => {
 
   it("makes every popout closable at the quit", () => {
     const windows = tracker([], "darwin");
-    const [first, second] = [new FakePopout(3), new FakePopout(4)];
+    const [first, second, gone] = [new FakePopout(3), new FakePopout(4), new FakePopout(5)];
     windows.track(first, NAME);
     windows.track(second, OTHER);
+    windows.track(gone, "2-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8");
     windows.setLocked(true);
-    second.closed();
+    gone.closed();
     windows.unlockForQuit();
 
-    expect([lockCalls(first).at(-1), lockCalls(second).at(-1)]).toEqual([
-      "closable true",
-      "closable false",
+    // Closable alone: the lock stays set, and a window gone is let be.
+    const locked = ["movable false", "resizable false", "closable false"];
+    expect([lockCalls(first), lockCalls(second), lockCalls(gone)]).toEqual([
+      [...locked, "closable true"],
+      [...locked, "closable true"],
+      locked,
     ]);
+  });
+
+  it("forgets a closed popout's minimum", () => {
+    const windows = tracker([], "win32");
+    const first = new FakePopout(3);
+    windows.track(first, NAME);
+    windows.setLocked(true);
+    windows.setMinimumSizes([{ name: NAME, minimumPx: { width: 400, height: 300 } }]);
+    first.closed();
+    // A report late after the close, then a popout restored under the same name.
+    windows.setMinimumSizes([{ name: NAME, minimumPx: { width: 400, height: 300 } }]);
+    const next = new FakePopout(4);
+    windows.track(next, NAME);
+    windows.setLocked(false);
+
+    expect(next.minimums).toEqual([]);
   });
 
   it("makes a popout closable before closing it", () => {

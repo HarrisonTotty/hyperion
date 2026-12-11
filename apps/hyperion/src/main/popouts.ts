@@ -565,10 +565,14 @@ export class PopoutWindows {
   setMinimumSizes(popouts: ReadonlyArray<PopoutReport>): void {
     const held = this.#locked && holdsWindows(this.#deps.platform);
     for (const { name, minimumPx } of popouts) {
-      this.#minimums.set(name, minimumPx);
       const window = this.#windows.get(name);
-      if (window !== undefined && !window.isDestroyed() && !held) {
-        this.#applyMinimum(window, minimumPx);
+      // A late report of a window gone keeps nothing, so that no later window under its name,
+      // which a restored popout may reuse, takes its minimum.
+      if (window !== undefined && !window.isDestroyed()) {
+        this.#minimums.set(name, minimumPx);
+        if (!held) {
+          this.#applyMinimum(window, minimumPx);
+        }
       }
     }
   }
