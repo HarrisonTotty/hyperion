@@ -5,6 +5,7 @@ import type { DockviewLayoutJson, SavedPreset } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { helmPreset } from "../test/presetFixtures";
 import { sameArrangement } from "./arrangement";
 import { DockController } from "./dockController";
 import { PanelStates } from "./panelState";
@@ -26,6 +27,29 @@ function deferred(): { readonly promise: Promise<void>; readonly resolve: () => 
   };
 }
 
+/**
+ * A `popoutRestorationPromise` the test settles, which tells the test once a change waits on it:
+ * a change starts a microtask after it is asked.
+ */
+function heldRestoration(): {
+  readonly restoration: Pick<DockviewApi, "popoutRestorationPromise">;
+  readonly waiting: Promise<void>;
+  readonly resolve: () => void;
+} {
+  const held = deferred();
+  const asked = deferred();
+  return {
+    restoration: {
+      get popoutRestorationPromise(): Promise<void> {
+        asked.resolve();
+        return held.promise;
+      },
+    },
+    waiting: asked.promise,
+    resolve: held.resolve,
+  };
+}
+
 /** The main grid's groups in reading order, each its panels in tab order. */
 function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
   const groups: Array<ReadonlyArray<string>> = [];
@@ -38,19 +62,6 @@ function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
   };
   keptLayout(api.toJSON()).grid.root.data.forEach(visit);
   return groups;
-}
-
-/** A preset of the profile's own: `LIST TEST` beside `TEST PATTERN`, the other way round. */
-function helm(): SavedPreset {
-  const { api } = dockFixture();
-  api.addPanel({ id: "list-test", component: "list-test", title: "LIST TEST" });
-  api.addPanel({
-    id: "test-pattern",
-    component: "test-pattern",
-    title: "TEST PATTERN",
-    position: { direction: "right" },
-  });
-  return { name: "HELM", layout: { dockview: keptLayout(api.toJSON()), hiddenPlaces: {} } };
 }
 
 /** The `HELM` preset's main grid, as {@link columns} reads it. */
@@ -72,23 +83,30 @@ function wholesaleDock(
 ): {
   readonly api: DockviewApi;
   readonly controller: DockController;
+  readonly bridge: ReturnType<typeof fakeDock>;
   readonly apply: (target: WholesaleTarget) => Promise<WholesaleOutcome>;
 } {
   const { api } = dockFixture();
+  const bridge = fakeDock();
   const controller = new DockController(api, {
     developmentBuild: true,
     remPx: () => 16,
     newGroupId: () => crypto.randomUUID(),
     states: new PanelStates(),
-    bridge: fakeDock().api,
+    bridge: bridge.api,
     ...(options.lock === undefined ? {} : { lock: options.lock }),
   });
   onTestFinished(() => {
     controller.dispose();
   });
   controller.restore(controller.defaultSaved());
-  controller.setPresets(options.presets ?? [helm()]);
-  return { api, controller, apply: createWholesale(controller, options.restoration ?? api) };
+  controller.setPresets(options.presets ?? [helmPreset()]);
+  return {
+    api,
+    controller,
+    bridge,
+    apply: createWholesale(controller, options.restoration ?? api),
+  };
 }
 
 /** The dock's main grid made custom: `LIST TEST` moved into `TEST PATTERN`'s group. */
@@ -127,17 +145,17 @@ describe("the wholesale change (plan W06, W06.T3)", () => {
   });
 
   it("waits for the popouts to open before it snapshots", async () => {
-    const restoring = deferred();
-    const { api, apply } = wholesaleDock({
-      restoration: { popoutRestorationPromise: restoring.promise },
-    });
+    const restoring = heldRestoration();
+    const { api, controller, apply } = wholesaleDock({ restoration: restoring.restoration });
     const applied = apply({ kind: "preset", name: "HELM" });
-    await Promise.resolve();
-    const before = columns(api);
+    await restoring.waiting;
+    // Changed while the change waits on the popouts: its snapshot, taken after, holds the change.
+    const custom = customise(api);
     restoring.resolve();
     await applied;
+    const previous = controller.previous;
 
-    expect([before, columns(api)]).toEqual([DEFAULT_COLUMNS, HELM_COLUMNS]);
+    expect(previous === null ? null : sameArrangement(previous.dockview, custom)).toBe(true);
   });
 
   it("opens a re-applied preset's popouts under new names", async () => {
@@ -200,10 +218,11 @@ describe("the wholesale change (plan W06, W06.T3)", () => {
       .mockImplementation(fromJSON);
     const outcome = await apply({ kind: "preset", name: "HELM" });
 
-    expect([outcome, columns(api), controller.previous]).toEqual([
+    expect([outcome, columns(api), controller.previous, controller.basePreset]).toEqual([
       { kind: "failed", reason: "the layout could not be built" },
       custom,
       null,
+      "DEFAULT",
     ]);
   });
 
@@ -225,16 +244,75 @@ describe("the wholesale change (plan W06, W06.T3)", () => {
     ]);
   });
 
-  it("refuses a preset it doesn't hold, and a restore with no previous layout", async () => {
+  it("refuses a preset it doesn't hold", async () => {
     const { apply } = wholesaleDock();
 
-    expect([
-      await apply({ kind: "preset", name: "NAVIGATION" }),
-      await apply({ kind: "restore-previous" }),
-    ]).toEqual([
-      { kind: "failed", reason: "no layout is named NAVIGATION" },
-      { kind: "failed", reason: "there is no previous layout" },
+    expect(await apply({ kind: "preset", name: "NAVIGATION" })).toEqual({
+      kind: "failed",
+      reason: "no layout is named NAVIGATION",
+    });
+  });
+
+  it("refuses a restore with no previous layout", async () => {
+    const { apply } = wholesaleDock();
+
+    expect(await apply({ kind: "restore-previous" })).toEqual({
+      kind: "failed",
+      reason: "there is no previous layout",
+    });
+  });
+
+  it("bases the layout on the preset it applies", async () => {
+    const { controller, apply } = wholesaleDock();
+    await apply({ kind: "preset", name: "HELM" });
+    const helm = controller.basePreset;
+    await apply({ kind: "reset" });
+
+    expect([helm, controller.basePreset]).toEqual(["HELM", "DEFAULT"]);
+  });
+
+  it("fails a change locked while it waited for the popouts", async () => {
+    const restoring = heldRestoration();
+    const { api, controller, apply } = wholesaleDock({ restoration: restoring.restoration });
+    const applied = apply({ kind: "preset", name: "HELM" });
+    await restoring.waiting;
+    controller.run({ kind: "set-lock", locked: true });
+    restoring.resolve();
+
+    expect([await applied, columns(api)]).toEqual([
+      { kind: "failed", reason: "the view is locked" },
+      DEFAULT_COLUMNS,
     ]);
+  });
+
+  it("saves nothing once the dock has closed while a change waited", async () => {
+    const restoring = heldRestoration();
+    const { controller, bridge, apply } = wholesaleDock({ restoration: restoring.restoration });
+    const applied = apply({ kind: "preset", name: "HELM" });
+    await restoring.waiting;
+    const savesBefore = bridge.saved.length;
+    controller.dispose();
+    restoring.resolve();
+
+    expect([await applied, bridge.saved.length - savesBefore]).toEqual([
+      { kind: "failed", reason: "the dock has closed" },
+      0,
+    ]);
+  });
+
+  it("rejects a change that throws, and runs the next", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { api, apply } = wholesaleDock();
+    // Dockview refuses the target and the default after it: a broken invariant.
+    const fromJSON = api.fromJSON.bind(api);
+    const refusing = vi.spyOn(api, "fromJSON").mockImplementation(() => {
+      throw new Error("dockview: a check of its own");
+    });
+    const broken = apply({ kind: "preset", name: "HELM" });
+    await expect(broken).rejects.toThrow("Dockview refused the default layout");
+    refusing.mockImplementation(fromJSON);
+
+    expect(await apply({ kind: "preset", name: "HELM" })).toEqual({ kind: "applied" });
   });
 
   it("goes back on a second restore", async () => {
@@ -251,27 +329,35 @@ describe("the wholesale change (plan W06, W06.T3)", () => {
     // Each wait on the popouts its own, settled by the test: a change waits twice, once before
     // its snapshot and once after its load.
     const waits: Array<() => void> = [];
+    let told: (() => void) | null = null;
     const restoration = {
       get popoutRestorationPromise(): Promise<void> {
         const wait = deferred();
         waits.push(wait.resolve);
+        told?.();
+        told = null;
         return wait.promise;
       },
     };
-    const { controller, apply } = wholesaleDock({ restoration });
-    /** Settles the wait standing once one does. */
-    const settleNext = async (): Promise<void> => {
-      await vi.waitFor(() => {
-        expect(waits.length).toBeGreaterThan(0);
+    /** Resolves once a change waits on the popouts, at once where one already does. */
+    const waiting = (): Promise<void> =>
+      new Promise<void>((resolve) => {
+        if (waits.length > 0) {
+          resolve();
+        } else {
+          told = resolve;
+        }
       });
+    /** Settles the waits standing, once one does. */
+    const settleNext = async (): Promise<void> => {
+      await waiting();
       for (const settle of waits.splice(0)) {
         settle();
       }
     };
+    const { controller, apply } = wholesaleDock({ restoration });
     const both = Promise.all([apply({ kind: "preset", name: "HELM" }), apply({ kind: "reset" })]);
-    await vi.waitFor(() => {
-      expect(waits.length).toBeGreaterThan(0);
-    });
+    await waiting();
     // Reset waits for HELM's change to end before it so much as waits on the popouts.
     const waitingAtOnce = waits.length;
     // HELM's two waits, then Reset's.

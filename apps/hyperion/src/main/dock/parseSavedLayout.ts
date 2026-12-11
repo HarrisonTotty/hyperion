@@ -864,8 +864,9 @@ function readLayout(value: unknown, context: LayoutContext): SavedLayoutRead {
     return hidden;
   }
   const activePreset = value["activePreset"] ?? null;
-  if (activePreset !== null && !isName(activePreset)) {
-    return refused("its active preset is not a name");
+  // A preset's name by the rule, so that an imported file's can become its base preset (plan W06).
+  if (activePreset !== null && (typeof activePreset !== "string" || !isPresetName(activePreset))) {
+    return refused("its active preset is not a preset's name");
   }
   const basePreset = value["basePreset"] ?? null;
   if (basePreset !== null && (typeof basePreset !== "string" || !isPresetName(basePreset))) {

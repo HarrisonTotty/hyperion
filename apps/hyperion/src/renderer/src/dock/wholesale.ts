@@ -54,29 +54,56 @@ function presetLayout(controller: DockController, name: string): TargetLayout | 
   return layout === undefined ? null : { ...layout, activePreset: name, basePreset: name };
 }
 
-/** The layout `target` loads, or the reason there is none. */
-function targetLayout(
-  controller: DockController,
-  target: WholesaleTarget,
-): TargetLayout | { readonly reason: string } {
-  let layout: TargetLayout | { readonly reason: string };
+/** A target read: the layout it loads, or why there is none. */
+type TargetRead =
+  | { readonly kind: "layout"; readonly layout: TargetLayout }
+  | { readonly kind: "failed"; readonly reason: string };
+
+/**
+ * The layout `target` loads, or why there is none.
+ *
+ * @throws Error where the built-in `DEFAULT` is missing, a broken invariant.
+ */
+function targetLayout(controller: DockController, target: WholesaleTarget): TargetRead {
+  let read: TargetRead;
   switch (target.kind) {
-    case "preset":
-      layout = presetLayout(controller, target.name) ?? {
-        reason: `no layout is named ${target.name}`,
-      };
+    case "preset": {
+      const layout = presetLayout(controller, target.name);
+      read =
+        layout === null
+          ? { kind: "failed", reason: `no layout is named ${target.name}` }
+          : { kind: "layout", layout };
       break;
-    case "reset":
-      layout = presetLayout(controller, DEFAULT_PRESET) ?? { reason: "there is no default layout" };
+    }
+    case "reset": {
+      const layout = presetLayout(controller, DEFAULT_PRESET);
+      if (layout === null) {
+        throw new Error(`dock: the built-in ${DEFAULT_PRESET} layout is missing`);
+      }
+      read = { kind: "layout", layout };
       break;
+    }
     case "restore-previous":
-      layout = controller.previous ?? { reason: "there is no previous layout" };
+      read =
+        controller.previous === null
+          ? { kind: "failed", reason: "there is no previous layout" }
+          : { kind: "layout", layout: controller.previous };
       break;
     case "import":
-      layout = target.layout;
+      read = { kind: "layout", layout: target.layout };
       break;
   }
-  return layout;
+  return read;
+}
+
+/** Why a change stops where it waited, or `null` where it goes on: the dock gone, or the lock. */
+function stopped(controller: DockController): WholesaleOutcome | null {
+  if (controller.disposed) {
+    return failed("the dock has closed");
+  }
+  // The lock's wholesale row (plan W04): W06.T4 disables the items and `lockRefuses` drops their
+  // commands, and the change reads the same flag, at its turn and again once the popouts stand.
+  return controller.locked ? failed("the view is locked") : null;
 }
 
 /** Runs one wholesale change to its end. */
@@ -85,44 +112,53 @@ async function change(
   dock: Pick<DockviewApi, "popoutRestorationPromise">,
   target: WholesaleTarget,
 ): Promise<WholesaleOutcome> {
-  // The lock's wholesale row (plan W04): W06.T4 disables the items and `lockRefuses` drops their
-  // commands, and the change reads the same flag.
-  if (controller.report().locked) {
-    return failed("the view is locked");
+  const before = stopped(controller);
+  if (before !== null) {
+    return before;
   }
   const chosen = targetLayout(controller, target);
-  if ("reason" in chosen) {
+  if (chosen.kind === "failed") {
     return failed(chosen.reason);
   }
   await dock.popoutRestorationPromise;
+  const waited = stopped(controller);
+  if (waited !== null) {
+    return waited;
+  }
   const snapshot = controller.saved();
   const newId = (): string => controller.newGroupId();
-  // A second Reset to Default would otherwise discard the custom layout the first one kept.
-  const previous = sameArrangement(chosen.dockview, snapshot.dockview)
-    ? snapshot.previous
-    : behind(snapshot);
+  const goal = chosen.layout;
+  // A second Reset to Default would otherwise discard the custom layout the first one kept. The
+  // active preset re-applied counts as the same, its shares as read back being a point off maybe.
+  const same =
+    (snapshot.activePreset !== null && snapshot.activePreset === goal.activePreset) ||
+    sameArrangement(goal.dockview, snapshot.dockview);
   const answer = controller.restore({
     ...snapshot,
-    ...chosen,
-    ...freshGroupIds(chosen, newId),
+    ...goal,
+    ...freshGroupIds(goal, newId),
     locked: snapshot.locked,
-    previous,
+    previous: same ? snapshot.previous : behind(snapshot),
   });
   if (answer === "defaulted") {
     // Every target has passed the parser, so this is Dockview's own refusal (Design note 6).
     controller.restore({ ...snapshot, ...freshGroupIds(snapshot, newId) });
-    await dock.popoutRestorationPromise;
-    controller.flush();
-    return failed("the layout could not be built");
   }
   await dock.popoutRestorationPromise;
+  if (controller.disposed) {
+    return failed("the dock has closed");
+  }
   controller.flush();
-  return { kind: "applied" };
+  return answer === "defaulted" ? failed("the layout could not be built") : { kind: "applied" };
 }
 
 /**
  * The dock's wholesale change (Design note 5): a function that runs each change it is given after
  * the one before has ended, one at a time, and answers how it went.
+ *
+ * @remarks
+ * A change rejects only on a broken invariant (Dockview refusing the default layout, or the
+ * built-in `DEFAULT` missing), which its caller logs; the next change still runs.
  *
  * @param dock - Dockview's API, whose `popoutRestorationPromise` tells when a load's popouts stand.
  */

@@ -107,6 +107,18 @@ describe("the layout store", () => {
     ]).toEqual([true, { kind: "saved", layout: { ...SAVED, locked: true } }]);
   });
 
+  it("writes the base preset and the previous layout and answers both at the next launch", () => {
+    // HELM applied over a custom layout based on DEFAULT (plan W06, W06.T3).
+    const { previous: _none, ...behind } = { ...SAVED, activePreset: null };
+    const applied = { ...SAVED, activePreset: "HELM", basePreset: "HELM", previous: behind };
+    const first = stores({ version: 1, mainWindow: BOUNDS });
+    first.layouts.save(applied);
+    first.profile.flushSync();
+    const relaunched = stores(first.onDisk());
+
+    expect(relaunched.layouts.load()).toEqual({ kind: "saved", layout: applied });
+  });
+
   it("keeps the dock's part through a bounds write", () => {
     const { profile, onDisk } = stores({ ...SAVED, mainWindow: null });
     profile.updateLayout({ mainWindow: BOUNDS });

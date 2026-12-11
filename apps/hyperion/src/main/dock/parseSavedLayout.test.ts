@@ -541,6 +541,16 @@ describe("the previous layout and the base preset (plan W06, W06.T3)", () => {
     ).toEqual([null, null]);
   });
 
+  it("refuses an active preset that is not a preset's name", () => {
+    expect([
+      refusal({ ...SAVED, activePreset: "helm" }),
+      refusal({ ...SAVED, activePreset: "x".repeat(25) }),
+    ]).toEqual([
+      "its active preset is not a preset's name",
+      "its active preset is not a preset's name",
+    ]);
+  });
+
   it("refuses a base preset that is not a preset's name", () => {
     expect([
       refusal({ ...SAVED, basePreset: "helm" }),

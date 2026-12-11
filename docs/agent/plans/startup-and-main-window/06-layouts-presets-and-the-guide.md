@@ -614,25 +614,48 @@ None: the plan is client-only and moves no generated output.
 - **Deviations in W06.T3, as built (2026-12-11).**
   - `SavedLayout`'s `basePreset` and `previous` are required, `previous` typed `PreviousLayout`
     (`Omit<SavedLayout, "previous">`); W01's `LayoutFile` and the layout store carry both.
-    `parseSavedLayout` refuses a `basePreset` that `isPresetName` refuses. It leaves out a previous
-    layout out of shape, and counts it, rather than refusing the layout it stands behind (lean,
-    2026-12-11).
-  - The controller gains `basePreset`, `previous`, `presets` with `setPresets(presets)`, and
-    `newGroupId()`. `restore` takes the layout's base preset (`DEFAULT` where it defaults) and its
-    previous layout. A load that holds popouts reads its baseline once `popoutRestorationPromise`
-    resolves, the load still standing; any other load reads it at once, as before.
+  - `parseSavedLayout` refuses an `activePreset` or a `basePreset` that `isPresetName` refuses, and
+    reads the previous layout by the same rules, its own `previous` unread.
+  - A previous layout out of shape is left out and counted in `leftOut`, and one with no Dockview
+    part is left out uncounted, rather than refusing the layout it stands behind (lean,
+    2026-12-11). Its dropped panels join `dropped`.
+  - The controller gains `basePreset`, `previous`, `presets` with `setPresets(presets)`,
+    `newGroupId()`, `locked` and `disposed`: `createWholesale` takes the controller and the dock
+    alone, so a user preset, the dock's ID source and the lock are read from the controller.
+    `restore` takes the layout's base preset (`DEFAULT` where it defaults) and its previous layout.
+  - A load that holds popouts compares nothing until `popoutRestorationPromise` settles, its
+    baseline none meanwhile, so that no layout change a popout fires as it opens turns the title
+    `CUSTOM`. Then it reads its baseline, the load still standing. Any other load reads it at once,
+    as before.
   - `WholesaleOutcome` is `{ kind: "applied" }` or `{ kind: "failed"; reason }`. The reasons are
-    `the view is locked`, `no layout is named <NAME>`, `there is no previous layout` and
-    `the layout could not be built`, for the bar's `LAYOUT NOT APPLIED: <why>`. A change read
-    while the controller's lock holds fails at once, besides T4's `lockRefuses` classing.
+    `the view is locked`, `the dock has closed`, `no layout is named <NAME>`,
+    `there is no previous layout` and `the layout could not be built`, for the bar's
+    `LAYOUT NOT APPLIED: <why>`.
+  - A change fails where the controller's lock holds at its turn, or once the popouts stand,
+    besides T4's `lockRefuses` classing. It ends unsaved where the dock was disposed while it
+    waited. It rejects only on a broken invariant (Dockview refusing the default too), and the
+    next change still runs.
   - A preset applies titled and based on its name, and Reset is `DEFAULT`'s. Restore Previous
-    takes the previous layout's own active and base presets, and an import the file's. A change
-    that throws rejects its own promise, and the next change still runs.
-  - For W06.T4: `lockRefuses` classes `apply-preset`, `reset-layout` and `restore-previous` as
-    refused, and `run` hands them to the wholesale change. `hasPrevious` is
-    `controller.previous !== null`. Main's presets reach the controller through `setPresets`, at
-    start and after each write. For W06.T5: Save Layout As… sets the base preset, which needs a
-    setter of its own.
+    takes the previous layout's own active and base presets, and an import takes the target's as
+    given. The target counts as the current arrangement where it re-applies the active preset, or
+    `sameArrangement` holds.
+  - For W06.T4:
+    - `lockRefuses` classes `apply-preset`, `reset-layout` and `restore-previous` as refused, and
+      `run` hands them to the wholesale change.
+    - `hasPrevious` is `controller.previous !== null`.
+    - Main's presets reach the controller through `setPresets`, at start and after each write; it
+      holds none until then.
+    - A restored layout or a previous layout may name an active preset the profile no longer holds,
+      so the report and `parseDockReport`'s check must allow for it (QUESTION, below).
+  - For W06.T5: Save Layout As… sets the base and active presets and reads the baseline again, and
+    deleting the active preset sets it to null (`CUSTOM`). Each needs a controller setter, and
+    neither is a wholesale change.
+  - For W06.T6: the import's target has `activePreset: null` and note 11's `basePreset`, and
+    `previous` is stripped before `parseSavedLayout`, so `leftOut` counts the file's own dropped
+    panels.
+  - QUESTION (lean, 2026-12-11): an active preset the profile no longer holds, after Restore
+    Previous of a deleted preset or beside a `presets.json` kept aside, reads that name today. The
+    lean is `CUSTOM`, the name kept as the base preset (note 10's deleted preset), for W06.T4.
   - In a pod, headless on the built run, driven through a temporary hook since reverted
     (`window.__hyperionProbe` in `Dock`'s ready):
     - A custom arrangement, then a preset holding a popout: the title read the preset, and the

@@ -218,6 +218,16 @@ export class DockController {
     this.#presets = presets;
   }
 
+  /** Whether the view is locked: the client's lock, which a wholesale change reads (plan W04). */
+  get locked(): boolean {
+    return this.#lock.get();
+  }
+
+  /** Whether the controller is disposed: a wholesale change that waited ends there. */
+  get disposed(): boolean {
+    return this.#disposed;
+  }
+
   /** A fresh group ID: the dock's `groupIdGenerator`, for a wholesale change's target. */
   newGroupId(): string {
     return this.#options.newGroupId();
@@ -499,7 +509,10 @@ export class DockController {
    * saved: its load writes nothing back, so a refused file stays until the kept layout changes, a
    * tab switch included. Its `locked` is left as it is: the lock is the client's, which only
    * `MainWindow`'s first read takes, so a preset, an import or the previous layout keeps the
-   * client's lock (plan W04, Design note 12).
+   * client's lock (plan W04, Design note 12). It takes the layout's base preset, `DEFAULT` where it
+   * defaults, and its previous layout (plan W06, Design notes 7 and 8). A layout that holds popouts
+   * is read back as the title's baseline only once they stand, so that a popout still opening, and
+   * the layout changes it fires, are no difference.
    */
   restore(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";

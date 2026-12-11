@@ -3,16 +3,11 @@ import userEvent from "@testing-library/user-event";
 import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type {
-  DockviewLayoutJson,
-  PanelPlace,
-  SavedLayout,
-  SavedPreset,
-  ScreenBox,
-} from "../../../preload/api";
+import type { DockviewLayoutJson, PanelPlace, SavedLayout, ScreenBox } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { helmPreset } from "../test/presetFixtures";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popoutWindowOf } from "./popouts";
@@ -1195,17 +1190,84 @@ describe("showing a panel hidden from a popout that stands (plan W03, W03.T8's v
   });
 });
 
-/** A preset of the profile's own: `LIST TEST` beside `TEST PATTERN`, the other way round. */
-function helmPreset(): SavedPreset {
+/**
+ * A layout Dockview wrote of `TEST PATTERN` in the main grid, `LIST TEST` in a popout and copy 2
+ * of `TEST PATTERN` in a second one, each popped out of a group of the main grid.
+ */
+async function twoPopouts(): Promise<DockviewLayoutJson> {
+  const { opened } = popoutWindows();
   const { api } = dockFixture();
-  api.addPanel({ id: "list-test", component: "list-test", title: "LIST TEST" });
-  api.addPanel({
-    id: "test-pattern",
-    component: "test-pattern",
-    title: "TEST PATTERN",
+  api.addPanel({ id: "test-pattern", component: "test-pattern" });
+  const list = api.addPanel({
+    id: "list-test",
+    component: "list-test",
     position: { direction: "right" },
   });
-  return { name: "HELM", layout: { dockview: keptLayout(api.toJSON()), hiddenPlaces: {} } };
+  const copy = api.addPanel({
+    id: "test-pattern:2",
+    component: "test-pattern",
+    position: { direction: "right" },
+  });
+  await poppedOut(api, list.group, opened);
+  await poppedOut(api, copy.group, opened);
+  return keptLayout(api.toJSON());
+}
+
+/**
+ * `layout` with no popout naming the group it came from, and so no empty group of the main grid
+ * for it: a popout's closing then leaves the main grid as it was.
+ */
+function withoutReferences(layout: DockviewLayoutJson): DockviewLayoutJson {
+  return {
+    ...layout,
+    grid: {
+      ...layout.grid,
+      root: {
+        ...layout.grid.root,
+        data: layout.grid.root.data.filter(
+          (node) => node.type === "branch" || node.data.views.length > 0,
+        ),
+      },
+    },
+    popoutGroups: (layout.popoutGroups ?? []).map(
+      ({ gridReferenceGroup: _reference, ...popout }) => popout,
+    ),
+  };
+}
+
+/**
+ * Restores `layout` titled `HELM` on a fresh controller with fake timers, which stay on: Dockview
+ * opens its popouts on timers of its own, each a window `opened` gives, loaded by the test.
+ */
+async function restoredWithPopouts(layout: DockviewLayoutJson): Promise<{
+  readonly controller: DockController;
+  readonly api: DockviewApi;
+  readonly opened: ReadonlyArray<OpenedPopout>;
+}> {
+  // Each window loads when the test says, as a window not yet shown would.
+  const { opened } = popoutWindows({ holdLoad: true });
+  const { controller, fixture } = controlled();
+  vi.useFakeTimers();
+  controller.restore(saved(layout, "HELM"));
+  await vi.advanceTimersByTimeAsync(0);
+  return { controller, api: fixture.api, opened };
+}
+
+/** Loads the `index`th window opened and lets Dockview take it as the popout. */
+async function loadPopout(
+  opened: ReadonlyArray<OpenedPopout>,
+  index: number,
+): Promise<OpenedPopout> {
+  const popout = nthPopout(opened, index);
+  popout.load();
+  await vi.advanceTimersByTimeAsync(0);
+  return popout;
+}
+
+/** Resizes `popout`'s window, which Dockview tells 100 ms later as a change of geometry. */
+async function resized(popout: OpenedPopout): Promise<void> {
+  popout.second.window.dispatchEvent(new Event("resize"));
+  await vi.advanceTimersByTimeAsync(100);
 }
 
 describe("the station title across wholesale changes (plan W06, W06.T3)", () => {
@@ -1218,45 +1280,56 @@ describe("the station title across wholesale changes (plan W06, W06.T3)", () => 
   });
 
   it("titles it CUSTOM once a group moves into a popout", async () => {
-    const { opened } = popoutWindows();
-    const { controller, fixture } = await defaultDock();
-    controller.setPresets([helmPreset()]);
-    await createWholesale(controller, fixture.api)({ kind: "preset", name: "HELM" });
-    const pattern = fixture.api.getPanel("test-pattern");
-    if (pattern === undefined) {
-      throw new Error("HELM holds TEST PATTERN");
+    // No popout names a group of the main grid, so only the popouts can tell the change.
+    const { controller, api, opened } = await restoredWithPopouts(
+      withoutReferences(await twoPopouts()),
+    );
+    await loadPopout(opened, 0);
+    await vi.advanceTimersByTimeAsync(100);
+    await loadPopout(opened, 1);
+    // Copy 2's group moved into LIST TEST's popout, to its right.
+    const list = api.getPanel("list-test");
+    if (list === undefined) {
+      throw new Error("the layout holds LIST TEST");
     }
-    await poppedOut(fixture.api, pattern.group, opened);
-    await settled();
+    api.getPanel("test-pattern:2")?.api.moveTo({ group: list.group, position: "right" });
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(controller.station.get()).toBe("CUSTOM");
   });
 
   it("keeps the title while a restored popout opens", async () => {
-    // A layout titled HELM whose LIST TEST stands in a popout of its own.
-    const { opened } = popoutWindows();
-    const source = dockFixture();
-    source.api.addPanel({ id: "test-pattern", component: "test-pattern" });
-    const list = source.api.addPanel({
-      id: "list-test",
-      component: "list-test",
-      position: { direction: "right" },
-    });
-    await poppedOut(source.api, list.group, opened);
-    const { controller, fixture } = controlled();
-    vi.useFakeTimers();
-    controller.restore(saved(keptLayout(source.api.toJSON()), "HELM"));
-    await vi.advanceTimersByTimeAsync(0);
-    const restored = nthPopout(opened, 1);
-    restored.second.window.dispatchEvent(new Event("load"));
-    await vi.advanceTimersByTimeAsync(0);
-    // The window sized once it stands, which Dockview tells 100 ms later as a change of geometry:
-    // a change that compares the arrangement.
-    restored.second.window.dispatchEvent(new Event("resize"));
+    const { controller, opened } = await restoredWithPopouts(await twoPopouts());
+    await loadPopout(opened, 0);
     await vi.advanceTimersByTimeAsync(100);
-    vi.useRealTimers();
-    await settled();
+    // Both stand: a resize of one, a change that compares the arrangement, finds the same.
+    await resized(await loadPopout(opened, 1));
 
-    expect([fixture.api.getPopouts().length, controller.station.get()]).toEqual([1, "HELM"]);
+    expect(controller.station.get()).toBe("HELM");
+  });
+
+  it("compares nothing while the popouts still open", async () => {
+    const { controller, opened } = await restoredWithPopouts(await twoPopouts());
+    // The first popout stands and tells its size while the second still opens.
+    await resized(await loadPopout(opened, 0));
+    const whileOpening = controller.station.get();
+    await loadPopout(opened, 1);
+
+    expect([whileOpening, controller.station.get()]).toEqual(["HELM", "HELM"]);
+  });
+
+  it("reads the baseline of the load that stands, a newer load replacing one still opening", async () => {
+    const layout = await twoPopouts();
+    const { controller, opened } = await restoredWithPopouts(layout);
+    // Loaded again before the first load's popouts open. The newer load's first popout then stands
+    // and tells its size while its second still opens.
+    controller.restore(saved(layout, "HELM"));
+    await vi.advanceTimersByTimeAsync(0);
+    const newer = opened.length - 1;
+    // The first load's window loads late, after the newer load began: its wait ends now.
+    await loadPopout(opened, 0);
+    await resized(await loadPopout(opened, newer));
+
+    expect(controller.station.get()).toBe("HELM");
   });
 });
