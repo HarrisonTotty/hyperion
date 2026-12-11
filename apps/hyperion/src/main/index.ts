@@ -1055,6 +1055,12 @@ async function main(): Promise<void> {
   const popouts = new PopoutWindows({
     context: popoutContext,
     openExternal: (url) => shell.openExternal(url),
+    platform: process.platform,
+  });
+  // A locked popout is made closable as the quit begins, which it would cancel on macOS and
+  // Windows (plan W04, Design note 10).
+  app.on("before-quit", () => {
+    popouts.unlockForQuit();
   });
   // Closing it quits, on every platform (Design note 9, Decision 5).
   const mainWindow = openMainWindow({
@@ -1086,6 +1092,9 @@ async function main(): Promise<void> {
   // Main's copy of Lock View (plan W04, Design notes 8 and 13), seeded from the layout the dock is
   // answered, then each accepted report's: the menu draws Lock View from it.
   const lock = new LockCopy(layoutAnswerOf(store.layout()));
+  // The popouts take it now, so that each one the dock reopens at launch comes up locked, before
+  // the first report (plan W04, Design note 8).
+  popouts.setLocked(lock.locked);
   // The dock's last report, from which the menu draws Instrument Panels (plan W02, W02.T7.a).
   let dockReport: DockReport | null = null;
   // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
@@ -1140,6 +1149,9 @@ async function main(): Promise<void> {
     onReport: (report) => {
       dockReport = report;
       menu.redraw();
+      // Main's copy of the lock, which has taken the report's, before the minimums it holds back
+      // (plan W04, W04.T4); an unchanged lock is let be.
+      popouts.setLocked(lock.locked);
       // Each popout's minimum, from its panels, which main can't know as it opens (plan W03).
       popouts.setMinimumSizes(report.popouts);
     },

@@ -237,6 +237,9 @@ lock (Design note 13).
 
 ### W04.T4 The popout windows
 
+**Built** (2026-12-11): see "Deviations in W04.T4, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. In `main/popouts.ts`: `applyPopoutLock`, `TrackedWindow`'s three calls, `setLocked`, the
 lock at `track`, the minimums held while a popout is held, `unlockForQuit` at `before-quit` and
 `close(name)` making its window closable first (Design notes 8 to 11). `applyPopoutLock` takes the
@@ -386,3 +389,51 @@ None: the plan is client-only and moves no generated output.
     - Under the lock, every Debug item greyed, New included, and so did File > Close Window on a
       focused popout. On the development console Close Window stayed enabled.
     - At a relaunch, Lock View was checked from the menu's first draw, before the first report.
+- **Deviations in W04.T4, as built (2026-12-11).**
+  - **`applyPopoutLock(window, locked, platform)`** takes a `Pick` of `TrackedWindow`'s three
+    calls, which any `TrackedWindow` meets. It calls `setMovable`, `setResizable` and
+    `setClosable(!locked)` on `darwin` and `win32` alone; every other platform is taken as Linux is,
+    touching nothing. Its TSDoc states the Linux caveat.
+  - **`PopoutWindowsDeps` gains `platform`**, which `index.ts` gives as `process.platform`.
+  - **`PopoutWindows`.**
+    - `setLocked(locked)` applies the lock to every popout. A popout tracked while it holds comes up
+      locked after W03's clamp.
+    - `setMinimumSizes` keeps each popout's last minimum by name, and applies none while the lock
+      holds the windows (macOS and Windows). On Linux the minimums still apply, no lock holding the
+      window there.
+    - As the lock clears, each popout takes its last minimum after `setResizable(true)`: W03.T6's
+      validator's note, since `setMinimumSizes` kept none.
+    - `unlockForQuit()` makes every popout closable, and leaves the lock set.
+    - `close(name)` calls `setClosable(true)` before `close()` on macOS and Windows.
+    - The minimums kept are forgotten at the window's `closed`.
+  - **The lock in `index.ts`.** `index.ts` calls `popouts.setLocked(...)` at each accepted report,
+    before `setMinimumSizes`, with the report's `locked`, which W04.T1 provides. Until it lands, the
+    line reads `"locked" in report && report.locked === true`, false for every report, since
+    `parseDockReport` keeps only the fields it knows. T1's rebase makes it `report.locked`.
+    - Main's copy seeded at `ready` from the validated layout (Design note 8) is T3's
+      (`MenuState.locked`), so `popouts.setLocked` is called there too when T3 lands.
+    - `app.on("before-quit")` calls `unlockForQuit()`.
+  - **The quit, checked (W03.T6's validator's second note).** In the source, nothing in HYPERION
+    cancels a close or a quit. No `close`, `before-quit` or `will-quit` listener calls
+    `preventDefault`, and no page sets a `beforeunload` return value: Dockview's popout listener
+    only closes the popout.
+    - Every quit is an `app.quit()`: Quit, ⌘Q, and the main window's `closed`, which quits on every
+      platform. Each emits `before-quit` before Electron closes a window, so `unlockForQuit` has made
+      every popout closable before the close Electron would otherwise cancel. Popouts are no child
+      windows (no `parent`), so the main window's close takes none with it.
+    - So with the lock, no quit HYPERION starts can be cancelled. W03's freeze at `before-quit`,
+      never lifted, has no cancelled quit to outlast.
+    - One path stays out of reach, open for the Windows check: Electron emits no `before-quit` on a
+      Windows shutdown or logoff. There neither the freeze nor the unlock runs, and the layout last
+      saved, on the 250 ms debounce, stands. Whether a non-closable popout then delays the session's
+      end is to see on Windows.
+  - **Tests,** under the plan's titles, on fake windows in `main/popouts.test.ts`. `FakePopout`
+    records the three calls and each minimum in `done`, and `tracker(opened, platform)` defaults to
+    Linux, where the earlier tests' expectations stand. `mainWindow.test.ts`'s child fake gains the
+    three calls.
+  - **The pod's run.** Headless, on the built run: with a popout open, `app.quit()` emitted
+    `before-quit` with both windows standing. Each window closed, then `will-quit` and `quit 0`, and
+    the process exited 0, about 15 ms after the call.
+    - A popout tracked while locked couldn't be run: until W04.T1 nothing in a built run sets the
+      lock. On Linux `applyPopoutLock` touches nothing anyway.
+    - The macOS, Windows and X11 checks are the owner's (W04.T4's Accept).

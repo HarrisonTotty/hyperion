@@ -290,7 +290,7 @@ export interface TrackedContents
 
 /**
  * The `BrowserWindow` calls the tracker makes, which a popout's `BrowserWindow` meets (T1's, T2's
- * and T6's; W04 adds the lock's).
+ * and T6's, and plan W04's lock, W04.T4).
  */
 export interface TrackedWindow {
   /** The window's identity, by which `closed` forgets it. */
@@ -304,6 +304,12 @@ export interface TrackedWindow {
   getContentSize(): number[];
   /** Bounds its outer size from below, DIP. */
   setMinimumSize(width: number, height: number): void;
+  /** Whether the user can move it: the lock's, on macOS and Windows. */
+  setMovable(movable: boolean): void;
+  /** Whether the user can resize it: the lock's, on macOS and Windows. */
+  setResizable(resizable: boolean): void;
+  /** Whether the user can close it: the lock's, on macOS and Windows. */
+  setClosable(closable: boolean): void;
   isDestroyed(): boolean;
   isMinimized(): boolean;
   restore(): void;
@@ -313,12 +319,47 @@ export interface TrackedWindow {
   once(event: "closed", listener: () => void): unknown;
 }
 
+/**
+ * Whether the lock holds a popout's OS window on `platform`: on macOS and Windows, never on Linux
+ * (plan W04, Design note 11).
+ */
+function holdsWindows(platform: NodeJS.Platform): boolean {
+  return platform === "darwin" || platform === "win32";
+}
+
+/**
+ * The lock's three user calls on a popout's OS window (plan W04, Design note 9): on macOS and
+ * Windows, not movable, resizable or closable while locked, and each back as it unlocks; on Linux,
+ * none.
+ *
+ * @remarks
+ * On Linux it touches no window property. `setMovable` and `setClosable` do nothing there, and
+ * `setResizable(false)` pins the window's minimum and maximum to its size, which GNOME's mutter then
+ * refuses full screen, which the lock must leave (Design note 11). So there the window manager can
+ * still move, resize and close a locked popout: Dockview's lock holds inside it, its close docks
+ * the panels back, and the lock stays set.
+ */
+export function applyPopoutLock(
+  window: Pick<TrackedWindow, "setMovable" | "setResizable" | "setClosable">,
+  locked: boolean,
+  platform: NodeJS.Platform,
+): void {
+  if (!holdsWindows(platform)) {
+    return;
+  }
+  window.setMovable(!locked);
+  window.setResizable(!locked);
+  window.setClosable(!locked);
+}
+
 /** What {@link PopoutWindows} is given. */
 export interface PopoutWindowsDeps {
   /** The popout page and the desktop now: read at each window it tracks. */
   readonly context: () => PopoutContext;
   /** `shell.openExternal`, for a popout's web links. */
   readonly openExternal: (url: string) => Promise<void>;
+  /** The OS, which decides whether the lock holds a popout's window (plan W04, Design note 11). */
+  readonly platform: NodeJS.Platform;
 }
 
 /**
@@ -382,6 +423,10 @@ function sameBox(a: DipRect, b: DipRect): boolean {
 export class PopoutWindows {
   readonly #deps: PopoutWindowsDeps;
   readonly #windows = new Map<string, TrackedWindow>();
+  // Main's copy of Lock View (plan W04), which every popout takes, each tracked later among them.
+  #locked = false;
+  // Each popout's last reported minimum, by name, which the lock holds back (W04, Design note 9).
+  readonly #minimums = new Map<string, PopoutReport["minimumPx"]>();
 
   constructor(deps: PopoutWindowsDeps) {
     this.#deps = deps;
@@ -409,10 +454,15 @@ export class PopoutWindows {
     guardPopout(window.webContents, context.popoutUrl, this.#deps.openExternal);
     holdZoom(window.webContents);
     window.webContents.setBackgroundThrottling(false);
+    // A popout tracked while the view is locked comes up locked (plan W04, Design notes 8 and 9).
+    if (this.#locked) {
+      applyPopoutLock(window, true, this.#deps.platform);
+    }
     this.#windows.set(name, window);
     window.once("closed", () => {
       if (this.#windows.get(name)?.id === window.id) {
         this.#windows.delete(name);
+        this.#minimums.delete(name);
       }
     });
   }
@@ -443,12 +493,60 @@ export class PopoutWindows {
    *
    * @remarks
    * Every close is idempotent: a name it doesn't track, or a window already destroyed, is let be,
-   * since Dockview's own close of the window may have gone first.
+   * since Dockview's own close of the window may have gone first. On macOS and Windows the window is
+   * made closable first, since Electron cancels the close of one that isn't, as the lock leaves it
+   * (plan W04, Design note 10).
    */
   close(name: string): void {
     const window = this.#windows.get(name);
     if (window !== undefined && !window.isDestroyed()) {
+      if (holdsWindows(this.#deps.platform)) {
+        window.setClosable(true);
+      }
       window.close();
+    }
+  }
+
+  /**
+   * Sets main's copy of Lock View (plan W04, Design note 9): every popout takes it now, through
+   * {@link applyPopoutLock}, and each one tracked later as it is tracked.
+   *
+   * @remarks
+   * While the lock holds a window, on macOS and Windows, {@link setMinimumSizes} keeps each
+   * popout's minimum and applies none, since Electron's `setResizable(false)` sets the window's
+   * limits to its size on Windows and restores the earlier ones on `true`. As the lock clears, each
+   * popout takes its last minimum after `setResizable(true)`.
+   */
+  setLocked(locked: boolean): void {
+    if (locked === this.#locked) {
+      return;
+    }
+    this.#locked = locked;
+    for (const [name, window] of this.#windows) {
+      if (!window.isDestroyed()) {
+        applyPopoutLock(window, locked, this.#deps.platform);
+        const minimumPx = this.#minimums.get(name);
+        if (!locked && minimumPx !== undefined && holdsWindows(this.#deps.platform)) {
+          this.#applyMinimum(window, minimumPx);
+        }
+      }
+    }
+  }
+
+  /**
+   * Makes every popout closable as the quit begins (plan W04, Design note 10), at `before-quit`,
+   * which Electron emits before it closes the windows: on macOS and Windows it cancels the close of a
+   * window that isn't closable, and the quit with it. The lock stays set, and the layout, frozen at
+   * the same signal (W03's freeze), keeps it.
+   */
+  unlockForQuit(): void {
+    if (!holdsWindows(this.#deps.platform)) {
+      return;
+    }
+    for (const window of this.#windows.values()) {
+      if (!window.isDestroyed()) {
+        window.setClosable(true);
+      }
     }
   }
 
@@ -460,24 +558,32 @@ export class PopoutWindows {
    * @remarks
    * Main can't know a popout's panels as it opens, so the minimum comes from the dock's report after
    * the window stands, and again at each report that changes it: a panel moved in or out, or the
-   * interface scale (W03.T4). CSS px are DIP while the zoom is held (Design note 5).
+   * interface scale (W03.T4). CSS px are DIP while the zoom is held (Design note 5). Each is kept,
+   * and while the lock holds the windows, on macOS and Windows, none is applied: the lock applies the
+   * last ones as it clears (plan W04, Design note 9).
    */
   setMinimumSizes(popouts: ReadonlyArray<PopoutReport>): void {
-    const context = this.#deps.context();
+    const held = this.#locked && holdsWindows(this.#deps.platform);
     for (const { name, minimumPx } of popouts) {
+      this.#minimums.set(name, minimumPx);
       const window = this.#windows.get(name);
-      if (window !== undefined && !window.isDestroyed()) {
-        const [outerWidth = 0, outerHeight = 0] = window.getSize();
-        const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
-        const width = Math.ceil(minimumPx.width + Math.max(0, outerWidth - contentWidth));
-        const height = Math.ceil(minimumPx.height + Math.max(0, outerHeight - contentHeight));
-        const area = workAreaOf(window.getBounds(), context);
-        window.setMinimumSize(
-          area === null ? width : Math.min(width, area.width),
-          area === null ? height : Math.min(height, area.height),
-        );
+      if (window !== undefined && !window.isDestroyed() && !held) {
+        this.#applyMinimum(window, minimumPx);
       }
     }
+  }
+
+  /** Sets `window`'s minimum for its content's `minimumPx`, with its frame, capped at its display. */
+  #applyMinimum(window: TrackedWindow, minimumPx: PopoutReport["minimumPx"]): void {
+    const [outerWidth = 0, outerHeight = 0] = window.getSize();
+    const [contentWidth = 0, contentHeight = 0] = window.getContentSize();
+    const width = Math.ceil(minimumPx.width + Math.max(0, outerWidth - contentWidth));
+    const height = Math.ceil(minimumPx.height + Math.max(0, outerHeight - contentHeight));
+    const area = workAreaOf(window.getBounds(), this.#deps.context());
+    window.setMinimumSize(
+      area === null ? width : Math.min(width, area.width),
+      area === null ? height : Math.min(height, area.height),
+    );
   }
 
   /**

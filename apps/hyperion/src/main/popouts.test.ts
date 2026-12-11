@@ -52,7 +52,7 @@ class FakePopout implements TrackedWindow {
   /** Its frame and menu bar: the outer size less the content's. */
   frame = { width: 0, height: 25 };
   openHandler: ((details: { readonly url: string }) => { action: "deny" }) | null = null;
-  /** What was done to the window, in order: closes, restores and focuses. */
+  /** What was done to the window, in order: closes, restores, focuses, minimums and the lock's calls. */
   readonly done: string[] = [];
   minimized = false;
   destroyed = false;
@@ -100,6 +100,19 @@ class FakePopout implements TrackedWindow {
 
   setMinimumSize(width: number, height: number): void {
     this.minimums.push([width, height]);
+    this.done.push(`minimum ${String(width)} x ${String(height)}`);
+  }
+
+  setMovable(movable: boolean): void {
+    this.done.push(`movable ${String(movable)}`);
+  }
+
+  setResizable(resizable: boolean): void {
+    this.done.push(`resizable ${String(resizable)}`);
+  }
+
+  setClosable(closable: boolean): void {
+    this.done.push(`closable ${String(closable)}`);
   }
 
   isDestroyed(): boolean {
@@ -139,14 +152,18 @@ class FakePopout implements TrackedWindow {
   }
 }
 
-/** A tracker over {@link CONTEXT}, its popouts' web links recorded in `opened`. */
-function tracker(opened: string[] = []): PopoutWindows {
+/**
+ * A tracker over {@link CONTEXT} on `platform`, by default Linux, where the lock holds no window,
+ * its popouts' web links recorded in `opened`.
+ */
+function tracker(opened: string[] = [], platform: NodeJS.Platform = "linux"): PopoutWindows {
   return new PopoutWindows({
     context: () => CONTEXT,
     openExternal: (url) => {
       opened.push(url);
       return Promise.resolve();
     },
+    platform,
   });
 }
 
@@ -536,6 +553,7 @@ describe("a popout's minimum (plan W03, W03.T6)", () => {
     const windows = new PopoutWindows({
       context: () => context,
       openExternal: () => Promise.resolve(),
+      platform: "linux",
     });
     const primary = new FakePopout(3);
     const right = new FakePopout(4, { x: 2000, y: 100, width: 800, height: 625 });
@@ -559,6 +577,111 @@ describe("a popout's minimum (plan W03, W03.T6)", () => {
       [[1280, 760]],
       [],
     ]);
+  });
+});
+
+/** The lock's calls in what was done to `popout`, in order. */
+function lockCalls(popout: FakePopout): string[] {
+  return popout.done.filter((call) => /^(?:movable|resizable|closable) /u.test(call));
+}
+
+/** A second popout name, Dockview's `window.open` target. */
+const OTHER = "1-0f2c3b4a-5d6e-4f70-8192-a3b4c5d6e7f8";
+
+describe("a popout under the lock (plan W04, W04.T4)", () => {
+  it("locks every tracked popout when the lock is set", () => {
+    const windows = tracker([], "darwin");
+    const [first, second] = [new FakePopout(3), new FakePopout(4)];
+    windows.track(first, NAME);
+    windows.track(second, OTHER);
+    windows.setLocked(true);
+
+    expect([lockCalls(first), lockCalls(second)]).toEqual([
+      ["movable false", "resizable false", "closable false"],
+      ["movable false", "resizable false", "closable false"],
+    ]);
+  });
+
+  it("locks a popout tracked while the lock is set", () => {
+    const windows = tracker([], "win32");
+    windows.setLocked(true);
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+
+    expect(lockCalls(popout)).toEqual(["movable false", "resizable false", "closable false"]);
+  });
+
+  it("unlocks every popout when the lock clears", () => {
+    const windows = tracker([], "darwin");
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+    windows.setLocked(true);
+    windows.setLocked(false);
+
+    expect(lockCalls(popout)).toEqual([
+      "movable false",
+      "resizable false",
+      "closable false",
+      "movable true",
+      "resizable true",
+      "closable true",
+    ]);
+  });
+
+  it("holds no window property of a popout on Linux", () => {
+    const windows = tracker([], "linux");
+    windows.setLocked(true);
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+    windows.setMinimumSizes([{ name: NAME, minimumPx: { width: 400, height: 300 } }]);
+    windows.unlockForQuit();
+    windows.close(NAME);
+    windows.setLocked(false);
+
+    // The minimum still applies: no lock holds the window there.
+    expect(popout.done).toEqual(["minimum 400 x 325", "closed"]);
+  });
+
+  it("holds the minimums while locked and applies the last ones as it unlocks", () => {
+    const windows = tracker([], "win32");
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+    windows.setLocked(true);
+    windows.setMinimumSizes([{ name: NAME, minimumPx: { width: 400, height: 300 } }]);
+    windows.setMinimumSizes([{ name: NAME, minimumPx: { width: 500, height: 350 } }]);
+    const whileLocked = [...popout.minimums];
+    windows.setLocked(false);
+
+    // After `setResizable(true)`, which restores the limits the lock set aside on Windows.
+    expect([whileLocked, popout.done.slice(-4)]).toEqual([
+      [],
+      ["movable true", "resizable true", "closable true", "minimum 500 x 375"],
+    ]);
+  });
+
+  it("makes every popout closable at the quit", () => {
+    const windows = tracker([], "darwin");
+    const [first, second] = [new FakePopout(3), new FakePopout(4)];
+    windows.track(first, NAME);
+    windows.track(second, OTHER);
+    windows.setLocked(true);
+    second.closed();
+    windows.unlockForQuit();
+
+    expect([lockCalls(first).at(-1), lockCalls(second).at(-1)]).toEqual([
+      "closable true",
+      "closable false",
+    ]);
+  });
+
+  it("makes a popout closable before closing it", () => {
+    const windows = tracker([], "darwin");
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+    windows.setLocked(true);
+    windows.close(NAME);
+
+    expect(popout.done.slice(-2)).toEqual(["closable true", "closed"]);
   });
 });
 
