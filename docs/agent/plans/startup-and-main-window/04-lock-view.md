@@ -219,6 +219,9 @@ installed through `addDockDocumentSetup`, its test listed in `vitest.config.mts`
 
 ### W04.T3 The menu
 
+**Built** (2026-12-11): see "Deviations in W04.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `MenuState.locked`, seeded at `ready` from the parsed layout, then each accepted report's;
 View > Lock View; `instrumentPanelsMenu` and Close Window on a focused popout disabled under the
 lock (Design note 13).
@@ -348,3 +351,38 @@ None: the plan is client-only and moves no generated output.
     `set-lock` false cleared and saved it. On a staged two-tab group, locked, a `pointerdown` and
     Enter each switched the tab shown. Delete on a focused tab still hides it: T2's
     `guardLockedTabKeys`.
+- **Deviations in W04.T3, as built (2026-12-11).**
+  - Lock View follows Instrument Panels directly, before the separator. Station Layouts ▸ isn't in
+    the menu yet (W06's `stationLayoutsMenu`); it goes between the two when it comes.
+  - Main's copy is `LockCopy` in `main/dock/dockIpc.ts`. It is made before the menu, which draws
+    at once, and so before the `LayoutStore`. It is seeded from `layoutAnswerOf(store.layout())`,
+    which `layoutStore.ts` now exports: the answer the dock is given at `ready`, so main's copy and
+    the renderer's lock start equal. It is built on the `savedLayoutOf` that the store's
+    constructor uses and the `answerOf` that `load()` uses, and `layoutStore.test.ts`' "answers at
+    ready from the file what a store made over it answers" checks it.
+  - `DockHandlerDeps.lock` takes each accepted report's lock before `onReport`, so the menu drawn
+    there checks Lock View from the new lock. `dockIpc.test.ts` adds "keeps the lock over a report
+    it refuses" and "takes the lock before onReport, so that the menu drawn there checks Lock View
+    from it". `index.ts`' `onReport` is left as it was for T4's `setLocked`.
+  - For T4: `PopoutWindows` is made before the copy, so T4 calls `popouts.setLocked(lock.locked)`
+    once the copy is made, to lock each popout it reopens. Since `take` runs before `onReport`,
+    T4 compares each report's lock with a value of its own, or makes `setLocked` idempotent.
+  - W03.T9's `closeWindowItem` (`template.ts`) still owns Close Window, as built, and takes the
+    lock as a second argument: the check of W03 as Close Window's owner, which the Risks above ask
+    of T1 and T3.
+  - `ApplicationMenuHost` gains `locked`, and `sameMenuState` compares it, so a changed lock draws
+    the menu again: `electronMenu.test.ts`' "draws Lock View again as main's copy of the lock
+    changes".
+  - Under the lock, Instrument Panels and its category submenus stay enabled, so their checks still
+    say what is shown; every item in them is disabled. `instrumentPanels.test.ts` adds "keeps its
+    submenus open while locked, so that the checks still say what is shown", and
+    `template.test.ts` adds "keeps Lock View enabled, locked or not".
+  - Lock View is enabled before the first report, as at every other time. The renderer runs menu
+    commands only once the dock is ready, so a `set-lock` sent before that is lost. The redraw after
+    the click puts the check back.
+  - In a pod, a headless built run driven through the main process's inspector, the menu's items
+    clicked there:
+    - Lock View's click locked the dock and checked it, and a second click unlocked it.
+    - Under the lock, every Debug item greyed, New included, and so did File > Close Window on a
+      focused popout. On the development console Close Window stayed enabled.
+    - At a relaunch, Lock View was checked from the menu's first draw, before the first report.

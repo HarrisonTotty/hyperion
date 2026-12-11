@@ -37,6 +37,7 @@ describe("Electron's template of the menu", () => {
           fullScreen: false,
           dock: null,
           focusedWindow: { kind: "none" },
+          locked: false,
         },
         "linux",
       ),
@@ -298,13 +299,19 @@ function installed(
   readonly menu: ReturnType<typeof installApplicationMenu>;
   /** Stands a new report as the dock's last, as main's report handler keeps it. */
   readonly report: (report: DockReport) => void;
+  /** Sets main's copy of the lock, as its report handler does. */
+  readonly lock: (locked: boolean) => void;
+  /** Lock View's check at each draw. */
+  readonly lockChecks: boolean[];
 } {
   const app = new FakeApp();
   const main = new FakeWindow();
   let focused: FakeWindow | null = main;
   let dock: DockReport | null = null;
+  let locked = false;
   const drawn: string[] = [];
   const closing: string[] = [];
+  const lockChecks: boolean[] = [];
   const menu = installApplicationMenu({
     app,
     windows: () => [main],
@@ -314,9 +321,11 @@ function installed(
     devConsoleOffered: true,
     dock: () => dock,
     focused: () => focusedOf(focused, main),
+    locked: () => locked,
     setMenu: (template) => {
       const view = itemAt(template, ["View"]).submenu ?? [];
       drawn.push(String(view.find((item) => item.role === "togglefullscreen")?.label));
+      lockChecks.push(itemAt(view, ["Lock View"]).checked === true);
       const close = itemAt(template, ["File", "Close Window"]);
       if (close.enabled === false) {
         closing.push("disabled");
@@ -344,6 +353,10 @@ function installed(
     report: (report) => {
       dock = report;
     },
+    lock: (next) => {
+      locked = next;
+    },
+    lockChecks,
   };
 }
 
@@ -379,6 +392,17 @@ describe("the installed application menu", () => {
     focus(main);
 
     expect(drawn).toHaveLength(2);
+  });
+
+  it("draws Lock View again as main's copy of the lock changes", () => {
+    const { focus, main, lock, lockChecks } = installed();
+    lock(true);
+    focus(main);
+    focus(main);
+    lock(false);
+    focus(main);
+
+    expect(lockChecks).toEqual([false, true, false]);
   });
 
   it("skips a redraw that changes nothing, unless asked for one", () => {

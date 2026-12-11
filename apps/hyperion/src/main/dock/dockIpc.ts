@@ -1,6 +1,6 @@
 /**
  * The dock's channels in the main process (plan W02, W02.T7.a; Design notes 9 and 13): the
- * renderer's report in, the menu's commands out.
+ * renderer's report in, the menu's commands out, and main's copy of the lock (plan W04).
  *
  * @remarks
  * Every handler accepts the main window's main frame alone (`isOwnPage`), so that neither the
@@ -33,6 +33,33 @@ export const DOCK_CHANNELS = {
   restoredBox: "hyperion:dock:restored-box",
 } as const;
 
+/**
+ * Main's copy of Lock View (plan W04, Design notes 1, 8 and 13), which the menu draws from: the
+ * renderer owns the lock, and main keeps this copy for the menu and the popouts' windows.
+ *
+ * @remarks
+ * It is seeded at `ready` from the layout the dock is answered, so that it matches the lock the
+ * dock is built with before the first report, then takes each accepted report's.
+ */
+export class LockCopy {
+  #locked: boolean;
+
+  /** @param saved - What `loadLayout` answers at `ready`; a default layout is unlocked. */
+  constructor(saved: LayoutAnswer) {
+    this.#locked = saved.kind === "saved" && saved.layout.locked;
+  }
+
+  /** Whether the view is locked, as main last heard. */
+  get locked(): boolean {
+    return this.#locked;
+  }
+
+  /** Takes the lock of a report main has accepted. */
+  take(report: DockReport): void {
+    this.#locked = report.locked;
+  }
+}
+
 /** A dock call refused: from another frame than the main window's, or out of shape. */
 export class DockCallRefused extends Error {
   override readonly name = "DockCallRefused";
@@ -45,6 +72,8 @@ export interface DockHandlerDeps<E> {
   readonly isSender: (event: E) => boolean;
   /** Takes a report main has accepted: kept as the menu's, and the menu drawn again. */
   readonly onReport: (report: DockReport) => void;
+  /** Main's copy of the lock (plan W04), which takes each accepted report's before `onReport`. */
+  readonly lock: Pick<LockCopy, "take">;
   /** The layout store's (`layoutStore.ts`): the last layout accepted, and a save checked. */
   readonly layouts: {
     load(): LayoutAnswer;
@@ -101,6 +130,7 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
       deps.log(`dock: a report is refused: ${read.reason}`);
       throw new DockCallRefused(`${DOCK_CHANNELS.report} refused: the report is out of shape`);
     }
+    deps.lock.take(read.report);
     deps.onReport(read.report);
     return undefined;
   });

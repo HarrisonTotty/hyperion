@@ -33,6 +33,23 @@ function savedLayoutOf(file: LayoutFile): SavedLayout | null {
       };
 }
 
+/** What `loadLayout` answers for `saved`: the layout, or word to open on the default. */
+function answerOf(saved: SavedLayout | null): LayoutAnswer {
+  return saved === null ? { kind: "default" } : { kind: "saved", layout: saved };
+}
+
+/**
+ * What `loadLayout` answers at `ready` for `file`, the profile store's: what a {@link LayoutStore}
+ * made over it answers until it accepts a save.
+ *
+ * @remarks
+ * Main seeds its copy of the lock from it (plan W04, Design note 8) before the menu, which draws
+ * at once, and so before the store.
+ */
+export function layoutAnswerOf(file: LayoutFile): LayoutAnswer {
+  return answerOf(savedLayoutOf(file));
+}
+
 /** The dock's last layout accepted, kept and written through the profile store. */
 export class LayoutStore {
   readonly #file: Pick<ProfileStore, "updateLayout" | "flushSync">;
@@ -62,9 +79,7 @@ export class LayoutStore {
 
   /** What `loadLayout` answers: the last layout accepted, or word to open on the default. */
   load(): LayoutAnswer {
-    return this.#accepted === null
-      ? { kind: "default" }
-      : { kind: "saved", layout: this.#accepted };
+    return answerOf(this.#accepted);
   }
 
   /**

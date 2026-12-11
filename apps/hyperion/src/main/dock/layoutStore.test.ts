@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changed, DOCK_WROTE, POPPED_OUT, SAVED } from "../fixtures/dockLayout";
 import { LAYOUT_FILE_NAME, openProfileStore, type ProfileStoreIo } from "../profileStore";
 import type { SavedWindowBounds } from "../windowBounds";
-import { freezeAtQuit, LayoutStore, type QuitSignals } from "./layoutStore";
+import { freezeAtQuit, layoutAnswerOf, LayoutStore, type QuitSignals } from "./layoutStore";
 import type { LayoutContext } from "./parseSavedLayout";
 
 /** The profile's directory, and its layout file there. */
@@ -123,6 +123,17 @@ describe("the layout store", () => {
       { kind: "saved", layout: SAVED },
       { kind: "saved", layout: customised },
     ]);
+  });
+
+  it("answers at ready from the file what a store made over it answers", () => {
+    const locked = stores({ ...SAVED, locked: true, mainWindow: null });
+    const none = stores({ version: 1, mainWindow: BOUNDS });
+
+    expect([
+      layoutAnswerOf(locked.profile.layout()),
+      layoutAnswerOf(none.profile.layout()),
+    ]).toEqual([locked.layouts.load(), { kind: "default" }]);
+    expect(locked.layouts.load()).toEqual({ kind: "saved", layout: { ...SAVED, locked: true } });
   });
 
   it("keeps the last layout over a save it refuses, with a log line", () => {

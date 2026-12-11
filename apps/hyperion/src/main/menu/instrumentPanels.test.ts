@@ -56,13 +56,13 @@ function submenus(menu: MenuSubmenu): ReadonlyArray<MenuSubmenu> {
 describe("View > Instrument Panels", () => {
   it("shows Debug only in a development build", () => {
     expect([
-      submenus(instrumentPanelsMenu(REPORT, true)).map((each) => each.label),
-      submenus(instrumentPanelsMenu(REPORT, false)).map((each) => each.label),
+      submenus(instrumentPanelsMenu(REPORT, true, false)).map((each) => each.label),
+      submenus(instrumentPanelsMenu(REPORT, false, false)).map((each) => each.label),
     ]).toEqual([["Debug"], []]);
   });
 
   it("puts a shown further copy's checkbox below its panel's, then New TEST PATTERN", () => {
-    const debug = submenus(instrumentPanelsMenu(REPORT, true))[0];
+    const debug = submenus(instrumentPanelsMenu(REPORT, true, false))[0];
 
     expect(debug?.entries.map(line)).toEqual([
       '☑ TEST PATTERN {"kind":"command","command":{"kind":"toggle-panel","panel":"test-pattern"}}',
@@ -74,7 +74,7 @@ describe("View > Instrument Panels", () => {
   });
 
   it("disables Instrument Panels before the first report", () => {
-    expect(instrumentPanelsMenu(null, true)).toEqual({
+    expect(instrumentPanelsMenu(null, true, false)).toEqual({
       kind: "submenu",
       label: INSTRUMENT_PANELS_LABEL,
       enabled: false,
@@ -91,7 +91,7 @@ describe("View > Instrument Panels", () => {
       popouts: [],
       locked: false,
     };
-    const debug = submenus(instrumentPanelsMenu(hidden, true))[0];
+    const debug = submenus(instrumentPanelsMenu(hidden, true, false))[0];
 
     expect(debug?.entries.map(line)[0]).toMatch(/^☐ TEST PATTERN \{/u);
   });
@@ -110,7 +110,7 @@ describe("View > Instrument Panels", () => {
       popouts: [],
       locked: false,
     };
-    const debug = submenus(instrumentPanelsMenu(full, true))[0];
+    const debug = submenus(instrumentPanelsMenu(full, true, false))[0];
 
     expect(debug?.entries.map(line).find((each) => each.startsWith("New"))).toMatch(
       /^New TEST PATTERN \(disabled\)/u,
@@ -118,10 +118,48 @@ describe("View > Instrument Panels", () => {
   });
 
   it("leaves out a category with no available panel", () => {
-    expect(instrumentPanelsMenu(NONE_AVAILABLE, true).entries).toEqual([]);
+    expect(instrumentPanelsMenu(NONE_AVAILABLE, true, false).entries).toEqual([]);
+  });
+
+  it("disables every panel's item while locked, New included", () => {
+    const debug = submenus(instrumentPanelsMenu(REPORT, true, true))[0];
+
+    expect(
+      debug?.entries.map((entry) => [line(entry), "enabled" in entry && entry.enabled]),
+    ).toEqual([
+      [
+        '☑ TEST PATTERN {"kind":"command","command":{"kind":"toggle-panel","panel":"test-pattern"}}',
+        false,
+      ],
+      [
+        '☑ TEST PATTERN 2 {"kind":"command","command":{"kind":"toggle-panel","panel":"test-pattern:2"}}',
+        false,
+      ],
+      [
+        '☑ TEST PATTERN 4 {"kind":"command","command":{"kind":"toggle-panel","panel":"test-pattern:4"}}',
+        false,
+      ],
+      [
+        'New TEST PATTERN (disabled) {"kind":"command","command":{"kind":"new-copy","panel":"test-pattern"}}',
+        false,
+      ],
+      [
+        '☑ LIST TEST {"kind":"command","command":{"kind":"toggle-panel","panel":"list-test"}}',
+        false,
+      ],
+    ]);
+  });
+
+  it("keeps its submenus open while locked, so that the checks still say what is shown", () => {
+    const locked = instrumentPanelsMenu(REPORT, true, true);
+
+    expect([locked.enabled, submenus(locked).map((each) => each.enabled)]).toEqual([
+      true,
+      [undefined],
+    ]);
   });
 
   it("stands disabled where no panel can be shown", () => {
-    expect(instrumentPanelsMenu(NONE_AVAILABLE, true).enabled).toBe(false);
+    expect(instrumentPanelsMenu(NONE_AVAILABLE, true, false).enabled).toBe(false);
   });
 });

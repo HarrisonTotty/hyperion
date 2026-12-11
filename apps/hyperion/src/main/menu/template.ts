@@ -8,7 +8,8 @@
  * template, its clicks going to one `dispatch` of {@link MenuAction}s. Main draws it afresh from a
  * new {@link MenuState} as the focused window or its full screen changes. W01 builds the items that
  * need no later plan: macOS's HYPERION menu, File's Settings… and Exit on Windows and Linux, Edit's
- * roles, View's full-screen item and Developer ▸, and Help.
+ * roles, View's full-screen item and Developer ▸, and Help. W04 adds Lock View, and disables the
+ * items that change the layout under it.
  */
 
 import type { DockReport, MenuCommand } from "../../preload/api";
@@ -37,6 +38,12 @@ export interface MenuState {
    * popout or the development console; on the main window, or with none, it is disabled.
    */
   readonly focusedWindow: FocusedWindow;
+  /**
+   * Main's copy of Lock View (plan W04, Design note 13): seeded at `ready` from the layout main read,
+   * then each accepted report's. Lock View is checked from it, and the layout's items are disabled
+   * under it.
+   */
+  readonly locked: boolean;
 }
 
 /** What an item of HYPERION's own asks of main when it is clicked. */
@@ -190,8 +197,12 @@ export const CLOSE_WINDOW_ACCELERATOR = "CmdOrCtrl+W";
  * Close Window for the focused window (plan W03, Design note 18): a popout's docks it back through
  * the dock (`close-popout` with its name), the development console's closes that window, and on the
  * main window, or with none focused, it is disabled, so that a stray ⌘W or Ctrl+W never quits.
+ *
+ * @remarks
+ * Under the lock a popout's is disabled too (plan W04, Design note 13), since closing it docks its
+ * panels back; the console's stays enabled, that window being no part of the layout.
  */
-function closeWindowItem(focused: FocusedWindow): MenuActionItem {
+function closeWindowItem(focused: FocusedWindow, locked: boolean): MenuActionItem {
   const accelerator = CLOSE_WINDOW_ACCELERATOR;
   // Assigned in each case, so that a new kind of window fails to compile here.
   let item: MenuActionItem;
@@ -200,7 +211,7 @@ function closeWindowItem(focused: FocusedWindow): MenuActionItem {
       item = actionItem(
         "Close Window",
         { kind: "command", command: { kind: "close-popout", name: focused.name } },
-        { accelerator },
+        { accelerator, enabled: !locked },
       );
       break;
     case "dev-console":
@@ -225,7 +236,7 @@ function closeWindowItem(focused: FocusedWindow): MenuActionItem {
  * Windows and Linux; macOS's File holds Close Window alone until W06's layout items.
  */
 function fileMenu(state: MenuState, macOS: boolean): MenuSubmenu {
-  const closeWindow = closeWindowItem(state.focusedWindow);
+  const closeWindow = closeWindowItem(state.focusedWindow, state.locked);
   return {
     kind: "submenu",
     label: "File",
@@ -269,9 +280,31 @@ function developerEntries(state: MenuState): readonly MenuEntry[] {
   ];
 }
 
+/** View > Lock View's label (plan W04, Design note 13). */
+export const LOCK_VIEW_LABEL = "Lock View";
+
 /**
- * View: Instrument Panels ▸ (plan W02, W02.T7.b), then the full-screen item, labelled by the focused
- * window's state, then Developer ▸.
+ * Lock View (plan W04, Design note 13), checked while locked. Its click sends `set-lock` with the
+ * opposite of `locked`, the lock the menu was drawn from, not the item's own toggle, so that a
+ * stale menu can't invert it.
+ */
+function lockViewItem(locked: boolean): MenuCheckboxItem {
+  return {
+    kind: "checkbox",
+    label: LOCK_VIEW_LABEL,
+    checked: locked,
+    enabled: true,
+    action: { kind: "command", command: { kind: "set-lock", locked: !locked } },
+  };
+}
+
+/**
+ * View: Instrument Panels ▸ (plan W02, W02.T7.b) and Lock View (plan W04), then the full-screen
+ * item, labelled by the focused window's state, then Developer ▸.
+ *
+ * @remarks
+ * W06's Station Layouts ▸ goes between Instrument Panels and Lock View, as the brainstorm's menu
+ * table orders them.
  */
 function viewMenu(state: MenuState): MenuSubmenu {
   const developer: MenuSubmenu = {
@@ -283,7 +316,8 @@ function viewMenu(state: MenuState): MenuSubmenu {
     kind: "submenu",
     label: "View",
     entries: [
-      instrumentPanelsMenu(state.dock, state.developmentBuild),
+      instrumentPanelsMenu(state.dock, state.developmentBuild, state.locked),
+      lockViewItem(state.locked),
       SEPARATOR,
       roleItem("togglefullscreen", state.fullScreen ? "Exit Full Screen" : "Enter Full Screen"),
       ...(developer.entries.length > 0 ? [SEPARATOR, developer] : []),

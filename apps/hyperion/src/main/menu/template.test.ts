@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { isSafeExternalUrl } from "../navigation";
 import { HELP_LINKS } from "./links";
 import {
+  LOCK_VIEW_LABEL,
   type MenuActionItem,
+  type MenuCheckboxItem,
   type MenuEntry,
   type MenuState,
   type MenuSubmenu,
@@ -17,6 +19,7 @@ const PACKAGED: MenuState = {
   fullScreen: false,
   dock: null,
   focusedWindow: { kind: "none" },
+  locked: false,
 };
 
 /** A development build, which offers the console. */
@@ -32,6 +35,18 @@ function closeWindow(state: MenuState, platform: NodeJS.Platform): MenuActionIte
   );
   if (item === undefined) {
     throw new Error(`no Close Window in File on ${platform}`);
+  }
+  return item;
+}
+
+/** View > Lock View for `state` on `platform`, or a failure where View has none. */
+function lockView(state: MenuState, platform: NodeJS.Platform): MenuCheckboxItem {
+  const item = menu(menuTemplate(state, platform), "View").entries.find(
+    (entry): entry is MenuCheckboxItem =>
+      entry.kind === "checkbox" && entry.label === LOCK_VIEW_LABEL,
+  );
+  if (item === undefined) {
+    throw new Error(`no Lock View in View on ${platform}`);
   }
   return item;
 }
@@ -162,6 +177,7 @@ describe("the application menu's template", () => {
     ]);
     expect(menu(menuTemplate(PACKAGED, "linux"), "View").entries.map(described)).toEqual([
       "Instrument Panels ▸",
+      "☐ Lock View [command]",
       "—",
       "Enter Full Screen (togglefullscreen)",
     ]);
@@ -284,5 +300,62 @@ describe("the application menu's template", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("Lock View in the menu (plan W04)", () => {
+  /** A packaged build's menu under the lock. */
+  const LOCKED: MenuState = { ...PACKAGED, locked: true };
+
+  it("checks Lock View while locked", () => {
+    expect(
+      PLATFORMS.map((platform) => [
+        lockView(PACKAGED, platform).checked,
+        lockView(LOCKED, platform).checked,
+      ]),
+    ).toEqual([
+      [false, true],
+      [false, true],
+      [false, true],
+    ]);
+  });
+
+  it("keeps Lock View enabled, locked or not", () => {
+    expect([lockView(PACKAGED, "linux").enabled, lockView(LOCKED, "linux").enabled]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("sends set-lock with the opposite of the lock", () => {
+    expect([lockView(PACKAGED, "darwin").action, lockView(LOCKED, "darwin").action]).toEqual([
+      { kind: "command", command: { kind: "set-lock", locked: true } },
+      { kind: "command", command: { kind: "set-lock", locked: false } },
+    ]);
+  });
+
+  it("disables Close Window on a focused popout while locked", () => {
+    const state: MenuState = { ...LOCKED, focusedWindow: { kind: "popout", name: "popout-g1" } };
+
+    expect(PLATFORMS.map((platform) => closeWindow(state, platform).enabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps Close Window enabled on the development console while locked", () => {
+    const state: MenuState = {
+      ...DEVELOPMENT,
+      locked: true,
+      focusedWindow: { kind: "dev-console" },
+    };
+
+    expect(
+      PLATFORMS.map((platform) => [
+        closeWindow(state, platform).action,
+        closeWindow(state, platform).enabled,
+      ]),
+    ).toEqual(PLATFORMS.map(() => [{ kind: "close-dev-console" }, true]));
   });
 });

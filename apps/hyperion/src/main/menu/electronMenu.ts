@@ -192,6 +192,8 @@ export interface ApplicationMenuHost {
   readonly dock: () => DockReport | null;
   /** Which window has the focus now (`focusedWindowOf`, plan W03, Design note 18). */
   readonly focused: () => FocusedWindow;
+  /** Main's copy of Lock View now (`dockIpc.ts`' `LockCopy`, plan W04, Design note 13). */
+  readonly locked: () => boolean;
   /** Sets the menu: `Menu.setApplicationMenu(Menu.buildFromTemplate(template))`. */
   readonly setMenu: (template: ElectronMenuItem[]) => void;
   /** {@link menuDispatch}'s. */
@@ -212,7 +214,8 @@ function sameMenuState(a: MenuState, b: MenuState): boolean {
     a.fullScreen === b.fullScreen &&
     // A report main accepts is a new object, so it redraws; the same one doesn't.
     a.dock === b.dock &&
-    drawsAlike(a.focusedWindow, b.focusedWindow)
+    drawsAlike(a.focusedWindow, b.focusedWindow) &&
+    a.locked === b.locked
   );
 }
 
@@ -234,6 +237,7 @@ export function installApplicationMenu(host: ApplicationMenuHost): ApplicationMe
     fullScreen: host.focusedWindow()?.isFullScreen() === true,
     dock: host.dock(),
     focusedWindow: host.focused(),
+    locked: host.locked(),
   });
   const draw = (state: MenuState): void => {
     drawn = state;

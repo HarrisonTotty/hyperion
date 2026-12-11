@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { DockReport, SavedPreset } from "../../preload/api";
 import type { TearOutRequest } from "../../preload/api";
 import type { ScreenBox } from "../../preload/api";
-import { DOCK_WROTE } from "../fixtures/dockLayout";
+import { DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
   dispatchMenuCommand,
   DOCK_CHANNELS,
+  DockCallRefused,
   type DockHandlerDeps,
+  LockCopy,
   registerDockHandlers,
   sendMenuCommand,
 } from "./dockIpc";
@@ -23,15 +25,18 @@ interface FakeEvent {
 
 /**
  * The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`, over
- * `layouts` and `presets` or stores that keep nothing.
+ * `layouts` and `presets` or stores that keep nothing, and `lock` or an unlocked copy of its own.
  */
 function registered(
   main: SenderFrame,
   layouts?: DockHandlerDeps<FakeEvent>["layouts"],
   presets?: DockHandlerDeps<FakeEvent>["presets"],
+  lock: LockCopy = new LockCopy({ kind: "default" }),
 ): {
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
+  /** Main's copy of the lock as each accepted report reached `onReport`. */
+  readonly locksAtReport: boolean[];
   readonly logged: string[];
   /** Each popout the handlers closed or raised, as `close <name>` or `raise <name>`. */
   readonly popouts: string[];
@@ -42,6 +47,7 @@ function registered(
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
+  const locksAtReport: boolean[] = [];
   const logged: string[] = [];
   const popouts: string[] = [];
   const tearOuts: TearOutRequest[] = [];
@@ -53,7 +59,9 @@ function registered(
     isSender: (event) => isOwnPage(event.senderFrame, PAGE, main),
     onReport: (report) => {
       reports.push(report);
+      locksAtReport.push(lock.locked);
     },
+    lock,
     layouts: layouts ?? {
       load: () => ({ kind: "default" }),
       save: () => ({ kind: "saved" }),
@@ -91,6 +99,7 @@ function registered(
       return handler(event, ...args);
     },
     reports,
+    locksAtReport,
     logged,
     popouts,
     tearOuts,
@@ -462,5 +471,51 @@ describe("the dock's channels in main", () => {
     expect(send.mock.calls).toEqual([
       [DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "list-test" }],
     ]);
+  });
+});
+
+describe("main's copy of the lock (plan W04)", () => {
+  it("seeds the lock from the saved layout", () => {
+    expect([
+      new LockCopy({ kind: "saved", layout: { ...SAVED, locked: true } }).locked,
+      new LockCopy({ kind: "saved", layout: SAVED }).locked,
+      new LockCopy({ kind: "default" }).locked,
+    ]).toEqual([true, false, false]);
+  });
+
+  it("takes the lock from each report it accepts", () => {
+    const main = { url: PAGE };
+    const lock = new LockCopy({ kind: "default" });
+    const dock = registered(main, undefined, undefined, lock);
+    const seen: boolean[] = [];
+    for (const locked of [true, false]) {
+      dock.call(DOCK_CHANNELS.report, { senderFrame: main }, { ...REPORT, locked });
+      seen.push(lock.locked);
+    }
+
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("keeps the lock over a report it refuses", () => {
+    const main = { url: PAGE };
+    const lock = new LockCopy({ kind: "saved", layout: { ...SAVED, locked: true } });
+    const dock = registered(main, undefined, undefined, lock);
+    // From the development console, whose page is the same, and out of shape.
+    for (const [event, report] of [
+      [{ senderFrame: { url: PAGE } }, REPORT],
+      [{ senderFrame: main }, { ...REPORT, locked: "no" }],
+    ] as const) {
+      expect(() => dock.call(DOCK_CHANNELS.report, event, report)).toThrow(DockCallRefused);
+    }
+
+    expect(lock.locked).toBe(true);
+  });
+
+  it("takes the lock before onReport, so that the menu drawn there checks Lock View from it", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    dock.call(DOCK_CHANNELS.report, { senderFrame: main }, { ...REPORT, locked: true });
+
+    expect(dock.locksAtReport).toEqual([true]);
   });
 });

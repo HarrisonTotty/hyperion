@@ -34,8 +34,8 @@ import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
-import { dispatchMenuCommand, registerDockHandlers } from "./dock/dockIpc";
-import { freezeAtQuit, LayoutStore } from "./dock/layoutStore";
+import { dispatchMenuCommand, LockCopy, registerDockHandlers } from "./dock/dockIpc";
+import { freezeAtQuit, layoutAnswerOf, LayoutStore } from "./dock/layoutStore";
 import { PresetStore } from "./dock/presets";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
 import { type FocusedWindow, focusedWindowOf } from "./menu/focusedWindow";
@@ -308,6 +308,7 @@ function setApplicationMenu(
   dispatch: (action: MenuAction) => void,
   dock: () => DockReport | null,
   focused: () => FocusedWindow,
+  locked: () => boolean,
 ): ApplicationMenu {
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
   return installApplicationMenu({
@@ -319,6 +320,7 @@ function setApplicationMenu(
     devConsoleOffered,
     dock,
     focused,
+    locked,
     setMenu: (template) => {
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));
     },
@@ -1081,6 +1083,9 @@ async function main(): Promise<void> {
       createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer),
     profile,
   );
+  // Main's copy of Lock View (plan W04, Design notes 8 and 13), seeded from the layout the dock is
+  // answered, then each accepted report's: the menu draws Lock View from it.
+  const lock = new LockCopy(layoutAnswerOf(store.layout()));
   // The dock's last report, from which the menu draws Instrument Panels (plan W02, W02.T7.a).
   let dockReport: DockReport | null = null;
   // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
@@ -1115,6 +1120,7 @@ async function main(): Promise<void> {
         devConsole: devConsole.window,
         popoutName: (window) => popouts.nameOf(window.id),
       }),
+    () => lock.locked,
   );
   // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
   // frozen as the quit begins or the main window closes (plan W03, Design note 11).
@@ -1137,6 +1143,7 @@ async function main(): Promise<void> {
       // Each popout's minimum, from its panels, which main can't know as it opens (plan W03).
       popouts.setMinimumSizes(report.popouts);
     },
+    lock,
     layouts,
     // The profile's presets, `presets.json`, read now and written at once (plan W06, W06.T2).
     presets: new PresetStore(store, layoutContext, (line) => {
