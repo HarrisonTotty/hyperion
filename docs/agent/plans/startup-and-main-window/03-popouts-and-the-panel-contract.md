@@ -807,7 +807,9 @@ None: the plan is client-only and moves no generated output.
     renderer's `POPOUT_URL`, since `dock/popouts.ts` needs the DOM's types.
   - A box that isn't four finite numbers refuses the dock part. A finite box `parseScreenBox`
     refuses is kept `null` and counted: Dockview then asks for a 0 size, main denies it, and the
-    group docks back where it came from.
+    groups dock back. A one-group popout's goes to the group it came from. A split popout with no
+    box keeps no `gridReferenceGroup`, since Dockview docks its groups into the main grid and would
+    show the empty group they came from (W03.T6's validation, 2026-12-11).
   - The main grid keeps an empty group that a kept popout names, forced hidden. A popout's
     reference to a group that the main grid doesn't keep is dropped. `activeGroup` may be a
     popout's group.

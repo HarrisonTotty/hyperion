@@ -495,6 +495,12 @@ function readBox(value: unknown): BoxRead {
 /**
  * A popout read (Design note 11): its group, or its window's grid where Dockview gave one, by the
  * grid's rules; dropped where it holds no panel kept.
+ *
+ * @remarks
+ * A popout with no box opens at none: Dockview asks for a 0 size, main denies it, and the groups
+ * dock back. One group goes into the group it came from. Several go into the main grid, and
+ * Dockview shows the group they came from again though it holds nothing, so a split popout with no
+ * box keeps no reference to it, which the main grid then prunes.
  */
 function readPopout(value: unknown, walk: GridWalk): PopoutRead {
   if (!isRecord(value)) {
@@ -518,7 +524,13 @@ function readPopout(value: unknown, walk: GridWalk): PopoutRead {
   if (box.leftOut) {
     walk.boxesLeftOut += 1;
   }
-  return { kind: "kept", groups: groups.held, reference, position: box.box };
+  const split = "grid" in groups.held;
+  return {
+    kind: "kept",
+    groups: groups.held,
+    reference: split && box.box === null ? undefined : reference,
+    position: box.box,
+  };
 }
 
 /**

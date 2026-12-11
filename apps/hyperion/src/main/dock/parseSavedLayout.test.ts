@@ -426,6 +426,18 @@ describe("the popouts (plan W03, W03.T6)", () => {
     ).toEqual([[null, KEPT_POPOUTS[1]?.position], 1]);
   });
 
+  it("keeps no empty group for a split popout with no box", () => {
+    // The split popout's box no window can take: its groups dock into the main grid, so the group
+    // it came from is no Dock Back target, and the main grid keeps only the one-group popout's.
+    const boxless = changed(POPPED_OUT, ["popoutGroups", 1, "position", "height"], 0);
+    const kept = keptDockview(boxless);
+
+    expect([
+      kept.popoutGroups?.map((popout) => popout.gridReferenceGroup),
+      kept.grid.root.data.map((node) => (node.type === "leaf" ? node.data.id : "branch")),
+    ]).toEqual([[GROUPS.left, undefined], [GROUPS.left]]);
+  });
+
   it("refuses popouts out of shape and past the cap", () => {
     const [alone] = POPPED_OUT.popoutGroups;
     const reasons = [
