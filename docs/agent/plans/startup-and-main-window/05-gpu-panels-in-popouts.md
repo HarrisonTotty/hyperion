@@ -517,9 +517,14 @@ None: the plan is client-only and moves no generated output.
     `displayReadingOf(screen.getDisplayMatching(rectangleOf(box)))`; a box `parseScreenBox`
     refuses is refused and logged. `fakeDock` takes
     `display` (a 60 Hz display at a ratio of 1 by default).
-  - Left for whichever of W05.T2 (lane w05-t1, beside this one) and T5 lands second:
-    `DockGpu.displayAt`, `DockGpuProvider` handing panels `HyperionApi.dock`'s `displayAt`
+  - Left for whichever of W05.T2 (lane w05-t1, beside this one) and T5 lands second, and done in
+    W05.T2: `DockGpu.displayAt`, `DockGpuProvider` handing panels `HyperionApi.dock`'s `displayAt`
     (Design note 1).
+  - The validation's considers (639827e1): `rectangleOf` rounds a box to whole DIP, as
+    `windowBounds.ts` does, holds its corner within `MAX_MATCHED_COORD_DIP` (2^30, a new export) of
+    the origin, short of the 32-bit `Rectangle` that a box at `left: -3e9` overflowed, and its size
+    at least 1 DIP; `fakeDock.displayBoxes` records the boxes `displayAt` is asked, which T6's
+    count after a move consumes.
   - Tests beyond the list: `displayAt.test.ts` "matches a box as Electron's rectangle";
     `dockApi.test.ts` "reads main's display, and anything out of shape as none".
 - **Deviations in W05.T2, as built (2026-12-11).**

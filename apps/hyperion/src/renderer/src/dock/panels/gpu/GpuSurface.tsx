@@ -237,15 +237,18 @@ export function GpuSurface({ host, viewName, label, rateHz, draw, state }: GpuSu
       const hostWindow = host.window.get();
       if (holding === null) {
         const making = make(hostWindow);
-        if (making.kind === "refused") {
-          // The loop ends, a show included: the engine refused this canvas, and asking again would
-          // fare no better.
-          life.ended = true;
-          return;
-        }
-        if (making.kind === "made") {
-          holding = making.holding;
-          fit();
+        switch (making.kind) {
+          case "refused":
+            // The loop ends, a show included: the engine refused this canvas, and asking again
+            // would fare no better.
+            life.ended = true;
+            return;
+          case "made":
+            holding = making.holding;
+            fit();
+            break;
+          case "not-yet":
+            break;
         }
       } else if (releasedNow()) {
         // The loop ends here; the new canvas's starts the next view's.

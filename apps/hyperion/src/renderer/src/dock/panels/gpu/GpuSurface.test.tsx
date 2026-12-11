@@ -18,7 +18,13 @@ import { openDockDocument } from "../../dockDocuments";
 import { DockGpuProvider } from "../../gpu/DockGpuProvider";
 import { DockViews } from "../../gpu/dockViews";
 import type { HostWindow } from "../../panelHost";
-import { createGpuViewStore, type GpuFrame, GpuSurface, type GpuViewStore } from "./GpuSurface";
+import {
+  createGpuViewStore,
+  type GpuFrame,
+  GpuSurface,
+  type GpuSurfaceProps,
+  type GpuViewStore,
+} from "./GpuSurface";
 
 /** A frame a test's panel drew, on the view it drew on. */
 interface Drawn {
@@ -36,6 +42,8 @@ interface Mounted {
   /** The element the surface stands in, which a test moves between documents as Dockview does. */
   readonly container: HTMLElement;
   readonly unmount: () => void;
+  /** Renders the surface again with `draw` and `rate`, as a panel's new callback and rate. */
+  readonly rerender: (draw: GpuSurfaceProps["draw"], rate: 60 | 30) => void;
 }
 
 /** The host's window and document as Dockview gives them: the test's own, or a popout's. */
@@ -99,19 +107,21 @@ async function mounted(options: MountOptions = {}): Promise<Mounted> {
       </DockGpuProvider>
     </GraphicsStatusContext>
   );
-  const { unmount } = render(
+  const surface = (draw: GpuSurfaceProps["draw"], rate: 60 | 30): ReactNode =>
     dock(
       <GpuSurface
         host={fake.host}
         viewName="gpu-test"
         label="GPU test scene"
-        rateHz={rateHz}
-        draw={(view, frame) => {
-          drawn.push({ view, frame });
-        }}
+        rateHz={rate}
+        draw={draw}
         state={state}
       />,
-    ),
+    );
+  const { unmount, rerender } = render(
+    surface((view, frame) => {
+      drawn.push({ view, frame });
+    }, rateHz),
     { container },
   );
   await vi.waitFor(() => {
@@ -119,7 +129,18 @@ async function mounted(options: MountOptions = {}): Promise<Mounted> {
   });
   // The engine's state reaches the surface, which asks its first frame where shown.
   await act(async () => {});
-  return { fake, views, engines, state, drawn, container, unmount };
+  return {
+    fake,
+    views,
+    engines,
+    state,
+    drawn,
+    container,
+    unmount,
+    rerender: (draw, rate) => {
+      rerender(surface(draw, rate));
+    },
+  };
 }
 
 /** Runs the host's frames at `timeMs`, as the window's next animation frame. */
@@ -303,6 +324,20 @@ describe("the GPU surface's view", () => {
     mount.unmount();
 
     expect(disposals.mock.contexts.filter((context) => context === view)).toHaveLength(1);
+  });
+
+  it("unmounted after a move before its next frame, releases its view by move, once", async () => {
+    const disposals = vi.spyOn(FakeView.prototype, "dispose");
+    const mount = await mounted();
+    frameAt(mount, 16);
+    const view = nthView(mount, 0);
+    secondWindow().document.body.append(mount.container);
+    mount.unmount();
+
+    expect([
+      mount.state.get().lastRelease,
+      disposals.mock.contexts.filter((context) => context === view).length,
+    ]).toEqual(["move", 1]);
   });
 
   it("its store reads the generation and the last release", async () => {
@@ -577,6 +612,22 @@ describe("the GPU surface's frames, pacing and size", () => {
       { widthPx: 320, heightPx: 200 },
       { widthPx: 400, heightPx: 300 },
     ]);
+  });
+
+  it("a new draw and rate reach the next frames, on the view it holds", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+    const later: GpuFrame[] = [];
+    act(() => {
+      mount.rerender((_view, frame) => {
+        later.push(frame);
+      }, 30);
+    });
+    // Four more 60 Hz frames: a 30 Hz view draws in every second.
+    framesEvery(mount, 4, 1000 / 60, 32);
+
+    expect([madeViews(mount).length, mount.drawn.length, later.length]).toEqual([1, 1, 2]);
   });
 });
 
