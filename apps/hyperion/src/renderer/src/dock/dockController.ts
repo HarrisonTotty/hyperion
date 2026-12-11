@@ -38,6 +38,7 @@ import { focusTab } from "./dockKeys";
 import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
+import { panelRenderer, withRegistryRenderers } from "./gpu/panelRenderer";
 import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
@@ -462,7 +463,8 @@ export class DockController {
   restore(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";
     try {
-      this.#api.fromJSON(dockviewLayout(layout.dockview));
+      // Each panel's renderer from the registry, which no file sets (plan W05, Design note 7).
+      this.#api.fromJSON(withRegistryRenderers(dockviewLayout(layout.dockview), PANEL_CATALOGUE));
     } catch (error: unknown) {
       console.warn("dock: the layout could not be built, so the default layout stands", error);
       this.#loadDefault();
@@ -505,7 +507,9 @@ export class DockController {
    */
   #loadDefault(): void {
     try {
-      this.#api.fromJSON(dockviewLayout(this.defaultLayout()));
+      this.#api.fromJSON(
+        withRegistryRenderers(dockviewLayout(this.defaultLayout()), PANEL_CATALOGUE),
+      );
     } catch (error: unknown) {
       throw new Error("dock: Dockview refused the default layout", { cause: error });
     }
@@ -771,14 +775,16 @@ export class DockController {
       });
   }
 
-  /** Adds a copy of `panel` at `position`, titled and sized from the registry. */
+  /** Adds a copy of `panel` at `position`, titled, sized and rendered as the registry has it. */
   #addCopy(panel: PanelId, copy: number, position: ShowPosition): IDockviewPanel {
-    const { minimum } = catalogueEntry(panel);
+    const entry = catalogueEntry(panel);
+    const { minimum } = entry;
     const remPx = this.#options.remPx();
     const added = this.#api.addPanel({
       id: instanceId(panel, copy),
       component: panel,
       title: instanceTitle(panel, copy),
+      renderer: panelRenderer(entry),
       minimumWidth: minimum.widthRem * remPx,
       minimumHeight: minimum.heightRem * remPx,
       position: positionOf(position),

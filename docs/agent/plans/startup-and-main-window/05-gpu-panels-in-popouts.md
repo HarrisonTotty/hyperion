@@ -334,6 +334,9 @@ and ratio watches.
 
 ### W05.T4 `renderer: "always"` from the registry
 
+**Built** (2026-12-11): see "Deviations in W05.T4, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/gpu/panelRenderer.ts` (Design note 7), in `DockController`'s `addPanel` calls and
 its `restore`, given `PANEL_CATALOGUE`. Until T6 no catalogue entry draws with the GPU, so the GPU
 cases run on a catalogue the test gives.
@@ -481,3 +484,11 @@ None: the plan is client-only and moves no generated output.
   - `view/windowViews.test.ts` runs in the jsdom project (`DOM_TESTS` in `vitest.config.mts`), on
     real documents. R01's T13 notes, R07's T21 records and the brainstorm still place the rule in
     the smoke scene.
+- **Deviations in W05.T4, as built (2026-12-11).**
+  - `panelRenderer(entry)` and `withRegistryRenderers(layout, catalogue)` as the Provides give
+    them. The controller's `#addCopy` passes `renderer`, and both its loads, `restore`'s and the
+    default's, pass Dockview's form through `withRegistryRenderers(…, PANEL_CATALOGUE)` before
+    `fromJSON`; W06's wholesale loads go through `restore`.
+  - No controller test tells the registry's renderer from Dockview's default yet: every entry in
+    `PANEL_CATALOGUE` draws with the DOM, `onlyWhenVisible` either way. W05.T6's `GPU TEST`
+    brings the first case that does.
