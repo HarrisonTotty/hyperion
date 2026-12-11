@@ -437,6 +437,9 @@ check names with `presetNames.ts`, the one renderer file either imports for them
 
 ### W06.T5 The layout bar: Save Layout As… and Delete Layout…
 
+**Built** (2026-12-11): see "Deviations in W06.T5, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. The two items; `save-preset` and `delete-preset`, which main sends after raising the main
 window, taken by `readMenuCommand` (no payload, so no name import) and classed in `lockRefuses`;
 `mainWindow/LayoutBar.tsx` under the header strip, styled from the guide's tokens, writing through
@@ -712,3 +715,57 @@ None: the plan is client-only and moves no generated output.
   - Checked headless in a pod: applying a preset, Reset and Restore Previous each changed the layout,
     the radio mark following; under the lock all three were greyed and refused; the ruling's cases
     titled the dock `CUSTOM`, the base kept. The native menus are the owner's to check.
+- **Deviations in W06.T5, as built (2026-12-11).**
+  - Station Layouts holds Save Layout As… and Delete Layout… after the presets, between two
+    separators; Delete Layout… is disabled while the profile holds no preset of its own. Both stay
+    offered under the lock, which the plan requires (note 9, the README's correction), and
+    `lockRefuses` classes `save-preset` and `delete-preset` as allowed. `readMenuCommand` drops
+    either with any member but its kind. `dispatchMenuCommand` takes a `raise`, which `index.ts`
+    gives as `raiseWindow(mainWindow)`, called before either is sent.
+  - `MainWindow` takes the two commands before the controller, whose `run` returns on them, and
+    opens the bar under a fresh key for each, so that a later command replaces what it holds. It
+    watches the controller's failed changes (`watchFailures`, new) and opens the bar on
+    `LAYOUT NOT APPLIED: <why>`, W06.T4's logged outcome; with no watcher the controller still logs.
+  - `LayoutBarContent`'s `result` carries a `standing`: `refused`, plain, for a refused apply or
+    name, and `fault`, `--status-caution`, for a failed write. `LayoutBar` takes `onOutcome` too:
+    a write answered after a later command replaced its bar opens the bar on its outcome.
+  - Every presets write goes through the controller's `writePresets(change, write)`, one at a
+    time, each list built by its `PresetsChange` from the presets standing at its turn, and taken
+    by `setPresets` once main answers `written`, so that no write brings back a preset another
+    deleted. Save re-reads the name against those presets at its turn. A reason names the
+    profile's layouts, never `presets.json`, which stays in the log: main's answered reason has its
+    file's name replaced, and a write main refuses reads `the profile's layouts were not written`.
+  - `savedAs(name, dockview)` sets the base preset and takes the arrangement written as the
+    baseline, titling the dock with the name while it still stands so, else `CUSTOM`; it reports
+    and saves at once. `setPresets` saves where it demotes the active preset, so that a deleted
+    active preset's `CUSTOM`, the base keeping its name (the val-w06-t3b ruling), reaches
+    `layout.json`. A disposed controller takes neither.
+  - While a write is pending, `CANCEL` is held back, described by the `PENDING` button, and
+    `Escape` does nothing; the other `DELETE <NAME>` buttons are held back, described by it too.
+    `DELETE <NAME>` buttons are listed by name, as the submenu lists the presets. A deletion that
+    fails states `LAYOUT NOT DELETED: <why>`. An outcome is closed by `DISMISS` and takes no focus,
+    so `Escape` closes it only once the focus is in the bar. The note under the field keeps its
+    line, so that the bar keeps its height as a name is typed.
+  - The field upper-cases a to z as they are typed and nothing else, its caret kept, so that `ß`
+    stays and is refused (the ruling of 2026-12-10). Save focuses the field, the offered name
+    selected (`showSelected`); Delete focuses its first `DELETE <NAME>`. The focus before the bar
+    opened is read in a layout effect, before the bar's own effects move it, and given back as it
+    closes. `.main-window`'s rows are `auto auto 1fr`, the bar's frame in the second, so that the
+    header strip, `VIEW LOCKED` with it, never moves. W02's `fakeDock` takes `writePresets`.
+  - The tests beyond the plan's, in `LayoutBar.test.tsx`, `MainWindow.test.tsx`,
+    `dockController.test.tsx` and `dockIpc.test.ts`, cover `ß` refused, `LAYOUT NOT DELETED`, a
+    write main refuses, Delete's `PENDING` and its held buttons, `CANCEL`, `CANCEL` and `Escape`
+    held while pending, a later command replacing the bar, an outcome after it was replaced,
+    `DISMISS`, writes built in turn, `savedAs`, the demotion saved, `watchFailures`, Delete
+    Layout… from the menu, and main raising the main window.
+  - Ruled, 2026-12-11 (the UX review agent), on the guide's draft: accepted with changes, which it
+    now holds. The format reads `A–Z 0–9 SPACE -, 1 to 24 CHARACTERS`. `CANCEL` is held back
+    and `Escape` does nothing while the file is written. An outcome's control is `DISMISS`, not
+    `CLOSE`. `LAYOUT NOT DELETED` is accepted, and so are caution for a failed write and plain
+    text for a refused apply. `presets.json` is refused on screen. Its sentence that deleting a
+    station layout is not a hazardous command, so takes no `ARM`/`EXECUTE`, needs the owner's
+    confirmation, and stands in a commit of its own.
+  - Checked headless in a pod: a preset saved, replaced under its name with `REPLACE`, and deleted,
+    the active one going `CUSTOM` with its name still offered; `PENDING` until each write was
+    answered; both items offered and working under the lock; a failed apply stated in the bar. The
+    look at 1920×1080 and 1280×720 is the owner's to check. `just ci` was not run in the pod.

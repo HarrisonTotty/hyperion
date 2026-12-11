@@ -51,8 +51,9 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  * Reads a command main sent: one of the closed set, its panel an instance ID (a panel's ID for
  * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), `set-lock` with a boolean (plan
  * W04), `set-interface-scale` at one of the six scales (plan W03), `apply-preset` with a name of
- * the preset rule, or `reset-layout` or `restore-previous` (plan W06, Design note 9); `undefined`
- * for anything else.
+ * the preset rule, `reset-layout` or `restore-previous` (plan W06, Design note 9), or
+ * `save-preset` or `delete-preset` with no other member (Design note 10); `undefined` for anything
+ * else.
  */
 export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (!isRecord(value)) {
@@ -71,6 +72,10 @@ export function readMenuCommand(value: unknown): MenuCommand | undefined {
   }
   if (kind === "reset-layout" || kind === "restore-previous") {
     return { kind };
+  }
+  // Save Layout As… and Delete Layout… open the layout bar, and carry nothing the bar could take.
+  if (kind === "save-preset" || kind === "delete-preset") {
+    return Object.keys(value).length === 1 ? { kind } : undefined;
   }
   // File > Close Window on a popout (plan W03, Design note 18) names the popout's window.
   if (kind === "close-popout") {

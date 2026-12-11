@@ -507,11 +507,35 @@ describe("the dock's channels in main", () => {
       () => {
         done.push(["drawn from", dock.reports.at(-1)]);
       },
+      () => {
+        done.push(["raised"]);
+      },
     );
 
     expect(done).toEqual([
       ["sent", DOCK_CHANNELS.menuCommand, { kind: "toggle-panel", panel: "test-pattern" }],
       ["drawn from", REPORT],
+    ]);
+  });
+
+  it("raises the main window before it sends Save Layout As or Delete Layout", () => {
+    const done: unknown[] = [];
+    for (const kind of ["save-preset", "delete-preset"] as const) {
+      dispatchMenuCommand(
+        { isDestroyed: () => false, send: (_channel, command) => done.push(["sent", command]) },
+        { kind },
+        () => undefined,
+        () => {
+          done.push(["raised"]);
+        },
+      );
+    }
+
+    expect(done).toEqual([
+      ["raised"],
+      ["sent", { kind: "save-preset" }],
+      ["raised"],
+      ["sent", { kind: "delete-preset" }],
     ]);
   });
 

@@ -244,6 +244,61 @@ describe("MainWindow", () => {
     ]);
   });
 
+  it("opens the layout bar under the header strip on the menu's Save Layout As", async () => {
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    act(() => {
+      main.send({ kind: "save-preset" });
+    });
+    const bar = screen.getByRole("form", { name: "SAVE LAYOUT AS" });
+
+    expect([
+      bar.compareDocumentPosition(screen.getByRole("banner")) & Node.DOCUMENT_POSITION_PRECEDING,
+      bar.compareDocumentPosition(screen.getByRole("main")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ]).toEqual([Node.DOCUMENT_POSITION_PRECEDING, Node.DOCUMENT_POSITION_FOLLOWING]);
+  });
+
+  it("opens Delete Layout's bar on the menu's Delete Layout, which states a failed write", async () => {
+    const main = fakeDock({
+      presets: [helmPreset()],
+      writePresets: () =>
+        Promise.resolve({ kind: "failed", reason: "presets.json could not be written: EACCES" }),
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    act(() => {
+      main.send({ kind: "delete-preset" });
+    });
+    await user.click(
+      within(screen.getByRole("region", { name: "DELETE LAYOUT" })).getByRole("button", {
+        name: "DELETE HELM",
+      }),
+    );
+
+    expect([
+      (await screen.findByText(/^LAYOUT NOT DELETED:/u)).closest("output")?.textContent,
+      main.presetWrites,
+    ]).toEqual(["LAYOUT NOT DELETED: the profile's layouts could not be written: EACCES", [[]]]);
+  });
+
+  it("states a failed apply in the layout bar", async () => {
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    act(() => {
+      main.send({ kind: "apply-preset", name: "GONE" });
+    });
+
+    expect((await screen.findByText(/^LAYOUT NOT APPLIED:/u)).closest("output")?.textContent).toBe(
+      "LAYOUT NOT APPLIED: no layout is named GONE",
+    );
+  });
+
   it("opens on the default when main gives no layout", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const main = fakeDock({ layout: Promise.reject(new Error("no layout")) });

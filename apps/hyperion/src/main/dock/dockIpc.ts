@@ -233,13 +233,22 @@ export function sendMenuCommand(contents: MenuCommandTarget, command: MenuComman
  * (Design note 9): Electron flips a checkbox's mark on its click, and a command that changes
  * nothing, one W04's lock refuses, sends no new report to draw it back.
  *
+ * @remarks
+ * Save Layout As… and Delete Layout… open the main window's layout bar (plan W06, Design note 10),
+ * and a popout's menu or macOS's can send them, so the main window is raised first.
+ *
  * @param redraw - The application menu's `redraw`, from the dock's last report.
+ * @param raise - Raises the main window (`profileLaunch.ts`' `raiseWindow`).
  */
 export function dispatchMenuCommand(
   contents: MenuCommandTarget,
   command: MenuCommand,
   redraw: () => void,
+  raise: () => void,
 ): void {
+  if (command.kind === "save-preset" || command.kind === "delete-preset") {
+    raise();
+  }
   sendMenuCommand(contents, command);
   redraw();
 }

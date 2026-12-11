@@ -878,6 +878,13 @@ export type MenuCommand =
   | {
       /** Station Layouts' Reset to Default, and its Restore Previous Layout (plan W06). */
       readonly kind: "reset-layout" | "restore-previous";
+    }
+  | {
+      /**
+       * Station Layouts' Save Layout As… and Delete Layout… (plan W06, Design note 10), each of
+       * which opens the main window's layout bar; main raises that window first.
+       */
+      readonly kind: "save-preset" | "delete-preset";
     };
 
 /**

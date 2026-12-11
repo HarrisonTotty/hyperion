@@ -154,19 +154,76 @@ body {
 
 /*
  * The main window's frame (plan W01, Design note 14): the header strip over the work area, which
- * W02's dock fills, and no navigation bar. It is `.console`'s grid less the bar's row: a change to
- * one frame's height or overflow is made to both.
+ * W02's dock fills, and no navigation bar. It is `.console`'s grid less the navigation bar's row,
+ * with the layout bar's between the two (plan W06, W06.T5), empty while the bar is closed: a change
+ * to one frame's height or overflow is made to both.
  */
 .main-window {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   height: 100vh;
   overflow: hidden;
 }
 
+.main-window > .console__header {
+  grid-row: 1;
+}
+
 /* Clipped, so that its row never grows past the window. */
 .main-window__work {
+  grid-row: 3;
   overflow: hidden;
+}
+
+/*
+ * The layout bar (plan W06, Design note 10; a draft for the UX review): under the header strip, in
+ * place of a dialog, on --surface-1 over a --line rule, its parts 1rem apart on one row where they
+ * fit. The dock gives up its height while it stands.
+ */
+.layout-bar__frame {
+  grid-row: 2;
+}
+
+.layout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+/* A panel's title (.panel__title), on the bar's line. */
+.layout-bar__title {
+  align-self: center;
+  margin: 0;
+}
+
+/* Wide enough for 24 characters of the widest letters. */
+.layout-bar__field {
+  width: 20rem;
+  margin-bottom: 0;
+}
+
+/* One line kept, empty or not, so that the bar keeps its height as a name is typed. */
+.layout-bar__note {
+  min-height: 1.25rem;
+  margin: 0.25rem 0 0;
+  letter-spacing: 0.15em;
+}
+
+.layout-bar__consequence {
+  align-self: center;
+  margin: 0;
+}
+
+.layout-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
 
 /*

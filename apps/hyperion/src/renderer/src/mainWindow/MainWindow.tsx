@@ -16,6 +16,7 @@ import { ServerLinkContext, useServerLinkValue } from "../lib/serverLink";
 import { GraphicsStatusProvider } from "../view/engine/GraphicsStatusProvider";
 import { navigatorGpu } from "../view/engine/status";
 import { useSurfaceModuleCheck } from "../wasm/useSurfaceModuleCheck";
+import { LayoutBar, type LayoutBarContent } from "./LayoutBar";
 
 /** The station title before the dock is ready: the preset it loads (plan W02, Design note 7). */
 const LOADING_STATION = fixedValue(DEFAULT_PRESET);
@@ -38,6 +39,17 @@ function loaded(answer: LayoutAnswer, presets: ReadonlyArray<SavedPreset> | null
     lock: createViewLock(answer.kind === "saved" && answer.layout.locked),
     presets,
   };
+}
+
+/** What the layout bar holds, under a key of its own for each time it opens. */
+interface HeldBar {
+  readonly content: LayoutBarContent;
+  readonly key: number;
+}
+
+/** The bar opened on `content`, under a new key, so that it replaces what `held` held. */
+function opened(held: HeldBar | null, content: LayoutBarContent): HeldBar {
+  return { content, key: (held?.key ?? 0) + 1 };
 }
 
 /** Main's answer to `loadLayout`, or the default where it gave none, with a warning. */
@@ -120,15 +132,35 @@ export function MainWindow() {
   }, []);
   const [dock, setDock] = useState<DockReady | null>(null);
   const station = useHostValue(dock?.controller.station ?? LOADING_STATION);
-  // The menu's commands run on the dock once it is ready (plan W02, W02.T7.b).
+  // What the layout bar holds, under a key of its own for each command, so that a later one
+  // replaces what it holds (plan W06, Design note 10); `null` while it is closed.
+  const [bar, setBar] = useState<HeldBar | null>(null);
+  // The menu's commands run on the dock once it is ready (plan W02, W02.T7.b), but for Save Layout
+  // As… and Delete Layout…, which open the layout bar, as a failed change's outcome does (W06.T5).
   useEffect(() => {
     const bridge = window.hyperion.dock;
-    return dock === null || bridge === undefined
-      ? undefined
-      : bridge.onMenuCommand((command) => {
-          dock.controller.run(command);
-        });
+    if (dock === null || bridge === undefined) {
+      return undefined;
+    }
+    const open = (content: LayoutBarContent): void => {
+      setBar((held) => opened(held, content));
+    };
+    const stopCommands = bridge.onMenuCommand((command) => {
+      if (command.kind === "save-preset" || command.kind === "delete-preset") {
+        open({ kind: command.kind === "save-preset" ? "save" : "delete" });
+      } else {
+        dock.controller.run(command);
+      }
+    });
+    const stopFailures = dock.controller.watchFailures((reason) => {
+      open({ kind: "result", text: `LAYOUT NOT APPLIED: ${reason}`, standing: "refused" });
+    });
+    return () => {
+      stopCommands();
+      stopFailures();
+    };
   }, [dock]);
+  const bridge = window.hyperion.dock;
   return (
     <GraphicsStatusProvider graphics={window.hyperion.graphics} gpu={navigatorGpu()}>
       <ServerLinkContext value={link}>
@@ -139,12 +171,26 @@ export function MainWindow() {
               linkStatus={statusArea.linkStatus}
               modeBanner={statusArea.modeBanner}
             />
+            {dock === null || bridge === undefined ? null : (
+              <LayoutBar
+                key={bar?.key ?? 0}
+                content={bar?.content ?? null}
+                dock={dock.controller}
+                writePresets={(presets) => bridge.writePresets(presets)}
+                onClose={() => {
+                  setBar(null);
+                }}
+                onOutcome={(content) => {
+                  setBar((held) => opened(held, content));
+                }}
+              />
+            )}
             <main className="main-window__work">
               <StatusAreaContext value={statusArea}>
                 {layout === null ? null : (
                   <Dock
                     developmentBuild={window.hyperion.developmentBuild}
-                    bridge={window.hyperion.dock}
+                    bridge={bridge}
                     layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
                     presets={layout.presets ?? undefined}
                     onReady={setDock}

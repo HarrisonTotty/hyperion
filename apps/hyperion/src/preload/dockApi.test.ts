@@ -171,6 +171,31 @@ describe("the preload's dock functions", () => {
     expect(heard.mock.calls).toEqual([[{ kind: "reset-layout" }], [{ kind: "restore-previous" }]]);
   });
 
+  it("passes save-preset and delete-preset", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const kind of ["save-preset", "delete-preset"]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind });
+    }
+
+    expect(heard.mock.calls).toEqual([[{ kind: "save-preset" }], [{ kind: "delete-preset" }]]);
+  });
+
+  it("drops save-preset with a payload", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const message of [
+      { kind: "save-preset", name: "HELM" },
+      { kind: "delete-preset", name: "HELM" },
+    ]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, message);
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it("hands on close-popout with its name", () => {
     const renderer = fakeRenderer();
     const heard = vi.fn<(command: MenuCommand) => void>();

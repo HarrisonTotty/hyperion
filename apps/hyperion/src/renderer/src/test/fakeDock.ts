@@ -2,7 +2,7 @@
  * A fake of the preload's dock functions (plan W02, W02.T7.a and T8.a), for the renderer's tests:
  * it keeps every report and every layout saved, sends commands as main's menu would, and answers
  * `loadLayout` with the layout it is given; `loadPresets` answers the presets it is given, and each
- * `writePresets` is kept and answered written (plan W06, W06.T2).
+ * `writePresets` is kept and answered written, or as the test answers it (plan W06, W06.T2 and T5).
  */
 
 import type {
@@ -12,6 +12,7 @@ import type {
   InterfaceScale,
   LayoutAnswer,
   MenuCommand,
+  PresetsWrite,
   SavedLayout,
   SavedPreset,
 } from "../../../preload/api";
@@ -60,6 +61,8 @@ export interface FakeDockOptions {
   readonly refuseSaves?: boolean;
   /** `loadPresets`' answer: none unless given. */
   readonly presets?: ReadonlyArray<SavedPreset>;
+  /** How `writePresets` answers each write, kept first: written at once unless given (W06.T5). */
+  readonly writePresets?: (presets: ReadonlyArray<SavedPreset>) => Promise<PresetsWrite>;
   /** `tearOut`'s answer: inside unless given. */
   readonly tearOut?: TearOutAnswer;
   /**
@@ -119,7 +122,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
       loadPresets: () => Promise.resolve(presets),
       writePresets: (given) => {
         presetWrites.push(given);
-        return Promise.resolve({ kind: "written" });
+        return options.writePresets?.(given) ?? Promise.resolve({ kind: "written" });
       },
       closePopout: (name) => {
         closed.push(name);

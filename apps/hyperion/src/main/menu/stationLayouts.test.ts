@@ -55,6 +55,9 @@ describe("View > Station Layouts", () => {
       '○ HELM {"kind":"command","command":{"kind":"apply-preset","name":"HELM"}}',
       '○ SCIENCE {"kind":"command","command":{"kind":"apply-preset","name":"SCIENCE"}}',
       "separator",
+      'Save Layout As… {"kind":"command","command":{"kind":"save-preset"}}',
+      'Delete Layout… {"kind":"command","command":{"kind":"delete-preset"}}',
+      "separator",
       'Reset to Default {"kind":"command","command":{"kind":"reset-layout"}}',
       'Restore Previous Layout {"kind":"command","command":{"kind":"restore-previous"}}',
     ]);
@@ -93,6 +96,26 @@ describe("View > Station Layouts", () => {
     );
   });
 
+  it("disables Delete Layout while the user has no preset", () => {
+    const builtInsAlone = stationLayoutsMenu(
+      { ...REPORT, presets: [{ name: "DEFAULT", builtIn: true }] },
+      false,
+    );
+
+    expect(builtInsAlone.entries.map(line)).toContain(
+      'Delete Layout… {"kind":"command","command":{"kind":"delete-preset"}} (disabled)',
+    );
+  });
+
+  it("keeps Save Layout As and Delete Layout offered while locked", () => {
+    const entries = new Set(stationLayoutsMenu(REPORT, true).entries.map(line));
+
+    expect([
+      entries.has('Save Layout As… {"kind":"command","command":{"kind":"save-preset"}}'),
+      entries.has('Delete Layout… {"kind":"command","command":{"kind":"delete-preset"}}'),
+    ]).toEqual([true, true]);
+  });
+
   it("disables the presets, Reset and Restore Previous while locked", () => {
     const locked = stationLayoutsMenu(REPORT, true);
 
@@ -103,6 +126,9 @@ describe("View > Station Layouts", () => {
         '◉ DEFAULT {"kind":"command","command":{"kind":"apply-preset","name":"DEFAULT"}} (disabled)',
         '○ HELM {"kind":"command","command":{"kind":"apply-preset","name":"HELM"}} (disabled)',
         '○ SCIENCE {"kind":"command","command":{"kind":"apply-preset","name":"SCIENCE"}} (disabled)',
+        "separator",
+        'Save Layout As… {"kind":"command","command":{"kind":"save-preset"}}',
+        'Delete Layout… {"kind":"command","command":{"kind":"delete-preset"}}',
         "separator",
         'Reset to Default {"kind":"command","command":{"kind":"reset-layout"}} (disabled)',
         'Restore Previous Layout {"kind":"command","command":{"kind":"restore-previous"}} (disabled)',

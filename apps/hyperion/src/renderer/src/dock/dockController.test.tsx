@@ -1942,3 +1942,55 @@ describe("Station Layouts' commands (plan W06, W06.T4)", () => {
     ]);
   });
 });
+
+describe("Save Layout As and Delete Layout (plan W06, W06.T5)", () => {
+  it("titles the layout with the name it is saved as, and keeps it while the arrangement holds", async () => {
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    dock.controller.hide("list-test");
+    await settled();
+    const before = dock.controller.station.get();
+    dock.controller.savedAs("SOLO", dock.controller.saved().dockview);
+    dock.fixture.api.layout(900, 700);
+    await settled();
+
+    expect([
+      before,
+      dock.controller.station.get(),
+      dock.controller.basePreset,
+      main.saved.at(-1)?.activePreset,
+    ]).toEqual(["CUSTOM", "SOLO", "SOLO", "SOLO"]);
+  });
+
+  it("saves the layout CUSTOM once its active preset is deleted, its name kept as the base", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const main = fakeDock();
+    const helm = helmPreset();
+    const { controller } = controlled(main.api, {}, [helm]);
+    controller.restore(saved(helm.layout.dockview, "HELM"));
+    await vi.advanceTimersByTimeAsync(0);
+    controller.setPresets([]);
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
+
+    expect([main.saved.at(-1)?.activePreset, main.saved.at(-1)?.basePreset]).toEqual([
+      null,
+      "HELM",
+    ]);
+  });
+
+  it("tells its watchers why a change failed, and logs nothing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    const told: string[] = [];
+    controller.watchFailures((reason) => {
+      told.push(reason);
+    });
+    await reportedAfter(controller, main, { kind: "apply-preset", name: "GONE" });
+
+    expect([told, warn.mock.calls]).toEqual([["no layout is named GONE"], []]);
+  });
+});

@@ -25,6 +25,15 @@ describe("the lock's classes of command", () => {
     expect(refused.map(lockRefuses)).toEqual([true, true, true]);
   });
 
+  it("classes saving and deleting a preset as allowed", () => {
+    const allowed: ReadonlyArray<MenuCommand> = [
+      { kind: "save-preset" },
+      { kind: "delete-preset" },
+    ];
+
+    expect(allowed.map(lockRefuses)).toEqual([false, false]);
+  });
+
   it("classes set-lock, set-interface-scale and focus-panel as allowed", () => {
     const allowed: ReadonlyArray<MenuCommand> = [
       { kind: "set-lock", locked: false },

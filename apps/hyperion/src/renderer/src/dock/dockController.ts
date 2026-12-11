@@ -16,6 +16,7 @@ import type {
   DockReport,
   DockviewLayoutJson,
   PanelPlace,
+  PresetsWrite,
   PreviousLayout,
   RestoredBox,
   SavedLayout,
@@ -121,6 +122,37 @@ export interface DockControllerOptions {
   readonly presets?: ReadonlyArray<SavedPreset>;
 }
 
+/**
+ * A change of the profile's presets (plan W06, W06.T5), made of the presets standing at its turn:
+ * the presets to write, or why it writes nothing.
+ */
+export type PresetsChange = (
+  presets: ReadonlyArray<SavedPreset>,
+) =>
+  | { readonly kind: "write"; readonly presets: ReadonlyArray<SavedPreset> }
+  | { readonly kind: "refused"; readonly reason: string };
+
+/**
+ * How a presets change went: written, the presets it wrote taken; refused by the change at its
+ * turn; or failed, with the reason in the profile's words.
+ */
+export type PresetsChangeOutcome =
+  | { readonly kind: "written"; readonly presets: ReadonlyArray<SavedPreset> }
+  | { readonly kind: "refused" | "failed"; readonly reason: string };
+
+/** Why a write failed where main refused the list rather than answering its outcome. */
+const PRESETS_REFUSED = "the profile's layouts were not written";
+
+/**
+ * Main's reason for a failed write in the profile's words: its file's name, `presets.json`, is
+ * the profile's layouts on screen, and stays in the log (the UX review of W06.T5).
+ */
+function presetsReason(reason: string): string {
+  return reason
+    .replace(/^presets\.json was\b/u, "the profile's layouts were")
+    .replace(/^presets\.json\b/u, "the profile's layouts");
+}
+
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
 export type RestoreAnswer = "restored" | "defaulted";
 
@@ -149,6 +181,10 @@ export class DockController {
   // Whether main has given the presets, before which no active preset is taken as gone.
   #presetsKnown = false;
   readonly #stationWatchers = new Set<() => void>();
+  // Who hears a wholesale change fail: the main window's layout bar (plan W06, Design note 10).
+  readonly #failureWatchers = new Set<(reason: string) => void>();
+  // The presets' writes, each after the one before has been answered (W06.T5).
+  #presetWrites: Promise<unknown> = Promise.resolve();
   readonly #layoutChange: HostDisposable;
   // A popout opening or closing, which a restored one does with no change of structure (W03.T6).
   readonly #popoutChanges: ReadonlyArray<HostDisposable>;
@@ -258,9 +294,17 @@ export class DockController {
    * which a deleted active preset follows too (Design note 10).
    */
   setPresets(presets: ReadonlyArray<SavedPreset>): void {
+    if (this.#disposed) {
+      return;
+    }
     this.#presets = presets;
     this.#presetsKnown = true;
-    this.#setActivePreset(this.#held(this.#activePreset));
+    const active = this.#activePreset;
+    this.#setActivePreset(this.#held(active));
+    if (this.#activePreset !== active) {
+      // A deleted active preset: the layout is CUSTOM now, which the profile keeps.
+      this.#scheduleSave();
+    }
     this.#sendReport();
   }
 
@@ -503,15 +547,95 @@ export class DockController {
       case "restore-previous":
         this.#change({ kind: "restore-previous" });
         return;
+      case "save-preset":
+      case "delete-preset":
+        // The main window's layout bar takes these before the dock (plan W06, Design note 10);
+        // neither changes the dock until the bar has written the presets.
+        return;
     }
     this.#sendReport();
   }
 
   /**
+   * Tells `onFailure` why each wholesale change that fails failed, for the layout bar's
+   * `LAYOUT NOT APPLIED: <why>` (plan W06, Design note 10); with none watching, it is logged.
+   *
+   * @returns Stops the watch.
+   */
+  watchFailures(onFailure: (reason: string) => void): () => void {
+    const watcher = (reason: string): void => {
+      onFailure(reason);
+    };
+    this.#failureWatchers.add(watcher);
+    return () => {
+      this.#failureWatchers.delete(watcher);
+    };
+  }
+
+  /**
+   * Titles the layout with `name`, the preset Save Layout As… has just written as `dockview` (plan
+   * W06, Design note 8): the base preset, the baseline the arrangement written, and the active
+   * preset while the dock still stands as it was written, `CUSTOM` where it has changed since.
+   * Reports and saves at once.
+   */
+  savedAs(name: string, dockview: DockviewLayoutJson): void {
+    if (this.#disposed) {
+      return;
+    }
+    this.#basePreset = name;
+    this.#baseline = dockview;
+    this.#setActivePreset(sameArrangement(dockview, this.#kept()) ? name : null);
+    this.flush();
+  }
+
+  /**
+   * Writes the profile's presets as `change` makes them of those standing at its turn, after every
+   * write asked before it has been answered (plan W06, W06.T5), and takes them once main answers
+   * that they are written; so that no write is built from a list another is replacing.
+   *
+   * @param write - The preload's `writePresets`. One that rejects, main refusing the list, fails
+   *   with a warning.
+   * @returns The outcome; it rejects only where `change` throws, a broken invariant.
+   */
+  writePresets(
+    change: PresetsChange,
+    write: (presets: ReadonlyArray<SavedPreset>) => Promise<PresetsWrite>,
+  ): Promise<PresetsChangeOutcome> {
+    const next = this.#presetWrites.then(() => this.#writePresets(change, write));
+    this.#presetWrites = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Runs one presets change to its end. */
+  async #writePresets(
+    change: PresetsChange,
+    write: (presets: ReadonlyArray<SavedPreset>) => Promise<PresetsWrite>,
+  ): Promise<PresetsChangeOutcome> {
+    const made = change(this.#presets);
+    if (made.kind === "refused") {
+      return made;
+    }
+    let answer: PresetsWrite;
+    try {
+      answer = await write(made.presets);
+    } catch (error: unknown) {
+      console.warn("dock: main refused the presets", error);
+      return { kind: "failed", reason: PRESETS_REFUSED };
+    }
+    if (answer.kind === "failed") {
+      console.warn(`dock: ${answer.reason}`);
+      return { kind: "failed", reason: presetsReason(answer.reason) };
+    }
+    this.setPresets(made.presets);
+    return { kind: "written", presets: made.presets };
+  }
+
+  /**
    * Runs a wholesale change, then reports whether or not it changed anything (plan W06, Design
    * note 9), so that a radio item its click checked but the dock refused is put right in one round
-   * trip. A change that fails is logged until W06.T5's layout bar states it, and one that breaks
-   * an invariant is logged as an error; once the dock has closed, nothing is reported or logged.
+   * trip. A change that fails is told to the layout bar ({@link DockController.watchFailures}), or
+   * logged where none watches, and one that breaks an invariant is logged as an error; once the dock
+   * has closed, nothing is reported, told or logged.
    */
   #change(target: WholesaleTarget): void {
     void this.#changeThenReport(target).catch((error: unknown) => {
@@ -525,7 +649,12 @@ export class DockController {
       const outcome = await this.#wholesale(target);
       // A dock that has closed has no change to tell of.
       if (outcome.kind === "failed" && !this.#disposed) {
-        console.warn(`dock: LAYOUT NOT APPLIED: ${outcome.reason}`);
+        if (this.#failureWatchers.size === 0) {
+          console.warn(`dock: LAYOUT NOT APPLIED: ${outcome.reason}`);
+        }
+        for (const watcher of this.#failureWatchers) {
+          watcher(outcome.reason);
+        }
       }
     } finally {
       if (!this.#disposed) {
@@ -795,6 +924,7 @@ export class DockController {
   /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
     this.#disposed = true;
+    this.#failureWatchers.clear();
     this.#layoutChange.dispose();
     for (const change of this.#popoutChanges) {
       change.dispose();

@@ -1148,9 +1148,16 @@ async function main(): Promise<void> {
           settings.setInterfaceScale(command.scale);
         }
         if (!mainWindow.isDestroyed()) {
-          dispatchMenuCommand(mainWindow.webContents, command, () => {
-            menu.redraw();
-          });
+          dispatchMenuCommand(
+            mainWindow.webContents,
+            command,
+            () => {
+              menu.redraw();
+            },
+            () => {
+              raiseWindow(mainWindow);
+            },
+          );
         }
       },
       logError: (message, detail) => {

@@ -9,8 +9,8 @@
  * active preset is checked, and none is while the station title reads `CUSTOM`. Before the first
  * report the submenu is disabled. Under the lock the presets, Reset to Default and Restore Previous
  * Layout are disabled, and the dock refuses their commands (`lockRefuses`); the submenu itself
- * stays open, since W06.T5's Save Layout As… and Delete Layout… change no arrangement. W06.T5 adds
- * those two between the presets and Reset.
+ * stays open, and Save Layout As… and Delete Layout… stay offered, since they move no panel
+ * (W06.T5). Delete Layout… is disabled while the profile holds no preset of its own.
  */
 
 import type { DockReport } from "../../preload/api";
@@ -40,6 +40,19 @@ export function stationLayoutsMenu(dock: DockReport | null, locked: boolean): Me
     label: STATION_LAYOUTS_LABEL,
     entries: [
       ...presets,
+      { kind: "separator" },
+      {
+        kind: "action",
+        label: "Save Layout As…",
+        action: { kind: "command", command: { kind: "save-preset" } },
+        enabled: true,
+      },
+      {
+        kind: "action",
+        label: "Delete Layout…",
+        action: { kind: "command", command: { kind: "delete-preset" } },
+        enabled: dock.presets.some((preset) => !preset.builtIn),
+      },
       { kind: "separator" },
       {
         kind: "action",
