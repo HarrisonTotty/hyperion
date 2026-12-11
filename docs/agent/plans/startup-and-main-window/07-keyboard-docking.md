@@ -379,6 +379,9 @@ T2, and W07.T7 W06.T7.
 
 ### W07.T1 The dock's announcer, in the ship's words
 
+**Built** (2026-12-11): see "Deviations in W07.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/announcer.ts`, its `output` in every dock document by `addDockDocumentSetup`; `Dock`
 passes `announcer` and `getAnnouncement`, W02's words moved into the announcer unchanged;
 `restore` holds it until the popouts have opened; `DockControllerOptions.announcer` (Design note
@@ -677,3 +680,27 @@ None: the plan is client-only and moves no generated output.
     names the group; `moveWords` names the steps alone, the `MOVING` line and outcomes being T5.b's.
   - **`dockCommands.ts`** holds `MovePanelCommand` alone as `LayoutCommand`; W07.T6 adds the resize.
     `test/liveRegions.ts`'s `announcements` takes the documents it watches, realm-safe.
+- **Deviations in W07.T1, as built (2026-12-11).**
+  - **`DockControllerOptions.announcer` is optional**, one of the controller's own that speaks
+    nowhere by default, as `lock` is; `Dock` passes the one it gives Dockview. Both of `run`'s moves
+    hold it, the pop out until `popOut` settles or throws, so T5.a's "`run` holds no announcer" no
+    longer stands; "says no dock back…" gives every kind words, and fails without the hold.
+  - **`DockControllerOptions.popOut` returns `Promise<boolean>`**, W03's `popOut`'s type, so that
+    the hold lasts until the window has opened or failed to.
+  - **`DOCK_OPTIONS` drops `getAnnouncement`**; W02's `dockAnnouncement` moved, unchanged, into
+    `announcer.ts`. `dockFixture` makes an announcer per dock (`DockFixture.announcer`) and takes a
+    `getAnnouncement` of a test's own (`DockFixtureOptions`).
+  - **`DOCK_ANNOUNCEMENTS_LABEL`**, added: "Dock announcements", the `.visually-hidden` output's
+    name, by which the tests find it. `VIEW_LOCKED_REFUSAL` has no reader yet (W07.T4 to T6).
+  - **The output** stands first in its body, so that the main window doesn't scroll by its 1px box.
+    Only the output that spoke last holds words. Words set in the task that closes their document,
+    as hiding a popout's last panel from inside it does, go to another window's output.
+- **Ruled 2026-12-11 (val-w07-t5a, the decision agent): the move's words**, for W07.T5.b and T7,
+  whose UX reviews may refine the wording alone. A full group stays a target without `INTO`:
+  `GROUP LIST TEST: 2 OF 4 · TAB STRIP FULL`; `TAB STRIP FULL` and ": its tab strip is full" are one
+  name in two forms, the `BELOW` reason saying what is withheld, its cause after the colon, and the
+  panel's own group takes a `BELOW` reason in the same slot. `moveWords` gives parts: the head, the
+  place (`<n> OF <m>`, upper case), the reason, and a join for the announcer. `GROUP`, `INTO`,
+  `LEFT OF`, `RIGHT OF`, `ABOVE` and `BELOW` are kept. `POPPED OUT` is spoken once the window has
+  opened (W07.T1's `popOut` promise); a failure takes words of its own, shown by the announcer
+  (the val-w03-t2 ruling).

@@ -5,6 +5,7 @@ import type { FunctionComponent } from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
+import { createDockAnnouncer } from "./announcer";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
@@ -74,7 +75,8 @@ interface DockProps {
  * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
  * back from {@link DockHeaderActions} and a tab from its menu (plan W03, W03.T2), and main closes
  * each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
- * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2).
+ * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through
+ * the dock's announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
  */
 export function Dock({
   developmentBuild,
@@ -100,6 +102,9 @@ export function Dock({
     () => ({ ...stores, anyAvailable }),
     [stores, anyAvailable],
   );
+  // The dock's announcer, its output in every dock document while the dock stands (plan W07).
+  const [announcer] = useState(createDockAnnouncer);
+  useEffect(() => addDockDocumentSetup(announcer.setup), [announcer]);
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [standing, setStanding] = useState<DockController | null>(null);
   // The dock's own keys in every dock document while the dock stands, the main window's and each
@@ -126,6 +131,7 @@ export function Dock({
       states: stores.states,
       bridge: bridge ?? null,
       lock,
+      announcer,
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);
@@ -146,6 +152,8 @@ export function Dock({
             getTabContextMenuItems={tabMenuItems}
             rightHeaderActionsComponent={DockHeaderActions}
             onReady={ready}
+            announcer={announcer.announcer}
+            getAnnouncement={announcer.getAnnouncement}
             {...DOCK_OPTIONS}
             {...lockOptions(locked)}
           />

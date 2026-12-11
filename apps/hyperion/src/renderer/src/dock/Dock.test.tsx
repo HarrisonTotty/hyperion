@@ -6,6 +6,7 @@ import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import type { SavedLayout } from "../../../preload/api";
+import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import { defaultLayout } from "./defaultLayout";
 import { openDockDocument } from "./dockDocuments";
 import { DEFAULT_PRESET } from "./presets";
@@ -64,28 +65,53 @@ describe("the dock's keys", () => {
 });
 
 /**
- * What Dockview's two live regions hold, polite and assertive: the dock's own, not a panel's
- * readouts.
+ * What Dockview's two live regions hold, polite and assertive, which it writes nothing to once the
+ * dock's announcer speaks for it (plan W07, W07.T1).
  */
-function spoken(): (string | null)[] {
+function dockviewRegions(): (string | null)[] {
   return [...document.querySelectorAll(".dv-live-region, .dv-live-region-assertive")].map(
     (region) => region.textContent,
   );
 }
 
+/** What the dock's own output in the main window holds (plan W07, W07.T1). */
+function spoken(): string | null {
+  return screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent;
+}
+
+/**
+ * {@link readyDock}, the main window's document opened as a dock document, as `main.tsx` opens it,
+ * so that the dock's output stands in it; its canvas warm-up gets no context, as jsdom draws none.
+ */
+async function speakingDock(): Promise<DockReady> {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  onTestFinished(openDockDocument(document));
+  return readyDock();
+}
+
 describe("the dock's live region (the UX ruling, val-w02-rest)", () => {
-  it("says a panel's title and HIDDEN as it is hidden", async () => {
-    const dock = await readyDock();
+  it("routes Dockview's announcements to the dock's own output", async () => {
+    const dock = await speakingDock();
 
     await act(async () => {
       panelOf(dock, "list-test").api.close();
     });
 
-    expect(spoken()).toEqual(["LIST TEST HIDDEN", ""]);
+    expect([spoken(), dockviewRegions()]).toEqual(["LIST TEST HIDDEN", ["", ""]]);
+  });
+
+  it("says a panel's title and HIDDEN as it is hidden", async () => {
+    const dock = await speakingDock();
+
+    await act(async () => {
+      panelOf(dock, "list-test").api.close();
+    });
+
+    expect(spoken()).toBe("LIST TEST HIDDEN");
   });
 
   it("says its title and SHOWN as it is shown", async () => {
-    const dock = await readyDock();
+    const dock = await speakingDock();
     await act(async () => {
       panelOf(dock, "list-test").api.close();
     });
@@ -94,31 +120,28 @@ describe("the dock's live region (the UX ruling, val-w02-rest)", () => {
       dock.controller.toggle("list-test");
     });
 
-    expect(spoken()).toEqual(["LIST TEST SHOWN", ""]);
+    expect(spoken()).toBe("LIST TEST SHOWN");
   });
 
   it("says nothing as a tab moves to another group", async () => {
-    const dock = await readyDock();
+    const dock = await speakingDock();
 
     await act(async () => {
       panelOf(dock, "list-test").api.moveTo({ group: panelOf(dock, "test-pattern").group });
     });
 
-    expect(spoken()).toEqual(["", ""]);
+    expect(spoken()).toBe("");
   });
 
   it("says nothing as a layout loads", async () => {
-    const dock = await readyDock();
+    const dock = await speakingDock();
     const loaded = spoken();
 
     await act(async () => {
       dock.controller.restore(dock.controller.defaultSaved());
     });
 
-    expect([loaded, spoken()]).toEqual([
-      ["", ""],
-      ["", ""],
-    ]);
+    expect([loaded, spoken()]).toEqual(["", ""]);
   });
 });
 

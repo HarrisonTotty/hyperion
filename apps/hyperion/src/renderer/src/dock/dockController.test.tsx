@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DockviewApi, IDockviewPanel } from "dockview-react";
+import type { DockviewApi, IDockviewPanel, LiveRegionEvent } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type {
@@ -10,12 +10,13 @@ import type {
   SavedLayout,
   ScreenBox,
 } from "../../../preload/api";
-import { dockFixture } from "../test/dockFixture";
+import { dockFixture, type DockFixtureOptions } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { announcements } from "../test/liveRegions";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { helmPreset } from "../test/presetFixtures";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
+import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import type { PanelInstanceId } from "./catalogue";
 import type { MoveTarget } from "./dockCommands";
 import { createPanelHost, fixedValue } from "./panelHost";
@@ -30,12 +31,15 @@ import { createViewLock, type ViewLock } from "./viewLock";
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
  * `bridge` where one is given, and disposed when the test ends.
  */
-function controlled(bridge: DockBridge | null = null): {
+function controlled(
+  bridge: DockBridge | null = null,
+  options: DockFixtureOptions = {},
+): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
   readonly states: PanelStates;
 } {
-  const fixture = dockFixture();
+  const fixture = dockFixture(options);
   const states = new PanelStates();
   const controller = new DockController(fixture.api, {
     developmentBuild: true,
@@ -43,6 +47,7 @@ function controlled(bridge: DockBridge | null = null): {
     newGroupId: () => crypto.randomUUID(),
     states,
     bridge,
+    announcer: fixture.announcer,
   });
   onTestFinished(() => {
     controller.dispose();
@@ -61,8 +66,9 @@ function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
 /** A dock on the default layout, as `DEFAULT`, its load's late layout change told. */
 async function defaultDock(
   bridge: DockBridge | null = null,
+  options: DockFixtureOptions = {},
 ): Promise<ReturnType<typeof controlled>> {
-  const dock = controlled(bridge);
+  const dock = controlled(bridge, options);
   dock.controller.restore(dock.controller.defaultSaved());
   await Promise.resolve();
   return dock;
@@ -1344,6 +1350,16 @@ describe("the station title across wholesale changes (plan W06, W06.T3)", () => 
   });
 });
 
+/** What the dock's output in the test's document holds. */
+function spokenHere(): string | null {
+  return screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent;
+}
+
+/** Words for every one of Dockview's events, those the dock keeps silent among them. */
+function everyKindSaid({ kind, panel }: LiveRegionEvent): string {
+  return `${panel.title ?? panel.id} ${kind.toUpperCase()}`;
+}
+
 /** The panel `id` in `api`'s dock, which must hold it. */
 function panelOf(api: DockviewApi, id: string): IDockviewPanel {
   const panel = api.getPanel(id);
@@ -1479,6 +1495,7 @@ describe("the keyboard's move (plan W07, W07.T5.a)", () => {
       bridge: null,
       popOut: (panel) => {
         popped.push(panel.id);
+        return Promise.resolve(true);
       },
     });
     onTestFinished(() => {
@@ -1492,19 +1509,20 @@ describe("the keyboard's move (plan W07, W07.T5.a)", () => {
 
   it("says no dock back for a lone group moved out of a popout", async () => {
     const { opened } = popoutWindows();
-    const { controller, fixture } = await defaultDock();
+    // Dockview's dock and popout kinds given words, which W02's keep silent: the move's hold of the
+    // announcer (W07.T1) keeps them unsaid.
+    const { controller, fixture } = await defaultDock(null, { getAnnouncement: everyKindSaid });
     const { api } = fixture;
+    onTestFinished(fixture.announcer.setup(document));
     // LIST TEST's popout split with TEST PATTERN 2's group, a group of one, which moves whole.
     const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    onTestFinished(fixture.announcer.setup(popout.second.document));
     controller.newCopy("test-pattern");
     panelOf(api, "test-pattern:2").api.moveTo({
       group: panelOf(api, "list-test").group,
       position: "right",
     });
     await settled();
-    // Dockview's live regions in both windows say nothing of the move. W02's words silence its
-    // dock and popout kinds; W07.T1's hold around the move is to keep them so whatever words those
-    // kinds take.
     const heard = await announcements(async () => {
       move(controller, "test-pattern:2", {
         kind: "group",
@@ -1518,6 +1536,22 @@ describe("the keyboard's move (plan W07, W07.T5.a)", () => {
       "grid",
       [],
     ]);
+  });
+
+  it("says nothing as its POP OUT target opens a popout", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(null, { getAnnouncement: everyKindSaid });
+    onTestFinished(fixture.announcer.setup(document));
+    const heard = await announcements(async () => {
+      move(controller, "test-pattern", { kind: "pop-out" });
+      nthPopout(opened, 0).second.window.dispatchEvent(new Event("load"));
+      await vi.waitFor(() => {
+        expect(standing(fixture.api, "test-pattern")).toBe("popout");
+      });
+      await settled();
+    });
+
+    expect(heard.map((region) => region.textContent)).toEqual([]);
   });
 
   it("rebinds a moved panel's host once, at the move's end", async () => {
@@ -1577,5 +1611,104 @@ describe("the keyboard's move (plan W07, W07.T5.a)", () => {
     });
 
     expect(columns(api)).toEqual([["test-pattern"], ["list-test"]]);
+  });
+});
+
+describe("the dock's announcer (plan W07, W07.T1)", () => {
+  it("keeps quiet over a restore until its popouts have opened", async () => {
+    const { opened } = popoutWindows();
+    const first = await defaultDock();
+    await poppedOut(first.fixture.api, panelOf(first.fixture.api, "test-pattern"), opened);
+    const layout = first.controller.saved();
+    // Every kind given words, so that a popout reopening after the quiet load would be heard.
+    const { controller, fixture } = controlled(null, { getAnnouncement: everyKindSaid });
+    onTestFinished(fixture.announcer.setup(document));
+    // Dockview reopens a restored popout on a timer of its own, which the test's clock runs.
+    vi.useFakeTimers();
+    const heard = await announcements(async () => {
+      controller.restore(layout);
+      await vi.advanceTimersByTimeAsync(0);
+      nthPopout(opened, 1).second.window.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    vi.useRealTimers();
+
+    expect([
+      standing(fixture.api, "test-pattern"),
+      heard.map((region) => region.textContent),
+    ]).toEqual(["popout", []]);
+  });
+
+  it("speaks Dockview's words again after a move", async () => {
+    const { controller, fixture } = await defaultDock();
+    onTestFinished(fixture.announcer.setup(document));
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(fixture.api, "list-test").group.id,
+      side: "center",
+    });
+    controller.hide("list-test");
+
+    expect(spokenHere()).toBe("LIST TEST HIDDEN");
+  });
+
+  it("speaks Dockview's words again once a pop out settles, or fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fixture = dockFixture();
+    // Made as each pop out asks, so that no rejection waits unhandled.
+    const answers = [
+      (): Promise<boolean> => Promise.resolve(true),
+      (): Promise<boolean> => Promise.reject(new Error("no window")),
+    ];
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+      announcer: fixture.announcer,
+      popOut: () => (answers.shift() ?? (() => Promise.resolve(false)))(),
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    controller.restore(controller.defaultSaved());
+    onTestFinished(fixture.announcer.setup(document));
+    // The first pop out opens; the second fails, its warning logged. Each settles, then a hide.
+    move(controller, "test-pattern", { kind: "pop-out" });
+    await settled();
+    controller.hide("test-pattern");
+    const afterOpened = spokenHere();
+    move(controller, "list-test", { kind: "pop-out" });
+    await settled();
+    controller.hide("list-test");
+
+    expect([afterOpened, spokenHere(), warn.mock.calls.length]).toEqual([
+      "TEST PATTERN HIDDEN",
+      "LIST TEST HIDDEN",
+      1,
+    ]);
+  });
+
+  it("speaks Dockview's words again once the restore's popouts have opened", async () => {
+    const { opened } = popoutWindows();
+    const first = await defaultDock();
+    await poppedOut(first.fixture.api, panelOf(first.fixture.api, "test-pattern"), opened);
+    const layout = first.controller.saved();
+    const { controller, fixture } = controlled();
+    onTestFinished(fixture.announcer.setup(document));
+    vi.useFakeTimers();
+    controller.restore(layout);
+    await vi.advanceTimersByTimeAsync(0);
+    nthPopout(opened, 1).second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    await settled();
+    const heard = await announcements(async () => {
+      controller.hide("list-test");
+      await settled();
+    });
+
+    expect(heard.map((region) => region.textContent)).toEqual(["LIST TEST HIDDEN"]);
   });
 });

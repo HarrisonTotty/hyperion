@@ -22,6 +22,7 @@ import type {
   SavedPreset,
   ScreenBox,
 } from "../../../preload/api";
+import { createDockAnnouncer, type DockAnnouncer } from "./announcer";
 import { sameArrangement } from "./arrangement";
 import {
   PANEL_CATALOGUE,
@@ -101,10 +102,16 @@ export interface DockControllerOptions {
    */
   readonly lock?: ViewLock;
   /**
-   * Pops a panel out by the keyboard's move (plan W07, Design note 4): W03's `popOut` over the
-   * dock's API, its failure logged, where none is given.
+   * Pops a panel out by the keyboard's move (plan W07, Design note 4), settling once its window has
+   * opened or failed to: W03's `popOut` over the dock's API where none is given.
    */
-  readonly popOut?: (panel: IDockviewPanel) => void;
+  readonly popOut?: (panel: IDockviewPanel) => Promise<boolean>;
+  /**
+   * The dock's announcer (plan W07, Design note 12), which Dockview speaks through: `Dock`'s, which
+   * a restore and a move hold; one of the controller's own, which speaks nowhere, where none is
+   * given.
+   */
+  readonly announcer?: DockAnnouncer;
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -118,6 +125,7 @@ export class DockController {
   readonly #api: DockviewApi;
   readonly #options: DockControllerOptions;
   readonly #lock: ViewLock;
+  readonly #announcer: DockAnnouncer;
   // The preset last applied, `null` once the arrangement differs from it (Design note 7).
   #activePreset: string | null = null;
   // The arrangement read back after the last load, which `#activePreset` holds while it stands:
@@ -163,6 +171,7 @@ export class DockController {
     this.#api = api;
     this.#options = options;
     this.#lock = options.lock ?? createViewLock(false);
+    this.#announcer = options.announcer ?? createDockAnnouncer();
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
@@ -480,6 +489,10 @@ export class DockController {
    * a drag. Dockview's layout change then reads the places, the report, the save and the title. A
    * group that no longer stands or is hidden, such as one a popped-out group left, takes nothing,
    * nor does the panel's own strip, where it stands already.
+   *
+   * The move holds the announcer (W07.T1), the pop out until its window has opened, so that
+   * Dockview's live region calls no lone group's change of window a dock back or a popout
+   * (`_trackLocation`): the move's outcome is the dock's to speak (W07.T5.b).
    */
   #movePanel(instance: PanelInstanceId, target: MoveTarget): void {
     const panel = this.#api.getPanel(instance);
@@ -500,26 +513,42 @@ export class DockController {
         ) {
           return;
         }
-        panel.api.moveTo(
-          target.side === "center"
-            ? { group, position: "center", index: group.panels.length }
-            : { group, position: target.side },
-        );
-        this.focus(instance);
+        const release = this.#announcer.hold();
+        try {
+          panel.api.moveTo(
+            target.side === "center"
+              ? { group, position: "center", index: group.panels.length }
+              : { group, position: target.side },
+          );
+          this.focus(instance);
+        } finally {
+          release();
+        }
         break;
       }
     }
   }
 
-  /** Pops `panel` out: the option's, or W03's `popOut` over the dock's API. */
+  /**
+   * Pops `panel` out, the option's way or W03's `popOut` over the dock's API, the announcer held
+   * until it settles.
+   */
   #popOut(panel: IDockviewPanel): void {
-    if (this.#options.popOut !== undefined) {
-      this.#options.popOut(panel);
-      return;
+    const release = this.#announcer.hold();
+    let popping: Promise<boolean>;
+    try {
+      popping = this.#options.popOut?.(panel) ?? popOut(this.#api, panel);
+    } catch (error: unknown) {
+      // Thrown before its window was asked for: nothing is under way to hold Dockview's words for.
+      release();
+      throw error;
     }
-    void popOut(this.#api, panel).catch((error: unknown) => {
-      console.warn(`dock: ${panel.id} could not be popped out`, error);
-    });
+    void popping
+      .catch((error: unknown) => {
+        console.warn(`dock: ${panel.id} could not be popped out`, error);
+        return false;
+      })
+      .finally(release);
   }
 
   /** The default layout of this build, in fresh groups. */
@@ -583,9 +612,25 @@ export class DockController {
    * client's lock (plan W04, Design note 12). It takes the layout's base preset, `DEFAULT` where it
    * defaults, and its previous layout (plan W06, Design notes 7 and 8). A layout that holds popouts
    * is read back as the title's baseline only once they stand, so that a popout still opening, and
-   * the layout changes it fires, are no difference.
+   * the layout changes it fires, are no difference. The dock's announcer is held until then too, so
+   * that Dockview says nothing of the popouts reopening (plan W07, Design note 12).
    */
   restore(layout: SavedLayout): RestoreAnswer {
+    // Dockview's announcements are held until the load's popouts have opened, which they do after
+    // its quiet load, so that none is called shown or popped out (plan W07, Design note 12).
+    const release = this.#announcer.hold();
+    try {
+      return this.#restoreHeld(layout);
+    } finally {
+      // The load's own restoration, which `fromJSON` began.
+      void this.#api.popoutRestorationPromise.finally(release).catch((error: unknown) => {
+        console.warn("dock: the restored popouts could not be awaited", error);
+      });
+    }
+  }
+
+  /** {@link restore}'s load, the announcer held. */
+  #restoreHeld(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";
     try {
       // Each panel's renderer from the registry, which no file sets (plan W05, Design note 7).
