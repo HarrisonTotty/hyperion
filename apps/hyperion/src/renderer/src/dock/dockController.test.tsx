@@ -1086,6 +1086,46 @@ describe("showing a panel hidden from a popout that stands (plan W03, W03.T8's v
     ]).toEqual([[], 1, true]);
   });
 
+  it("shows it in its popout after a restart, though that moved after the hide", async () => {
+    const dock = fakeDock();
+    const first = await hiddenFromSplitPopout(dock);
+    // Moved and resized after LIST TEST was hidden; Dockview tells a resize 100 ms after it ends.
+    const moved = { left: 300, top: 200, width: 700, height: 500 };
+    vi.useFakeTimers();
+    placeWindow(first.popout, moved);
+    first.popout.second.window.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(100);
+    vi.useRealTimers();
+    const layout = first.controller.saved();
+    const { opened } = popoutWindows();
+    const { controller, fixture } = controlled(dock.api);
+    const api = fixture.api;
+    vi.useFakeTimers();
+    controller.restore(layout);
+    await vi.advanceTimersByTimeAsync(0);
+    // Dockview reopens the popout at the box it saved, the moved one.
+    const reopened = nthPopout(opened, 0);
+    placeWindow(reopened, moved);
+    reopened.second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    const pattern = api.getPanel("test-pattern");
+    if (pattern === undefined) {
+      throw new Error("TEST PATTERN stands in the restored popout");
+    }
+    dockBack(api, pattern);
+    await settled();
+    controller.toggle("list-test");
+    await settled();
+    const list = api.getPanel("list-test");
+
+    expect([
+      dock.restoredBoxes,
+      opened.length,
+      list === undefined ? null : popoutWindowOf(list.group) === reopened.second.window,
+    ]).toEqual([[], 1, true]);
+  });
+
   it("shows it in the popout it left though that has moved since", async () => {
     const dock = fakeDock();
     const { api, controller, opened, popout } = await hiddenFromSplitPopout(dock);

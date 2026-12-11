@@ -593,6 +593,36 @@ export class DockController {
     }
     this.#places = now;
     this.#shownWindows = this.#popoutWindowsOfPanels();
+    this.#followStandingPopouts();
+  }
+
+  /**
+   * Gives each hidden first copy whose popout still stands that window's box as it stands now
+   * (W03.T8's second validation): a popout moved since the panel was hidden is saved at its new
+   * box, so that after a restart the box still tells the popout the panel left.
+   */
+  #followStandingPopouts(): void {
+    const standing = new Set(this.#shownWindows.values());
+    for (const [panel, window] of this.#hiddenWindows) {
+      const place = this.#hiddenPlaces.get(panel);
+      if (place?.window.kind === "popout" && standing.has(window)) {
+        const box = {
+          left: window.screenX,
+          top: window.screenY,
+          width: window.innerWidth,
+          height: window.innerHeight,
+        };
+        const was = place.window.box;
+        if (
+          box.left !== was.left ||
+          box.top !== was.top ||
+          box.width !== was.width ||
+          box.height !== was.height
+        ) {
+          this.#hiddenPlaces.set(panel, { ...place, window: { kind: "popout", box } });
+        }
+      }
+    }
   }
 
   /** The popout window each panel standing in one stands in, by panel ID. */

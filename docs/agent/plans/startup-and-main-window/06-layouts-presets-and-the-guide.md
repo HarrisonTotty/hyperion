@@ -601,8 +601,8 @@ None: the plan is client-only and moves no generated output.
     `PresetLayout` members alone, so W06.T3 spreads the rest of a `SavedLayout` back.
   - `sameArrangement` matches the popouts in any order, first match: Dockview lists each as its
     window opens, on staggered timers, and a panel stands in one window, so a popout matches one
-    at most. A one-group popout compares as a grid of one group, the form Dockview saves such a
-    window in. A popout's box, its grid's size and its reference group are ignored.
+    at most. A one-group popout, which Dockview saves as its group alone, compares as a grid of
+    that one group. A popout's box, its grid's size and its reference group are ignored.
   - For W06.T3: `restore` reads its baseline before the popouts open, so a preset that holds
     popouts turns `CUSTOM` as they open unless the baseline waits for `popoutRestorationPromise`
     (note 8; T3's "keeps the title while a restored popout opens"). Until T3, no layout the dock

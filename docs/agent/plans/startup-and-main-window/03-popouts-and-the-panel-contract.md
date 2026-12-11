@@ -600,9 +600,11 @@ None: the plan is client-only and moves no generated output.
   panels the window will hold, so the options carry no minimum, and main sets it once the window
   exists, from `DockReport.popouts` (Design note 10).
 - **Brainstorm correction** ("Showing and hiding panels"): a panel whose popout closed, and whose
-  neighbour now stands in another popout, is shown beside that neighbour without asking main. The
-  brainstorm's lean, a new popout at the old bounds, holds where the neighbour stands in the main
-  window, or none is found (the decision agent's ruling, val-w03-t8, 2026-12-11; W03.T8 as built).
+  neighbour now stands in another popout, is shown beside that neighbour without asking main. A
+  panel whose popout still stands, a split one that lost the panel's group, is shown in that
+  popout. The brainstorm's lean, a new popout at the old bounds, holds where the popout has closed
+  and the neighbour stands in the main window, or none is found (the decision agent's ruling,
+  val-w03-t8, 2026-12-11; W03.T8 as built).
 - **For the README.** `INTERFACE_SCALES` lives in `src/main/interfaceScale.ts`, since main steps
   and saves the scale; `dock/interfaceScale.ts` keeps the root font size. New homes:
   `dock/dockDocuments.ts`, `dock/DockHeaderActions.tsx`, `dock/tearOut.ts`,
@@ -1200,3 +1202,12 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     1408 × 817 at 110%, and the 1600 × 900 work area from 125%. A pinch and Ctrl+wheel left the
     visual scale and the zoom factor at 1. A relaunch opened at the saved 150% and 110%, the
     floor with it. Still to run on the owner's Mac: Retina's ratio of 2, and a laptop's work area.
+- **W03.T8, the second validation's fixes (2026-12-11, val-w03-t8b).**
+  - A popout moved after a panel was hidden from it, then a quit and a relaunch, still got a
+    second window when the panel was shown: the place kept the old box, which matched no standing
+    popout. Each hidden first copy whose popout stands now takes that window's box at every move
+    or resize Dockview tells, so the saved box is the popout's own.
+  - The limit: Dockview tells a move 100 ms after it ends, polled on the opener's frames. A move
+    in the 100 ms before a quit, or one while the main window is minimized, keeps the old box.
+  - Test (`dockController.test.tsx`): "shows it in its popout after a restart, though that moved
+    after the hide".
