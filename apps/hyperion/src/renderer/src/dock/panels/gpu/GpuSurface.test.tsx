@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -104,6 +104,7 @@ async function mounted(options: MountOptions = {}): Promise<Mounted> {
       <GpuSurface
         host={fake.host}
         viewName="gpu-test"
+        label="GPU test scene"
         rateHz={rateHz}
         draw={(view, frame) => {
           drawn.push({ view, frame });
@@ -158,6 +159,12 @@ describe("the GPU surface's view", () => {
       madeViews(mount).length,
       nthView(mount, 0).canvas.ownerDocument === document,
     ]).toEqual([0, 1, true]);
+  });
+
+  it("names its canvas a picture, by its label", async () => {
+    await mounted();
+
+    expect(screen.getByRole("img", { name: "GPU test scene" }).tagName).toBe("CANVAS");
   });
 
   it("a move drops the view before the next frame and makes one on a canvas in the new document", async () => {

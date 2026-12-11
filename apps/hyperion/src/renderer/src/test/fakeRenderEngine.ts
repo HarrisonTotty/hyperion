@@ -25,12 +25,14 @@ import type {
   MeshHandle,
   MeshSpec,
   PassTimes,
+  PostProcessHandle,
   RenderEngine,
   RenderView,
   TargetRender,
   TextureHandle,
   ViewSize,
   WgslMaterialSpec,
+  WgslPostProcessSpec,
 } from "../view/engine/types";
 
 /** The allocation every fake engine holds, and whose `destroyed` event its disposal raises. */
@@ -262,8 +264,9 @@ export class FakeRenderEngine implements RenderEngine {
     this.prepared.push(material);
     return Promise.resolve();
   }
-  createPostProcess(): never {
-    throw notFaked("createPostProcess");
+  /** A post-process's handle with no pipeline behind it, as {@link FakeRenderEngine.createMaterial} gives. */
+  createPostProcess(spec: WgslPostProcessSpec): PostProcessHandle {
+    return Object.freeze({ kind: "post-process", name: spec.name });
   }
   /** A kernel's handle with no pipeline behind it, for tests of what is done with handles (R01.T15). */
   createCompute(pair: KernelPair): ComputeHandle {

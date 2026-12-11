@@ -5,6 +5,8 @@ import { useThrottledValue } from "../../../spatial/useThrottledValue";
 import type { HostWindow, PanelProps } from "../../panelHost";
 import { useHostValue } from "../../panelHost";
 import { PanelStateKey, usePanelState } from "../../panelState";
+import { Dimensions } from "./Dimensions";
+import { drawnText } from "./drawnText";
 
 /** The keys `KEYS` shows, the latest last. */
 const KEYS_SHOWN = 8;
@@ -25,17 +27,6 @@ const TYPED_KEYS = new PanelStateKey<ReadonlyArray<string>>("typed keys", []);
 type FocusPlace = "IN PANEL" | "IN WINDOW" | "NOT IN WINDOW";
 
 /**
- * Whether both B612 faces draw `codePoint` as a visible glyph: printable ASCII and Latin-1's upper
- * half (the guide's Typography), less the no-break space and the soft hyphen, which draw nothing.
- */
-function drawn(codePoint: number): boolean {
-  return (
-    (codePoint >= 0x21 && codePoint <= 0x7e) ||
-    (codePoint >= 0xa1 && codePoint <= 0xff && codePoint !== 0xad)
-  );
-}
-
-/**
  * A key as `KEYS` shows it: its `key` value, `Space` for the space bar, and each code point the
  * B612 faces don't draw as `U+XXXX` (`U+0142`), so that no fallback glyph, and no gap, stands for a
  * key; a key of several code points keeps them together.
@@ -48,12 +39,7 @@ function keyName(key: string): string {
   if (key.length === 0) {
     return "Unidentified";
   }
-  return Array.from(key, (character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return drawn(codePoint)
-      ? character
-      : `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
-  }).join("");
+  return drawnText(key);
 }
 
 function focusPlace(host: HostWindow, root: HTMLElement | null): FocusPlace {
@@ -125,23 +111,6 @@ function useDisplaySize(host: HostWindow): { readonly widthPx: number; readonly 
   return { widthPx, heightPx };
 }
 
-interface DimensionsProps {
-  readonly widthPx: number;
-  readonly heightPx: number;
-}
-
-/** `W × H px`, each number right-aligned in a field of its own, so that neither moves the other. */
-function Dimensions({ widthPx, heightPx }: DimensionsProps) {
-  return (
-    <>
-      <span className="test-pattern__number">{formatNumber(widthPx, 0)}</span>
-      {" × "}
-      <span className="test-pattern__number">{formatNumber(heightPx, 0)}</span>
-      {" px"}
-    </>
-  );
-}
-
 /**
  * `TEST PATTERN`, a development panel that shows what its host gives it, in whichever window it
  * stands, and echoes the keys typed in it (the brainstorm's "Where today's displays go").
@@ -196,7 +165,7 @@ export function TestPatternPanel({ host, store }: PanelProps) {
         <dt>DISPLAY</dt>
         <dd>
           <output>
-            <Dimensions widthPx={display.widthPx} heightPx={display.heightPx} />
+            <Dimensions widthPx={display.widthPx} heightPx={display.heightPx} unit="px" />
           </output>
         </dd>
         <dt>PIXEL RATIO</dt>
@@ -214,7 +183,7 @@ export function TestPatternPanel({ host, store }: PanelProps) {
           <dd>
             {/* Not announced: it changes at the readouts' rate while a splitter is dragged. */}
             <output aria-live="off">
-              <Dimensions widthPx={size.widthPx} heightPx={size.heightPx} />
+              <Dimensions widthPx={size.widthPx} heightPx={size.heightPx} unit="px" />
             </output>
           </dd>
         )}

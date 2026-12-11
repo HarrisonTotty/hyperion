@@ -6583,6 +6583,66 @@ select.form-field__input:not([aria-disabled="true"]):hover {
   text-align: right;
 }
 
+/*
+ * GPU TEST (plan W05, W05.T6): its scene's canvas fills the panel, so that the view draws the
+ * canvas's own device px; its readings and a statement of the graphics condition stand over it on
+ * --surface-0 plates of their own, as a view's label block does (the guide's "Outlines").
+ */
+.gpu-test {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.gpu-test > .gpu-surface {
+  position: absolute;
+  inset: 0;
+}
+
+/* What stands over the canvas: the statement at the top left, the readings at the top right. */
+.gpu-test__over {
+  position: absolute;
+  inset: 0.5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* The graphics condition, in the width the readings leave. */
+.gpu-test__statement {
+  flex: 0 1 auto;
+  min-width: 0;
+  background: var(--surface-0);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+/*
+ * The readings' plate: each value in a field of the widest it reads, `16,384 × 16,384 device px`
+ * and its stale `S`, 27 ch, so that no value moves another or the plate; a display's name wraps
+ * within it. Its rows stand 0.25rem apart, as the camera's setting's do, to spare the panel's
+ * minimum height.
+ */
+.gpu-test__readouts {
+  flex: none;
+  gap: 0.25rem 1.5rem;
+  margin-left: auto;
+  background: var(--surface-0);
+  padding: 0.5rem 0.75rem;
+}
+
+.gpu-test__readouts dd {
+  width: 27ch;
+  overflow-wrap: anywhere;
+}
+
+/* A number of a reading in a field of the widest it reads, `10,000.00`, right-aligned. */
+.gpu-test__figure {
+  display: inline-block;
+  min-width: 9ch;
+  text-align: right;
+}
+
 .list-test {
   display: flex;
   flex-direction: column;

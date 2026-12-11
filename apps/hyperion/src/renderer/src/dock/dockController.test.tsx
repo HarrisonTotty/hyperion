@@ -172,6 +172,25 @@ describe("DockController", () => {
     });
   });
 
+  it("a restored GPU panel renders always", () => {
+    // A layout of GPU TEST and TEST PATTERN as a dock wrote it: the kept form holds no renderer.
+    const { api } = dockFixture();
+    api.addPanel({ id: "gpu-test", component: "gpu-test" });
+    api.addPanel({
+      id: "test-pattern",
+      component: "test-pattern",
+      position: { referencePanel: "gpu-test" },
+    });
+    const dock = controlled();
+
+    dock.controller.restore(saved(keptLayout(api.toJSON())));
+
+    expect(eachPanel(dock, (id) => dock.fixture.api.getPanel(id)?.api.renderer)).toEqual({
+      "gpu-test": "always",
+      "test-pattern": "onlyWhenVisible",
+    });
+  });
+
   it("sets each panel's minimum from the registry at the main document's rem", () => {
     const dock = controlled();
 
@@ -452,6 +471,7 @@ describe("DockController", () => {
     expect(main.reports.at(-1)).toEqual({
       panels: [
         { id: "test-pattern", shown: true, available: true },
+        { id: "gpu-test", shown: false, available: true },
         { id: "list-test", shown: false, available: true },
         { id: "test-pattern:2", shown: true, available: true },
       ],

@@ -10,9 +10,9 @@
 
 /**
  * Identifies one of the client's instrument panels. Saved layouts name panels by it, so an ID never
- * changes once released. W05 adds `gpu-test`.
+ * changes once released.
  */
-export type PanelId = "test-pattern" | "list-test";
+export type PanelId = "test-pattern" | "gpu-test" | "list-test";
 
 /**
  * The panel system's ten categories (`docs/frontend/panel-system.md`) in its own order, which View >
@@ -84,6 +84,21 @@ const PANEL_ENTRIES: { readonly [P in PanelId]: PanelCatalogueEntry & { readonly
     draws: "dom",
     build: "development",
     // Several, to exercise the copies' path while no real panel allows them (plan W02, Design note 3).
+    copies: "several",
+  },
+  "gpu-test": {
+    id: "gpu-test",
+    title: "GPU TEST",
+    category: "debug",
+    // Its fifteen readings on their plate over the scene (plan W05, W05.T6), a display's name on two
+    // lines: 16 lines of 0.875rem at B612's 1.339 em (W02.T3), 14 gaps of 0.25rem, 1rem of padding
+    // and 1rem of insets, 24.25rem high; `INTERVAL MEDIAN`, 9.8rem, the 1.5rem gap and 27 ch of B612
+    // Mono's 0.65 em figures, 15.4rem, with 1.5rem of padding, 28.2rem wide, leaving the graphics
+    // statement beside it some 14rem.
+    minimum: { widthRem: 44, heightRem: 25 },
+    draws: "gpu",
+    build: "development",
+    // Several, so that two copies in two windows show one device (Design note 9).
     copies: "several",
   },
   "list-test": {

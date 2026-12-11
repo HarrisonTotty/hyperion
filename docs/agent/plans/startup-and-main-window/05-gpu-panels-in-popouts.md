@@ -375,6 +375,9 @@ src/preload/dockApi.test.ts`; `just ci`.
 
 ### W05.T6 `GPU TEST`
 
+**Built** (2026-12-11): see "Deviations in W05.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/panels/test/GpuTestPanel.tsx`, `gpuTestScene.ts` and `gpuTestReadings.ts` (Design
 note 9); `gpu-test` in `PANEL_CATALOGUE` and the registry; `test/fakeRenderEngine.ts`, whose
 `createPostProcess` throws today, gives a post-process handle, as its `createMaterial` does.
@@ -575,3 +578,27 @@ None: the plan is client-only and moves no generated output.
   - For T6: frames stop while hidden, so the first interval after a show spans the hidden spell and
     `GPU TEST`'s intervals leave it out. `periodMs` reads `DEFAULT_VSYNC_MS` until 30 of a view's
     own intervals are seen, again after each move.
+- **Deviations in W05.T6, as built (2026-12-11).**
+  - `pacingOf` gives `{ kind: "none" }` before 30 intervals or with no rate, and holds the median to
+    the interval the 60 Hz draws are due at, `vsyncsPerDraw(60, P) × P`, not to P alone, which a
+    120 Hz display would read `NOT PACED` (the UX review).
+  - `GpuSurface` takes a required `label`, its canvas's accessible name as a picture, `role="img"`
+    (lean, 2026-12-11). `GpuFrame` is unchanged: `WINDOW PERIOD` reads `—` until the view has drawn
+    30 intervals, as `periodMs` is `DEFAULT_VSYNC_MS` until then.
+  - The panel demands the engine itself (`useDockEngine`) and renders its `GpuSurface` only while a
+    view can be had. A refused canvas reads `GRAPHICS VIEW REFUSED` with its own clause (the guide's
+    draft), and any other graphics annunciation is stated in the body.
+  - Its readings drawn from frames go stale (`StaleSlot`) after two publishes with no draw, and all
+    of them are dropped at each write of the view's store. GPU time is `passUnionNs` over the view's
+    own passes. `displayAt` is also asked at each change of visibility.
+  - `Dimensions` and `drawnText` (the `U+<hex>` mapping) move out of `TestPatternPanel.tsx` into
+    `dock/panels/test/`. The canvas fills the panel, the readings on a plate over it; the
+    catalogue's `gpu-test` is 44 × 25 rem, its working in its comment.
+  - The guide's word list takes twelve draft rows, `device px` among them, and amends `DISPLAY` and
+    `GRAPHICS VIEW REFUSED`. Open for the owner: `TAB`'s `HIDDEN` beside `<PANEL> HIDDEN`; `P95`.
+  - The scene's material and tone pass stay out of the engine's catalogue, as R07.T21's do:
+    registering them would move the smoke harness (lean, 2026-12-11).
+  - `ux_lint.py` skips paths with a `test` directory (W02.T3), so the acceptance lints
+    `dock/panels/gpu/` alone; the panel's files, linted as copies elsewhere, give no finding.
+  - Tests beyond the list: eight of the panel's, four of the keeper's, and one each of the pacing's,
+    the scene's (no device) and the surface's ("names its canvas a picture, by its label").

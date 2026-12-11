@@ -67,6 +67,11 @@ export interface GpuSurfaceProps {
   readonly host: PanelHost;
   /** The view's name in the engine's pass times: the panel's instance ID. */
   readonly viewName: string;
+  /**
+   * The canvas's accessible name: a picture's, `role="img"`, since what it draws is the panel's
+   * to say in words in the DOM beside it.
+   */
+  readonly label: string;
   /** The view's design rate, Hz: its pacer draws it in the frames that rate takes. */
   readonly rateHz: 60 | 30;
   /** Draws a frame of the panel's on its view. */
@@ -130,7 +135,7 @@ function sameSize(a: ViewSize, b: ViewSize): boolean {
  * changes, a popout reaching a display of another scale among them. A draw goes ahead only where
  * {@link maySubmit} allows it.
  */
-export function GpuSurface({ host, viewName, rateHz, draw, state }: GpuSurfaceProps) {
+export function GpuSurface({ host, viewName, label, rateHz, draw, state }: GpuSurfaceProps) {
   const engine = useDockEngine();
   const gpu = useDockGpu();
   const [releases, setReleases] = useState(0);
@@ -300,5 +305,15 @@ export function GpuSurface({ host, viewName, rateHz, draw, state }: GpuSurfacePr
       }
     };
   }, [engine, canvas, host, viewName, state, gpu]);
-  return <canvas key={releases} ref={setCanvas} className="gpu-surface" />;
+  return (
+    <canvas
+      key={releases}
+      ref={setCanvas}
+      className="gpu-surface"
+      // A picture, not a control: it takes no focus, and the panel says what it shows in words.
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+      role="img"
+      aria-label={label}
+    />
+  );
 }
