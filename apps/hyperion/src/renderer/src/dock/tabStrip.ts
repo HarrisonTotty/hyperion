@@ -41,7 +41,7 @@ export interface StripMeasure {
    *
    * @remarks
    * Through the element's own window's `ResizeObserver`, as the panel contract has it: a popout's
-   * elements are its window's.
+   * elements are its window's. The DOM's calls it at that window's next frame.
    */
   readonly watchSize: (element: HTMLElement, changed: () => void) => () => void;
 }
@@ -100,7 +100,7 @@ interface StripWatch {
   /** Each element whose size it hears: the strip, its tabs and the header's actions. */
   readonly heard: Map<HTMLElement, Heard>;
   needPx: number;
-  /** Its group's own events and the strip's `focusout`. */
+  /** Its group's own events and the strip's `focusout` and `focusin`. */
   readonly stop: () => void;
 }
 
@@ -114,35 +114,69 @@ function sum(values: ReadonlyArray<number>): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
-/**
- * The tab a reading keeps whole in view: the focused one while the focus is in the strip, else the
- * shown one, or none in an empty strip.
- */
-function keptTab(
-  group: DockviewGroupPanel,
-  strip: HTMLElement,
-  tabs: ReadonlyArray<HTMLElement>,
-): HTMLElement | undefined {
-  const focused = strip.ownerDocument.activeElement;
-  if (focused !== null && strip.contains(focused)) {
-    const holding = tabs.find((tab) => tab.contains(focused));
-    if (holding !== undefined) {
-      return holding;
-    }
-  }
-  const shown = group.activePanel?.id;
-  return tabs.find((tab) => shown !== undefined && group.model.getPanelForTab(tab)?.id === shown);
+/** The tabs a reading keeps in view: one kept whole, and one shown beside it where both fit. */
+interface KeptTabs {
+  readonly whole: HTMLElement;
+  readonly beside: HTMLElement | undefined;
 }
 
 /**
- * Where a strip scrolled to `scrollPx` with `roomPx` to show must scroll to show `span` whole: the
- * least move that does, or the tab's start where it is wider than the room.
+ * The tabs a reading keeps in view, or none in an empty strip: the focused one while the focus is
+ * in the strip and its window has the focus, with the shown one beside it; else the shown one.
+ *
+ * @remarks
+ * A window without the focus draws no focus ring (`:focus-visible`), though its active element
+ * stays: there the shown tab is the one to keep.
  */
-function scrollShowing(span: TabSpan, scrollPx: number, roomPx: number): number {
-  if (span.endPx - span.startPx >= roomPx || span.startPx < scrollPx) {
-    return span.startPx;
+function keptTabs(
+  group: DockviewGroupPanel,
+  strip: HTMLElement,
+  tabs: ReadonlyArray<HTMLElement>,
+): KeptTabs | undefined {
+  const document = strip.ownerDocument;
+  const focused = document.hasFocus() ? document.activeElement : null;
+  const holding =
+    focused !== null && strip.contains(focused)
+      ? tabs.find((tab) => tab.contains(focused))
+      : undefined;
+  const shownId = group.activePanel?.id;
+  const shown = tabs.find(
+    (tab) => shownId !== undefined && group.model.getPanelForTab(tab)?.id === shownId,
+  );
+  if (holding === undefined) {
+    return shown === undefined ? undefined : { whole: shown, beside: undefined };
   }
-  return span.endPx > scrollPx + roomPx ? span.endPx - roomPx : scrollPx;
+  return { whole: holding, beside: shown === holding ? undefined : shown };
+}
+
+/**
+ * Where a strip scrolled to `scrollPx` with `roomPx` to show scrolls to keep `whole` whole in view:
+ * the least move that shows it, and `beside` with it where both fit the room.
+ *
+ * @remarks
+ * Where both don't fit, `whole` stands at the edge away from `beside`, so that as much of `beside`
+ * shows as fits; where `whole` alone is wider than the room, its start shows.
+ */
+function scrollKeeping(
+  whole: TabSpan,
+  beside: TabSpan | undefined,
+  scrollPx: number,
+  roomPx: number,
+): number {
+  const both =
+    beside === undefined
+      ? whole
+      : {
+          startPx: Math.min(whole.startPx, beside.startPx),
+          endPx: Math.max(whole.endPx, beside.endPx),
+        };
+  if (both.endPx - both.startPx <= roomPx) {
+    return Math.min(Math.max(scrollPx, both.endPx - roomPx), both.startPx);
+  }
+  if (beside === undefined || whole.endPx - whole.startPx >= roomPx) {
+    return whole.startPx;
+  }
+  return beside.startPx > whole.startPx ? whole.startPx : whole.endPx - roomPx;
 }
 
 /**
@@ -153,12 +187,13 @@ function scrollShowing(span: TabSpan, scrollPx: number, roomPx: number): number 
  * It reads a strip at each tab added, removed or shown and at each group added, removed or moved
  * into another window; at each change of the strip's, a tab's or the header actions' size,
  * through the group's own window's `ResizeObserver` ({@link StripMeasure.watchSize}), which reports
- * after that window has laid them out; and at a `focusout` that leaves the strip.
+ * after that window has laid them out; and at a `focusout` that leaves the strip or a `focusin`
+ * from outside it.
  *
  * At each reading it keeps one tab whole in view, since Dockview brings a tab in only as it is
  * activated and a narrowing keeps the strip's scroll: the focused tab while the focus is in the
- * strip, else the shown one. It sets nothing on Dockview, no constraint and no size: its one write
- * is a strip's scroll.
+ * strip and its window has the focus, the shown one beside it where both fit; else the shown one.
+ * It sets nothing on Dockview, no constraint and no size: its one write is a strip's scroll.
  */
 export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStrips {
   const watches = new Map<string, StripWatch>();
@@ -218,10 +253,15 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
       sum(tabs.map((tab) => measure.widthPx(tab))) +
       sum(actions.map((action) => measure.widthPx(action)));
     const roomPx = measure.roomPx(strip);
-    const kept = keptTab(group, strip, tabs);
+    const kept = keptTabs(group, strip, tabs);
     if (kept !== undefined && roomPx > 0) {
       const scrollPx = measure.scrollPx(strip);
-      const wanted = scrollShowing(measure.spanPx(strip, kept), scrollPx, roomPx);
+      const wanted = scrollKeeping(
+        measure.spanPx(strip, kept.whole),
+        kept.beside === undefined ? undefined : measure.spanPx(strip, kept.beside),
+        scrollPx,
+        roomPx,
+      );
       // The browser snaps a scroll to its own steps: a part of a pixel is no move to make.
       if (Math.abs(wanted - scrollPx) >= SCROLL_STEP_PX) {
         measure.scrollTo(strip, wanted);
@@ -269,21 +309,21 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
         sync();
       }),
     ];
-    // The focus leaving the strip hands the kept tab from the focused one to the shown one. The
-    // reading waits a microtask, for the focus to have moved: during `focusout` the document's
-    // active element may still be the tab, and where the window itself lost the focus, it stays so.
-    const left = (event: FocusEvent): void => {
+    // The focus leaving the strip hands the kept tab from the focused one to the shown one, and its
+    // coming in from outside, or back with its window, hands it back: the browser brings a tab it
+    // focuses into view, but not one whose window gets the focus back. A move from tab to tab is
+    // the browser's to scroll.
+    const crossed = (event: FocusEvent): void => {
       if (isNode(event.relatedTarget) && strip.contains(event.relatedTarget)) {
         return;
       }
-      queueMicrotask(() => {
-        const watch = watches.get(group.id);
-        if (watch?.group === group) {
-          read(watch);
-        }
-      });
+      const watch = watches.get(group.id);
+      if (watch?.group === group) {
+        read(watch);
+      }
     };
-    strip.addEventListener("focusout", left);
+    strip.addEventListener("focusout", crossed);
+    strip.addEventListener("focusin", crossed);
     return {
       group,
       heard,
@@ -292,7 +332,8 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
         for (const disposable of own) {
           disposable.dispose();
         }
-        strip.removeEventListener("focusout", left);
+        strip.removeEventListener("focusout", crossed);
+        strip.removeEventListener("focusin", crossed);
         for (const each of heard.values()) {
           each.stop();
         }
@@ -308,6 +349,8 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
       if (groups.get(id) !== watch.group) {
         watch.stop();
         watches.delete(id);
+        // Dockview empties a group before it goes, which a reading already finds not overflowing;
+        // this holds for any group taken with its tabs.
         setOverflowing(id, false);
         if (flags.get(id)?.listeners.size === 0) {
           flags.delete(id);
@@ -357,12 +400,16 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
 interface WindowSizes {
   readonly observer: ResizeObserver;
   readonly heard: Map<Element, Set<() => void>>;
+  /** The listeners to tell at the window's next frame, and that frame's request, or none. */
+  readonly due: Set<() => void>;
+  readonly frame: { handle: number | null };
 }
 
 /**
  * The DOM's {@link StripMeasure}: widths from each element's box, a strip's content and room from its
  * `scrollWidth` and `clientWidth`, a tab's span from the two boxes and the strip's scroll, and the
- * sizes heard through one `ResizeObserver` per window, that window's own.
+ * sizes heard through one `ResizeObserver` per window, that window's own, and told at that window's
+ * next frame.
  *
  * @remarks
  * Its scroll tells the strip's `scroll` listeners at once, Dockview's custom scrollbar among them.
@@ -375,18 +422,31 @@ export function domStripMeasure(): StripMeasure {
       return kept;
     }
     const heard = new Map<Element, Set<() => void>>();
+    const due = new Set<() => void>();
+    const frame: { handle: number | null } = { handle: null };
+    // Its listeners are told at the window's next frame, not during the observer's delivery: a
+    // reading may scroll a strip, which Dockview's overflow dropdown answers by changing the header
+    // row, a resize the browser could not deliver ("ResizeObserver loop completed with undelivered
+    // notifications", seen in a popout's first layout). Dockview defers its own resizes so.
     const observer = new view.ResizeObserver((entries) => {
-      const due = new Set<() => void>();
       for (const entry of entries) {
         for (const changed of heard.get(entry.target) ?? []) {
           due.add(changed);
         }
       }
-      for (const changed of due) {
-        changed();
+      if (frame.handle !== null || due.size === 0) {
+        return;
       }
+      frame.handle = view.requestAnimationFrame(() => {
+        frame.handle = null;
+        const told = [...due];
+        due.clear();
+        for (const changed of told) {
+          changed();
+        }
+      });
     });
-    const sizes = { observer, heard };
+    const sizes = { observer, heard, due, frame };
     windows.set(view, sizes);
     return sizes;
   };
@@ -426,6 +486,7 @@ export function domStripMeasure(): StripMeasure {
       listeners.add(changed);
       return () => {
         listeners.delete(changed);
+        sizes.due.delete(changed);
         if (listeners.size > 0 || sizes.heard.get(element) !== listeners) {
           return;
         }
@@ -433,6 +494,9 @@ export function domStripMeasure(): StripMeasure {
         sizes.observer.unobserve(element);
         if (sizes.heard.size === 0) {
           sizes.observer.disconnect();
+          if (sizes.frame.handle !== null) {
+            view.cancelAnimationFrame(sizes.frame.handle);
+          }
           windows.delete(view);
         }
       };

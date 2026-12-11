@@ -138,32 +138,24 @@ describe("the tab strips' measure", () => {
     expect(seen).toEqual([false, true, false]);
   });
 
-  it("reads it again when a tab, the strip or the header actions change size", () => {
-    // Clipped: 360 px of tabs in 320 px of room; each step is heard only through what it changes.
-    const { group, measure, strips } = threeTabs(120, 400);
-    const { header, actions } = partsOf(group);
-    const reading = (): [boolean, number] => [
-      strips.overflowing(group.id).get(),
-      strips.needPx(group.id),
-    ];
-    const seen = [reading()];
-    // A tab widens; the strip, already at its room, keeps its size.
-    measure.layOut(tabOf(group, "b"), 150);
-    seen.push(reading());
-    // The header widens past the tabs: the strip widens to them.
-    measure.layOut(header, 600);
-    seen.push(reading());
-    // The actions widen into the room to spare: the strip keeps its size.
-    measure.layOut(actions, 100);
-    seen.push(reading());
+  it.each([
+    // Clipped, 360 px of tabs in 320 px of room: the strip, at its room, keeps its size.
+    { what: "a tab", headerPx: 400, part: "tab", px: 150, reading: [true, 470] },
+    // Clipped: the header widens past the tabs, and the strip widens to them.
+    { what: "the strip", headerPx: 400, part: "header", px: 600, reading: [false, 440] },
+    // 160 px to spare: the actions widen into it, and the strip keeps its size.
+    { what: "the header actions", headerPx: 600, part: "actions", px: 100, reading: [false, 460] },
+  ] as const)(
+    "reads it again when a tab, the strip or the header actions change size: $what",
+    ({ headerPx, part, px, reading }) => {
+      const { group, measure, strips } = threeTabs(120, headerPx);
+      const { header, actions } = partsOf(group);
+      const resized = { tab: tabOf(group, "b"), header, actions }[part];
+      measure.layOut(resized, px);
 
-    expect(seen).toEqual([
-      [true, 440],
-      [true, 470],
-      [false, 470],
-      [false, 490],
-    ]);
-  });
+      expect([strips.overflowing(group.id).get(), strips.needPx(group.id)]).toEqual(reading);
+    },
+  );
 
   it("watches a popout's group in its own window", async () => {
     const { opened } = popoutWindows();
@@ -190,6 +182,47 @@ describe("the tab strips' measure", () => {
     ]).toEqual([true, true, true]);
   });
 
+  it("hears a group moved into a popout through the popout's window alone", async () => {
+    const { opened } = popoutWindows();
+    const api = dockWithActions();
+    const a = api.addPanel({ id: "a", component: "test-pattern", title: "A" });
+    api.addPanel({
+      id: "b",
+      component: "test-pattern",
+      title: "B",
+      position: { referencePanel: a, direction: "right" },
+    });
+    const measure = fakeStripMeasure();
+    watched(api, measure);
+    await poppedOut(api, groupOf(api, "b"), opened);
+    const group = groupOf(api, "b");
+
+    expect(
+      [partsOf(group).strip, tabOf(group, "b")].map((element) => measure.hears(element, document)),
+    ).toEqual([false, false]);
+  });
+
+  it("reads a removed group not overflowing, and tells its watchers", () => {
+    const api = dockWithActions();
+    const a = api.addPanel({ id: "a", component: "test-pattern", title: "A" });
+    const b = api.addPanel({
+      id: "b",
+      component: "test-pattern",
+      title: "B",
+      position: { referencePanel: a, direction: "right" },
+    });
+    const group = groupOf(api, "b");
+    const measure = fakeStripMeasure();
+    const strips = watched(api, measure);
+    measure.layOut(tabOf(group, "b"), 200);
+    measure.layOut(partsOf(group).header, 150);
+    const told = vi.fn<() => void>();
+    onTestFinished(strips.overflowing(group.id).watch(told));
+    b.api.close();
+
+    expect([strips.overflowing(group.id).get(), told.mock.calls.length]).toEqual([false, 1]);
+  });
+
   it("brings the shown tab into view when its strip narrows past it", () => {
     const { group, measure } = threeTabs(100, 380);
     const { strip, header } = partsOf(group);
@@ -210,7 +243,28 @@ describe("the tab strips' measure", () => {
     expect(measure.scrollPx(strip)).toBe(0);
   });
 
-  it("reads a strip again when the focus leaves it", async () => {
+  it("keeps the shown tab in view beside the focused one where both fit", () => {
+    const { group, measure } = threeTabs(100, 380);
+    const { strip, header } = partsOf(group);
+    tabOf(group, "b").focus();
+    // 200 px of room: B, focused, stands at 100 to 200, and C, shown, at 200 to 300.
+    measure.layOut(header, 280);
+
+    expect(measure.scrollPx(strip)).toBe(100);
+  });
+
+  it("keeps the shown tab while its window doesn't have the focus", () => {
+    const { group, measure } = threeTabs(100, 380);
+    const { strip, header } = partsOf(group);
+    tabOf(group, "a").focus();
+    // As after the window itself lost the focus: its active element stays, its focus ring goes.
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    measure.layOut(header, 230);
+
+    expect(measure.scrollPx(strip)).toBe(150);
+  });
+
+  it("reads a strip again when the focus leaves it", () => {
     const { group, measure } = threeTabs(100, 380);
     const { strip, header } = partsOf(group);
     tabOf(group, "a").focus();
@@ -221,10 +275,23 @@ describe("the tab strips' measure", () => {
       elsewhere.remove();
     });
     elsewhere.focus();
-    // The reading waits for the focus to have moved, a microtask on.
-    await Promise.resolve();
 
     expect(measure.scrollPx(strip)).toBe(150);
+  });
+
+  it("reads a strip again when the focus comes back into it with its window", () => {
+    const { group, measure } = threeTabs(100, 380);
+    const { strip, header } = partsOf(group);
+    const tab = tabOf(group, "a");
+    tab.focus();
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    measure.layOut(header, 230);
+    hasFocus.mockReturnValue(true);
+    // A window given the focus back gives it to its active element, from nowhere, which no
+    // user-event call can make.
+    tab.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: null }));
+
+    expect(measure.scrollPx(strip)).toBe(0);
   });
 
   it("sets no constraint and no size on any group", () => {
@@ -270,6 +337,18 @@ describe("the DOM's strip measure", () => {
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
+  it("reads a tab's span from its box, its strip's and the strip's scroll", () => {
+    const strip = document.createElement("div");
+    const tab = document.createElement("div");
+    strip.append(tab);
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 0, 300, 32));
+    vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(new DOMRect(61, 0, 80, 32));
+    Object.defineProperty(strip, "clientLeft", { configurable: true, value: 1 });
+    Object.defineProperty(strip, "scrollLeft", { configurable: true, value: 40 });
+
+    expect(domStripMeasure().spanPx(strip, tab)).toEqual({ startPx: 90, endPx: 170 });
+  });
+
   it("hears an element through its own window's ResizeObserver", () => {
     const second = secondWindow();
     class SecondWindowObserver extends FakeResizeObserver {}
@@ -280,16 +359,29 @@ describe("the DOM's strip measure", () => {
     });
     const element = second.document.createElement("div");
     second.document.body.append(element);
-    const changed = vi.fn<() => void>();
-    const stop = domStripMeasure().watchSize(element, changed);
-    onTestFinished(stop);
+    onTestFinished(domStripMeasure().watchSize(element, vi.fn<() => void>()));
     const observer = FakeResizeObserver.instances.find((each) => each.observed.has(element));
-    const box = element.getBoundingClientRect();
+
+    expect(observer).toBeInstanceOf(SecondWindowObserver);
+  });
+
+  it("tells a size it hears at its window's next frame", () => {
+    const second = secondWindow();
+    Object.defineProperty(second.window, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: FakeResizeObserver,
+    });
+    const element = second.document.createElement("div");
+    second.document.body.append(element);
+    const changed = vi.fn<() => void>();
+    onTestFinished(domStripMeasure().watchSize(element, changed));
+    const observer = FakeResizeObserver.instances.find((each) => each.observed.has(element));
     observer?.callback(
       [
         {
           target: element,
-          contentRect: box,
+          contentRect: element.getBoundingClientRect(),
           borderBoxSize: [],
           contentBoxSize: [],
           devicePixelContentBoxSize: [],
@@ -297,10 +389,9 @@ describe("the DOM's strip measure", () => {
       ],
       observer,
     );
+    const during = changed.mock.calls.length;
+    second.runFrames(16);
 
-    expect([observer instanceof SecondWindowObserver, changed.mock.calls.length]).toEqual([
-      true,
-      1,
-    ]);
+    expect([during, changed.mock.calls.length]).toEqual([0, 1]);
   });
 });

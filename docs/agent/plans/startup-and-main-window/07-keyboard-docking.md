@@ -714,11 +714,23 @@ None: the plan is client-only and moves no generated output.
   - **`StripMeasure`**: `widthPx`, `contentPx`, `roomPx`, `spanPx`, `scrollPx`, `scrollTo` and
     `watchSize(element, changed)`, the last through one `ResizeObserver` per window, the element's
     own.
-  - **`Dock`** makes the watcher in an effect on its API and disposes it at the effect's cleanup,
-    not in `ready`, since `StrictMode` runs effects twice. T2.b, which gives it to
-    `DockControllerOptions.strips` in `ready`, makes it there and disposes it with the dock.
-  - **The read at a `focusout`** waits a microtask, for the focus to have moved (lean, 2026-12-11).
+  - **`Dock`** makes the watcher in an effect on its API, disposed at the effect's cleanup:
+    Dockview calls `ready` once under `StrictMode` while effects run twice, so a cleanup would end a
+    watcher made in `ready` for good. T2.b, which gives `DockControllerOptions.strips` in `ready`,
+    needs a route that survives this, such as a `TabStrips` made once that forwards to the effect's.
+  - **The kept tab** (the review, lean, 2026-12-11): the focused tab counts only while its window
+    has the focus (`document.hasFocus()`), since an unfocused window draws no focus ring, and the
+    shown tab stands beside it where both fit; else the focused tab stands at the edge away from the
+    shown one. A `focusin` from outside the strip is read too, as is a `focusout` that leaves it.
+  - **`fakeStripMeasure()`** (T2.b's and T3's tests): `layOut(element, px)` sets a tab's, a header
+    action's or the header row's width and tells the watchers of each element whose size that
+    changed; `hears` says where an element is heard. Every width is 0 until laid out.
+  - **The need is the header's content:** a later view's 1px separator, its header's left border
+    (W02), lies outside it, for T2.b's `full`.
   - **`domStripMeasure`'s scroll dispatches a `scroll` event** on the strip at once (lean,
     2026-12-11). Dockview's custom scrollbar learns the strip's scroll only from that event, and a
     frame after a resize puts back the one it last learned: in the built run, a popout's shown tab
     was left out of view at its first layout. With T3's `scrollbars: "native"` the event may go.
+    Its watchers are told at the window's next frame (the review): Dockview's overflow dropdown
+    answers that event by changing the header row, which during the observer's delivery left a
+    "ResizeObserver loop completed with undelivered notifications" in that popout.

@@ -7,8 +7,10 @@ export interface FakeStripMeasure extends StripMeasure {
    * as their windows' observers would after layout.
    */
   readonly layOut: (element: HTMLElement, px: number) => void;
-  /** Whether `element`'s size is heard, in the window it now stands in. */
-  readonly hears: (element: HTMLElement) => boolean;
+  /**
+   * Whether `element`'s size is heard in `document`'s window: by default the one it now stands in.
+   */
+  readonly hears: (element: HTMLElement, document?: Document) => boolean;
 }
 
 /** The containers of a Dockview group header's actions, which share its row with the strip. */
@@ -71,8 +73,8 @@ export function fakeStripMeasure(): FakeStripMeasure {
     Math.min(Math.max(0, px), Math.max(0, contentPx(strip) - roomPx(strip)));
   const strips = (): HTMLElement[] =>
     [...watchers.keys()].filter((element) => element.classList.contains("dv-tabs-container"));
-  const heardIn = (element: HTMLElement): Watcher[] =>
-    (watchers.get(element) ?? []).filter((watcher) => watcher.document === element.ownerDocument);
+  const heardIn = (element: HTMLElement, document = element.ownerDocument): Watcher[] =>
+    (watchers.get(element) ?? []).filter((watcher) => watcher.document === document);
 
   return {
     widthPx: widthOf,
@@ -122,6 +124,6 @@ export function fakeStripMeasure(): FakeStripMeasure {
         changed();
       }
     },
-    hears: (element) => heardIn(element).length > 0,
+    hears: (element, document) => heardIn(element, document).length > 0,
   };
 }
