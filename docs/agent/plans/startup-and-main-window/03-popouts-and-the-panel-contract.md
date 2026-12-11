@@ -969,7 +969,7 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     group holds it whatever its box, and no main-grid group does. `DockHeaderActions` hears it at
     the dock's `onDidLayoutChange`, which a popout window's resize fires too, and the group's
     `onDidLocationChange`. Its actions are a `div`, since the line's `section` and the clock's `p`
-    are no phrasing content, and the line stands even where the group offers no action (W04's lock).
+    are no phrasing content.
   - **The give-way** (the ruling's (c)). `statusLineFit.ts`'s `partsGivingWay(room, previous)`:
     the time, then the graphics mode banner, each while the tab strip stands whole; then the tab
     strip's room; last the link status. Once the tabs clip, Dockview's overflow dropdown stands
@@ -1028,6 +1028,10 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     - a display at a device-pixel ratio of 2.
   - **For W04.** A popout group always offers `DOCK BACK` today, so the actions render only with an
     action. W04's lock, if it takes the header's actions away, must keep the corner's line.
+    - Every part added to the line, W04.T5's `LockMark` or the alert counts, joins
+      `StatusLineRoom.partPx` and the hidden sizer. The fit counts only the parts it names, and
+      `controlsPx` is the actions' width less the line's, so a part counted nowhere could push
+      `DOCK BACK` out.
 - **Ruled 2026-12-10 (val-w03-t10, as the UX decision agent), on W03.T10's draft "A popout's
   status line" (`docs/frontend/ux-guidelines.md`, "Layout"): accepted with amendments.**
   - **(a) Before `DOCK BACK`: accepted.** `DOCK BACK` keeps its place at the right of every popout
@@ -1067,8 +1071,34 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
   as a cut. Not ruled: the main window's header strip shifts the same way (`UTC` and the banners
   move as the link's label changes, the area standing right under `space-between`); a slot for the
   shared `LinkStatus` there would change every station, so it is for W01's owner.
-- **Open, for the owner (from the UX re-review, 2026-12-10).** The guide lets the link status go
-  last because "every value in the popout still carries with its `S`". That holds only where the
-  popout shows a server value: `TEST PATTERN` and `LIST TEST` show none, so at 256 px such a popout
-  shows the link's state nowhere. The real panels will carry values; until then the reason is the
-  guide owner's to keep or change.
+- **Ruled 2026-12-11 (val-w03-t10, as the UX decision agent), on the link status going last,**
+  raised by the UX re-review of 2026-12-10. The guide's reason, "every value in the popout still
+  carries with its `S`", was false before a value's first answer and in every built run today.
+  - The order stands for real panels. If the link went sooner, a 256 px popout couldn't hold the
+    slot, the padding and `DOCK BACK`, so `DOCK BACK` would be cut. A link that went only while
+    nominal would come and go with its own readings.
+  - The reason became "since every server value in the popout still shows the link's loss: stale,
+    with its `S`, or missing, `—`, before its first answer. A popout with no server value, such as
+    the development panels', then shows the link's state only in the main window's header strip."
+  - Nothing waits on the owner.
+- **W03.T10, the validation's fixes (2026-12-11, val-w03-t10).**
+  - **The tests' promises.** `tabMenu.test.tsx`'s and `DockHeaderActions.test.tsx`'s second
+    `popOut` was discarded with a bare `void`, and the first left its group in `popouts.ts`'s
+    module-level opening state. Each now keeps the promise, loads the window and awaits it.
+  - **The stylesheet guard,** tested: "measures nothing until the popout's stylesheets hold"
+    (`PopoutStatusLine.test.tsx`), the line laid out without its rule, then with it.
+  - **The link's slot, shared** (the ruling's question 2). The slot moved from `PopoutStatusLine`
+    into `StatusArea`, so that the header strip draws it too. Measured in the validator's pod, the
+    strip's `UTC` moved 63 px as `NO CARRIER` turned to `ESTABLISHING LINK`.
+    - The live `LinkStatus` and every `LINK_STATUS_LABEL`, hidden and `aria-hidden`, share one
+      grid cell of `.link-slot`: the slot is the widest label's width in its own styles, with no
+      measuring, the label at its start.
+    - The popout's `--popout-link-px` property and its rule went. The line's sizer still reckons
+      the link's widest for the give-way.
+    - Test: "sizes the link status's slot by every label it can read, which only one reads"
+      (`StatusArea.test.tsx`).
+  - **The records.** "The corner" lost its stale "the line stands even where the group offers no
+    action"; "For W04" gained the parts W04 adds to the line. The guide's reason for the link going
+    last took the ruling's words, and the header strip's item names the slot.
+  - **From the verdict's findings.** `isPopoutOpening`'s comment names `DOCK BACK` reading
+    `PENDING` too. The watermark's test reads the main grid's own statement, not any copy.

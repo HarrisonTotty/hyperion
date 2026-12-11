@@ -501,14 +501,6 @@ body {
   padding: 0;
 }
 
-/*
- * The link status's slot, as wide as its widest label, the label at its start, so that nothing
- * beside it moves as the label changes (the UX ruling, val-w03-t10).
- */
-.popout-status > .annunciator {
-  min-width: var(--popout-link-px, auto);
-}
-
 /* Every form of the parts that give way, which the line measures them by: unseen and unread. */
 .popout-status__sizer {
   position: absolute;
@@ -620,6 +612,26 @@ body {
 .annunciator {
   font-size: 0.875rem;
   letter-spacing: 0.15em;
+}
+
+/*
+ * The link status's slot, in the header strip and a popout's status line alike (the UX ruling,
+ * val-w03-t10): as wide as its widest label, the label at its start, so that nothing beside it
+ * moves as the label changes. Every label shares the slot's one cell, the others hidden.
+ */
+.link-slot,
+.link-slot__forms {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.link-slot > *,
+.link-slot__forms > * {
+  grid-area: 1 / 1;
+}
+
+.link-slot__forms {
+  visibility: hidden;
 }
 
 .annunciator--connected {

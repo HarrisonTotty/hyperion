@@ -48,14 +48,26 @@ describe("a popout's status line", () => {
  * the mode banner 140 px, under the line's own rule (1rem between parts, 0.75rem each side, a rem
  * 16 px), which jsdom reads from a stylesheet but lays out nothing by.
  */
-function laidOutHeader(): { readonly header: { px: number } } {
+function laidOutHeader(styled = true): {
+  readonly header: { px: number };
+  readonly styleLine: () => void;
+} {
   const header = { px: 800 };
-  const style = document.createElement("style");
-  style.textContent =
-    "html { font-size: 16px } .popout-status { display: flex; column-gap: 16px; padding-left: 12px }";
-  document.head.append(style);
+  const page = document.createElement("style");
+  page.textContent = "html { font-size: 16px }";
+  // The line's own rule, which a popout's window holds once Dockview has copied it in.
+  const rule = document.createElement("style");
+  rule.textContent = ".popout-status { display: flex; column-gap: 16px; padding-left: 12px }";
+  const styleLine = (): void => {
+    document.head.append(rule);
+  };
+  document.head.append(page);
+  if (styled) {
+    styleLine();
+  }
   onTestFinished(() => {
-    style.remove();
+    page.remove();
+    rule.remove();
   });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function width(
     this: HTMLElement,
@@ -82,7 +94,7 @@ function laidOutHeader(): { readonly header: { px: number } } {
     }
     return DOMRect.fromRect({ width, height: 32 });
   });
-  return { header };
+  return { header, styleLine };
 }
 
 /** Renders the line as Dockview holds it, in a group header beside its `DOCK BACK`. */
@@ -142,17 +154,13 @@ describe("a popout's status line in a narrow group header", () => {
     renderInHeader();
     resizedTo(header, 349);
     const link = screen.getByRole("status", { name: "Server link" }).textContent;
-    const slot = screen
-      .getByRole("region", { name: "Status area" })
-      .style.getPropertyValue("--popout-link-px");
     resizedTo(header, 348);
 
     expect([
       link,
-      slot,
       screen.queryByRole("status", { name: "Server link" }),
       screen.queryByRole("region", { name: "Status area" }),
-    ]).toEqual(["LINK NOMINAL", "167px", null, null]);
+    ]).toEqual(["LINK NOMINAL", null, null]);
   });
 
   it("keeps the mode banner, and its region, in the narrowest header", () => {
@@ -165,5 +173,18 @@ describe("a popout's status line in a narrow group header", () => {
       screen.queryByRole("status", { name: "Server link" }),
       screen.getByRole("region", { name: "Status area" }).getAttribute("aria-label"),
     ]).toEqual(["TRAINING", null, "Status area"]);
+  });
+
+  it("measures nothing until the popout's stylesheets hold", () => {
+    const { header, styleLine } = laidOutHeader(false);
+    renderInHeader();
+    // Too narrow for the time, but the line stands unstyled, as before Dockview copies the
+    // stylesheets into a popout's window, and an unstyled part measures as it won't stand.
+    resizedTo(header, 300);
+    const unstyled = screen.queryByText("UTC", EXPOSED) !== null;
+    styleLine();
+    resizedTo(header, 300);
+
+    expect([unstyled, screen.queryByText("UTC", EXPOSED)]).toEqual([true, null]);
   });
 });

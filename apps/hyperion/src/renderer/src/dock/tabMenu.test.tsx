@@ -82,8 +82,13 @@ describe("a tab's menu", () => {
     const first = popOut(api, panel.group);
     nthPopout(opened, 0).load();
     await first;
-    void popOut(api, other);
+    const second = popOut(api, other);
+    const whileOpening = labelsOf(api, panel);
+    // The second window loads, the tab's group leaving the opening state: TEST PATTERN is then all
+    // its popout holds, so its menu docks it back.
+    nthPopout(opened, 1).load();
+    await second;
 
-    expect(labelsOf(api, panel)).toEqual(["HIDE"]);
+    expect([whileOpening, labelsOf(api, panel)]).toEqual([["HIDE"], ["DOCK BACK", "HIDE"]]);
   });
 });

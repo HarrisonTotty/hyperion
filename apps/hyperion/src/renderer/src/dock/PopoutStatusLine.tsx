@@ -109,12 +109,11 @@ function roomOf(
  * ruling val-w03-t10, {@link partsGivingWay}): the time, then the graphics mode banner, then the
  * tab strip's room, then the link status, never the mode banner. Each part counts at the widest
  * form it can take, measured in the line's own styles from a hidden sizer of every form, so that
- * none comes and goes with its readings; the link status stands in a slot that wide, its label at
- * the slot's start, so that nothing beside it moves as its label changes (the ruling's follow-up,
- * val-w03-t10). It measures
- * at each render and at each resize of the header or itself, through its own window's
- * `ResizeObserver`, since a popout's splitter drags fire no layout change; and only once the
- * popout's stylesheets hold. With every part gone and no mode, the line holds nothing and names no
+ * none comes and goes with its readings; the link status stands in `StatusArea`'s slot, as wide
+ * as its widest label, as in the header strip (the UX ruling val-w03-t10). It measures at each
+ * render and at each resize of the header or itself, through its own window's `ResizeObserver`,
+ * since a popout's splitter drags fire no layout change; and only once the popout's stylesheets
+ * hold. With every part gone and no mode, the line holds nothing and names no
  * region.
  */
 export function PopoutStatusLine() {
@@ -147,8 +146,6 @@ export function PopoutStatusLine() {
       }
       const room = roomOf(line, present, kept.current);
       if (room !== null) {
-        // The link's slot, which `styles.css` gives the line's own link status.
-        line.style.setProperty("--popout-link-px", `${String(room.partPx.link)}px`);
         setCutCount((previous) => partsGivingWay(room, previous));
       }
     };

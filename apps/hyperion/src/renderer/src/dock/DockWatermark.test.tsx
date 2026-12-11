@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -79,15 +79,20 @@ describe("DockWatermark", () => {
       await popOutEach(ready.api, shown, opened);
     });
 
-    // The main grid's watermark, and the one each hidden, empty source group mounts, alike.
+    // The main grid's own watermark; each hidden, empty source group mounts one alike.
+    const grid = document.querySelector<HTMLElement>(".dv-watermark-container");
+    if (grid === null) {
+      throw new Error("the empty main grid shows its watermark");
+    }
+
     expect([
       shown.length,
       screen.queryAllByText(
         statusLine("NO PANELS SHOWN: choose one under View > Instrument Panels"),
       ).length,
-      screen.getAllByText(
+      within(grid).getByText(
         statusLine("PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here"),
-      ).length > 0,
-    ]).toEqual([2, 0, true]);
+      ).tagName,
+    ]).toEqual([2, 0, "P"]);
   });
 });

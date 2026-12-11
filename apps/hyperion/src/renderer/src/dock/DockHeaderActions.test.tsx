@@ -214,8 +214,9 @@ describe("a group's header actions", () => {
     await first;
     renderActions(api, tab.group);
     // LIST TEST, one tab of the popout's two, on its way into a window of its own.
+    let second = Promise.resolve(false);
     act(() => {
-      void popOut(api, other);
+      second = popOut(api, other);
     });
     const pending = screen.getByRole("button", { name: "PENDING" });
     const held = pending.getAttribute("aria-disabled");
@@ -223,7 +224,7 @@ describe("a group's header actions", () => {
     const whileOpening = [nthPopout(opened, 0).closes(), tab.group.api.location.type];
     await act(async () => {
       nthPopout(opened, 1).load();
-      await Promise.resolve();
+      await second;
     });
 
     expect([

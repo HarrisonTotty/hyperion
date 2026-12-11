@@ -84,8 +84,9 @@ function setOpening(group: DockviewGroupPanel, isOpening: boolean): void {
 }
 
 /**
- * Whether a popout from `item`'s group is opening, its window not yet loaded: the header's `POP
- * OUT` reads `PENDING` meanwhile, and nothing more of the group pops out.
+ * Whether a popout from `item`'s group is opening, its window not yet loaded: the group's header
+ * action reads `PENDING` meanwhile, `POP OUT` in the main grid and `DOCK BACK` in a popout, and
+ * nothing more of the group pops out or docks back.
  */
 export function isPopoutOpening(item: PopoutItem): boolean {
   return opening.has(groupOf(item));

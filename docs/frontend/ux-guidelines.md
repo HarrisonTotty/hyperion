@@ -335,7 +335,8 @@ Every console is built on the same fixed frame:
 
 1. **Header strip**, top. Ship name, station title, and the always-visible status area:
    labelled ship time, server link state, and the alert counts. It never scrolls away and
-   looks identical at every station. The main window's station title is its station layout's
+   looks identical at every station. The link state stands in a slot as wide as its widest label,
+   the label at its start, so that nothing beside it moves as its label changes. The main window's station title is its station layout's
    name, `DEFAULT` for the built-in one, and `CUSTOM` once the arrangement differs from it.
 2. **Work area**, below it. In the main window, the dock: the instrument panels in groups of
    tabs, which the operator arranges, shows and hides, and drags out onto other monitors. In the
@@ -427,11 +428,13 @@ order.
     take the room it frees. Each is reckoned at its widest, so that none comes and goes with its
     own readings, and each returns, as a cut, once it would stand whole with `1rem` to spare. First
     the `UTC` time gives way, then the graphics mode banner. Then the tab strip gives up its room,
-    clipping as a strip without room for its tabs does, and last the link status, whose state every
-    value in the popout still carries with its `S`. The mode banner never gives way. `DOCK BACK`,
+    clipping as a strip without room for its tabs does, and last the link status, since every
+    server value in the popout still shows the link's loss: stale, with its `S`, or missing, `—`,
+    before its first answer. A popout with no server value, such as the development panels', then
+    shows the link's state only in the main window's header strip. The mode banner never gives
+    way. `DOCK BACK`,
     and every other control in the header, never wraps, shrinks or is cut for the line.
-  - The link status stands in a slot as wide as its widest label, the label at its start, so that
-    nothing beside it moves as its label changes.
+  - The link status stands in its slot, as in the header strip.
 - A width in `px` is in CSS pixels, and a size in `rem`. On a canvas, in an SVG and in a view,
   every line and casing is drawn at its width, and every dash at its length, times the larger of
   the display's device-pixel ratio and 2, in device pixels. So below a ratio of 2 a line is wider
