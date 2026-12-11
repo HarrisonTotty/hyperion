@@ -1136,3 +1136,7 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     `--mark-stroke: 2px` at a ratio of 1; F6 there goes `LIST TEST`, `TEST PATTERN`, and Shift+F6
     back, the main window's focus untouched. Still to run by hand on the development machine (X11):
     the acceptance's check, with a popout on a display of another ratio.
+  - From the validation (val-w03-t3): a document's close ends its added setups the last first, then
+    its own strokes and warm-up, as its start ran them; "ends its setups the last first as its
+    document closes, its own strokes last" holds it. The Ctrl+] test presses the key with
+    user-event in the popout and reads the main window's selected tab.

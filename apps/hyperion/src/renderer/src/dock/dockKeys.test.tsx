@@ -75,17 +75,13 @@ describe("watchDockKeys", () => {
     }
     const popout = await poppedOut(api, z.group, opened);
     onTestFinished(watchDockKeys(popout.second.document, api));
+    const user = userEvent.setup({ document: popout.second.document });
     // A's group in the main window is the dock's active group, the popout's focus on its body.
     a.api.setActive();
-    const press = new popout.second.window.KeyboardEvent("keydown", {
-      key: "]",
-      ctrlKey: true,
-      bubbles: true,
-    });
 
-    popout.second.document.body.dispatchEvent(press);
+    await user.keyboard("{Control>}]{/Control}");
 
-    expect(a.group.activePanel?.id).toBe("a");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("goes back on Shift+F6, wrapping", async () => {

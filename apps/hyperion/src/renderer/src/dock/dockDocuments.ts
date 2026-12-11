@@ -79,7 +79,7 @@ export function openDockDocument(document: Document): () => void {
       return;
     }
     openDocuments.delete(document);
-    for (const end of [...running.values(), ...own].toReversed()) {
+    for (const end of [...own, ...running.values()].toReversed()) {
       end();
     }
   };

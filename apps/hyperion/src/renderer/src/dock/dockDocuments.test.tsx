@@ -123,6 +123,28 @@ describe("every dock document (plan W03, Design note 15)", () => {
     }).toEqual({ ended: [popout.document], armedRatioQueries: 0, strokes: "2px" });
   });
 
+  it("ends its setups the last first as its document closes, its own strokes last", () => {
+    const popout = secondWindow();
+    const ended: Array<readonly [string, number]> = [];
+    for (const name of ["first", "second"]) {
+      // Each records, as it ends, whether the document's own stroke watch is still armed.
+      added(() => () => {
+        ended.push([name, popout.armedRatioQueries()]);
+      });
+    }
+    const { close } = opened(popout.document);
+
+    close();
+
+    expect([ended, popout.armedRatioQueries()]).toEqual([
+      [
+        ["second", 1],
+        ["first", 1],
+      ],
+      0,
+    ]);
+  });
+
   it("warms a 2D canvas in each document", () => {
     const popout = secondWindow();
     const main = opened(document);
