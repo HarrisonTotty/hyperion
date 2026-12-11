@@ -5,7 +5,7 @@ import type { StatusAreaState } from "../components/StatusArea";
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { PopoutStatusLine } from "./PopoutStatusLine";
-import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
+import { createViewLock, useViewLocked, type ViewLock, ViewLockContext } from "./viewLock";
 
 /** Text as the line exposes it: not the hidden forms it measures its parts by. */
 const EXPOSED = { ignore: "script, style, [aria-hidden='true'] *" } as const;
@@ -63,7 +63,7 @@ describe("a popout's status line", () => {
 
 /**
  * A group header laid out at `header.px` CSS px, which the test may change: a tab strip of 160 px,
- * the controls 110 px, the time 110 px, the link status 100 px but `ESTABLISHING LINK` 167 px, the
+ * the controls 110 px while `DOCK BACK` stands and none without it, the time 110 px, the link status 100 px but `ESTABLISHING LINK` 167 px, the
  * mode banner 140 px and the lock's mark 120 px, under the line's own rule (1rem between parts, 0.75rem each side, a rem
  * 16 px), which jsdom reads from a stylesheet but lays out nothing by.
  */
@@ -103,7 +103,8 @@ function laidOutHeader(styled = true): {
   ) {
     let width = 0;
     if (this.classList.contains("dock-actions")) {
-      width = 110;
+      // The line measures 0 px here, so the actions measure their controls alone.
+      width = [...this.children].some((child) => child.matches("button.control")) ? 110 : 0;
     } else if (this.classList.contains("field")) {
       width = 110;
     } else if (this.getAttribute("aria-label") === "Mode") {
@@ -119,8 +120,26 @@ function laidOutHeader(styled = true): {
 }
 
 /**
- * Renders the line as Dockview holds it, in a group header beside its `DOCK BACK`, under Lock View
- * `locked`, unlocked by default.
+ * The header's actions as `DockHeaderActions` gives them on a popout's corner group: the line,
+ * then `DOCK BACK`, which the lock takes away (plan W04, Design note 4).
+ */
+function HeaderActions() {
+  const locked = useViewLocked();
+  return (
+    <div className="dock-actions">
+      <PopoutStatusLine />
+      {locked ? null : (
+        <button type="button" className="control">
+          DOCK BACK
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Renders the line as Dockview holds it, in a group header beside its `DOCK BACK` while unlocked,
+ * under Lock View `locked`, unlocked by default.
  *
  * @returns The lock, which the test may set.
  */
@@ -131,12 +150,7 @@ function renderInHeader(status?: StatusAreaState, locked = false): ViewLock {
       <StatusAreaHarness {...(status === undefined ? {} : { status })}>
         <div className="dv-tabs-and-actions-container">
           <div className="dv-tabs-container" />
-          <div className="dock-actions">
-            <PopoutStatusLine />
-            <button type="button" className="control">
-              DOCK BACK
-            </button>
-          </div>
+          <HeaderActions />
         </div>
       </StatusAreaHarness>
     </ViewLockContext>,
@@ -218,17 +232,18 @@ describe("a popout's status line in a narrow group header", () => {
     expect([unstyled, screen.queryByText("UTC", EXPOSED)]).toEqual([true, null]);
   });
 
-  it("counts VIEW LOCKED, giving the link way sooner so that DOCK BACK stands", () => {
-    // The mark and the link, 12 + 120 + 16 + 167 + 12 = 327 px, beside the 48 px dropdown and the
-    // controls: the link stands down to 485 px, where without the mark it stood down to 349 px.
+  it("counts VIEW LOCKED in DOCK BACK's stead, giving the link way sooner", () => {
+    // The mark and the link, 12 + 120 + 16 + 167 + 12 = 327 px, beside the 48 px dropdown and no
+    // control, `DOCK BACK` gone under the lock: the link stands down to 375 px, where unlocked,
+    // without the mark and beside `DOCK BACK`, it stood down to 349 px.
     const { header } = laidOutHeader();
     renderInHeader(undefined, true);
-    resizedTo(header, 485);
-    const at485 = screen.queryByRole("status", { name: "Server link" }) !== null;
-    resizedTo(header, 484);
+    resizedTo(header, 375);
+    const at375 = screen.queryByRole("status", { name: "Server link" }) !== null;
+    resizedTo(header, 374);
 
     expect([
-      at485,
+      at375,
       screen.queryByRole("status", { name: "Server link" }),
       screen.getByRole("status", { name: "View lock" }).textContent,
       screen.getByRole("region", { name: "Status area" }).getAttribute("aria-label"),
@@ -237,8 +252,9 @@ describe("a popout's status line in a narrow group header", () => {
 
   it("gives the link way as the view locks in a narrow header", () => {
     const { header } = laidOutHeader();
+    // Between the unlocked line's 349 px and the locked one's 375 px.
     const lock = renderInHeader();
-    resizedTo(header, 484);
+    resizedTo(header, 374);
     const unlocked = screen.queryByRole("status", { name: "Server link" }) !== null;
     act(() => {
       lock.set(true);

@@ -108,7 +108,8 @@ function roomOf(
  * @remarks
  * A draft for the guide's "Layout". Dockview lays a popout's grid out at the window's inner size,
  * so the line stands in the group header that holds the window's top-right corner, before its
- * `DOCK BACK`, rather than in a strip of its own over the grid. It draws {@link StatusArea}, as
+ * `DOCK BACK`, which the lock takes away (plan W04, Design note 4), rather than in a strip of its
+ * own over the grid. It draws {@link StatusArea}, as
  * `HeaderStrip` does, with the values `HeaderStrip` shows, from `StatusAreaContext`, so that the two
  * can't differ. Its clock runs on the main window's timers, which a minimized main window doesn't
  * throttle (Design note 6). It is a region of its own, "Status area", apart from its group's. It

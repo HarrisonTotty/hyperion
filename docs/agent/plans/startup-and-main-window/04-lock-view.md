@@ -487,12 +487,18 @@ None: the plan is client-only and moves no generated output.
     - "puts VIEW LOCKED after the station title" (`HeaderStrip.test.tsx`).
   - **For W04.T2.** Under the lock `DockHeaderActions` renders neither `POP OUT` nor `DOCK BACK`
     (Design note 4). T2 takes `DOCK BACK` out of the locked fit test's header and renames that test.
-    - Until T2, a locked popout's corner group narrower than 288 px cuts `DOCK BACK`, by up to
+    - Until T2, a locked popout's corner group narrower than 288 px cut `DOCK BACK`, by up to
       32 px at `LIST TEST`'s 256 px floor (val-w04-t5b, measured headless; ruled to stand, as
       transitional). The floor then falls to the mark and the dropdown, about 185 px.
     - T2 drops `DOCK BACK` from `renderInHeader`'s locked header, which covers both locked fit
       tests ("counts VIEW LOCKED, giving the link way sooner so that DOCK BACK stands" and "gives
       the link way as the view locks in a narrow header"), and renames the first.
+    - Done in W04.T2 (2026-12-11), which ends the clip: no `DOCK BACK` stands under the lock to be
+      cut. The test harness's `HeaderActions` gives `DOCK BACK` only while unlocked, the actions
+      measuring 110 px with it and none without. The first test reads "counts VIEW LOCKED in DOCK
+      BACK's stead, giving the link way sooner": the link stands down to 375 px, the ruling's
+      figure, not 485 px. The second locks a 374 px header, between the unlocked line's 349 px and
+      the locked one's 375 px.
   - **The pod's run.** Headless, on the built run, the lock set and cleared over the dock's
     menu-command channel (`set-lock`):
     - The strip's mark was empty while unlocked: out of the flow, 0 px wide.
