@@ -21,9 +21,14 @@ export PATH := trim_end_match(env("PATH"), path_separator + portable) + path_sep
 _default:
     @just --list
 
-# Install frontend dependencies.
+# Electron 45 has no install script: it downloads its binary the first time `require('electron')`
+# runs, while electron-vite (`just client`) only looks for the binary's path and stops at
+# "Electron uninstall" in a checkout where nothing has asked yet. Asking here fetches it, and on
+# later runs reads the path it finds.
+# Install frontend dependencies, then Electron's binary.
 install:
     pnpm install
+    pnpm --silent --filter hyperion exec node -p "require('electron')"
 
 # A new worktree starts with no `target/`, and its first `just ci` builds every dependency for
 # every profile and target. This gives it another worktree's build directory as a copy-on-write
