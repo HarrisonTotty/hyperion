@@ -560,11 +560,13 @@ None: the plan is client-only and moves no generated output.
     when the lock removes a focused POP OUT", "keeps PENDING, held back, as the lock comes while
     its window opens", "keeps the focus on PENDING as the lock comes while its window opens",
     "moves the focus to the shown tab when a popout fails to open under the lock".
-  - In a pod, a headless built run, the layout written to the profile and Lock View clicked in the
-    menu, in the main window and a split popout: no `HIDE`, no header action, no draggable tab,
-    every split view disabled, an empty tab menu, the popout's status line kept; Delete and
-    Backspace on a focused tab hid nothing; Enter, Ctrl+] and a click switched the main window's
-    tab, Enter the popout's; a real drag of a sash (`sendInputEvent`) moved nothing in either
-    window, where unlocked it moved; resized, the main window kept its proportions and `DEFAULT`.
+  - In a pod, a headless built run on W04.T5's tip, the layout written to the profile and Lock
+    View clicked in the menu, in the main window and a split popout: no `HIDE`, no header action,
+    no draggable tab, every split view disabled, an empty tab menu, the popout's status line kept,
+    `VIEW LOCKED` in the strip and the line; a focused `POP OUT` gave the focus to its group's
+    shown tab; Delete and Backspace on a focused tab hid nothing; Enter, Ctrl+] and a click
+    switched the main window's tab, Enter the popout's; a real drag of a sash (`sendInputEvent`)
+    moved nothing in either window, where unlocked it moved; resized, the main window kept its
+    proportions and `DEFAULT`. Started from a `"locked": true` layout, the same, Lock View checked.
     Not run: real drags of a tab or a header, a drag out of every window, a click and Ctrl+] in
     the popout.
