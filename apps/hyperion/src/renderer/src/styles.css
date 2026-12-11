@@ -630,7 +630,7 @@ body {
   grid-area: 1 / 1;
 }
 
-.link-slot__forms {
+.link-slot > .link-slot__forms {
   visibility: hidden;
 }
 

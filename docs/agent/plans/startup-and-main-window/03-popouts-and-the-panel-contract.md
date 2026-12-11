@@ -1089,6 +1089,15 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     with its `S`, or missing, `—`, before its first answer. A popout with no server value, such as
     the development panels', then shows the link's state only in the main window's header strip."
   - Nothing waits on the owner.
+- **Ruled 2026-12-11 (val-w03-t10, as the UX decision agent), on the header strip's link status**
+  (the lane's question 2): not left to the owner. The guide already rules on it: "A field has a
+  fixed width sized for its longest possible value and its status marks" ("Numbers, units and
+  time"), "Motion communicates a change of state and nothing else" ("Motion and sound"), and
+  Design note 17's "the two can't differ". So the link's slot moves from `PopoutStatusLine` into
+  the shared `StatusArea`, and the header strip and every popout's line draw it alike: as wide as
+  the widest label, the label at its start. It costs the strip no room, since `LINK INCOMPATIBLE`
+  must fit already. Measured in the validator's pod, the strip's `UTC` had moved 63 px (1336 to
+  1273 px) as `NO CARRIER` turned to `ESTABLISHING LINK`, while the popout's parts stayed still.
 - **W03.T10, the validation's fixes (2026-12-11, val-w03-t10).**
   - **The tests' promises.** `tabMenu.test.tsx`'s and `DockHeaderActions.test.tsx`'s second
     `popOut` was discarded with a bare `void`, and the first left its group in `popouts.ts`'s
@@ -1211,3 +1220,8 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     in the 100 ms before a quit, or one while the main window is minimized, keeps the old box.
   - Test (`dockController.test.tsx`): "shows it in its popout after a restart, though that moved
     after the hide".
+- **W03.T10, the second validation's fixes (2026-12-11).** The link slot's rules are tested over
+  `stylesheetRule` ("stacks every label in the slot's one cell, its width the widest's, the others
+  unseen", `StatusArea.test.tsx`); the hidden labels' rule takes `.link-slot > .link-slot__forms`
+  so that the test reads it alone. The ruling that moved the slot into the header strip is
+  recorded above, and the README's renderer table gains T10's shared names.

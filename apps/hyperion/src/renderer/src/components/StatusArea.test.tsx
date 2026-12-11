@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LINK_STATUS_LABEL } from "../lib/serverLink";
+import { stylesheetRule } from "../test/stylesheet";
 import {
   GraphicsStatusContext,
   GraphicsStatusStore,
@@ -26,5 +27,17 @@ describe("the status area", () => {
       slot?.className,
       [...(forms?.children ?? [])].map((form) => form.textContent),
     ]).toEqual(["NO CARRIER", "link-slot", Object.values(LINK_STATUS_LABEL)]);
+  });
+
+  it("stacks every label in the slot's one cell, its width the widest's, the others unseen", () => {
+    expect([
+      stylesheetRule(".link-slot,\n.link-slot__forms"),
+      stylesheetRule(".link-slot > *,\n.link-slot__forms > *"),
+      stylesheetRule(".link-slot > .link-slot__forms"),
+    ]).toEqual([
+      expect.stringMatching(/display: inline-grid;[\s\S]*justify-items: start;/u),
+      expect.stringContaining("grid-area: 1 / 1;"),
+      expect.stringContaining("visibility: hidden;"),
+    ]);
   });
 });
