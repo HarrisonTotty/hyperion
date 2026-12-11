@@ -12,6 +12,8 @@
 
 import type { DockReport, LayoutAnswer, MenuCommand, SavedPreset } from "../../preload/api";
 import type { TearOutAnswer, TearOutRequest } from "../../preload/api";
+import type { RestoredBox, ScreenBox } from "../../preload/api";
+import { parseScreenBox } from "../popouts";
 import { parseTearOutRequest } from "../tearOut";
 import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
@@ -28,6 +30,7 @@ export const DOCK_CHANNELS = {
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
   tearOut: "hyperion:dock:tear-out",
+  restoredBox: "hyperion:dock:restored-box",
 } as const;
 
 /** A dock call refused: from another frame than the main window's, or out of shape. */
@@ -65,6 +68,11 @@ export interface DockHandlerDeps<E> {
    * `tearOutAnswer`, plan W03, Design note 12): the cursor's place as main reads it now.
    */
   readonly tearOut: (request: TearOutRequest) => TearOutAnswer;
+  /**
+   * Where a closed popout's box stands now, for a box main has read (`tearOut.ts`'s
+   * `restoredBoxAnswer`, plan W03, Design note 13): on a connected display, clamped, or gone.
+   */
+  readonly restoredBox: (box: ScreenBox) => RestoredBox;
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
@@ -118,6 +126,14 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
       throw new DockCallRefused(`${DOCK_CHANNELS.tearOut} refused: the request is out of shape`);
     }
     return deps.tearOut(read);
+  });
+  guarded(DOCK_CHANNELS.restoredBox, ([box]) => {
+    const read = parseScreenBox(box);
+    if (read === null) {
+      deps.log(`dock: ${DOCK_CHANNELS.restoredBox} refused: the box is out of shape`);
+      throw new DockCallRefused(`${DOCK_CHANNELS.restoredBox} refused: the box is out of shape`);
+    }
+    return deps.restoredBox(read);
   });
   guarded(DOCK_CHANNELS.saveLayout, ([layout]) => {
     // The store logs why it refused one.

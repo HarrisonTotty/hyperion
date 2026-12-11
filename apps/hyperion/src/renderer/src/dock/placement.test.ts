@@ -118,3 +118,64 @@ describe("falls back to its neighbour, then to the right of the main grid", () =
     expect(showPosition(place, shape)).toEqual(position);
   });
 });
+
+describe("a popout's places (plan W03, W03.T8)", () => {
+  /** A popout's box: its frame's top left and its content's size, as Dockview saves it. */
+  const BOX = { left: 1700, top: 120, width: 640, height: 480 };
+
+  /**
+   * `a` alone in the main grid, a popout of `b` and `b2` in one group, and a split popout of `c`
+   * beside `d`, the one it came from left empty and hidden.
+   */
+  const POPPED: DockviewLayoutJson = {
+    ...layout(split([group("g1", ["a"]), { ...group("g0", []), visible: false }])),
+    popoutGroups: [
+      { data: { id: "p1", views: ["b", "b2"] }, position: BOX },
+      {
+        gridReferenceGroup: "g0",
+        grid: {
+          root: split([group("p2", ["c"]), group("p3", ["d"])]),
+          width: 640,
+          height: 480,
+          orientation: "HORIZONTAL",
+        },
+        position: { ...BOX, top: 700 },
+      },
+    ],
+  };
+
+  it("records the box of a popout a panel is hidden from", () => {
+    const places = placesOf(POPPED);
+
+    expect([places.get("b2"), places.get("c")]).toEqual([
+      {
+        window: { kind: "popout", box: BOX },
+        group: "p1",
+        index: 1,
+        neighbour: { kind: "tab", panel: "b", side: "after" },
+      },
+      {
+        window: { kind: "popout", box: { ...BOX, top: 700 } },
+        group: "p2",
+        index: 0,
+        neighbour: { kind: "split", panel: "d", side: "left" },
+      },
+    ]);
+  });
+
+  it("shows nothing into a hidden group, but beside its neighbour in a popout", () => {
+    // A panel hidden from g0 beside `c`, before g0's panels popped out.
+    const place: PanelPlace = {
+      window: { kind: "main" },
+      group: "g0",
+      index: 1,
+      neighbour: { kind: "tab", panel: "c", side: "after" },
+    };
+
+    expect(showPosition(place, dockShapeOf(POPPED))).toEqual({
+      kind: "group",
+      group: "p2",
+      index: 1,
+    });
+  });
+});

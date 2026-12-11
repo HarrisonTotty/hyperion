@@ -3,15 +3,18 @@
  * and where showing it again puts it.
  *
  * @remarks
- * Pure, over the kept form of Dockview's layout (`savedDockview.ts`). A group's ID is a UUID never
- * reused (`DOCK_OPTIONS`), so a group found again is the one the panel left.
+ * Pure, over the kept form of Dockview's layout (`savedDockview.ts`), its popouts' groups among it
+ * (plan W03, W03.T6 and T8). A group's ID is a UUID never reused (`DOCK_OPTIONS`), so a group found
+ * again is the one the panel left.
  */
 
 import type {
+  DockviewBranchJson,
   DockviewLayoutJson,
   DockviewNodeJson,
   PanelNeighbour,
   PanelPlace,
+  PanelWindowPlace,
 } from "../../../preload/api";
 
 type GridNode = DockviewNodeJson;
@@ -57,15 +60,19 @@ function sides(horizontal: boolean): { readonly after: SplitSide; readonly befor
 }
 
 /**
- * Where each panel of the main grid stands, by panel ID.
+ * Where each panel stands, by panel ID: in the main grid, or in a popout with that window's box
+ * (plan W03, Design note 13), so that a panel hidden from a popout can be shown in one there again.
  *
  * @remarks
  * A neighbour is the tab before the panel, else the tab after it, else, alone in its group, the
  * nearest sibling group's first panel, the one before it else the one after, with the side its
- * group stands on. Orientation alternates with each level of nesting.
+ * group stands on; a popout's neighbours are of its own window. Orientation alternates with each
+ * level of nesting. A popout saved with no box takes the main window's place, having none to open
+ * at. A popped-out panel is so shown, never taken as hidden (W03.T2's validation).
  */
 export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelPlace> {
   const places = new Map<string, PanelPlace>();
+  let window: PanelWindowPlace = { kind: "main" };
   // A branch's children, laid out left to right where `horizontal`, else top to bottom; a nested
   // branch lays its own out the other way.
   const visitBranch = (children: ReadonlyArray<GridNode>, horizontal: boolean): void => {
@@ -101,44 +108,32 @@ export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelP
       } else if (afterLeaf?.views[0] !== undefined) {
         neighbour = { kind: "split", panel: afterLeaf.views[0], side: side.before };
       }
-      places.set(panel, { window: { kind: "main" }, group, index, neighbour });
+      places.set(panel, { window, group, index, neighbour });
     });
   };
   visitBranch(layout.grid.root.data, layout.grid.orientation === "HORIZONTAL");
-  return places;
-}
-
-/** A popout's group, as the dock reads it: its ID, and its panels' IDs in tab order. */
-export interface PopoutGroupShape {
-  readonly id: string;
-  readonly views: ReadonlyArray<string>;
-}
-
-/**
- * Where each panel standing in a popout stands, by panel ID (plan W03): a popped-out panel is
- * shown, so that it is never taken as hidden, a first copy gaining a hidden place or a further
- * copy losing its state.
- *
- * @remarks
- * A place names the main window alone until W03.T8 gives a popout one of its own, so each takes its
- * popout group and its index there, with no neighbour. A panel hidden from a popout is then shown
- * again on the right of the main grid, {@link showPosition} finding no such group in the main
- * grid's shape; never at its main-grid place from before it popped out, whose group stands there
- * hidden and empty while the popout does.
- */
-export function popoutPlacesOf(
-  groups: ReadonlyArray<PopoutGroupShape>,
-): ReadonlyMap<string, PanelPlace> {
-  const places = new Map<string, PanelPlace>();
-  for (const group of groups) {
-    group.views.forEach((panel, index) => {
-      places.set(panel, { window: { kind: "main" }, group: group.id, index, neighbour: null });
-    });
+  for (const popout of layout.popoutGroups ?? []) {
+    window = popout.position === null ? { kind: "main" } : { kind: "popout", box: popout.position };
+    if ("grid" in popout) {
+      visitBranch(popout.grid.root.data, popout.grid.orientation === "HORIZONTAL");
+    } else {
+      const leaf: GridNode = { type: "leaf", data: popout.data, size: 0 };
+      placeGroup(popout.data.id, popout.data.views, [leaf], 0, sides(true));
+    }
   }
   return places;
 }
 
-/** The dock's groups and their panels, from its saved form. */
+/**
+ * The dock's groups that a panel can be shown in, and their panels, from its saved form: the main
+ * grid's and the popouts' (plan W03, W03.T8), but no hidden group.
+ *
+ * @remarks
+ * A group popped out whole leaves its source group in the main grid, empty and hidden, for Dock
+ * Back to return to (Design note 11). A panel hidden from it before it popped out finds it gone, so
+ * that it is shown beside its neighbour, wherever that now stands, rather than into a group no one
+ * sees.
+ */
 export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
   const groups = new Map<string, ReadonlyArray<string>>();
   const visit = (node: GridNode): void => {
@@ -147,11 +142,19 @@ export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
       for (const child of children) {
         visit(child);
       }
-    } else if (node.type === "leaf") {
+    } else if (node.type === "leaf" && node.visible !== false) {
       groups.set(node.data.id, node.data.views);
     }
   };
   visit(layout.grid.root);
+  for (const popout of layout.popoutGroups ?? []) {
+    if ("grid" in popout) {
+      const root: DockviewBranchJson = popout.grid.root;
+      visit(root);
+    } else {
+      groups.set(popout.data.id, popout.data.views);
+    }
+  }
   return { groups };
 }
 

@@ -11,6 +11,7 @@ import {
   readPresetsWrite,
 } from "./dockApi";
 import { readTearOutAnswer } from "./dockApi";
+import { readRestoredBox } from "./dockApi";
 
 /**
  * `ipcRenderer` as the functions reach it: invokes recorded and answered by `answer`, and main's
@@ -193,6 +194,35 @@ describe("the preload's dock functions", () => {
       { kind: "inside" },
       { kind: "inside" },
       { kind: "inside" },
+    ]);
+  });
+
+  it("asks main for a closed popout's box on its channel and hands back main's answer", async () => {
+    const box = { left: 1700, top: 120, width: 640, height: 480 };
+    const renderer = fakeRenderer(() => Promise.resolve({ kind: "connected", box }));
+
+    expect([
+      await dockMember("main", renderer.deps).dock?.restoredBox(box),
+      renderer.invoked,
+    ]).toEqual([{ kind: "connected", box }, [[DOCK_CHANNEL_NAMES.restoredBox, box]]]);
+  });
+
+  it("reads main's restored box, and anything else as gone", () => {
+    const box = { left: 1700, top: 120, width: 640, height: 480 };
+    expect([
+      readRestoredBox({ kind: "connected", box }),
+      readRestoredBox({ kind: "gone" }),
+      readRestoredBox({ kind: "connected", box: { ...box, height: -1 } }),
+      readRestoredBox({ kind: "connected", box: { ...box, top: Number.POSITIVE_INFINITY } }),
+      readRestoredBox({ kind: "connected" }),
+      readRestoredBox(null),
+    ]).toEqual([
+      { kind: "connected", box },
+      { kind: "gone" },
+      { kind: "gone" },
+      { kind: "gone" },
+      { kind: "gone" },
+      { kind: "gone" },
     ]);
   });
 

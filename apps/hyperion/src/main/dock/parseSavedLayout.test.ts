@@ -252,6 +252,11 @@ describe("the layout's caps and hostile input", () => {
   });
 });
 
+/** {@link PLACE} in a popout at `box`. */
+function placeAtBox(box: unknown): unknown {
+  return { ...PLACE, window: { kind: "popout", box } };
+}
+
 describe("the hidden places", () => {
   it("keeps a first copy's place, drops an unknown panel's, and counts a further copy's and one out of shape", () => {
     expect(
@@ -268,6 +273,47 @@ describe("the hidden places", () => {
       kind: "places",
       places: { "list-test": PLACE },
       dropped: ["no-such-panel"],
+      leftOut: 2,
+    });
+  });
+
+  it("keeps a hidden place's popout box", () => {
+    // TEST PATTERN, hidden from a popout of its own (plan W03, W03.T8).
+    const place = {
+      ...PLACE,
+      group: GROUPS.alone,
+      index: 0,
+      neighbour: null,
+      window: { kind: "popout", box: { left: 1700, top: 120, width: 640, height: 480 } },
+    };
+
+    expect(parseHiddenPlaces({ "test-pattern": place }, DEVELOPMENT)).toEqual({
+      kind: "places",
+      places: { "test-pattern": place },
+      dropped: [],
+      leftOut: 0,
+    });
+  });
+
+  it("drops a hidden place's box that is not finite", () => {
+    const read = parseHiddenPlaces(
+      {
+        "test-pattern": placeAtBox({ left: Number.NaN, top: 120, width: 640, height: 480 }),
+        "list-test": placeAtBox({
+          left: 1700,
+          top: 120,
+          width: Number.POSITIVE_INFINITY,
+          height: 480,
+        }),
+      },
+      DEVELOPMENT,
+    );
+
+    // The rest of each place is kept, in the main window, each box counted as left out.
+    expect(read).toEqual({
+      kind: "places",
+      places: { "test-pattern": PLACE, "list-test": PLACE },
+      dropped: [],
       leftOut: 2,
     });
   });

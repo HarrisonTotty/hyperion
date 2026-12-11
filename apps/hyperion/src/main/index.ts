@@ -72,7 +72,7 @@ import {
 } from "./mainWindow";
 import { PageProfiler } from "./pageProfile";
 import { POPOUT_PAGE, type PopoutContext, PopoutWindows } from "./popouts";
-import { tearOutAnswer } from "./tearOut";
+import { restoredBoxAnswer, tearOutAnswer } from "./tearOut";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
@@ -1149,6 +1149,12 @@ async function main(): Promise<void> {
       const { id, workArea } = screen.getDisplayNearestPoint(cursor);
       return tearOutAnswer(cursor, BrowserWindow.getAllWindows(), { id, workArea }, request);
     },
+    // A closed popout's box on the displays connected now (plan W03, Design note 13).
+    restoredBox: (box) =>
+      restoredBoxAnswer(
+        box,
+        screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+      ),
     log: (line) => {
       console.warn(line);
     },

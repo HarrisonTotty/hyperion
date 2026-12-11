@@ -4,7 +4,12 @@
  * vanilla dock.
  */
 
-import type { AddPanelPositionOptions, DockviewApi, LayoutChangeReason } from "dockview-react";
+import type {
+  AddPanelPositionOptions,
+  DockviewApi,
+  IDockviewPanel,
+  LayoutChangeReason,
+} from "dockview-react";
 
 import type {
   DockApi,
@@ -12,7 +17,9 @@ import type {
   DockviewLayoutJson,
   MenuCommand,
   PanelPlace,
+  RestoredBox,
   SavedLayout,
+  ScreenBox,
 } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 import {
@@ -30,14 +37,8 @@ import { defaultLayout } from "./defaultLayout";
 import { focusTab } from "./dockKeys";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
-import {
-  dockShapeOf,
-  placesOf,
-  popoutPlacesOf,
-  type ShowPosition,
-  showPosition,
-} from "./placement";
-import { popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
+import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
+import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 
@@ -67,7 +68,7 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
  */
 export type DockBridge = Pick<
   DockApi,
-  "reportDock" | "saveLayout" | "raisePopout" | "closePopout" | "tearOut"
+  "reportDock" | "saveLayout" | "raisePopout" | "closePopout" | "tearOut" | "restoredBox"
 >;
 
 /** What a {@link DockController} is made with besides its dock. */
@@ -102,6 +103,11 @@ export class DockController {
   readonly #layoutChange: HostDisposable;
   // A popout opening or closing, which a restored one does with no change of structure (W03.T6).
   readonly #popoutChanges: ReadonlyArray<HostDisposable>;
+  // A popout window moved or resized, whose box its panels' places keep (W03.T8).
+  readonly #popoutMoves: ReadonlyArray<HostDisposable>;
+  // The panels whose closed popout's box main is asked about, each shown once it answers (W03.T8).
+  readonly #restoring = new Set<PanelId>();
+  #disposed = false;
   // Where each shown panel stood at the last read, so that one gone since is hidden at its place.
   #places: ReadonlyMap<string, PanelPlace> = new Map();
   // Each hidden first copy's place, by panel ID (Design note 6).
@@ -128,6 +134,14 @@ export class DockController {
         this.#sendReport();
       }),
     );
+    this.#popoutMoves = [
+      api.onDidPopoutGroupPositionChange((): void => {
+        this.#readPlaces();
+      }),
+      api.onDidPopoutGroupSizeChange((): void => {
+        this.#readPlaces();
+      }),
+    ];
   }
 
   /**
@@ -180,7 +194,17 @@ export class DockController {
     if (parsed === null || parsed.copy !== 1 || !this.available.includes(parsed.panel)) {
       return;
     }
-    const position = showPosition(this.#hiddenPlaces.get(parsed.panel), dockShapeOf(this.#kept()));
+    const place = this.#hiddenPlaces.get(parsed.panel);
+    const shape = dockShapeOf(this.#kept());
+    const position = showPosition(place, shape);
+    if (
+      place?.window.kind === "popout" &&
+      !shape.groups.has(place.group) &&
+      !this.#standsInPopout(position)
+    ) {
+      this.#showInPopout(parsed.panel, place.window.box);
+      return;
+    }
     this.#addCopy(parsed.panel, 1, position);
   }
 
@@ -191,6 +215,8 @@ export class DockController {
   hide(instance: PanelInstanceId): void {
     const panel = this.#api.getPanel(instance);
     if (panel !== undefined) {
+      // Its place as it stands, its popout's box among it, should the window have moved unheard.
+      this.#readPlaces();
       panel.api.close();
       // Read at once, rather than at Dockview's late layout change, so that a show that follows
       // finds the place.
@@ -449,9 +475,13 @@ export class DockController {
 
   /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
+    this.#disposed = true;
     this.#layoutChange.dispose();
     for (const change of this.#popoutChanges) {
       change.dispose();
+    }
+    for (const move of this.#popoutMoves) {
+      move.dispose();
     }
     this.#stationWatchers.clear();
     this.#cancelSave();
@@ -484,10 +514,7 @@ export class DockController {
    * state, and a panel shown again has no hidden place.
    */
   #readPlaces(): void {
-    const popouts = this.#api.groups
-      .filter((group) => group.api.location.type === "popout")
-      .map((group) => ({ id: group.id, views: group.panels.map((panel) => panel.id) }));
-    const now = new Map([...placesOf(this.#kept()), ...popoutPlacesOf(popouts)]);
+    const now = placesOf(this.#kept());
     for (const [id, place] of this.#places) {
       const parsed = parseInstanceId(id);
       if (!now.has(id) && parsed !== null) {
@@ -573,11 +600,77 @@ export class DockController {
     });
   }
 
+  /**
+   * Whether showing at `position` puts the panel in a popout that stands: beside a neighbour there,
+   * in the window it was hidden from or another.
+   */
+  #standsInPopout(position: ShowPosition): boolean {
+    let group: string | undefined;
+    switch (position.kind) {
+      case "group":
+        group = position.group;
+        break;
+      case "split":
+        group = this.#api.getPanel(position.panel)?.group.id;
+        break;
+      case "main-right":
+        group = undefined;
+        break;
+    }
+    return group !== undefined && this.#api.getGroup(group)?.api.location.type === "popout";
+  }
+
+  /**
+   * Shows a first copy hidden from a popout that has closed (Design note 13): main is asked where
+   * the popout's box stands now, and the panel is added by W02's rule, then popped out at once at
+   * the box clamped onto a connected display, or left in the main window where the box's display
+   * is gone, main refuses, or there is no bridge.
+   *
+   * @remarks
+   * A show of the panel while main is asked does nothing more, and one that the dock has shown
+   * meanwhile, or a controller disposed, adds nothing. The dock may change while main answers, so
+   * the place is read again then. Where the popout can't open, Dockview leaves the panel where it
+   * was added and the dock's watch logs why.
+   */
+  #showInPopout(panel: PanelId, box: ScreenBox): void {
+    const bridge = this.#options.bridge;
+    if (bridge === null) {
+      this.#addCopy(
+        panel,
+        1,
+        showPosition(this.#hiddenPlaces.get(panel), dockShapeOf(this.#kept())),
+      );
+      return;
+    }
+    if (this.#restoring.has(panel)) {
+      return;
+    }
+    this.#restoring.add(panel);
+    const show = (answer: RestoredBox): void => {
+      this.#restoring.delete(panel);
+      if (this.#disposed || this.isShown(panel)) {
+        return;
+      }
+      const shape = dockShapeOf(this.#kept());
+      const added = this.#addCopy(panel, 1, showPosition(this.#hiddenPlaces.get(panel), shape));
+      if (answer.kind === "connected") {
+        void popOut(this.#api, added, answer.box).catch((error: unknown) => {
+          console.warn(`dock: ${panel} could not be popped out again`, error);
+        });
+      }
+      this.#sendReport();
+    };
+    void bridge.restoredBox(box).then(show, (error: unknown) => {
+      console.warn(`dock: main refused the box of ${panel}'s popout`, error);
+      show({ kind: "gone" });
+    });
+  }
+
   /** Adds a copy of `panel` at `position`, titled and sized from the registry. */
-  #addCopy(panel: PanelId, copy: number, position: ShowPosition): void {
+  #addCopy(panel: PanelId, copy: number, position: ShowPosition): IDockviewPanel {
     const { minimum } = catalogueEntry(panel);
     const remPx = this.#options.remPx();
-    this.#api.addPanel({
+    const added = this.#api.addPanel({
       id: instanceId(panel, copy),
       component: panel,
       title: instanceTitle(panel, copy),
@@ -586,6 +679,7 @@ export class DockController {
       position: positionOf(position),
     });
     this.#readPlaces();
+    return added;
   }
 
   #setActivePreset(next: string | null): void {

@@ -37,6 +37,7 @@ import type {
   DockviewPopoutPlaceJson,
   PanelNeighbour,
   PanelPlace,
+  PanelWindowPlace,
   SavedLayout,
   ScreenBox,
 } from "../../preload/api";
@@ -693,33 +694,63 @@ function readNeighbour(value: unknown): PanelNeighbour | null | undefined {
   return undefined;
 }
 
-/** A place read, or `undefined` where it is out of shape. */
-function readPlace(value: unknown): PanelPlace | undefined {
+/**
+ * A place's window read (plan W03, W03.T8): the main window's, or a popout's with its box where
+ * `parseScreenBox` takes it, else the main window's with the box dropped; `undefined` where it is
+ * out of shape.
+ */
+function readWindow(
+  value: unknown,
+): { readonly window: PanelWindowPlace; readonly boxDropped: boolean } | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const kind = value["kind"];
+  if (kind === "main") {
+    return { window: { kind }, boxDropped: false };
+  }
+  if (kind !== "popout") {
+    return undefined;
+  }
+  const box = parseScreenBox(value["box"]);
+  return box === null
+    ? { window: { kind: "main" }, boxDropped: true }
+    : { window: { kind, box }, boxDropped: false };
+}
+
+/** A place read, with whether its popout's box was dropped; `undefined` where it is out of shape. */
+function readPlace(
+  value: unknown,
+): { readonly place: PanelPlace; readonly boxDropped: boolean } | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   const group = value["group"];
   const index = value["index"];
   const neighbour = readNeighbour(value["neighbour"]);
-  const window = value["window"];
+  const window = readWindow(value["window"]);
   if (
     !isName(group) ||
     typeof index !== "number" ||
     !Number.isInteger(index) ||
     index < 0 ||
     neighbour === undefined ||
-    !isRecord(window) ||
-    window["kind"] !== "main"
+    window === undefined
   ) {
     return undefined;
   }
-  return { group, index, neighbour, window: { kind: "main" } };
+  return {
+    place: { group, index, neighbour, window: window.window },
+    boxDropped: window.boxDropped,
+  };
 }
 
 /**
  * Reads the hidden places: refused unless an object of at most {@link MAX_LAYOUT_ENTRIES}; a
  * place of a panel this build can't hold is dropped, and one of a further copy (whose state goes
- * when it is hidden) or out of shape is left out and counted.
+ * when it is hidden) or out of shape is left out and counted. A popout place keeps its window's
+ * box (plan W03, W03.T8), and one whose box a window can't take keeps the rest, in the main
+ * window, its box counted as left out.
  *
  * @param value - The places, or `undefined` or `null` for none.
  */
@@ -738,11 +769,12 @@ export function parseHiddenPlaces(value: unknown, context: LayoutContext): Hidde
   const dropped: string[] = [];
   let leftOut = 0;
   for (const [panel, given] of entries) {
-    const place = readPlace(given);
+    const read = readPlace(given);
     if (!heldInstance(panel, context)) {
       dropped.push(panel);
-    } else if (isPanelId(panel) && place !== undefined) {
-      places[panel] = place;
+    } else if (isPanelId(panel) && read !== undefined) {
+      places[panel] = read.place;
+      leftOut += read.boxDropped ? 1 : 0;
     } else {
       leftOut += 1;
     }

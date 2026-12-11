@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { TearOutRequest } from "../preload/api";
-import { parseTearOutRequest, tearOutAnswer, type TearOutWindow } from "./tearOut";
+import {
+  parseTearOutRequest,
+  restoredBoxAnswer,
+  tearOutAnswer,
+  type TearOutWindow,
+} from "./tearOut";
 import type { DipRect, DisplayArea } from "./windowBounds";
 
 /** A window at `bounds`, shown and not minimized unless told. */
@@ -89,5 +94,33 @@ describe("the tear-out in main", () => {
       parseTearOutRequest("tear"),
       parseTearOutRequest([REQUEST]),
     ]).toEqual([null, null, null, null]);
+  });
+});
+
+describe("a closed popout's box (plan W03, W03.T8)", () => {
+  /** {@link DISPLAY}, and a 1280 × 800 display to its right with a 40 DIP bar at the bottom. */
+  const DISPLAYS: ReadonlyArray<DisplayArea> = [
+    DISPLAY,
+    { id: 8, workArea: { x: 1920, y: 0, width: 1280, height: 760 } },
+  ];
+
+  it("answers connected and clamped for a box on a display", () => {
+    expect([
+      // On the primary as it was.
+      restoredBoxAnswer({ left: 200, top: 100, width: 640, height: 480 }, DISPLAYS),
+      // Mostly on the right one, below its work area's bottom: moved up onto it.
+      restoredBoxAnswer({ left: 2000, top: 500, width: 640, height: 480 }, DISPLAYS),
+    ]).toEqual([
+      { kind: "connected", box: { left: 200, top: 100, width: 640, height: 480 } },
+      { kind: "connected", box: { left: 2000, top: 280, width: 640, height: 480 } },
+    ]);
+  });
+
+  it("answers gone for a box on no display", () => {
+    expect([
+      // Where a third display, now disconnected, stood.
+      restoredBoxAnswer({ left: 3400, top: 100, width: 640, height: 480 }, DISPLAYS),
+      restoredBoxAnswer({ left: 200, top: 100, width: 640, height: 480 }, []),
+    ]).toEqual([{ kind: "gone" }, { kind: "gone" }]);
   });
 });

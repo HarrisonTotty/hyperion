@@ -14,6 +14,7 @@ import type {
   SavedPreset,
 } from "../../../preload/api";
 import type { TearOutAnswer, TearOutRequest } from "../../../preload/api";
+import type { RestoredBox, ScreenBox } from "../../../preload/api";
 
 /** The fake dock functions, with what the renderer sent through them and a way to send it commands. */
 export interface FakeDock {
@@ -31,6 +32,8 @@ export interface FakeDock {
   readonly raised: ReadonlyArray<string>;
   /** Every tear-out the renderer asked main about, oldest first (plan W03, W03.T7). */
   readonly tearOuts: ReadonlyArray<TearOutRequest>;
+  /** Every closed popout's box the renderer asked main about, oldest first (plan W03, W03.T8). */
+  readonly restoredBoxes: ReadonlyArray<ScreenBox>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
@@ -55,6 +58,8 @@ export interface FakeDockOptions {
   readonly presets?: ReadonlyArray<SavedPreset>;
   /** `tearOut`'s answer: inside unless given. */
   readonly tearOut?: TearOutAnswer;
+  /** `restoredBox`'s answer: unless given, `connected` at the box asked about, as main clamps one. */
+  readonly restoredBox?: RestoredBox;
 }
 
 /** The fake dock functions. */
@@ -71,6 +76,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const closed: string[] = [];
   const raised: string[] = [];
   const tearOuts: TearOutRequest[] = [];
+  const restoredBoxes: ScreenBox[] = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -114,6 +120,10 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
         tearOuts.push(request);
         return Promise.resolve(options.tearOut ?? { kind: "inside" });
       },
+      restoredBox: (box) => {
+        restoredBoxes.push(box);
+        return Promise.resolve(options.restoredBox ?? { kind: "connected", box });
+      },
     },
     reports,
     saved,
@@ -121,6 +131,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
     closed,
     raised,
     tearOuts,
+    restoredBoxes,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

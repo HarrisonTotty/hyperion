@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DockReport, SavedPreset } from "../../preload/api";
 import type { TearOutRequest } from "../../preload/api";
+import type { ScreenBox } from "../../preload/api";
 import { DOCK_WROTE } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
@@ -36,12 +37,15 @@ function registered(
   readonly popouts: string[];
   /** Each tear-out request the handlers passed on, as main read it. */
   readonly tearOuts: TearOutRequest[];
+  /** Each closed popout's box the handlers passed on, as main read it (plan W03, W03.T8). */
+  readonly restoredBoxes: ScreenBox[];
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
   const logged: string[] = [];
   const popouts: string[] = [];
   const tearOuts: TearOutRequest[] = [];
+  const restoredBoxes: ScreenBox[] = [];
   registerDockHandlers<FakeEvent>({
     handle: (channel, listener) => {
       handlers.set(channel, listener);
@@ -70,6 +74,10 @@ function registered(
       tearOuts.push(request);
       return { kind: "outside", box: { left: 900, top: 400, width: 300, height: 200 } };
     },
+    restoredBox: (box) => {
+      restoredBoxes.push(box);
+      return { kind: "connected", box };
+    },
     log: (line) => {
       logged.push(line);
     },
@@ -86,6 +94,7 @@ function registered(
     logged,
     popouts,
     tearOuts,
+    restoredBoxes,
   };
 }
 
@@ -379,6 +388,45 @@ describe("the dock's channels in main", () => {
     ]).toEqual([
       ["DockCallRefused"],
       [`dock: ${DOCK_CHANNELS.tearOut} refused: the request is out of shape`],
+      [],
+    ]);
+  });
+
+  it("refuses a restored box from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const box: ScreenBox = { left: 1700, top: 120, width: 640, height: 480 };
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.restoredBox, OTHER_FRAMES, box),
+      dock.call(DOCK_CHANNELS.restoredBox, { senderFrame: main }, box),
+      dock.restoredBoxes,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      { kind: "connected", box },
+      [box],
+    ]);
+  });
+
+  it("refuses a box its parser refuses", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const boxes = [
+      { left: 1700, top: 120, width: 0, height: 480 },
+      { left: Number.NaN, top: 120, width: 640, height: 480 },
+      { left: 1700, top: 120, width: 640 },
+      "1700,120,640,480",
+    ];
+
+    expect([
+      boxes.flatMap((box) =>
+        outcomes(dock, DOCK_CHANNELS.restoredBox, [{ senderFrame: main }], box),
+      ),
+      new Set(dock.logged),
+      dock.restoredBoxes,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      new Set([`dock: ${DOCK_CHANNELS.restoredBox} refused: the box is out of shape`]),
       [],
     ]);
   });

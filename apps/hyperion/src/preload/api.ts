@@ -56,6 +56,13 @@ export interface TearOutRequest {
 export type TearOutAnswer =
   { readonly kind: "inside" } | { readonly kind: "outside"; readonly box: ScreenBox };
 
+/**
+ * Main's answer for the box of a popout that has closed (plan W03, Design note 13): on a display
+ * still connected, the box clamped onto it, or on none, so that the panel stays in the main window.
+ */
+export type RestoredBox =
+  { readonly kind: "connected"; readonly box: ScreenBox } | { readonly kind: "gone" };
+
 /** A GPU-process crash, as the main process reports it to the renderer. */
 export interface GpuProcessGoneReport {
   /** Electron's reason for the exit, such as `crashed` or `killed`. */
@@ -554,6 +561,13 @@ export interface DockApi {
    * @throws Error where main refuses the call, which the dock logs.
    */
   tearOut(request: TearOutRequest): Promise<TearOutAnswer>;
+  /**
+   * Asks main whether a closed popout's box still stands on a connected display (plan W03, Design
+   * note 13), for showing a panel hidden from it in a popout there again.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  restoredBox(box: ScreenBox): Promise<RestoredBox>;
 }
 
 /** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
@@ -748,10 +762,12 @@ export type PanelNeighbour =
       readonly side: "left" | "right" | "above" | "below";
     };
 
-/** The window a hidden panel stood in: the main window's; W03 adds a popout's. */
-export interface PanelWindowPlace {
-  readonly kind: "main";
-}
+/**
+ * The window a hidden panel stood in: the main window's, or a popout's with its window's box as
+ * it was hidden (plan W03, Design note 13), Dockview's `dimensions()`.
+ */
+export type PanelWindowPlace =
+  { readonly kind: "main" } | { readonly kind: "popout"; readonly box: ScreenBox };
 
 /**
  * A command main's menu sends the dock: the closed set the preload hands on.

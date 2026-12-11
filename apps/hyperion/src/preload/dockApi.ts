@@ -21,6 +21,7 @@ import type {
   Surface,
 } from "./api";
 import type { TearOutAnswer } from "./api";
+import type { RestoredBox } from "./api";
 
 /** The dock's channels (`main/dock/dockIpc.ts`'s `DOCK_CHANNELS`). */
 export const DOCK_CHANNEL_NAMES = {
@@ -33,6 +34,7 @@ export const DOCK_CHANNEL_NAMES = {
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
   tearOut: "hyperion:dock:tear-out",
+  restoredBox: "hyperion:dock:restored-box",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -143,6 +145,29 @@ export function readTearOutAnswer(value: unknown): TearOutAnswer {
     : { kind: "inside" };
 }
 
+/**
+ * Reads main's answer to `restoredBox` (plan W03, Design note 13): `connected` with a box of four
+ * finite numbers, its size positive, or else `gone`, where the panel stays in the main window.
+ */
+export function readRestoredBox(value: unknown): RestoredBox {
+  if (!isRecord(value) || value["kind"] !== "connected" || !isRecord(value["box"])) {
+    return { kind: "gone" };
+  }
+  const box = value["box"];
+  const left = finiteMember(box, "left");
+  const top = finiteMember(box, "top");
+  const width = finiteMember(box, "width");
+  const height = finiteMember(box, "height");
+  return left !== null &&
+    top !== null &&
+    width !== null &&
+    height !== null &&
+    width > 0 &&
+    height > 0
+    ? { kind: "connected", box: { left, top, width, height } }
+    : { kind: "gone" };
+}
+
 /** A listener on one of `ipcRenderer`'s channels. */
 type ChannelListener = (event: unknown, message: unknown) => void;
 
@@ -186,6 +211,8 @@ export function dockApi(deps: DockApiDeps): DockApi {
     },
     tearOut: async (request) =>
       readTearOutAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.tearOut, request)),
+    restoredBox: async (box) =>
+      readRestoredBox(await deps.invoke(DOCK_CHANNEL_NAMES.restoredBox, box)),
   };
 }
 
