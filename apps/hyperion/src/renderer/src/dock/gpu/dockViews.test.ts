@@ -44,9 +44,15 @@ describe("the dock's views by window", () => {
     openedAsDock(hidden.document);
     views.viewsIn(closed.window).hold(idleView("closed"), canvasIn(closed.document));
     views.viewsIn(hidden.window).hold(idleView("hidden"), canvasIn(hidden.document));
+    const before = [views.stands(closed.window), views.stands(hidden.window)];
     views.closing(closed.window);
     hidden.window.dispatchEvent(new hidden.window.Event("pagehide"));
 
+    expect([before, views.stands(closed.window), views.stands(hidden.window)]).toEqual([
+      [true, true],
+      false,
+      false,
+    ]);
     expect(() => views.viewsIn(closed.window)).toThrow(/past its closing/);
     expect(() => views.viewsIn(hidden.window)).toThrow(/past its closing/);
   });

@@ -35,8 +35,15 @@ export interface DockGpu {
    *   unmounts (Design note 1).
    */
   readonly demand: () => () => void;
-  /** The views held in `window`, made at its first view. */
+  /**
+   * The views held in `window`, made at its first view.
+   *
+   * @throws Error for a window past its closing or its `pagehide`, which {@link DockGpu.stands}
+   *   tells first.
+   */
   viewsIn(window: Window): WindowViews;
+  /** Whether `window` may hold a view: not past its closing or its `pagehide`. */
+  stands(window: Window): boolean;
   /**
    * The opener's close of `window`: drops its views and every view held elsewhere whose canvas
    * stands in its document. W03's `onWillClosePopoutWindow` handler makes this call first, through
@@ -128,6 +135,7 @@ export function DockGpuProvider({
       framePacing,
       demand,
       viewsIn: (window) => views.viewsIn(window),
+      stands: (window) => views.stands(window),
       closing: (window) => {
         views.closing(window);
       },

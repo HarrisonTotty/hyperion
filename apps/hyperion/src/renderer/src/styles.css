@@ -6535,6 +6535,13 @@ select.form-field__input:not([aria-disabled="true"]):hover {
   margin-top: 0.25rem;
 }
 
+/* A GPU panel's canvas (plan W05, W05.T3): it fills its panel; its view draws at the device px. */
+.gpu-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /*
  * The development panels, TEST PATTERN and LIST TEST (plan W02, W02.T3): each fills its dock
  * panel, whose group gives the surface. TEST PATTERN's readings fit its minimum in the catalogue,

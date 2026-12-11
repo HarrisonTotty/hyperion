@@ -298,6 +298,9 @@ src/renderer/src/displays/view/useViewEngine.test.tsx`; `just ci`.
 
 #### W05.T3.a The view, its moves and its guard
 
+**Built** (2026-12-11): see "Deviations in W05.T3.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/panels/gpu/GpuSurface.tsx` with `createGpuViewStore`, and
 `dock/panels/gpu/maySubmit.ts` (Design notes 3 and 4): the canvas keyed by its count of
 releases; the view made at a frame on a canvas in the host's document and held in that window;
@@ -537,3 +540,22 @@ None: the plan is client-only and moves no generated output.
   - For T3: the dock's unmount may dispose of the engine before the surfaces' unmount releases
     their views (React cleans up a deleted tree's effects from the top), so a view's disposal after
     its engine's must be harmless.
+- **Deviations in W05.T3.a, as built (2026-12-11).**
+  - `DockGpu` and `DockViews` gain `stands(window)`, false past a window's closing or `pagehide`:
+    the surface asks it and `window.closed` before it makes a view, since `viewsIn` throws there
+    (T2). T5's `displayAt` goes beside it.
+  - The frame loop is the effect's, one a canvas: a release found at a frame or by the window or
+    visibility watch ends it and changes the key, and the new canvas's effect starts the next. A
+    view is made at a frame and first drawn at the next. A re-run of the effect while mounted
+    releases by `move` where the canvas left, else `unmount`, and takes a new canvas too.
+  - Each view has its own `VsyncClock`, made with it and noting only its frames: `periodMs`.
+    `sizePx` is `host.size` × `host.devicePixelRatio`, rounded, read at each frame; no draw while
+    the host has no size. Nothing resizes the view and `rateHz` is unread: both T3.b's, whose
+    `FramePacer` is made with the view too and whose visibility gate goes into the loop.
+  - `GpuViewState` gains `refused`: a `createView` that throws is logged, `refused` set, and the
+    loop ends until the surface mounts again. `draw` is reached through `useEffectEvent`; the
+    canvas, `.gpu-surface` in `styles.css`, reaches the effect by a callback ref into state.
+  - For T6: the panel makes its store once (`useState(createGpuViewStore)`) and keeps `viewName`
+    fixed; it reads the store by `useSyncExternalStore(state.watch, state.get)`, names its canvas
+    if the guide asks (the surface gives it no label), and a draw comes two frames after the
+    engine is ready.

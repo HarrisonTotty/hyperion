@@ -1,0 +1,375 @@
+import { act, render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { fakePanelHost, type FakePanelHost } from "../../../test/fakePanelHost";
+import { FakeRenderEngine, FakeView } from "../../../test/fakeRenderEngine";
+import type { ViewEngineSource } from "../../../displays/view/useViewEngine";
+import { fakeViewEngineSource } from "../../../test/fakeViewEngine";
+import { secondWindow, type TestWindow } from "../../../test/secondWindow";
+import type { RenderView } from "../../../view/engine/types";
+import {
+  GraphicsStatusContext,
+  GraphicsStatusStore,
+  initialGraphicsStatus,
+} from "../../../view/engine/status";
+import { openDockDocument } from "../../dockDocuments";
+import { DockGpuProvider } from "../../gpu/DockGpuProvider";
+import { DockViews } from "../../gpu/dockViews";
+import type { HostWindow } from "../../panelHost";
+import { createGpuViewStore, type GpuFrame, GpuSurface, type GpuViewStore } from "./GpuSurface";
+
+/** A frame a test's panel drew, on the view it drew on. */
+interface Drawn {
+  readonly view: RenderView;
+  readonly frame: GpuFrame;
+}
+
+/** A GPU panel's surface in a dock of fakes: its host, engines, views, store and draws. */
+interface Mounted {
+  readonly fake: FakePanelHost;
+  readonly views: DockViews;
+  readonly engines: FakeRenderEngine[];
+  readonly state: GpuViewStore;
+  readonly drawn: Drawn[];
+  /** The element the surface stands in, which a test moves between documents as Dockview does. */
+  readonly container: HTMLElement;
+  readonly unmount: () => void;
+}
+
+/** The host's window and document as Dockview gives them: the test's own, or a popout's. */
+function hostWindowOf(popout?: TestWindow): HostWindow {
+  return popout === undefined
+    ? { window, document, kind: "main" }
+    : { window: popout.window, document: popout.document, kind: "popout" };
+}
+
+/**
+ * Mounts a surface on a fake host in `popout`, or the test's own window, once its engine stands;
+ * `viewless`, on an engine that refuses every canvas a view.
+ */
+async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> {
+  const fakeSource = fakeViewEngineSource();
+  const engines: FakeRenderEngine[] = fakeSource.engines;
+  const source: ViewEngineSource = viewless
+    ? {
+        requestAdapter: fakeSource.source.requestAdapter,
+        load: async (outcome) => {
+          const engine = new FakeRenderEngine(await outcome.adapter.requestDevice(), true);
+          engines.push(engine);
+          return engine;
+        },
+      }
+    : fakeSource.source;
+  const store = new GraphicsStatusStore(initialGraphicsStatus("vulkan", false));
+  const views = new DockViews();
+  const fake = fakePanelHost({
+    window: hostWindowOf(popout),
+    size: { widthPx: 320, heightPx: 200 },
+  });
+  const state = createGpuViewStore();
+  const drawn: Drawn[] = [];
+  const doc = popout?.document ?? document;
+  const container = doc.createElement("div");
+  doc.body.append(container);
+  const dock = (children: ReactNode): ReactNode => (
+    <GraphicsStatusContext value={store}>
+      <DockGpuProvider views={views} framePacing="display" source={source}>
+        {children}
+      </DockGpuProvider>
+    </GraphicsStatusContext>
+  );
+  const { unmount } = render(
+    dock(
+      <GpuSurface
+        host={fake.host}
+        viewName="gpu-test"
+        rateHz={60}
+        draw={(view, frame) => {
+          drawn.push({ view, frame });
+        }}
+        state={state}
+      />,
+    ),
+    { container },
+  );
+  await vi.waitFor(() => {
+    expect(fake.pendingFrames()).toBe(1);
+  });
+  return { fake, views, engines, state, drawn, container, unmount };
+}
+
+/** Runs the host's frames at `timeMs`, as the window's next animation frame. */
+function frameAt(mount: Mounted, timeMs: number): void {
+  act(() => {
+    mount.fake.runFrames(timeMs);
+  });
+}
+
+/** The views the dock's engine has made, first first. */
+function madeViews(mount: Mounted): ReadonlyArray<FakeView> {
+  return mount.engines.flatMap((engine) => engine.views);
+}
+
+/** The view the engine made `index`th, which must have been made. */
+function nthView(mount: Mounted, index: number): FakeView {
+  const view = madeViews(mount)[index];
+  if (view === undefined) {
+    throw new Error(`no view ${String(index)} was made`);
+  }
+  return view;
+}
+
+/** Opens `doc` as a dock document until the test ends. */
+function openedAsDock(doc: Document): void {
+  onTestFinished(openDockDocument(doc));
+}
+
+describe("the GPU surface's view", () => {
+  it("makes its view at its first frame, in its host's document", async () => {
+    const mount = await mounted();
+    const before = madeViews(mount).length;
+    frameAt(mount, 16);
+
+    expect([
+      before,
+      madeViews(mount).length,
+      nthView(mount, 0).canvas.ownerDocument === document,
+    ]).toEqual([0, 1, true]);
+  });
+
+  it("a move drops the view before the next frame and makes one on a canvas in the new document", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    const popout = secondWindow();
+    act(() => {
+      popout.document.body.append(mount.container);
+      mount.fake.setWindow(hostWindowOf(popout));
+    });
+    const droppedBeforeFrame = nthView(mount, 0).disposed;
+    frameAt(mount, 32);
+    frameAt(mount, 48);
+
+    expect([
+      droppedBeforeFrame,
+      madeViews(mount).length,
+      nthView(mount, 1).canvas.ownerDocument === popout.document,
+      nthView(mount, 1).canvas === nthView(mount, 0).canvas,
+    ]).toEqual([true, 2, true, false]);
+  });
+
+  it("a move whose location change Dockview defers draws nothing until it comes, then releases once, by move", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+    const drawnBefore = mount.drawn.length;
+    const popout = secondWindow();
+    // Dockview moves the content first; the host's window, and its frames, stay the old one's.
+    act(() => {
+      popout.document.body.append(mount.container);
+    });
+    frameAt(mount, 48);
+    frameAt(mount, 64);
+    const drawnInGap = mount.drawn.length - drawnBefore;
+    const madeInGap = madeViews(mount).length;
+    act(() => {
+      mount.fake.setWindow(hostWindowOf(popout));
+    });
+    frameAt(mount, 80);
+    frameAt(mount, 96);
+
+    expect([
+      drawnInGap,
+      madeInGap,
+      mount.state.get(),
+      madeViews(mount).map((view) => view.disposed),
+      mount.drawn.at(-1)?.view === nthView(mount, 1),
+    ]).toEqual([
+      0,
+      1,
+      { generation: 2, lastRelease: "move", window: "popout", refused: false },
+      [true, false],
+      true,
+    ]);
+  });
+
+  it("a popout's closing drops its view, and docked back it makes a new one", async () => {
+    const popout = secondWindow();
+    const mount = await mounted(popout);
+    frameAt(mount, 16);
+    act(() => {
+      mount.views.closing(popout.window);
+    });
+    // A frame of the closing window's makes no view there, which it may not hold.
+    frameAt(mount, 32);
+    frameAt(mount, 40);
+    const madeWhileClosing = madeViews(mount).length;
+    act(() => {
+      document.body.append(mount.container);
+      mount.fake.setWindow(hostWindowOf());
+    });
+    frameAt(mount, 48);
+    frameAt(mount, 64);
+
+    expect([
+      madeWhileClosing,
+      nthView(mount, 0).disposed,
+      madeViews(mount).length,
+      nthView(mount, 1).canvas.ownerDocument === document,
+      mount.state.get(),
+    ]).toEqual([
+      1,
+      true,
+      2,
+      true,
+      { generation: 2, lastRelease: "close", window: "main", refused: false },
+    ]);
+  });
+
+  it("a popout closed while its move's report is pending drops the moved view, and docked back it makes a new one", async () => {
+    const mount = await mounted();
+    const popout = secondWindow();
+    openedAsDock(document);
+    openedAsDock(popout.document);
+    frameAt(mount, 16);
+    const first = nthView(mount, 0);
+    // Out to the popout and back, with no frame between: the popout closes in the gap.
+    act(() => {
+      popout.document.body.append(mount.container);
+    });
+    act(() => {
+      mount.views.closing(popout.window);
+      document.body.append(mount.container);
+    });
+    frameAt(mount, 32);
+    frameAt(mount, 48);
+
+    expect([
+      first.disposed,
+      madeViews(mount).length,
+      nthView(mount, 1).canvas === first.canvas,
+      nthView(mount, 1).canvas.ownerDocument === document,
+      mount.state.get().lastRelease,
+    ]).toEqual([true, 2, false, true, "close"]);
+  });
+
+  it("never submits once its window has closed", async () => {
+    const popout = secondWindow();
+    const mount = await mounted(popout);
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+    const drawnOpen = mount.drawn.length;
+    Object.defineProperty(popout.window, "closed", { configurable: true, value: true });
+    frameAt(mount, 48);
+    frameAt(mount, 64);
+
+    expect([drawnOpen, mount.drawn.length]).toEqual([1, 1]);
+  });
+
+  it("disposes of its view once at unmount", async () => {
+    const disposals = vi.spyOn(FakeView.prototype, "dispose");
+    const mount = await mounted();
+    frameAt(mount, 16);
+    const view = nthView(mount, 0);
+    mount.unmount();
+
+    expect(disposals.mock.contexts.filter((context) => context === view)).toHaveLength(1);
+  });
+
+  it("its store reads the generation and the last release", async () => {
+    const mount = await mounted();
+    const readings = [mount.state.get()];
+    frameAt(mount, 16);
+    readings.push(mount.state.get());
+    const popout = secondWindow();
+    act(() => {
+      popout.document.body.append(mount.container);
+      mount.fake.setWindow(hostWindowOf(popout));
+    });
+    readings.push(mount.state.get());
+    frameAt(mount, 32);
+    readings.push(mount.state.get());
+    mount.unmount();
+    readings.push(mount.state.get());
+
+    expect(readings).toEqual([
+      { generation: 0, lastRelease: null, window: null, refused: false },
+      { generation: 1, lastRelease: null, window: "main", refused: false },
+      { generation: 1, lastRelease: "move", window: null, refused: false },
+      { generation: 2, lastRelease: "move", window: "popout", refused: false },
+      { generation: 2, lastRelease: "unmount", window: null, refused: false },
+    ]);
+  });
+
+  it("measures its period in its own window's frames alone, after a move", async () => {
+    const mount = await mounted();
+    let timeMs = 0;
+    const frames = (count: number, stepMs: number): void => {
+      for (let n = 0; n < count; n += 1) {
+        timeMs += stepMs;
+        frameAt(mount, timeMs);
+      }
+    };
+    // 120 Hz in the main window, through the move's gap too, whose frames are still the main's.
+    frames(40, 8);
+    const popout = secondWindow();
+    act(() => {
+      popout.document.body.append(mount.container);
+    });
+    frames(10, 8);
+    act(() => {
+      mount.fake.setWindow(hostWindowOf(popout));
+    });
+    // 60 Hz in the popout, once its report has come.
+    frames(40, 16);
+
+    expect([mount.drawn.at(-1)?.frame.periodMs, mount.state.get().window]).toEqual([16, "popout"]);
+  });
+
+  it("finds a move at a visibility change, before the next frame", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    const popout = secondWindow();
+    act(() => {
+      popout.document.body.append(mount.container);
+      mount.fake.setVisible(false);
+    });
+
+    expect([nthView(mount, 0).disposed, mount.state.get().lastRelease]).toEqual([true, "move"]);
+  });
+
+  it("draws at its host's size times its ratio, rounded", async () => {
+    const mount = await mounted();
+    act(() => {
+      mount.fake.setSize({ widthPx: 321, heightPx: 201 });
+      mount.fake.setDevicePixelRatio(1.5);
+    });
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+
+    expect(mount.drawn.map(({ frame }) => frame.sizePx)).toEqual([{ widthPx: 482, heightPx: 302 }]);
+  });
+
+  it("draws nothing while its host has no area", async () => {
+    const mount = await mounted();
+    act(() => {
+      mount.fake.setSize(null);
+    });
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+
+    expect([madeViews(mount).length, mount.drawn.length]).toEqual([1, 0]);
+  });
+
+  it("logs a canvas the engine refuses a view, and asks no more frames", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const mount = await mounted(undefined, true);
+    frameAt(mount, 16);
+
+    expect([
+      errors.mock.calls.length,
+      mount.state.get().refused,
+      mount.fake.pendingFrames(),
+    ]).toEqual([1, true, 0]);
+  });
+});

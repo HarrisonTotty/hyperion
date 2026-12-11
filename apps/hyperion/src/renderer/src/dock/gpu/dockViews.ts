@@ -47,6 +47,14 @@ export class DockViews {
   }
 
   /**
+   * Whether `window` may hold a view: not past its closing or its `pagehide` (W05.T3's surface asks
+   * before it makes one).
+   */
+  stands(window: Window): boolean {
+    return !this.#gone.has(window);
+  }
+
+  /**
    * The opener's close of `window`, before it (W03's `onWillClosePopoutWindow` handler, ahead of
    * main's close): drops every view held there, and every view held elsewhere whose canvas stands
    * in its document.
