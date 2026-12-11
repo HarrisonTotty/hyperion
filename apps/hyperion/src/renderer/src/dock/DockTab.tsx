@@ -34,8 +34,9 @@ function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
  * is the pointer's alone, since 8.11.1's menu takes no key: its items answer a click, and Enter
  * dismisses it.
  *
- * Under the lock (plan W04, Design note 4) the tab shows its title alone: no `HIDE`. The tab still
- * switches, since a tab shown changes no layout (Decision 4).
+ * Under the lock (plan W04, Design note 4) the tab shows its title alone: no `HIDE`, and Delete on
+ * it hides nothing either (`guardLockedTabKeys`), nor does its menu, which offers nothing. The tab
+ * still switches, since a tab shown changes no layout (Decision 4).
  */
 export function DockTab({ api }: IDockviewPanelHeaderProps) {
   const title = useTitle(api);

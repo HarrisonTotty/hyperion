@@ -286,6 +286,32 @@ describe("the dock under Lock View (plan W04)", () => {
     expect(ready.controller.station.get()).toBe(DEFAULT_PRESET);
   });
 
+  it("hides nothing on Delete on a focused tab while locked", async () => {
+    const user = userEvent.setup();
+    // The main window's document, a dock document as `main.tsx` opens it, so that the dock's setups
+    // run in it; its canvas warm-up gets no context, as jsdom draws none.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    await dockUnder(createViewLock(true));
+    screen.getByRole("tab", { name: "LIST TEST" }).focus();
+
+    await user.keyboard("{Delete}");
+
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toBeInTheDocument();
+  });
+
+  it("offers no HIDE on a tab's right click while locked", async () => {
+    const user = userEvent.setup();
+    await dockUnder(createViewLock(true));
+
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    expect(screen.queryByRole("menuitem", { name: "HIDE" })).toBeNull();
+  });
+
   it("gives each panel's host the lock", async () => {
     const lock = createViewLock(false);
     const { ready } = await dockUnder(lock);

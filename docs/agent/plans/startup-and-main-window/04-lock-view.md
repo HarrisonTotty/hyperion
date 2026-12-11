@@ -534,13 +534,31 @@ None: the plan is client-only and moves no generated output.
     chrome (amendment (b)). If a panel titled `VIEW` ever shares a group header with the mark, that
     panel's title takes the qualifier. Nothing waits on the owner.
 - **Deviations in W04.T2, as built (2026-12-11).**
-  - `tabMenuItems(params, locked)` takes the lock as its second argument; `Dock` passes
-    `lock.get()` as each menu opens. The plan's `dock/tabMenuItems.test.ts` test stands in W02's
-    `dock/tabMenu.test.tsx`.
-  - `watchTearOut(api, dock, lock)` takes the lock, `null` for a dock with none. It reads it before
-    it asks main and again once main answers, so a lock that comes meanwhile pops nothing out.
+  - `tabMenuItems(params, locked)` takes the lock; `Dock` gives it `lock.get()` through a function
+    made once, so that Dockview takes no new options at each render. Its tests stand in W02's
+    `dock/tabMenu.test.tsx`, where W07.T4's `dock/tabMenuItems.test.ts` titles go too.
+  - `watchTearOut(api, dock, lock)` takes the lock, always given (a test's unlocked watch gives
+    `fixedValue(false)`), and reads it before it asks main and again at the answer. Test beyond the
+    plan's: "pops nothing out where the lock came while main answered".
   - `guardLockedTabKeys` stops the two keys with `preventDefault` and `stopPropagation` in the
-    capture phase, on a target whose own `matches(".dv-tab")` holds. `Dock` installs it through
-    `addDockDocumentSetup`.
-  - Under the lock, `DockHeaderActions` renders the popout's status line alone on the group that
-    holds its window's corner, and nothing on any other group. `DockTab` renders its title alone.
+    capture phase, on a target whose own `matches(".dv-tab")` holds, a popout's element being of
+    its window's realm. `Dock` installs it through `addDockDocumentSetup`. Two of its plan titles
+    run as `it.each`, the plan's title leading each case. `dock/Dock.test.tsx` tests the wiring:
+    "hides nothing on Delete on a focused tab while locked", "offers no HIDE on a tab's right click
+    while locked".
+  - For W07.T3: under the lock, `DockHeaderActions` returns `null` on every group but a popout's
+    corner group, which keeps its status line. `<n> TABS` must stand ahead of that return. A
+    pending action stays, as `PENDING` held back, until its window opens, and a focused action the
+    lock takes away, as it comes or as a pending popout ends under it, first gives the focus to its
+    group's shown tab (the UX review). Tests beyond the plan's: "moves the focus to the shown tab
+    when the lock removes a focused POP OUT", "keeps PENDING, held back, as the lock comes while
+    its window opens", "keeps the focus on PENDING as the lock comes while its window opens",
+    "moves the focus to the shown tab when a popout fails to open under the lock".
+  - In a pod, a headless built run, the layout written to the profile and Lock View clicked in the
+    menu, in the main window and a split popout: no `HIDE`, no header action, no draggable tab,
+    every split view disabled, an empty tab menu, the popout's status line kept; Delete and
+    Backspace on a focused tab hid nothing; Enter, Ctrl+] and a click switched the main window's
+    tab, Enter the popout's; a real drag of a sash (`sendInputEvent`) moved nothing in either
+    window, where unlocked it moved; resized, the main window kept its proportions and `DEFAULT`.
+    Not run: real drags of a tab or a header, a drag out of every window, a click and Ctrl+] in
+    the popout.

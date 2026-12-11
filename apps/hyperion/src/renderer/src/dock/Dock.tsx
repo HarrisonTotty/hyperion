@@ -1,6 +1,11 @@
 import { DockviewReact } from "dockview-react";
 import type { FramePacingName, SavedLayout, SavedPreset } from "../../../preload/api";
-import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
+import type {
+  DockviewApi,
+  DockviewReadyEvent,
+  GetTabContextMenuItemsParams,
+  IDockviewPanelProps,
+} from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
 
@@ -107,6 +112,11 @@ export function Dock({
   }));
   // The GPU panels' views by window, which a popout's close reaches too (plan W05, Design note 2).
   const [views] = useState(() => new DockViews());
+  // Made once, reading the lock as each menu opens: a new function at each render would have
+  // Dockview take its options again, and lay the dock out again.
+  const [menuItems] = useState(
+    () => (params: GetTabContextMenuItemsParams) => tabMenuItems(params, lock.get()),
+  );
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
   const frame = useMemo<DockFrameContext>(
@@ -174,7 +184,7 @@ export function Dock({
             components={COMPONENTS}
             defaultTabComponent={DockTab}
             watermarkComponent={DockWatermark}
-            getTabContextMenuItems={(params) => tabMenuItems(params, lock.get())}
+            getTabContextMenuItems={menuItems}
             rightHeaderActionsComponent={DockHeaderActions}
             onReady={ready}
             announcer={announcer.announcer}

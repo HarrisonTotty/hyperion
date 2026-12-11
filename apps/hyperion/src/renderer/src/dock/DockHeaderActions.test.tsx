@@ -370,6 +370,73 @@ describe("a group's header actions", () => {
     ]).toEqual([null, null]);
   });
 
+  it("moves the focus to the shown tab when the lock removes a focused POP OUT", () => {
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const lock = createViewLock(false);
+    renderActions(api, panel.group, lock);
+    // Where Tab from the strip would put it: pressing it would pop the group out.
+    screen.getByRole("button", { name: "POP OUT" }).focus();
+    act(() => {
+      lock.set(true);
+    });
+
+    expect(screen.getByRole("tab", { name: "test-pattern" })).toHaveFocus();
+  });
+
+  it("keeps PENDING, held back, as the lock comes while its window opens", async () => {
+    const user = userEvent.setup();
+    popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const lock = createViewLock(false);
+    renderActions(api, panel.group, lock);
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
+    act(() => {
+      lock.set(true);
+    });
+
+    expect(screen.getByRole("button", { name: "PENDING" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+  });
+
+  it("keeps the focus on PENDING as the lock comes while its window opens", async () => {
+    const user = userEvent.setup();
+    popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const lock = createViewLock(false);
+    renderActions(api, panel.group, lock);
+    await user.click(screen.getByRole("button", { name: "POP OUT" }));
+    act(() => {
+      lock.set(true);
+    });
+
+    expect(screen.getByRole("button", { name: "PENDING" })).toHaveFocus();
+  });
+
+  it("moves the focus to the shown tab when a popout fails to open under the lock", async () => {
+    // A window main's handler denied: `window.open` answers `null`.
+    vi.stubGlobal("open", () => null);
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const lock = createViewLock(false);
+    renderActions(api, panel.group, lock);
+    screen.getByRole("button", { name: "POP OUT" }).focus();
+    let done = Promise.resolve(false);
+    // Pressed, then locked before Dockview answers: the action stands as PENDING, focused.
+    act(() => {
+      done = popOut(api, panel.group);
+      lock.set(true);
+    });
+    await act(async () => {
+      await done;
+    });
+
+    expect(screen.getByRole("tab", { name: "test-pattern" })).toHaveFocus();
+  });
+
   it("keeps the popout's status line while locked", async () => {
     const { opened } = popoutWindows();
     const { api } = dockFixture();

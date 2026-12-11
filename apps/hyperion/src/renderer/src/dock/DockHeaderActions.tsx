@@ -1,10 +1,11 @@
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
+import { focusTab } from "./dockKeys";
 import { PopoutStatusLine } from "./PopoutStatusLine";
 import { holdsPopoutCorner } from "./popoutCorner";
 import { dockBack, isPopoutOpening, onPopoutOpening, popOut } from "./popouts";
-import { useViewLocked } from "./viewLock";
+import { useViewLocked, ViewLockContext } from "./viewLock";
 
 /** Where the group stands, heard on its moves between windows. */
 function useLocationType(
@@ -71,6 +72,48 @@ function useHoldsPopoutCorner(
 }
 
 /**
+ * Gives the focus to `group`'s shown tab where it is on `control` as the lock takes the control
+ * away: as the lock comes, or, under it, as a pending popout ends, opened or not. An element
+ * removed with the focus drops it to the page's body.
+ *
+ * @remarks
+ * The lock's watchers and the openings' listeners are told as each changes, before React renders
+ * the change, so the focus moves while the control still stands. A pending control stays under
+ * the lock, and keeps the focus. A popout that opens has taken the focus to its own shown tab by
+ * then, so the control no longer holds it.
+ */
+function useFocusOutAsLocked(
+  control: { readonly current: HTMLButtonElement | null },
+  group: IDockviewHeaderActionsProps["group"],
+): void {
+  const lock = useContext(ViewLockContext);
+  useEffect(() => {
+    if (lock === null) {
+      return undefined;
+    }
+    const handOff = (): void => {
+      const element = control.current;
+      const shown = group.activePanel;
+      if (
+        lock.get() &&
+        !isPopoutOpening(group) &&
+        element !== null &&
+        element.ownerDocument.activeElement === element &&
+        shown !== undefined
+      ) {
+        focusTab(shown);
+      }
+    };
+    const stops = [lock.watch(handOff), onPopoutOpening(handOff)];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [lock, control, group]);
+}
+
+/**
  * The actions in a group's header (plan W03, Design note 9), the dock's
  * `rightHeaderActionsComponent`: `POP OUT` on a group of the main grid, which takes the group into
  * a window of its own, and `DOCK BACK` on a popout's, which puts it back in the main window.
@@ -91,7 +134,9 @@ function useHoldsPopoutCorner(
  * every group.
  *
  * Under the lock (plan W04, Design note 4) neither `POP OUT` nor `DOCK BACK` is offered, and the
- * popout's status line stays.
+ * popout's status line stays. A `PENDING` action stays, held back as ever, so that a window on its
+ * way is still shown to be; and a focused action the lock takes away, as it comes or as a pending
+ * popout ends under it, gives the focus to its group's shown tab first.
  */
 export function DockHeaderActions({
   api,
@@ -104,6 +149,8 @@ export function DockHeaderActions({
   const pending = useSyncExternalStore(onPopoutOpening, () => isPopoutOpening(group));
   const holdsCorner = useHoldsPopoutCorner(containerApi, group);
   const locked = useViewLocked();
+  const control = useRef<HTMLButtonElement>(null);
+  useFocusOutAsLocked(control, group);
   let action: { readonly label: string; readonly act: () => void } | null;
   switch (location) {
     case "grid":
@@ -132,15 +179,18 @@ export function DockHeaderActions({
   if (panels.length === 0 || !visible || action === null) {
     return null;
   }
-  // Under the lock neither action stands; the popout's status line, in the same slot, does.
-  if (locked && !holdsCorner) {
+  // Under the lock neither action is offered, though a pending one still shows its window on the
+  // way; the popout's status line, in the same slot, stands.
+  const offered = !locked || pending;
+  if (!offered && !holdsCorner) {
     return null;
   }
   return (
     <div className="dock-actions">
       {holdsCorner ? <PopoutStatusLine /> : null}
-      {locked ? null : (
+      {offered ? (
         <button
+          ref={control}
           type="button"
           className="control"
           aria-disabled={pending ? "true" : undefined}
@@ -148,7 +198,7 @@ export function DockHeaderActions({
         >
           {action.label}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }

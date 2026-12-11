@@ -6,8 +6,12 @@ import type { DockApi, TearOutAnswer } from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { fixedValue } from "./panelHost";
 import { PANEL_DRAG_TYPE, watchTearOut } from "./tearOut";
 import { createViewLock } from "./viewLock";
+
+/** The lock of a dock never locked, as most of these drags are watched under. */
+const UNLOCKED = fixedValue(false);
 
 /** A drag's `dataTransfer` as Dockview and the watch reach it, which jsdom doesn't give. */
 interface FakeTransfer {
@@ -165,7 +169,7 @@ async function openedAt(opened: ReadonlyArray<OpenedPopout>, index: number): Pro
 describe("the tear-out", () => {
   it("sets only the private type on a dragged tab or group", () => {
     const { api, element, c } = fourPanels();
-    watchTearOut(api, null, null);
+    watchTearOut(api, null, UNLOCKED);
     const tab = fakeTransfer();
     fireDrag(tabNamed("test-pattern", element), "dragstart", tab);
     const header = fakeTransfer();
@@ -177,7 +181,7 @@ describe("the tear-out", () => {
   it("asks main where a drag nothing took ended", () => {
     const { api, element, a } = fourPanels();
     const dock = fakeDock();
-    watchTearOut(api, dock.api, null);
+    watchTearOut(api, dock.api, UNLOCKED);
     vi.spyOn(a.group.element, "getBoundingClientRect").mockReturnValue(
       DOMRect.fromRect({ x: 10, y: 20, width: 300, height: 200 }),
     );
@@ -191,7 +195,7 @@ describe("the tear-out", () => {
   it("does nothing for a drag something took", () => {
     const { api, element, c } = fourPanels();
     const dock = fakeDock({ tearOut: OUTSIDE });
-    watchTearOut(api, dock.api, null);
+    watchTearOut(api, dock.api, UNLOCKED);
     dragAndDrop(tabNamed("test-pattern", element), "move");
     dragAndDrop(headerOf(c.group), "copy");
 
@@ -201,7 +205,7 @@ describe("the tear-out", () => {
   it("pops out the panel for a tab and the group for a header", async () => {
     const { opened } = popoutWindows();
     const { api, element, a, b, c, d } = fourPanels();
-    watchTearOut(api, fakeDock({ tearOut: OUTSIDE }).api, null);
+    watchTearOut(api, fakeDock({ tearOut: OUTSIDE }).api, UNLOCKED);
 
     dragAndDrop(tabNamed("test-pattern", element), "none");
     await openedAt(opened, 0);
@@ -230,7 +234,7 @@ describe("the tear-out", () => {
     const { api, element, a } = fourPanels();
     const answered = Promise.resolve<TearOutAnswer>({ kind: "inside" });
     const tearOut = vi.fn<DockApi["tearOut"]>(() => answered);
-    watchTearOut(api, { tearOut }, null);
+    watchTearOut(api, { tearOut }, UNLOCKED);
     dragAndDrop(tabNamed("test-pattern", element), "none");
     // The watch awaited this answer before the test did, so it has acted on it by now.
     await answered;
@@ -245,7 +249,7 @@ describe("the tear-out", () => {
   it("asks nothing for a drop after the watch has ended", () => {
     const { api, element } = fourPanels();
     const dock = fakeDock({ tearOut: OUTSIDE });
-    const stop = watchTearOut(api, dock.api, null);
+    const stop = watchTearOut(api, dock.api, UNLOCKED);
     const tab = tabNamed("test-pattern", element);
     const transfer = fakeTransfer();
     fireDrag(tab, "dragstart", transfer);
@@ -259,7 +263,7 @@ describe("the tear-out", () => {
     const { opened } = popoutWindows();
     const { api, element, a } = fourPanels();
     const answer = deferred();
-    const stop = watchTearOut(api, { tearOut: () => answer.promise }, null);
+    const stop = watchTearOut(api, { tearOut: () => answer.promise }, UNLOCKED);
     dragAndDrop(tabNamed("test-pattern", element), "none");
     stop();
     answer.resolve(OUTSIDE);
@@ -273,7 +277,7 @@ describe("the tear-out", () => {
     const { opened } = popoutWindows();
     const { api, element, a } = fourPanels();
     const answer = deferred();
-    watchTearOut(api, { tearOut: () => answer.promise }, null);
+    watchTearOut(api, { tearOut: () => answer.promise }, UNLOCKED);
     dragAndDrop(tabNamed("test-pattern", element), "none");
     api.removePanel(a);
     answer.resolve(OUTSIDE);
@@ -289,7 +293,7 @@ describe("the tear-out", () => {
     await poppedOut(api, a, opened);
     const answer = deferred();
     const tearOut = vi.fn<DockApi["tearOut"]>(() => answer.promise);
-    watchTearOut(api, { tearOut }, null);
+    watchTearOut(api, { tearOut }, UNLOCKED);
     dragAndDrop(tabNamed("test-pattern", a.group.element), "none");
     answer.resolve(OUTSIDE);
     await answer.promise;
@@ -307,7 +311,7 @@ describe("the tear-out", () => {
     const dock = fakeDock({ tearOut: OUTSIDE });
     // `a` and `b` into a popout, a realm of its own, before the watch starts.
     await poppedOut(api, a.group, opened);
-    watchTearOut(api, dock.api, null);
+    watchTearOut(api, dock.api, UNLOCKED);
     const tab = tabNamed("test-pattern", a.group.element);
     const transfer = dragAndDrop(tab, "none");
     await openedAt(opened, 1);
@@ -323,21 +327,19 @@ describe("the tear-out", () => {
     ]).toEqual([false, [PANEL_DRAG_TYPE], 1, "popout"]);
   });
 
-  it("pops nothing out while locked", async () => {
-    const { opened } = popoutWindows();
-    const { api, element, a } = fourPanels();
+  it("pops nothing out while locked", () => {
+    const { api, element } = fourPanels();
     const dock = fakeDock({ tearOut: OUTSIDE });
     watchTearOut(api, dock.api, createViewLock(true));
     dragAndDrop(tabNamed("test-pattern", element), "none");
-    await Promise.resolve();
-    await Promise.resolve();
 
-    expect([dock.tearOuts, opened.length, a.group.api.location.type]).toEqual([[], 0, "grid"]);
+    // Main, never asked, gives no box to pop out at.
+    expect(dock.tearOuts).toEqual([]);
   });
 
   it("pops nothing out where the lock came while main answered", async () => {
     const { opened } = popoutWindows();
-    const { api, element, a } = fourPanels();
+    const { api, element } = fourPanels();
     const answer = deferred();
     const lock = createViewLock(false);
     watchTearOut(api, { tearOut: () => answer.promise }, lock);
@@ -347,6 +349,6 @@ describe("the tear-out", () => {
     await answer.promise;
     await Promise.resolve();
 
-    expect([opened.length, a.group.api.location.type]).toEqual([0, "grid"]);
+    expect(opened).toHaveLength(0);
   });
 });

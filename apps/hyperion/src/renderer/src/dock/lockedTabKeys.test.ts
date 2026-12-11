@@ -1,33 +1,25 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
-import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { guardLockedTabKeys } from "./lockedTabKeys";
+import { popOut } from "./popouts";
 import { createViewLock, type ViewLock } from "./viewLock";
 
 /** A dock of `TEST PATTERN` and `LIST TEST` as two tabs of one group, `LIST TEST` shown. */
-function twoTabs(): { readonly api: DockviewApi; readonly element: HTMLElement } {
-  const { api, element } = dockFixture();
+function twoTabs(): DockviewApi {
+  const { api } = dockFixture();
   const pattern = api.addPanel({ id: "test-pattern", component: "test-pattern" });
   api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: pattern } });
-  return { api, element };
+  return api;
 }
 
-/** The tab of the panel `id` in `root`, which Dockview gives its ID in a data attribute. */
-function tabOf(root: ParentNode, title: string): HTMLElement {
-  const tab = [...root.querySelectorAll<HTMLElement>(".dv-tab")].find(
-    (each) => each.textContent.trim() === title,
-  );
-  if (tab === undefined) {
-    throw new Error(`no tab reads ${title}`);
-  }
-  return tab;
-}
-
-/** Presses `key` on `target`, as the keyboard does on the focused element. */
-function press(target: EventTarget, key: string): void {
-  target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+/** The IDs of the dock's panels, the hidden ones gone. */
+function panelIds(api: DockviewApi): ReadonlyArray<string> {
+  return api.panels.map((panel) => panel.id);
 }
 
 /** Guards `document` with `lock` until the test ends. */
@@ -36,75 +28,97 @@ function guarded(document: Document, lock: ViewLock): void {
 }
 
 describe("the tab strip's keys under the lock (plan W04, W04.T2)", () => {
-  it("stops Delete and Backspace on a focused tab while locked", () => {
-    const { api, element } = twoTabs();
-    guarded(document, createViewLock(true));
-    press(tabOf(element, "list-test"), "Delete");
-    press(tabOf(element, "test-pattern"), "Backspace");
+  it.each(["Delete", "Backspace"])(
+    "stops Delete and Backspace on a focused tab while locked: %s",
+    async (key) => {
+      const user = userEvent.setup();
+      const api = twoTabs();
+      guarded(document, createViewLock(true));
+      screen.getByRole("tab", { name: "list-test" }).focus();
 
-    expect(api.panels.map((panel) => panel.id)).toEqual(["test-pattern", "list-test"]);
-  });
+      await user.keyboard(`{${key}}`);
+
+      expect(panelIds(api)).toEqual(["test-pattern", "list-test"]);
+    },
+  );
 
   it("stops Delete on a tab in a second window's document", async () => {
-    const { opened } = popoutWindows();
-    const { api, element } = twoTabs();
+    // Held, so that jsdom's own late `load` lays nothing out again under the focus.
+    const { opened } = popoutWindows({ holdLoad: true });
+    const api = twoTabs();
     const pattern = api.getPanel("test-pattern");
     if (pattern === undefined) {
       throw new Error("the dock holds TEST PATTERN");
     }
-    const popout = await poppedOut(api, pattern.group, opened);
+    const done = popOut(api, pattern.group);
+    const popout = nthPopout(opened, 0);
+    popout.load();
+    if (!(await done)) {
+      throw new Error("the group pops out");
+    }
     guarded(popout.second.document, createViewLock(true));
-    press(tabOf(popout.second.document, "list-test"), "Delete");
+    const user = userEvent.setup({ document: popout.second.document });
+    within(popout.second.document.body).getByRole("tab", { name: "list-test" }).focus();
 
-    expect([
-      api.panels.map((panel) => panel.id),
-      element.querySelectorAll(".dv-tab").length,
-    ]).toEqual([["test-pattern", "list-test"], 0]);
+    await user.keyboard("{Delete}");
+
+    expect(panelIds(api)).toEqual(["test-pattern", "list-test"]);
   });
 
-  it("lets Enter, Space and the arrows through while locked", () => {
-    const { api, element } = twoTabs();
+  it.each([
+    { name: "Enter", keys: "{Enter}" },
+    { name: "Space", keys: " " },
+  ])(
+    "lets Enter, Space and the arrows through while locked: $name shows the focused tab",
+    async ({ keys }) => {
+      const user = userEvent.setup();
+      twoTabs();
+      guarded(document, createViewLock(true));
+      screen.getByRole("tab", { name: "test-pattern" }).focus();
+
+      await user.keyboard(keys);
+
+      expect(screen.getByRole("tab", { name: "test-pattern" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    },
+  );
+
+  it("lets Enter, Space and the arrows through while locked: ArrowLeft moves the focus", async () => {
+    const user = userEvent.setup();
+    twoTabs();
     guarded(document, createViewLock(true));
-    const pattern = tabOf(element, "test-pattern");
-    press(pattern, "Enter");
-    const afterEnter = api.getPanel("test-pattern")?.api.isActive;
-    press(tabOf(element, "list-test"), " ");
-    const afterSpace = api.getPanel("list-test")?.api.isActive;
-    const arrow = new KeyboardEvent("keydown", {
-      key: "ArrowLeft",
-      bubbles: true,
-      cancelable: true,
-    });
-    tabOf(element, "list-test").dispatchEvent(arrow);
+    screen.getByRole("tab", { name: "list-test" }).focus();
 
-    expect([afterEnter, afterSpace, arrow.defaultPrevented]).toEqual([true, true, true]);
+    await user.keyboard("{ArrowLeft}");
+
+    expect(screen.getByRole("tab", { name: "test-pattern" })).toHaveFocus();
   });
 
-  it("lets Delete through in a panel's text field", () => {
-    const { api } = twoTabs();
+  it("lets Delete through in a panel's text field", async () => {
+    const user = userEvent.setup();
+    const api = twoTabs();
     guarded(document, createViewLock(true));
     const field = document.createElement("input");
     api.getPanel("list-test")?.view.content.element.append(field);
-    const heard: string[] = [];
-    const listen = (event: KeyboardEvent): void => {
-      heard.push(event.key);
-    };
-    document.addEventListener("keydown", listen);
-    onTestFinished(() => {
-      document.removeEventListener("keydown", listen);
-    });
-    press(field, "Delete");
+    await user.click(field);
 
-    expect([heard, api.panels.length]).toEqual([["Delete"], 2]);
+    await user.keyboard("ab{ArrowLeft}{Delete}");
+
+    expect(field).toHaveValue("a");
   });
 
-  it("lets Delete through once unlocked", () => {
-    const { api, element } = twoTabs();
+  it("lets Delete through once unlocked", async () => {
+    const user = userEvent.setup();
+    const api = twoTabs();
     const lock = createViewLock(true);
     guarded(document, lock);
     lock.set(false);
-    press(tabOf(element, "list-test"), "Delete");
+    screen.getByRole("tab", { name: "list-test" }).focus();
 
-    expect(api.panels.map((panel) => panel.id)).toEqual(["test-pattern"]);
+    await user.keyboard("{Delete}");
+
+    expect(panelIds(api)).toEqual(["test-pattern"]);
   });
 });
