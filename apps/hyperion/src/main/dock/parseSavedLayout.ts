@@ -38,6 +38,7 @@ import type {
   PanelNeighbour,
   PanelPlace,
   PanelWindowPlace,
+  PreviousLayout,
   SavedLayout,
   ScreenBox,
 } from "../../preload/api";
@@ -47,6 +48,7 @@ import {
   panelAvailable,
   parseInstanceId,
 } from "../../renderer/src/dock/catalogue";
+import { isPresetName } from "../../renderer/src/dock/presetNames";
 import { parseScreenBox } from "../popouts";
 
 /** What a layout is read against: the build, which decides the panels it may hold. */
@@ -796,11 +798,48 @@ export function parseHiddenPlaces(value: unknown, context: LayoutContext): Hidde
 
 /**
  * Reads a saved layout: `layout.json`'s dock members, or the renderer's `saveLayout`. Another
- * version, a Dockview part or hidden places out of shape, or a lock that is not a boolean (plan
- * W04, Design note 12), refuses it; a file with no Dockview part, W01's, or a `null` one, has none,
- * and one with no lock is unlocked.
+ * version, a Dockview part or hidden places out of shape, a lock that is not a boolean (plan
+ * W04, Design note 12), or a base preset that is not a preset's name (plan W06, Design note 8),
+ * refuses it; a file with no Dockview part, W01's, or a `null` one, has none, and one with no lock
+ * is unlocked.
+ *
+ * @remarks
+ * Its previous layout (plan W06, Design note 7) is read by the same rules but its own `previous`,
+ * which is dropped, so that it stays one deep. A previous layout out of shape is left out, and
+ * counted, rather than refusing the layout it stands behind. A file without `previous` or
+ * `basePreset`, W02's and W04's, reads both as none.
  */
 export function parseSavedLayout(value: unknown, context: LayoutContext): SavedLayoutRead {
+  const read = readLayout(value, context);
+  if (read.kind !== "layout") {
+    return read;
+  }
+  const given = isRecord(value) ? value["previous"] : undefined;
+  const previous =
+    given === undefined || given === null
+      ? ({ kind: "none" } as const)
+      : readLayout(given, context);
+  // One deep: the previous layout's own previous one, which `readLayout` gives as none, is dropped.
+  let behind: PreviousLayout | null = null;
+  if (previous.kind === "layout") {
+    const { previous: _ownPrevious, ...rest } = previous.layout;
+    behind = rest;
+  }
+  return {
+    kind: "layout",
+    layout: { ...read.layout, previous: behind },
+    dropped: [
+      ...new Set([...read.dropped, ...(previous.kind === "layout" ? previous.dropped : [])]),
+    ],
+    leftOut:
+      read.leftOut +
+      (previous.kind === "layout" ? previous.leftOut : 0) +
+      (previous.kind === "refused" ? 1 : 0),
+  };
+}
+
+/** A saved layout read with no previous layout: the one {@link parseSavedLayout} reads twice. */
+function readLayout(value: unknown, context: LayoutContext): SavedLayoutRead {
   if (!isRecord(value)) {
     return refused("it is not an object");
   }
@@ -828,6 +867,10 @@ export function parseSavedLayout(value: unknown, context: LayoutContext): SavedL
   if (activePreset !== null && !isName(activePreset)) {
     return refused("its active preset is not a name");
   }
+  const basePreset = value["basePreset"] ?? null;
+  if (basePreset !== null && (typeof basePreset !== "string" || !isPresetName(basePreset))) {
+    return refused("its base preset is not a preset's name");
+  }
   // A file without the lock is unlocked, so W02's files stay valid; any other value that isn't a
   // boolean, `null` among them, fails the file (plan W04, Design note 12).
   const given = value["locked"];
@@ -843,6 +886,8 @@ export function parseSavedLayout(value: unknown, context: LayoutContext): SavedL
       hiddenPlaces: hidden.places,
       activePreset,
       locked,
+      basePreset,
+      previous: null,
     },
     dropped: [...new Set([...dockview.dropped, ...hidden.dropped])],
     leftOut: dockview.leftOut + hidden.leftOut,

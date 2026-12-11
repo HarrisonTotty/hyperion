@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import type { DockviewApi } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { DockviewLayoutJson, PanelPlace, SavedLayout, ScreenBox } from "../../../preload/api";
+import type {
+  DockviewLayoutJson,
+  PanelPlace,
+  SavedLayout,
+  SavedPreset,
+  ScreenBox,
+} from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
@@ -12,6 +18,7 @@ import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popoutWindowOf } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
+import { createWholesale } from "./wholesale";
 import { createViewLock, type ViewLock } from "./viewLock";
 
 /**
@@ -115,7 +122,15 @@ function changed(empty: DockviewLayoutJson): DockviewLayoutJson {
 
 /** `dockview` as a layout main kept, with no hidden place, under `activePreset`. */
 function saved(dockview: DockviewLayoutJson, activePreset: string | null = null): SavedLayout {
-  return { version: 1, dockview, hiddenPlaces: {}, activePreset, locked: false };
+  return {
+    version: 1,
+    dockview,
+    hiddenPlaces: {},
+    activePreset,
+    locked: false,
+    basePreset: activePreset,
+    previous: null,
+  };
 }
 
 /** Each panel's ID with what `read` gives of it, in the dock's order. */
@@ -538,6 +553,8 @@ describe("DockController", () => {
       hiddenPlaces: { "list-test": LIST_TEST_PLACE },
       activePreset: null,
       locked: false,
+      basePreset: null,
+      previous: null,
     });
 
     expect([
@@ -1175,5 +1192,71 @@ describe("showing a panel hidden from a popout that stands (plan W03, W03.T8's v
       kind: "popout",
       box: { left: 1700, top: 120, ...size },
     });
+  });
+});
+
+/** A preset of the profile's own: `LIST TEST` beside `TEST PATTERN`, the other way round. */
+function helmPreset(): SavedPreset {
+  const { api } = dockFixture();
+  api.addPanel({ id: "list-test", component: "list-test", title: "LIST TEST" });
+  api.addPanel({
+    id: "test-pattern",
+    component: "test-pattern",
+    title: "TEST PATTERN",
+    position: { direction: "right" },
+  });
+  return { name: "HELM", layout: { dockview: keptLayout(api.toJSON()), hiddenPlaces: {} } };
+}
+
+describe("the station title across wholesale changes (plan W06, W06.T3)", () => {
+  it("titles the dock with the applied preset", async () => {
+    const { controller, fixture } = await defaultDock();
+    controller.setPresets([helmPreset()]);
+    await createWholesale(controller, fixture.api)({ kind: "preset", name: "HELM" });
+
+    expect(controller.station.get()).toBe("HELM");
+  });
+
+  it("titles it CUSTOM once a group moves into a popout", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    controller.setPresets([helmPreset()]);
+    await createWholesale(controller, fixture.api)({ kind: "preset", name: "HELM" });
+    const pattern = fixture.api.getPanel("test-pattern");
+    if (pattern === undefined) {
+      throw new Error("HELM holds TEST PATTERN");
+    }
+    await poppedOut(fixture.api, pattern.group, opened);
+    await settled();
+
+    expect(controller.station.get()).toBe("CUSTOM");
+  });
+
+  it("keeps the title while a restored popout opens", async () => {
+    // A layout titled HELM whose LIST TEST stands in a popout of its own.
+    const { opened } = popoutWindows();
+    const source = dockFixture();
+    source.api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const list = source.api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { direction: "right" },
+    });
+    await poppedOut(source.api, list.group, opened);
+    const { controller, fixture } = controlled();
+    vi.useFakeTimers();
+    controller.restore(saved(keptLayout(source.api.toJSON()), "HELM"));
+    await vi.advanceTimersByTimeAsync(0);
+    const restored = nthPopout(opened, 1);
+    restored.second.window.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(0);
+    // The window sized once it stands, which Dockview tells 100 ms later as a change of geometry:
+    // a change that compares the arrangement.
+    restored.second.window.dispatchEvent(new Event("resize"));
+    await vi.advanceTimersByTimeAsync(100);
+    vi.useRealTimers();
+    await settled();
+
+    expect([fixture.api.getPopouts().length, controller.station.get()]).toEqual([1, "HELM"]);
   });
 });

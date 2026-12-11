@@ -30,7 +30,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import type { DockviewLayoutJson, PanelPlace, PresetsWrite } from "../preload/api";
+import type { DockviewLayoutJson, PanelPlace, PresetsWrite, PreviousLayout } from "../preload/api";
 import { describeLeftOut, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
@@ -68,6 +68,10 @@ export interface LayoutFile extends LayoutBase {
   readonly activePreset: string | null;
   /** Lock View (plan W04, Design note 12), `false` where the file has none or no dock layout. */
   readonly locked: boolean;
+  /** The base preset (plan W06, Design note 8), or `null` for none or beside no layout. */
+  readonly basePreset: string | null;
+  /** The previous layout (plan W06, Design note 7), or `null` for none or beside no layout. */
+  readonly previous: PreviousLayout | null;
 }
 
 /** `layout.json` where there is none, or none that reads. */
@@ -78,6 +82,8 @@ export const DEFAULT_LAYOUT_FILE: LayoutFile = {
   hiddenPlaces: null,
   activePreset: null,
   locked: false,
+  basePreset: null,
+  previous: null,
 };
 
 /**
@@ -112,7 +118,20 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /** The dock's members where the file has none or its dock part is refused. */
-const NO_DOCK = { dockview: null, hiddenPlaces: null, activePreset: null, locked: false } as const;
+const NO_DOCK = {
+  dockview: null,
+  hiddenPlaces: null,
+  activePreset: null,
+  locked: false,
+  basePreset: null,
+  previous: null,
+} as const;
+
+/** The dock's members of `layout.json`. */
+type DockMembers = Pick<
+  LayoutFile,
+  "dockview" | "hiddenPlaces" | "activePreset" | "locked" | "basePreset" | "previous"
+>;
 
 /**
  * The dock's members of `layout.json`'s parsed text (plan W02, Design note 11), with a note of a
@@ -122,19 +141,19 @@ function dockMembers(
   value: unknown,
   context: LayoutContext,
 ): {
-  readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset" | "locked">;
+  readonly members: DockMembers;
   readonly notes: ReadonlyArray<string>;
 } {
   const read = parseSavedLayout(value, context);
   let dock: {
-    readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset" | "locked">;
+    readonly members: DockMembers;
     readonly notes: ReadonlyArray<string>;
   };
   switch (read.kind) {
     case "layout": {
-      const { dockview, hiddenPlaces, activePreset, locked } = read.layout;
+      const { dockview, hiddenPlaces, activePreset, locked, basePreset, previous } = read.layout;
       dock = {
-        members: { dockview, hiddenPlaces, activePreset, locked },
+        members: { dockview, hiddenPlaces, activePreset, locked, basePreset, previous },
         notes: describeLeftOut(read).map((what) => `its dock layout leaves out ${what}`),
       };
       break;

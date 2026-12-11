@@ -30,6 +30,8 @@ function savedLayoutOf(file: LayoutFile): SavedLayout | null {
         hiddenPlaces: file.hiddenPlaces ?? {},
         activePreset: file.activePreset,
         locked: file.locked,
+        basePreset: file.basePreset,
+        previous: file.previous,
       };
 }
 
@@ -104,9 +106,9 @@ export class LayoutStore {
     for (const what of describeLeftOut(read)) {
       this.#log(`dock: a layout to save leaves out ${what}`);
     }
-    const { dockview, hiddenPlaces, activePreset, locked } = read.layout;
+    const { dockview, hiddenPlaces, activePreset, locked, basePreset, previous } = read.layout;
     this.#accepted = read.layout;
-    this.#file.updateLayout({ dockview, hiddenPlaces, activePreset, locked });
+    this.#file.updateLayout({ dockview, hiddenPlaces, activePreset, locked, basePreset, previous });
     return { kind: "saved" };
   }
 

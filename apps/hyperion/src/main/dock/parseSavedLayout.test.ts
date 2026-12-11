@@ -193,6 +193,8 @@ describe("the dock's saved layout", () => {
         hiddenPlaces: null,
         activePreset: null,
         locked: false,
+        basePreset: null,
+        previous: null,
       },
       notes: ["it has no dock layout, so the dock opens on its default"],
     });
@@ -509,5 +511,49 @@ describe("the popouts (plan W03, W03.T6)", () => {
     expect(read.kind === "layout" ? read.layout.dockview.popoutGroups : read.kind).toEqual(
       KEPT_POPOUTS,
     );
+  });
+});
+
+describe("the previous layout and the base preset (plan W06, W06.T3)", () => {
+  /** {@link SAVED} as the layout a change replaced, CUSTOM, from the preset `HELM`. */
+  const BEHIND = { ...SAVED, activePreset: null, basePreset: "HELM", previous: null };
+
+  it("drops a previous layout's own previous layout", () => {
+    const nested = { ...SAVED, previous: { ...BEHIND, previous: { ...SAVED, basePreset: "OLD" } } };
+    const read = parseSavedLayout(nested, DEVELOPMENT);
+
+    expect(read.kind === "layout" ? read.layout.previous : read.kind).toEqual({
+      version: 1,
+      dockview: DOCK_WROTE,
+      hiddenPlaces: {},
+      activePreset: null,
+      locked: false,
+      basePreset: "HELM",
+    });
+  });
+
+  it("reads a layout without previous or basePreset as none", () => {
+    const { previous: _previous, basePreset: _basePreset, ...older } = SAVED;
+    const read = parseSavedLayout(older, DEVELOPMENT);
+
+    expect(
+      read.kind === "layout" ? [read.layout.previous, read.layout.basePreset] : read.kind,
+    ).toEqual([null, null]);
+  });
+
+  it("refuses a base preset that is not a preset's name", () => {
+    expect([
+      refusal({ ...SAVED, basePreset: "helm" }),
+      refusal({ ...SAVED, basePreset: 7 }),
+    ]).toEqual([
+      "its base preset is not a preset's name",
+      "its base preset is not a preset's name",
+    ]);
+  });
+
+  it("leaves out a previous layout out of shape, and counts it", () => {
+    const read = parseSavedLayout({ ...SAVED, previous: { ...BEHIND, version: 2 } }, DEVELOPMENT);
+
+    expect(read.kind === "layout" ? [read.layout, read.leftOut] : read.kind).toEqual([SAVED, 1]);
   });
 });

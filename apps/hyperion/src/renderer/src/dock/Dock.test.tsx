@@ -34,6 +34,8 @@ const SAVED_DEFAULT: SavedLayout = {
   hiddenPlaces: {},
   activePreset: DEFAULT_PRESET,
   locked: false,
+  basePreset: DEFAULT_PRESET,
+  previous: null,
 };
 
 /** A panel the dock shows. */
@@ -156,6 +158,8 @@ describe("the dock's station title", () => {
         hiddenPlaces: {},
         activePreset: DEFAULT_PRESET,
         locked: false,
+        basePreset: DEFAULT_PRESET,
+        previous: null,
       });
     });
 

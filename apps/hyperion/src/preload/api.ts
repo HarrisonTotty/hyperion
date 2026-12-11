@@ -647,7 +647,20 @@ export interface SavedLayout {
    * the main window's first read takes it; a layout the dock restores later leaves the lock as it is.
    */
   readonly locked: boolean;
+  /**
+   * The preset last applied or saved, or the one an imported file names (plan W06, Design note 8):
+   * the name Save Layout As… offers, which outlives `CUSTOM` and the preset's deletion.
+   */
+  readonly basePreset: string | null;
+  /**
+   * All of the layout the last wholesale change replaced, for Restore Previous Layout (plan W06,
+   * Design note 7), without its own `previous`, so one deep; `null` for none.
+   */
+  readonly previous: PreviousLayout | null;
 }
+
+/** A previous layout (plan W06, Design note 7): a saved layout without a previous one of its own. */
+export type PreviousLayout = Omit<SavedLayout, "previous">;
 
 /**
  * A preset's arrangement (plan W06, Design note 2): Dockview's part, with each popout's box, and

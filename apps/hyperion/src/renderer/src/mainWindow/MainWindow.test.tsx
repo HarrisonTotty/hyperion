@@ -36,6 +36,8 @@ const LIST_TEST_ALONE: SavedLayout = {
   hiddenPlaces: {},
   activePreset: null,
   locked: false,
+  basePreset: null,
+  previous: null,
 };
 
 /** The header strip, which must stand. */

@@ -67,6 +67,8 @@ const EMPTY_LAYOUT: SavedLayout = {
   hiddenPlaces: {},
   activePreset: null,
   locked: false,
+  basePreset: null,
+  previous: null,
 };
 
 describe("the preload's dock functions", () => {

@@ -143,6 +143,8 @@ export const SAVED: SavedLayout = {
   hiddenPlaces: {},
   activePreset: "DEFAULT",
   locked: false,
+  basePreset: "DEFAULT",
+  previous: null,
 };
 
 /** `value` with the member at `path` set to `to`, every other member as it was. */

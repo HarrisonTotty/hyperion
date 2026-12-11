@@ -89,6 +89,8 @@ describe("the layout store", () => {
       hiddenPlaces: {},
       activePreset: "DEFAULT",
       locked: false,
+      basePreset: "DEFAULT",
+      previous: null,
     });
   });
 
@@ -178,6 +180,8 @@ describe("the layout store", () => {
       hiddenPlaces: null,
       activePreset: null,
       locked: false,
+      basePreset: null,
+      previous: null,
     });
   });
 

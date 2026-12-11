@@ -17,8 +17,10 @@ import type {
   DockviewLayoutJson,
   MenuCommand,
   PanelPlace,
+  PreviousLayout,
   RestoredBox,
   SavedLayout,
+  SavedPreset,
   ScreenBox,
 } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
@@ -106,8 +108,17 @@ export class DockController {
   readonly #lock: ViewLock;
   // The preset last applied, `null` once the arrangement differs from it (Design note 7).
   #activePreset: string | null = null;
-  // The arrangement read back after the last load, which `#activePreset` holds while it stands.
+  // The arrangement read back after the last load, which `#activePreset` holds while it stands:
+  // none while the load's popouts still open (plan W06, Design note 8).
   #baseline: DockviewLayoutJson | null = null;
+  // Each load, so that a baseline read late is of the load still standing.
+  #loads = 0;
+  // The preset last applied or saved, which outlives `CUSTOM` (plan W06, Design note 8).
+  #basePreset: string | null = null;
+  // All of the layout the last wholesale change replaced (plan W06, Design note 7).
+  #previous: PreviousLayout | null = null;
+  // The profile's own presets, which W06.T4 hands the dock from main (plan W06, W06.T3).
+  #presets: ReadonlyArray<SavedPreset> = [];
   readonly #stationWatchers = new Set<() => void>();
   readonly #layoutChange: HostDisposable;
   // A popout opening or closing, which a restored one does with no change of structure (W03.T6).
@@ -185,6 +196,31 @@ export class DockController {
   /** Each hidden first copy's place, by panel ID: where showing it puts it back. */
   get hiddenPlaces(): ReadonlyMap<PanelId, PanelPlace> {
     return this.#hiddenPlaces;
+  }
+
+  /** The base preset (plan W06, Design note 8): the preset last applied or saved, or none. */
+  get basePreset(): string | null {
+    return this.#basePreset;
+  }
+
+  /** The layout the last wholesale change replaced (plan W06, Design note 7), or none. */
+  get previous(): PreviousLayout | null {
+    return this.#previous;
+  }
+
+  /** The profile's own presets, as main last gave them (plan W06, W06.T4). */
+  get presets(): ReadonlyArray<SavedPreset> {
+    return this.#presets;
+  }
+
+  /** Takes the profile's own presets, as main gives them at start and after each write. */
+  setPresets(presets: ReadonlyArray<SavedPreset>): void {
+    this.#presets = presets;
+  }
+
+  /** A fresh group ID: the dock's `groupIdGenerator`, for a wholesale change's target. */
+  newGroupId(): string {
+    return this.#options.newGroupId();
   }
 
   /** Whether the instance stands in the dock, in any group. */
@@ -418,12 +454,15 @@ export class DockController {
       hiddenPlaces: {},
       activePreset: DEFAULT_PRESET,
       locked: this.#lock.get(),
+      basePreset: DEFAULT_PRESET,
+      previous: null,
     };
   }
 
   /**
    * The layout as it stands (Design note 10): the kept part of Dockview's, each hidden first copy's
-   * place, and the active preset, `null` while the title reads `CUSTOM`.
+   * place, the active preset, `null` while the title reads `CUSTOM`, the client's lock, the base
+   * preset and the previous layout (plan W06, Design notes 7 and 8).
    */
   saved(): SavedLayout {
     return {
@@ -432,6 +471,8 @@ export class DockController {
       hiddenPlaces: Object.fromEntries(this.#hiddenPlaces),
       activePreset: this.#activePreset,
       locked: this.#lock.get(),
+      basePreset: this.#basePreset,
+      previous: this.#previous,
     };
   }
 
@@ -476,9 +517,20 @@ export class DockController {
     this.#api.layout(this.#api.width, this.#api.height, true);
     // A layout is its own baseline, as it was saved still matching its preset. Dockview tells its
     // layout's changes a microtask late, the load's own among them, and those match it: the places
-    // read now are the ones the late change finds, so the load hides nothing.
-    this.#baseline = this.#kept();
-    this.#places = placesOf(this.#baseline);
+    // read now are the ones the late change finds, so the load hides nothing. Dockview opens the
+    // popouts on timers of its own, so a layout holding any is read back only once they stand,
+    // a popout still opening being no difference (plan W06, Design note 8).
+    const kept = this.#kept();
+    this.#loads += 1;
+    const load = this.#loads;
+    const popoutsOpen = answer === "restored" && (layout.dockview.popoutGroups?.length ?? 0) > 0;
+    this.#baseline = popoutsOpen ? null : kept;
+    if (popoutsOpen) {
+      void this.#readBaselineOnceOpen(load).catch((error: unknown) => {
+        console.warn("dock: the restored popouts could not be awaited", error);
+      });
+    }
+    this.#places = placesOf(kept);
     this.#shownWindows = this.#popoutWindowsOfPanels();
     this.#hiddenPlaces.clear();
     this.#hiddenWindows.clear();
@@ -492,12 +544,22 @@ export class DockController {
       }
     }
     this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : layout.activePreset);
+    this.#basePreset = answer === "defaulted" ? DEFAULT_PRESET : layout.basePreset;
+    this.#previous = layout.previous;
     this.#cancelSave();
     // The dock's first load counts as saved, so that it writes nothing back and a refused file
     // stays; a later one, W06's wholesale loads, saves once its own late change rests.
     this.#savedText ??= JSON.stringify(this.saved());
     this.#sendReport();
     return answer;
+  }
+
+  /** Reads the baseline of the load `load` once its popouts stand, while that load stands. */
+  async #readBaselineOnceOpen(load: number): Promise<void> {
+    await this.#api.popoutRestorationPromise;
+    if (load === this.#loads && !this.#disposed) {
+      this.#baseline = this.#kept();
+    }
   }
 
   /**

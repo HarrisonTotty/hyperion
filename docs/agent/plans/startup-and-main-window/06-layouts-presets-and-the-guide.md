@@ -385,6 +385,9 @@ their preload members; `PresetsWrite` in `api.ts` (Design notes 1, 2 and 4).
 
 ### W06.T3 The wholesale change, the previous layout and the station title
 
+**Built** (2026-12-11): see "Deviations in W06.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/wholesale.ts`, on W02's `saved` and `restore`'s answer; `SavedLayout.previous` and
 `basePreset`, read by `parseSavedLayout`, which checks `basePreset` with `presetNames.ts`'s
 `isPresetName`; the title from the active preset (Design notes 5 to 8).
@@ -608,3 +611,32 @@ None: the plan is client-only and moves no generated output.
     (note 8; T3's "keeps the title while a restored popout opens"). Until T3, no layout the dock
     writes keeps an active preset with popouts: `DEFAULT` holds none, and a pop out from the main
     grid empties a group there or takes a tab from one, which turns the title `CUSTOM` first.
+- **Deviations in W06.T3, as built (2026-12-11).**
+  - `SavedLayout`'s `basePreset` and `previous` are required, `previous` typed `PreviousLayout`
+    (`Omit<SavedLayout, "previous">`); W01's `LayoutFile` and the layout store carry both.
+    `parseSavedLayout` refuses a `basePreset` that `isPresetName` refuses. It leaves out a previous
+    layout out of shape, and counts it, rather than refusing the layout it stands behind (lean,
+    2026-12-11).
+  - The controller gains `basePreset`, `previous`, `presets` with `setPresets(presets)`, and
+    `newGroupId()`. `restore` takes the layout's base preset (`DEFAULT` where it defaults) and its
+    previous layout. A load that holds popouts reads its baseline once `popoutRestorationPromise`
+    resolves, the load still standing; any other load reads it at once, as before.
+  - `WholesaleOutcome` is `{ kind: "applied" }` or `{ kind: "failed"; reason }`. The reasons are
+    `the view is locked`, `no layout is named <NAME>`, `there is no previous layout` and
+    `the layout could not be built`, for the bar's `LAYOUT NOT APPLIED: <why>`. A change read
+    while the controller's lock holds fails at once, besides T4's `lockRefuses` classing.
+  - A preset applies titled and based on its name, and Reset is `DEFAULT`'s. Restore Previous
+    takes the previous layout's own active and base presets, and an import the file's. A change
+    that throws rejects its own promise, and the next change still runs.
+  - For W06.T4: `lockRefuses` classes `apply-preset`, `reset-layout` and `restore-previous` as
+    refused, and `run` hands them to the wholesale change. `hasPrevious` is
+    `controller.previous !== null`. Main's presets reach the controller through `setPresets`, at
+    start and after each write. For W06.T5: Save Layout As… sets the base preset, which needs a
+    setter of its own.
+  - In a pod, headless on the built run, driven through a temporary hook since reverted
+    (`window.__hyperionProbe` in `Dock`'s ready):
+    - A custom arrangement, then a preset holding a popout: the title read the preset, and the
+      previous layout was the custom one. Re-applying opened the popout under a new name.
+    - A target Dockview refused failed, the snapshot loaded back.
+    - A change while locked failed. Importing a locked layout left the client unlocked.
+    - Restore Previous went back, before a relaunch and after one.

@@ -68,6 +68,8 @@ describe("DockTab", () => {
         hiddenPlaces: {},
         activePreset: null,
         locked: false,
+        basePreset: null,
+        previous: null,
       });
     });
 

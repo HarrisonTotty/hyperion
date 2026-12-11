@@ -338,6 +338,8 @@ describe("the profile's store", () => {
       "hiddenPlaces",
       "activePreset",
       "locked",
+      "basePreset",
+      "previous",
       "stations",
       "popoutBoxes",
     ]);
