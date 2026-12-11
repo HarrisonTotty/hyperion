@@ -717,7 +717,10 @@ None: the plan is client-only and moves no generated output.
   - **`Dock`** makes the watcher in an effect on its API, disposed at the effect's cleanup:
     Dockview calls `ready` once under `StrictMode` while effects run twice, so a cleanup would end a
     watcher made in `ready` for good. T2.b, which gives `DockControllerOptions.strips` in `ready`,
-    needs a route that survives this, such as a `TabStrips` made once that forwards to the effect's.
+    needs a route that survives this: a `TabStrips` made once that forwards to the effect's
+    watcher, owning one `overflowing` value a group and telling its watchers when the watcher is
+    replaced, or `<n> TABS` can stand after its strip stops clipping (the validation). W07.T3's
+    `<n> TABS` and W07.T5's keys read the dock's strips through it.
   - **The kept tab** (the review, lean, 2026-12-11): the focused tab counts only while its window
     has the focus (`document.hasFocus()`), since an unfocused window draws no focus ring, and the
     shown tab stands beside it where both fit; else the focused tab stands at the edge away from the

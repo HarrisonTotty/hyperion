@@ -253,6 +253,17 @@ describe("the tab strips' measure", () => {
     expect(measure.scrollPx(strip)).toBe(100);
   });
 
+  it("keeps the focused tab at the edge away from the shown one where both don't fit", () => {
+    const { group, measure } = threeTabs(100, 380);
+    const { strip, header } = partsOf(group);
+    tabOf(group, "b").focus();
+    // 150 px of room: B, focused, at 100 to 200 and C, shown, at 200 to 300 take 200 px. B stands
+    // at the left edge, so that as much of C shows as fits, where the least move would stop at 50.
+    measure.layOut(header, 230);
+
+    expect(measure.scrollPx(strip)).toBe(100);
+  });
+
   it("keeps the shown tab while its window doesn't have the focus", () => {
     const { group, measure } = threeTabs(100, 380);
     const { strip, header } = partsOf(group);
@@ -363,6 +374,71 @@ describe("the DOM's strip measure", () => {
     const observer = FakeResizeObserver.instances.find((each) => each.observed.has(element));
 
     expect(observer).toBeInstanceOf(SecondWindowObserver);
+  });
+
+  it("tells a watcher stopped before the next frame nothing of a size it heard", () => {
+    const second = secondWindow();
+    Object.defineProperty(second.window, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: FakeResizeObserver,
+    });
+    const [stopped, standing] = [0, 1].map(() => {
+      const element = second.document.createElement("div");
+      second.document.body.append(element);
+      return element;
+    });
+    if (stopped === undefined || standing === undefined) {
+      throw new Error("two elements are made");
+    }
+    const measure = domStripMeasure();
+    const toldStopped = vi.fn<() => void>();
+    const stop = measure.watchSize(stopped, toldStopped);
+    // Another element still heard in the window, so that its frame stands.
+    onTestFinished(measure.watchSize(standing, vi.fn<() => void>()));
+    const observer = FakeResizeObserver.instances.find((each) => each.observed.has(stopped));
+    observer?.callback(
+      [stopped, standing].map((target) => ({
+        target,
+        contentRect: target.getBoundingClientRect(),
+        borderBoxSize: [],
+        contentBoxSize: [],
+        devicePixelContentBoxSize: [],
+      })),
+      observer,
+    );
+    stop();
+    second.runFrames(16);
+
+    expect(toldStopped).not.toHaveBeenCalled();
+  });
+
+  it("cancels its window's next frame as the window's last watcher stops", () => {
+    const second = secondWindow();
+    Object.defineProperty(second.window, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: FakeResizeObserver,
+    });
+    const element = second.document.createElement("div");
+    second.document.body.append(element);
+    const stop = domStripMeasure().watchSize(element, vi.fn<() => void>());
+    const observer = FakeResizeObserver.instances.find((each) => each.observed.has(element));
+    observer?.callback(
+      [
+        {
+          target: element,
+          contentRect: element.getBoundingClientRect(),
+          borderBoxSize: [],
+          contentBoxSize: [],
+          devicePixelContentBoxSize: [],
+        },
+      ],
+      observer,
+    );
+    stop();
+
+    expect(second.pendingFrames()).toBe(0);
   });
 
   it("tells a size it hears at its window's next frame", () => {
