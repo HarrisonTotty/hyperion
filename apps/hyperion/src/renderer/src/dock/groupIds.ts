@@ -2,14 +2,14 @@
  * Fresh group IDs for a layout about to be loaded wholesale (plan W06, W06.T1.b; Design note 5).
  *
  * @remarks
- * Pure. Dockview reopens a popout under `${dock id}-${group id}`, the ID taken from the saved
- * group, so a layout loaded again (a preset re-applied, the previous layout restored twice) would
- * reuse the name of a window still closing; and W02's hidden places rely on a group's ID never
- * being reused (its Design note 6). So every group ID the layout holds is replaced, each by one new
- * ID wherever it stands: the main grid's groups, each popout's group or its window's grid, a
- * popout's reference to the group it came from, the active group, and the hidden places' groups,
- * a group gone from the layout among them. Panels keep their IDs, so the places' neighbours stand.
- * `sameArrangement` ignores group IDs, so nothing else sees the change.
+ * Pure but for its calls to `newId`. Dockview reopens a popout under `${dock id}-${group id}`,
+ * the ID taken from the saved group, so a layout loaded again (a preset re-applied, the previous
+ * layout restored twice) would reuse the name of a window still closing; and W02's hidden places
+ * rely on a group's ID never being reused (its Design note 6). So every group ID the layout holds
+ * is replaced, each by one new ID wherever it stands: the main grid's groups, each popout's group
+ * or its window's grid, a popout's reference to the group it came from, the active group, and the
+ * hidden places' groups, a group gone from the layout among them. Panels keep their IDs, so the
+ * places' neighbours stand. `sameArrangement` ignores group IDs, so nothing else sees the change.
  */
 
 import type {
@@ -82,7 +82,10 @@ function renamedDockview(dockview: DockviewLayoutJson, rename: Renames): Dockvie
 /**
  * `layout` with every group a new ID from `newId`, every reference to it kept (Design note 5).
  *
- * @param newId - A fresh group ID at each call: the dock's `groupIdGenerator`.
+ * @param newId - A fresh group ID at each call: the dock's `groupIdGenerator`. It is called once
+ *   for each distinct group ID, a hidden place's group gone from the layout among them, in reading
+ *   order: the main grid, each popout (its reference, then its groups), the active group, then the
+ *   hidden places.
  */
 export function freshGroupIds(layout: PresetLayout, newId: () => string): PresetLayout {
   const rename = renamesBy(newId);

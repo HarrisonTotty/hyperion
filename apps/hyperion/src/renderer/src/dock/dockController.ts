@@ -153,8 +153,8 @@ export class DockController {
   }
 
   /**
-   * The station title: the active preset's name, or `CUSTOM` once the main grid's arrangement
-   * differs from the one it loaded as.
+   * The station title: the active preset's name, or `CUSTOM` once the arrangement, the popouts'
+   * windows among it (plan W06, W06.T1.b), differs from the one it loaded as.
    */
   readonly station: HostValue<string> = {
     get: () => this.#activePreset ?? CUSTOM_TITLE,

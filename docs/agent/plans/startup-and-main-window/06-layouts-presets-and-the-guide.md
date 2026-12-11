@@ -596,15 +596,15 @@ None: the plan is client-only and moves no generated output.
     at once; a list out of shape is refused across the bridge; a version-2 file is kept aside over
     an older `.invalid`, and `loadPresets` answers none.
 - **Deviations in W06.T1.b, as built (2026-12-11).**
-  - `freshGroupIds` gives each group ID one new ID wherever it stands, asked of `newId` in this
-    order: the main grid, then each popout (its reference, then its groups), then the active
-    group, then the hidden places. A place in a group gone from the layout takes a fresh ID too.
-    It answers the two `PresetLayout` members alone, so W06.T3 spreads the rest of a
-    `SavedLayout` back.
-  - `sameArrangement` matches the popouts whatever their order, since Dockview reopens them one by
-    one. A one-group popout compares as a grid of one group, and a popout's reference group is
-    ignored with its box.
-  - For W06.T3: with the popouts compared, a preset that holds popouts turns `CUSTOM` as they
-    open, unless the controller's baseline waits for `popoutRestorationPromise` (note 8; T3's
-    "keeps the title while a restored popout opens"). Until T3, no layout the dock writes keeps an
-    active preset with popouts, since a pop out changes the main grid first.
+  - `freshGroupIds` gives each old group ID one new ID wherever it stands, a hidden place's group
+    gone from the layout among them, drawn from `newId` in reading order. It answers the two
+    `PresetLayout` members alone, so W06.T3 spreads the rest of a `SavedLayout` back.
+  - `sameArrangement` matches the popouts in any order, first match: Dockview lists each as its
+    window opens, on staggered timers, and a panel stands in one window, so a popout matches one
+    at most. A one-group popout compares as a grid of one group, the form Dockview saves such a
+    window in. A popout's box, its grid's size and its reference group are ignored.
+  - For W06.T3: `restore` reads its baseline before the popouts open, so a preset that holds
+    popouts turns `CUSTOM` as they open unless the baseline waits for `popoutRestorationPromise`
+    (note 8; T3's "keeps the title while a restored popout opens"). Until T3, no layout the dock
+    writes keeps an active preset with popouts: `DEFAULT` holds none, and a pop out from the main
+    grid empties a group there or takes a tab from one, which turns the title `CUSTOM` first.

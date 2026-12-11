@@ -90,7 +90,9 @@ function samePopouts(
   if (a.length !== b.length) {
     return false;
   }
-  // Matched whatever their order: Dockview reopens popouts one by one, a late one last.
+  // Matched whatever their order: Dockview lists each popout as its window opens, on staggered
+  // timers, a late one last. A panel stands in one window, so a popout matches one at most, and
+  // the first match is the only one.
   const unmatched = [...b];
   return a.every((popout) => {
     const at = unmatched.findIndex((other) => samePopout(popout, other));

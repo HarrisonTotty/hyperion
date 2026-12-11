@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { DockviewLayoutJson, PanelPlace, PresetLayout } from "../../../preload/api";
+import type { DockviewLayoutJson, PanelPlace, PresetLayout, ScreenBox } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 import { freshGroupIds } from "./groupIds";
 
@@ -14,7 +14,7 @@ function counter(): () => string {
 }
 
 /** A box a popout was saved at. */
-const BOX = { left: 1700, top: 120, width: 640, height: 480 };
+const BOX: ScreenBox = { left: 1700, top: 120, width: 640, height: 480 };
 
 /**
  * `TEST PATTERN` in `g1`, beside a column of `LIST TEST` in `g2` over `g3`, left empty and hidden
@@ -127,10 +127,14 @@ describe("fresh group IDs (plan W06, W06.T1.b)", () => {
     ]);
   });
 
-  it("changes nothing of the arrangement, and leaves the layout given as it was", () => {
-    const given = structuredClone(PRESET);
-    const fresh = freshGroupIds(given, counter());
+  it("keeps the arrangement", () => {
+    expect(sameArrangement(freshGroupIds(PRESET, counter()).dockview, LAYOUT)).toBe(true);
+  });
 
-    expect([sameArrangement(fresh.dockview, LAYOUT), given]).toEqual([true, PRESET]);
+  it("leaves the layout given as it was", () => {
+    const given = structuredClone(PRESET);
+    freshGroupIds(given, counter());
+
+    expect(given).toEqual(PRESET);
   });
 });
