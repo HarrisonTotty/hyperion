@@ -68,6 +68,11 @@ function columns(api: DockviewApi): ReadonlyArray<ReadonlyArray<string>> {
   );
 }
 
+/** A node of Dockview's saved grid as nested lists, each group its panels in tab order. */
+function gridShape(node: ReturnType<DockviewApi["toJSON"]>["grid"]["root"]): unknown {
+  return Array.isArray(node.data) ? node.data.map(gridShape) : node.data.views;
+}
+
 /** A dock on the default layout, as `DEFAULT`, its load's late layout change told. */
 async function defaultDock(
   bridge: DockBridge | null = null,
@@ -361,6 +366,39 @@ describe("DockController", () => {
       [["test-pattern", "test-pattern:2"]],
       [["test-pattern", "list-test", "test-pattern:2"]],
     ]);
+  });
+
+  it("shows a hidden panel below its full group", async () => {
+    const fixture = dockFixture();
+    const full = new Set<string>();
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+      strips: { full: (group) => full.has(group.id) },
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    controller.restore(controller.defaultSaved());
+    await Promise.resolve();
+    const listTest = fixture.api.getPanel("list-test");
+    const group = fixture.api.getPanel("test-pattern")?.group;
+    if (listTest === undefined || group === undefined) {
+      throw new Error("the default layout holds both test panels");
+    }
+    listTest.api.moveTo({ group, index: 1 });
+    await Promise.resolve();
+    controller.hide("list-test");
+    // The group's strip is full now, at 800 px high: room for TEST PATTERN's 22 rem and LIST TEST's
+    // 12 rem, at 20 px to the rem.
+    full.add(group.id);
+    controller.toggle("list-test");
+
+    // The main grid: one column, TEST PATTERN's group over LIST TEST's.
+    expect(gridShape(fixture.api.toJSON().grid.root)).toEqual([[["test-pattern"], ["list-test"]]]);
   });
 
   it("opens copy 2 to the right of copy 1", async () => {

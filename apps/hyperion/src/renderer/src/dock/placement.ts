@@ -25,9 +25,25 @@ type GridNode = DockviewNodeJson;
  */
 export type SplitSide = Extract<PanelNeighbour, { readonly kind: "split" }>["side"];
 
-/** The dock as showing reads it: each group's panels, in tab order, by group ID. */
-export interface DockShape {
+/** The dock as showing reads it: each group's panels, in tab order, by group ID, and its sizes. */
+export interface DockShape extends DockSizes {
   readonly groups: ReadonlyMap<string, ReadonlyArray<string>>;
+}
+
+/** What showing reads of the dock as it stands, beside its saved form (plan W07, W07.T2.b). */
+export interface DockSizes {
+  /** Whether a tab of `title` would not fit in `group`'s strip at its width: `TabStrips.full`. */
+  readonly full: (group: string, title: string) => boolean;
+  /** `group`'s height, CSS px. */
+  readonly heightPx: (group: string) => number;
+  /** The least height `group` takes, CSS px: its panels' minimums'. */
+  readonly minimumHeightPx: (group: string) => number;
+}
+
+/** The panel a show puts in the dock: its tab's title and the least height it takes, CSS px. */
+export interface ShownPanel {
+  readonly title: string;
+  readonly minimumHeightPx: number;
 }
 
 /** Where showing a panel puts it, as Dockview's `addPanel` positions take it. */
@@ -125,8 +141,9 @@ export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelP
 }
 
 /**
- * The dock's groups that a panel can be shown in, and their panels, from its saved form: the main
- * grid's and the popouts' (plan W03, W03.T8), but no hidden group.
+ * The dock's groups that a panel can be shown in, and their panels in tab order, by group ID, from
+ * its saved form: the main grid's and the popouts' (plan W03, W03.T8), but no hidden group, each
+ * grid walked depth first, the popouts in their saved order.
  *
  * @remarks
  * A group popped out whole leaves its source group in the main grid, empty and hidden, for Dock
@@ -134,7 +151,7 @@ export function placesOf(layout: DockviewLayoutJson): ReadonlyMap<string, PanelP
  * that it is shown beside its neighbour, wherever that now stands, rather than into a group no one
  * sees.
  */
-export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
+export function dockGroupsOf(layout: DockviewLayoutJson): ReadonlyMap<string, ReadonlyArray<string>> {
   const groups = new Map<string, ReadonlyArray<string>>();
   const visit = (node: GridNode): void => {
     const children = childrenOf(node);
@@ -155,7 +172,12 @@ export function dockShapeOf(layout: DockviewLayoutJson): DockShape {
       groups.set(popout.data.id, popout.data.views);
     }
   }
-  return { groups };
+  return groups;
+}
+
+/** The dock as showing reads it: its groups ({@link dockGroupsOf}) and its `sizes` as it stands. */
+export function dockShapeOf(layout: DockviewLayoutJson, sizes: DockSizes): DockShape {
+  return { ...sizes, groups: dockGroupsOf(layout) };
 }
 
 /** The group holding `panel` in `dock`, with the panel's index there. */
@@ -173,16 +195,38 @@ function groupOf(
 }
 
 /**
+ * Where a tab of `shown` goes into `group` at `index`: there, or, where the group's strip is full
+ * (plan W07, Design note 8), a split below the group where its height holds both its own minimum
+ * and the panel's, else one to its right, so that no strip takes a tab it has no room for.
+ */
+function intoGroup(dock: DockShape, group: string, index: number, shown: ShownPanel): ShowPosition {
+  const beside = dock.groups.get(group)?.[0];
+  if (beside === undefined || !dock.full(group, shown.title)) {
+    return { kind: "group", group, index };
+  }
+  const holdsBoth = dock.heightPx(group) >= dock.minimumHeightPx(group) + shown.minimumHeightPx;
+  return { kind: "split", panel: beside, side: holdsBoth ? "below" : "right" };
+}
+
+/**
  * Where showing a hidden panel puts it: in its group at its index where the group stands, else
  * beside its neighbour, a tab beside it or a split on its side, else on the right of the main grid.
+ *
+ * @remarks
+ * A group whose strip is full for the panel's tab takes it as a split below it, or to its right
+ * where its height doesn't hold both (plan W07, W07.T2.b).
  */
-export function showPosition(place: PanelPlace | undefined, dock: DockShape): ShowPosition {
+export function showPosition(
+  place: PanelPlace | undefined,
+  dock: DockShape,
+  shown: ShownPanel,
+): ShowPosition {
   if (place === undefined) {
     return { kind: "main-right" };
   }
   const views = dock.groups.get(place.group);
   if (views !== undefined) {
-    return { kind: "group", group: place.group, index: Math.min(place.index, views.length) };
+    return intoGroup(dock, place.group, Math.min(place.index, views.length), shown);
   }
   const neighbour = place.neighbour;
   if (neighbour !== null) {
@@ -193,11 +237,12 @@ export function showPosition(place: PanelPlace | undefined, dock: DockShape): Sh
         position =
           found === null
             ? null
-            : {
-                kind: "group",
-                group: found.group,
-                index: found.index + (neighbour.side === "after" ? 1 : 0),
-              };
+            : intoGroup(
+                dock,
+                found.group,
+                found.index + (neighbour.side === "after" ? 1 : 0),
+                shown,
+              );
         break;
       }
       case "split":

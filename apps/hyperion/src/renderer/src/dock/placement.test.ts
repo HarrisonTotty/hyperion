@@ -8,7 +8,7 @@ import type {
   PanelNeighbour,
   PanelPlace,
 } from "../../../preload/api";
-import type { ShowPosition } from "./placement";
+import type { DockSizes, ShowPosition, ShownPanel } from "./placement";
 
 type GridNode = DockviewNodeJson;
 
@@ -27,6 +27,24 @@ function layout(root: DockviewBranchJson): DockviewLayoutJson {
   return {
     grid: { root, width: 1000, height: 600, orientation: "HORIZONTAL" },
     panels: {},
+  };
+}
+
+/** A dock whose every strip has room, so that sizes never move a show. */
+const ROOMY: DockSizes = { full: () => false, heightPx: () => 0, minimumHeightPx: () => 0 };
+
+/** A panel shown, `X`, of a 200 px minimum. */
+const SHOWN: ShownPanel = { title: "X", minimumHeightPx: 200 };
+
+/**
+ * A dock whose strips are full in the groups of `full` alone, each group `heightPx` high and of a
+ * 300 px minimum.
+ */
+function sizes(full: ReadonlyArray<string>, heightPx: number): DockSizes {
+  return {
+    full: (id) => full.includes(id),
+    heightPx: () => heightPx,
+    minimumHeightPx: () => 300,
   };
 }
 
@@ -77,10 +95,14 @@ describe("placesOf and showPosition", () => {
   });
 
   it("shows in its group at its index, held to the strip", () => {
-    const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
+    const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])), ROOMY);
 
     expect(
-      showPosition({ window: { kind: "main" }, group: "g1", index: 9, neighbour: null }, shape),
+      showPosition(
+        { window: { kind: "main" }, group: "g1", index: 9, neighbour: null },
+        shape,
+        SHOWN,
+      ),
     ).toEqual({
       kind: "group",
       group: "g1",
@@ -89,8 +111,40 @@ describe("placesOf and showPosition", () => {
   });
 });
 
+describe("a full group (plan W07, W07.T2.b)", () => {
+  const ONE_GROUP = layout(split([group("g1", ["a", "a2"])]));
+  const IN_G1: PanelPlace = { window: { kind: "main" }, group: "g1", index: 1, neighbour: null };
+
+  it("shows a panel into its full group below it where the height holds both", () => {
+    // 500 px holds the group's 300 px and the panel's 200 px.
+    expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 500)), SHOWN)).toEqual({
+      kind: "split",
+      panel: "a",
+      side: "below",
+    });
+  });
+
+  it("to its right where it does not", () => {
+    expect(showPosition(IN_G1, dockShapeOf(ONE_GROUP, sizes(["g1"], 499)), SHOWN)).toEqual({
+      kind: "split",
+      panel: "a",
+      side: "right",
+    });
+  });
+
+  it("splits beside a full neighbour's group", () => {
+    const place = gone({ kind: "tab", panel: "a2", side: "after" });
+
+    expect(showPosition(place, dockShapeOf(ONE_GROUP, sizes(["g1"], 800)), SHOWN)).toEqual({
+      kind: "split",
+      panel: "a",
+      side: "below",
+    });
+  });
+});
+
 describe("falls back to its neighbour, then to the right of the main grid", () => {
-  const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])));
+  const shape = dockShapeOf(layout(split([group("g1", ["a", "a2"])])), ROOMY);
 
   it.each<[string, PanelPlace | undefined, ShowPosition]>([
     [
@@ -115,7 +169,7 @@ describe("falls back to its neighbour, then to the right of the main grid", () =
     ],
     ["on the right with no place", undefined, { kind: "main-right" }],
   ])("%s", (_case, place, position) => {
-    expect(showPosition(place, shape)).toEqual(position);
+    expect(showPosition(place, shape, SHOWN)).toEqual(position);
   });
 });
 
@@ -172,7 +226,7 @@ describe("a popout's places (plan W03, W03.T8)", () => {
       neighbour: { kind: "tab", panel: "a", side: "after" },
     };
 
-    expect(showPosition(place, dockShapeOf(POPPED))).toEqual({
+    expect(showPosition(place, dockShapeOf(POPPED, ROOMY), SHOWN)).toEqual({
       kind: "group",
       group: "g1",
       index: 1,
@@ -187,7 +241,7 @@ describe("a popout's places (plan W03, W03.T8)", () => {
       neighbour: { kind: "tab", panel: "c", side: "after" },
     };
 
-    expect(showPosition(place, dockShapeOf(POPPED))).toEqual({
+    expect(showPosition(place, dockShapeOf(POPPED, ROOMY), SHOWN)).toEqual({
       kind: "group",
       group: "p2",
       index: 1,

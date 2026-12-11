@@ -36,6 +36,13 @@ export interface StripMeasure {
   /** Scrolls `strip` to `px`: the watcher's one write. */
   readonly scrollTo: (strip: HTMLElement, px: number) => void;
   /**
+   * The width `title` takes in `tab`'s type, CSS px: a 2D canvas's `measureText` at the tab's
+   * computed font, letter spacing and case, in the tab's own document (W07.T2.b).
+   */
+  readonly titlePx: (tab: HTMLElement, title: string) => number;
+  /** A header row's width for what it holds, CSS px: its `clientWidth`, inside its border. */
+  readonly rowPx: (header: HTMLElement) => number;
+  /**
    * Calls `changed` each time `element` changes size, once its window has laid it out, until the
    * returned function is called.
    *
@@ -56,6 +63,16 @@ export interface TabStrips {
   readonly needPx: (group: string) => number;
   /** Whether `group`'s strip is wider than its room; `false` for a group it doesn't watch. */
   readonly overflowing: (group: string) => HostValue<boolean>;
+  /**
+   * Whether `group`'s strip is full for tabs of the `adding` titles (W07.T2.b, Design note 8): its
+   * need and a tab of each would exceed its header's width as it stands, or its strip already
+   * clips; `false` for a group it doesn't watch.
+   *
+   * @remarks
+   * A tab of a title is its width in the strip's tab type ({@link StripMeasure.titlePx}) and a shown
+   * tab's fixed part: its padding, its gap and its `HIDE`, read from the shown tab, else the first.
+   */
+  readonly full: (group: DockviewGroupPanel, adding: ReadonlyArray<string>) => boolean;
   /** Stops watching. It sets nothing on Dockview: its one write is a strip's scroll. */
   readonly dispose: () => void;
 }
@@ -100,6 +117,11 @@ interface StripWatch {
   /** Each element whose size it hears: the strip, its tabs and the header's actions. */
   readonly heard: Map<HTMLElement, Heard>;
   needPx: number;
+  /** Its header row's width for what it holds, as last read. */
+  rowPx: number;
+  /** A tab's width less its title's, as last read, and the tab whose type a title is measured in. */
+  fixedPx: number;
+  typeTab: HTMLElement | undefined;
   /** Its group's own events and the strip's `focusout` and `focusin`. */
   readonly stop: () => void;
 }
@@ -112,6 +134,17 @@ function isNode(target: EventTarget | null): target is Node {
 /** The sum of `values`. */
 function sum(values: ReadonlyArray<number>): number {
   return values.reduce((total, value) => total + value, 0);
+}
+
+/** The tab of `group`'s shown panel among `tabs`, or none in an empty strip. */
+function shownTab(
+  group: DockviewGroupPanel,
+  tabs: ReadonlyArray<HTMLElement>,
+): HTMLElement | undefined {
+  const shownId = group.activePanel?.id;
+  return tabs.find(
+    (tab) => shownId !== undefined && group.model.getPanelForTab(tab)?.id === shownId,
+  );
 }
 
 /** The tabs a reading keeps in view: one kept whole, and one shown beside it where both fit. */
@@ -139,10 +172,7 @@ function keptTabs(
     focused !== null && strip.contains(focused)
       ? tabs.find((tab) => tab.contains(focused))
       : undefined;
-  const shownId = group.activePanel?.id;
-  const shown = tabs.find(
-    (tab) => shownId !== undefined && group.model.getPanelForTab(tab)?.id === shownId,
-  );
+  const shown = shownTab(group, tabs);
   if (holding === undefined) {
     return shown === undefined ? undefined : { whole: shown, beside: undefined };
   }
@@ -252,8 +282,17 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
     watch.needPx =
       sum(tabs.map((tab) => measure.widthPx(tab))) +
       sum(actions.map((action) => measure.widthPx(action)));
-    const roomPx = measure.roomPx(strip);
+    watch.rowPx = header === null ? 0 : measure.rowPx(header);
     const kept = keptTabs(group, strip, tabs);
+    // A tab's fixed part, its width less its title's, from the shown tab, else the first.
+    const typeTab = shownTab(group, tabs) ?? tabs[0];
+    const typePanel = typeTab === undefined ? undefined : group.model.getPanelForTab(typeTab);
+    watch.typeTab = typeTab;
+    watch.fixedPx =
+      typeTab === undefined || typePanel === undefined
+        ? 0
+        : measure.widthPx(typeTab) - measure.titlePx(typeTab, typePanel.title ?? typePanel.id);
+    const roomPx = measure.roomPx(strip);
     if (kept !== undefined && roomPx > 0) {
       const scrollPx = measure.scrollPx(strip);
       const wanted = scrollKeeping(
@@ -328,6 +367,9 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
       group,
       heard,
       needPx: 0,
+      rowPx: 0,
+      fixedPx: 0,
+      typeTab: undefined,
       stop: () => {
         for (const disposable of own) {
           disposable.dispose();
@@ -384,6 +426,22 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
   return {
     needPx: (group) => watches.get(group)?.needPx ?? 0,
     overflowing: (group) => flagOf(group).host,
+    full: (group, adding) => {
+      const watch = watches.get(group.id);
+      if (watch?.group !== group) {
+        return false;
+      }
+      if (flags.get(group.id)?.value === true) {
+        return true;
+      }
+      const { typeTab } = watch;
+      const addingPx = sum(
+        adding.map(
+          (title) => watch.fixedPx + (typeTab === undefined ? 0 : measure.titlePx(typeTab, title)),
+        ),
+      );
+      return watch.needPx + addingPx > watch.rowPx;
+    },
     dispose: () => {
       for (const disposable of events) {
         disposable.dispose();
@@ -393,6 +451,72 @@ export function watchTabStrips(api: DockviewApi, measure: StripMeasure): TabStri
       }
       watches.clear();
     },
+  };
+}
+
+/** A {@link TabStrips} made once, and the hand that gives it the watcher to forward to. */
+export interface StripsHandOff {
+  readonly strips: TabStrips;
+  /**
+   * Gives {@link StripsHandOff.strips} the watcher to forward to, or none: while none is, no group
+   * is full or overflowing, and none has a need. Each watch of an overflow follows the hand.
+   */
+  readonly hand: (watcher: TabStrips | null) => void;
+}
+
+/**
+ * The strips for what outlives a watcher (plan W07, W07.T2.b): `Dock` makes its watcher in an
+ * effect, which `StrictMode` runs twice, while Dockview calls its `ready` once, so the controller
+ * made there takes these, which forward to the effect's watcher of the moment.
+ */
+export function stripsHandOff(): StripsHandOff {
+  let current: TabStrips | null = null;
+  // Each forwarded watch's move to the watcher handed next.
+  const following = new Set<() => void>();
+  const values = new Map<string, HostValue<boolean>>();
+  const watchIn = (group: string, onChange: () => void): (() => void) =>
+    current?.overflowing(group).watch(onChange) ?? ((): void => undefined);
+  const overflowing = (group: string): HostValue<boolean> => {
+    const kept = values.get(group);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const value: HostValue<boolean> = {
+      get: () => current?.overflowing(group).get() ?? false,
+      watch: (onChange) => {
+        let stop = watchIn(group, onChange);
+        const follow = (): void => {
+          stop();
+          stop = watchIn(group, onChange);
+          onChange();
+        };
+        following.add(follow);
+        return () => {
+          following.delete(follow);
+          stop();
+        };
+      },
+    };
+    values.set(group, value);
+    return value;
+  };
+  const hand = (watcher: TabStrips | null): void => {
+    current = watcher;
+    for (const follow of following) {
+      follow();
+    }
+  };
+  return {
+    strips: {
+      needPx: (group) => current?.needPx(group) ?? 0,
+      overflowing,
+      full: (group, adding) => current?.full(group, adding) ?? false,
+      // The watcher handed is its effect's to dispose: these only let it go.
+      dispose: () => {
+        hand(null);
+      },
+    },
+    hand,
   };
 }
 
@@ -450,6 +574,14 @@ export function domStripMeasure(): StripMeasure {
     windows.set(view, sizes);
     return sizes;
   };
+  // One canvas a document, whose context measures a title in that document's fonts.
+  const contexts = new WeakMap<Document, CanvasRenderingContext2D | null>();
+  const contextIn = (document: Document): CanvasRenderingContext2D | null => {
+    if (!contexts.has(document)) {
+      contexts.set(document, document.createElement("canvas").getContext("2d"));
+    }
+    return contexts.get(document) ?? null;
+  };
   return {
     widthPx: (element) => element.getBoundingClientRect().width,
     contentPx: (strip) => strip.scrollWidth,
@@ -462,6 +594,19 @@ export function domStripMeasure(): StripMeasure {
         strip.scrollLeft;
       return { startPx, endPx: startPx + tab.getBoundingClientRect().width };
     },
+    titlePx: (tab, title) => {
+      const view = tab.ownerDocument.defaultView;
+      const context = contextIn(tab.ownerDocument);
+      if (view === null || context === null) {
+        return 0;
+      }
+      const style = view.getComputedStyle(tab);
+      context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+      const text = style.textTransform === "uppercase" ? title.toUpperCase() : title;
+      return context.measureText(text).width;
+    },
+    rowPx: (header) => header.clientWidth,
     scrollPx: (strip) => strip.scrollLeft,
     scrollTo: (strip, px) => {
       strip.scrollLeft = px;

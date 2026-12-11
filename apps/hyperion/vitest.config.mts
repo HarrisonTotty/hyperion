@@ -16,6 +16,7 @@ import pkg from "./package.json" with { type: "json" };
 const DOM_TESTS = [
   "src/**/*.test.tsx",
   "src/renderer/src/displays/view/check/viewsProbe.test.ts",
+  "src/renderer/src/dock/fullDrops.test.ts",
   "src/renderer/src/dock/gpu/dockViews.test.ts",
   "src/renderer/src/dock/keyboardMove.test.ts",
   "src/renderer/src/dock/lockedTabKeys.test.ts",

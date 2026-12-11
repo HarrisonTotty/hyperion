@@ -22,6 +22,7 @@ import { DockHeaderActions } from "./DockHeaderActions";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
+import { dockviewLiveRegion, refuseFullDrops } from "./fullDrops";
 import { type HostFeeds, useHostValue } from "./panelHost";
 import { DockGpuProvider } from "./gpu/DockGpuProvider";
 import { DockViews } from "./gpu/dockViews";
@@ -29,7 +30,7 @@ import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
-import { domStripMeasure, watchTabStrips } from "./tabStrip";
+import { domStripMeasure, stripsHandOff, watchTabStrips } from "./tabStrip";
 import { watchTearOut } from "./tearOut";
 import { HYPERION_DOCK_THEME } from "./theme";
 import { createViewLock, lockOptions, ViewLockContext } from "./viewLock";
@@ -91,7 +92,8 @@ interface DockProps {
  * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through
  * the dock's announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
  * One {@link watchTabStrips} reads every group's tab strip while the dock stands (plan W07,
- * W07.T2.a).
+ * W07.T2.a), which the controller reads through {@link stripsHandOff}, and by which
+ * {@link refuseFullDrops} keeps a full strip's drops out (W07.T2.b).
  */
 export function Dock({
   developmentBuild,
@@ -128,6 +130,8 @@ export function Dock({
   useEffect(() => addDockDocumentSetup(announcer.setup), [announcer]);
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [standing, setStanding] = useState<DockController | null>(null);
+  // The strips the controller made at the ready reads, which follow the effect's watcher below.
+  const [handOff] = useState(stripsHandOff);
   // The dock's own keys in every dock document while the dock stands, the main window's and each
   // popout's (plan W03, Design note 15).
   useEffect(
@@ -152,11 +156,22 @@ export function Dock({
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
   // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,
-  // Design note 7): one watcher for the dock's life, which sets nothing on Dockview.
-  useEffect(
-    () => (api === null ? undefined : watchTabStrips(api, domStripMeasure()).dispose),
-    [api],
-  );
+  // Design note 7): one watcher for the dock's life, which sets nothing on Dockview. The controller
+  // reads it through the hand-off, and a full strip refuses a drop into it (W07.T2.b).
+  useEffect(() => {
+    if (api === null) {
+      return undefined;
+    }
+    const strips = watchTabStrips(api, domStripMeasure());
+    handOff.hand(strips);
+    // Until W07.T1's announcer, the refusal speaks in Dockview's own live region.
+    const stopRefusing = refuseFullDrops(api, strips, dockviewLiveRegion(api, document));
+    return () => {
+      stopRefusing();
+      handOff.hand(null);
+      strips.dispose();
+    };
+  }, [api, handOff]);
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
       developmentBuild,
@@ -167,6 +182,7 @@ export function Dock({
       lock,
       announcer,
       ...(presets === undefined ? {} : { presets }),
+      strips: handOff.strips,
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);

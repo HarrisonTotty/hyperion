@@ -43,10 +43,18 @@ import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
 import { panelRenderer, withRegistryRenderers } from "./gpu/panelRenderer";
-import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
+import {
+  type DockShape,
+  dockShapeOf,
+  placesOf,
+  type ShowPosition,
+  type ShownPanel,
+  showPosition,
+} from "./placement";
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET, menuPresets } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
+import type { TabStrips } from "./tabStrip";
 import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
 import { createWholesale, type WholesaleOutcome, type WholesaleTarget } from "./wholesale";
 
@@ -120,6 +128,11 @@ export interface DockControllerOptions {
    * {@link DockController.setPresets}.
    */
   readonly presets?: ReadonlyArray<SavedPreset>;
+  /**
+   * The dock's tab strips (plan W07, W07.T2.b): a panel shown into a group whose strip is full for
+   * its tab opens below the group or to its right. None: no strip is ever full.
+   */
+  readonly strips?: Pick<TabStrips, "full">;
 }
 
 /**
@@ -345,8 +358,8 @@ export class DockController {
       return;
     }
     const place = this.#hiddenPlaces.get(parsed.panel);
-    const shape = dockShapeOf(this.#kept());
-    const position = showPosition(place, shape);
+    const shape = this.#shape();
+    const position = showPosition(place, shape, this.#shown(parsed.panel));
     if (
       place?.window.kind === "popout" &&
       !shape.groups.has(place.group) &&
@@ -1065,6 +1078,31 @@ export class DockController {
     return keptLayout(this.#api.toJSON());
   }
 
+  /**
+   * The dock as showing reads it: its kept form's groups, and, as it stands, its strips' room and
+   * its groups' heights (plan W07, W07.T2.b).
+   */
+  #shape(): DockShape {
+    const strips = this.#options.strips;
+    return dockShapeOf(this.#kept(), {
+      full: (group, title) => {
+        // `getGroup` gives Dockview's interface; the strips read the group itself.
+        const found = this.#api.groups.find((each) => each.id === group);
+        return found !== undefined && strips !== undefined && strips.full(found, [title]);
+      },
+      heightPx: (group) => this.#api.getGroup(group)?.height ?? 0,
+      minimumHeightPx: (group) => this.#api.getGroup(group)?.minimumHeight ?? 0,
+    });
+  }
+
+  /** A first copy of `panel` as a show puts it: its tab's title and its minimum at the rem. */
+  #shown(panel: PanelId): ShownPanel {
+    return {
+      title: instanceTitle(panel, 1),
+      minimumHeightPx: catalogueEntry(panel).minimum.heightRem * this.#options.remPx(),
+    };
+  }
+
   /** Saves the layout {@link SAVE_DEBOUNCE_MS} after the last change, a pending save restarted. */
   #scheduleSave(): void {
     if (this.#options.bridge === null) {
@@ -1166,7 +1204,7 @@ export class DockController {
       this.#addCopy(
         panel,
         1,
-        showPosition(this.#hiddenPlaces.get(panel), dockShapeOf(this.#kept())),
+        showPosition(this.#hiddenPlaces.get(panel), this.#shape(), this.#shown(panel)),
       );
       return;
     }
@@ -1185,8 +1223,11 @@ export class DockController {
       ) {
         return;
       }
-      const shape = dockShapeOf(this.#kept());
-      const added = this.#addCopy(panel, 1, showPosition(this.#hiddenPlaces.get(panel), shape));
+      const added = this.#addCopy(
+        panel,
+        1,
+        showPosition(this.#hiddenPlaces.get(panel), this.#shape(), this.#shown(panel)),
+      );
       if (answer.kind === "connected") {
         void popOut(this.#api, added, answer.box).catch((error: unknown) => {
           console.warn(`dock: ${panel} could not be popped out again`, error);

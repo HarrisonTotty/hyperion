@@ -509,6 +509,37 @@ body {
 }
 
 /*
+ * A full group's refusal of a drop (plan W07, W07.T2.b, Design note 8): where Dockview's overlay
+ * would stand, over the strip or the group's content, its words on a plate in --surface-2 under a
+ * 1px --line-strong rule, in --text, steady. It takes no pointer, so that the drag's events reach
+ * the group under it, and stands over Dockview's overlays. Its own classes, not under .dock-theme:
+ * it stands in a popout's body as in the main window's.
+ */
+.dock-drop-refusal {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.dock-drop-refusal__words {
+  max-width: 100%;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/*
  * A group's header actions (plan W03, Design note 9): POP OUT or DOCK BACK, a .control the
  * strip's full height, so that its 2rem target never overflows the strip.
  */

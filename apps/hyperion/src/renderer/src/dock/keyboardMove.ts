@@ -13,7 +13,7 @@ import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-r
 
 import type { PanelInstanceId } from "./catalogue";
 import type { LayoutCommand, MoveSide } from "./dockCommands";
-import { dockShapeOf } from "./placement";
+import { dockGroupsOf } from "./placement";
 import { canPopOut } from "./popouts";
 import { keptLayout } from "./savedDockview";
 
@@ -116,11 +116,11 @@ const SIDE_WORDS: Readonly<Record<MoveSide, string>> = {
  * grid for Dock Back (plan W03, Design note 11).
  *
  * @remarks
- * Through W02's `dockShapeOf`, which lists them so: Dockview saves its popouts in the order
+ * Through W02's `dockGroupsOf`, which lists them so: Dockview saves its popouts in the order
  * `getPopouts()` gives them (`PopoutWindowService.serialize`, `entries`).
  */
 export function groupOrder(api: DockviewApi): ReadonlyArray<string> {
-  return [...dockShapeOf(keptLayout(api.toJSON())).groups.keys()];
+  return [...dockGroupsOf(keptLayout(api.toJSON())).keys()];
 }
 
 /** A panel's title, or its ID where it has none. */

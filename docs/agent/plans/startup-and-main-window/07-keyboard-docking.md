@@ -426,6 +426,9 @@ view, the read at a `focusout`) and `test/fakeStripMeasure.ts`. `Dock` makes the
 
 #### W07.T2.b The full group
 
+**Built** (2026-12-11): see "Deviations in W07.T2.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `TabStrips.full`; `Dock`'s watcher passed to `DockControllerOptions.strips` and to
 `refuseFullDrops`; `showPosition` through `DockShape`'s `full` and `heightPx`; `dock/fullDrops.ts`,
 installed by `Dock` (Design note 8).
@@ -737,3 +740,26 @@ None: the plan is client-only and moves no generated output.
     Its watchers are told at the window's next frame (the review): Dockview's overflow dropdown
     answers that event by changing the header row, which during the observer's delivery left a
     "ResizeObserver loop completed with undelivered notifications" in that popout.
+- **Deviations in W07.T2.b, as built (2026-12-11).**
+  - **`TabStrips.full(group, adding)`** keeps Provides' signature, which W07.T5.a's `MoveStrips`
+    takes, so that it can become `Pick<TabStrips, "full">`. A tab of a title is its
+    `StripMeasure.titlePx` (added, with `rowPx`: the header row's `clientWidth`) and the shown
+    tab's fixed part, else the first tab's; a strip that clips is full.
+  - **`DockShape`** also gains `minimumHeightPx(group)`, the group's own minimum, since "both
+    panels' minimums" needs it: `dockShapeOf(layout, sizes: DockSizes)`, and
+    `showPosition(place, dock, shown: ShownPanel)`, the panel's title and minimum. The split is
+    placed against the group's first panel.
+  - **`DockControllerOptions.strips?: Pick<TabStrips, "full">`**, optional as `lock` is: none, no
+    strip is full. `Dock` gives it `stripsHandOff()`'s strips at `ready`, and its effect hands
+    them its watcher (T2.a's record).
+  - **`refuseFullDrops(source, strips, announcer)`** takes `DropSource`, the part of
+    `DockviewApi` it reads, so that its tests drive fake events, and `DropAnnouncer`
+    (`announce(text)`), which W07.T1's `DockAnnouncer` meets. A drag's first refusal is announced
+    again after Dockview's next `onWillDragPanel` or `onWillDragGroup`.
+  - **Hand-over to W07.T1:** until it lands, `Dock` passes `dockviewLiveRegion(api, document)`,
+    Dockview's own polite live region in the dock document whose window has the focus. W07.T1
+    passes its announcer there and removes `dockviewLiveRegion` and its test.
+  - **The refusal's look** (lean, 2026-12-11): `.dock-drop-refusal`, its words on a plate in
+    `--surface-2` under a 1px `--line-strong` rule, in `--text`, over the group's header row or
+    content. W07.T5.b's preview label, unbuilt, sets the label style the note names; one should
+    follow the other.

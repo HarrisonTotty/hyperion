@@ -13,6 +13,9 @@ export interface FakeStripMeasure extends StripMeasure {
   readonly hears: (element: HTMLElement, document?: Document) => boolean;
 }
 
+/** The width a title's every character takes in a tab's type, CSS px, in the fake's measure. */
+export const TITLE_CHARACTER_PX = 10;
+
 /** The containers of a Dockview group header's actions, which share its row with the strip. */
 const ACTION_CONTAINERS = [
   ".dv-pre-actions-container",
@@ -46,6 +49,8 @@ interface Watcher {
  *   its action containers hold, Dockview's void container taking the rest; else what the header
  *   holds beside them, the strip shrinking while its tabs keep their width (`flex-shrink: 0`).
  * - Its scroll stays between 0 and its content less its room, as the browser keeps it.
+ * - A title takes {@link TITLE_CHARACTER_PX} a character in any tab's type, and a header row holds
+ *   its whole width.
  * - A watcher hears its element only in the document it was heard in, as an observer of one
  *   window doesn't report an element moved into another.
  *
@@ -90,6 +95,8 @@ export function fakeStripMeasure(): FakeStripMeasure {
       }
       throw new Error("a tab's span is read in the strip that holds it");
     },
+    titlePx: (_tab, title) => title.length * TITLE_CHARACTER_PX,
+    rowPx: widthOf,
     scrollPx: (strip) => clamped(strip, scrolls.get(strip) ?? 0),
     scrollTo: (strip, px) => {
       scrolls.set(strip, clamped(strip, px));

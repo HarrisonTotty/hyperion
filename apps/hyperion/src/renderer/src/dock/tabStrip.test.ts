@@ -8,7 +8,7 @@ import { type FakeStripMeasure, fakeStripMeasure } from "../test/fakeStripMeasur
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { secondWindow } from "../test/secondWindow";
 import { DOCK_OPTIONS } from "./dockOptions";
-import { domStripMeasure, type TabStrips, watchTabStrips } from "./tabStrip";
+import { domStripMeasure, stripsHandOff, type TabStrips, watchTabStrips } from "./tabStrip";
 
 /**
  * Dockview's vanilla dock in jsdom with the dock's own options, as `dockFixture`'s, each group's
@@ -331,6 +331,60 @@ describe("the tab strips' measure", () => {
       set.reduce((calls, spy) => calls + spy.mock.calls.length, 0),
       api.toJSON().grid,
     ]).toEqual([0, JSON.parse(before)]);
+  });
+});
+
+describe("the full group (W07.T2.b)", () => {
+  // Each tab of a one-letter title 100 px, so 90 px of it fixed, its title 10 px a letter (the
+  // fake's), and the header's actions 80 px: a need of 380 px.
+
+  it("reads a group full when a tab of the title would not fit at its width", () => {
+    const { group, strips } = threeTabs(100, 500);
+
+    // 90 + 30 px fits the 500 px header exactly; 90 + 50 px does not.
+    expect([strips.full(group, ["NEW"]), strips.full(group, ["NEWER"])]).toEqual([false, true]);
+  });
+
+  it("reads a strip that already clips as full", () => {
+    const { group, measure, strips } = threeTabs(100, 400);
+    // Dockview's overflow dropdown takes 40 px of the row beside the actions, which the need
+    // leaves out: 300 px of tabs in 280 px of room, though the need fits the row.
+    const dropdown = document.createElement("div");
+    dropdown.className = "dv-tabs-overflow-dropdown-root";
+    partsOf(group).actions.before(dropdown);
+    measure.layOut(dropdown, 40);
+
+    expect(strips.full(group, [])).toBe(true);
+  });
+
+  it("counts every tab of a dragged group", () => {
+    const { group, strips } = threeTabs(100, 520);
+
+    // One tab of 100 px fits the 140 px left; two do not.
+    expect([strips.full(group, ["X"]), strips.full(group, ["X", "Y"])]).toEqual([false, true]);
+  });
+});
+
+describe("the strips handed on", () => {
+  it("forwards to the watcher handed it, and reads no group full while none is", () => {
+    const { group, strips } = threeTabs(100, 380);
+    const handOff = stripsHandOff();
+    const before = handOff.strips.full(group, ["X"]);
+    handOff.hand(strips);
+    const handed = handOff.strips.full(group, ["X"]);
+    handOff.hand(null);
+
+    expect([before, handed, handOff.strips.full(group, ["X"])]).toEqual([false, true, false]);
+  });
+
+  it("tells an overflow's watchers as the watcher handed changes", () => {
+    const { group, strips } = threeTabs(100, 300);
+    const handOff = stripsHandOff();
+    const told = vi.fn<() => void>();
+    onTestFinished(handOff.strips.overflowing(group.id).watch(told));
+    handOff.hand(strips);
+
+    expect([told.mock.calls.length, handOff.strips.overflowing(group.id).get()]).toEqual([1, true]);
   });
 });
 
