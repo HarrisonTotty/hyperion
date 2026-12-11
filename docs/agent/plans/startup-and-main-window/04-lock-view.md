@@ -457,3 +457,6 @@ None: the plan is client-only and moves no generated output.
   - **Tests beyond the plan's:** "forgets a closed popout's minimum". "locks a popout tracked while
     the lock is set" pins the lock after W03's clamp. "makes every popout closable at the quit"
     checks that the quit makes the windows closable alone, on two open popouts and one gone.
+- **W04.T4, the validation's fixes (2026-12-11).** "ignores a lock that hasn't changed"
+  (`main/popouts.test.ts`): each report sets the lock again, and with `setLocked`'s guard gone the
+  other tests all passed.

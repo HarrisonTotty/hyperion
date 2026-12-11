@@ -636,6 +636,18 @@ describe("a popout under the lock (plan W04, W04.T4)", () => {
     ]);
   });
 
+  it("ignores a lock that hasn't changed", () => {
+    const windows = tracker([], "darwin");
+    const popout = new FakePopout(3);
+    windows.track(popout, NAME);
+    // Each report sets the lock again, mostly as it stood.
+    windows.setLocked(false);
+    windows.setLocked(true);
+    windows.setLocked(true);
+
+    expect(lockCalls(popout)).toEqual(["movable false", "resizable false", "closable false"]);
+  });
+
   it("holds no window property of a popout on Linux", () => {
     const windows = tracker([], "linux");
     windows.setLocked(true);
