@@ -646,8 +646,9 @@ None: the plan is client-only and moves no generated output.
     - `lockRefuses` classes `apply-preset`, `reset-layout` and `restore-previous` as refused, and
       `run` hands them to the wholesale change.
     - `hasPrevious` is `controller.previous !== null`.
-    - Main's presets reach the controller through `setPresets`, at start and after each write; it
-      holds none until then.
+    - Main's presets reach the controller before its first restore
+      (`DockControllerOptions.presets`, as W06.T4 built it), and through `setPresets` after each
+      write.
     - A restored layout or a previous layout may name an active preset the profile no longer holds,
       so the report and `parseDockReport`'s check must allow for it (QUESTION, below).
   - For W06.T5: Save Layout As… sets the base and active presets and reads the baseline again, and
@@ -656,9 +657,8 @@ None: the plan is client-only and moves no generated output.
   - For W06.T6: the import's target has `activePreset: null` and note 11's `basePreset`, and
     `previous` is stripped before `parseSavedLayout`, so `leftOut` counts the file's own dropped
     panels.
-  - QUESTION (lean, 2026-12-11): an active preset the profile no longer holds, after Restore
-    Previous of a deleted preset or beside a `presets.json` kept aside, reads that name today. The
-    lean is `CUSTOM`, the name kept as the base preset (note 10's deleted preset), for W06.T4.
+  - QUESTION, ruled 2026-12-11 (the W06.T3 validator): an active preset the profile no longer
+    holds is titled `CUSTOM`, the name kept as the base preset; W06.T4 built it (its record).
   - In a pod, headless on the built run, driven through a temporary hook since reverted
     (`window.__hyperionProbe` in `Dock`'s ready):
     - A custom arrangement, then a preset holding a popout: the title read the preset, and the
@@ -681,88 +681,34 @@ None: the plan is client-only and moves no generated output.
     - `dockController.test.tsx`'s "reads DEFAULT after a defaulted load, whatever preset it was
       given" also holds the base preset at `DEFAULT`.
 - **Deviations in W06.T4, as built (2026-12-11).**
-  - `stationLayoutsMenu(dock, locked)` returns the `MenuSubmenu`, as `instrumentPanelsMenu` does,
-    not `readonly MenuEntry[]`: "disables the submenu before the first report" is the submenu's
-    own. Its label is `STATION_LAYOUTS_LABEL`. It holds the presets, a separator, then Reset to
-    Default and Restore Previous Layout. W06.T5 puts Save Layout As… and Delete Layout…, with a
-    separator of their own, between the presets and the separator before Reset. View holds it
-    between Instrument Panels and W04's Lock View.
-  - Under the lock the submenu stays enabled and its three kinds of item are disabled, as the
-    README's correction says. Restore Previous Layout is disabled too while none is kept.
-  - The report's `presets` is `menuPresets(controller.presets)` and `hasPrevious` is
-    `controller.previous !== null`. Its `activePreset` is the controller's where it is among the
-    presets, else `null`, so that `parseDockReport` takes it. `dockController.test.tsx` adds
-    "reports no active preset the profile no longer holds".
-  - Ruled, 2026-12-11 (the W06.T3 validator, as the decision agent), closing W06.T3's QUESTION:
-    an active preset the profile no longer holds is titled `CUSTOM`. `activePreset` becomes
-    `null`, and `basePreset` keeps the name, so that Save Layout As… still offers it. The demotion
-    is made in `setPresets`, and in `restore` once the presets are known (the controller's
-    `#held`). Before main has given them any name holds. The cases are three: Restore Previous of a
-    preset deleted since, a `layout.json` beside a `presets.json` kept aside, and a presets file
-    edited by hand. W06.T5's deletion of the active preset is the same rule, and `setPresets`
-    already makes it. `dockController.test.tsx` adds:
-    - "titles CUSTOM a layout whose preset the profile no longer holds once main gives the presets,
-      its name kept as the base";
-    - "keeps the title of a preset the profile holds as main gives the presets";
-    - "names in no report a restored preset the presets main gave it lack";
-    - "titles CUSTOM the layout Restore Previous brings back of a preset deleted since".
-
-    `MainWindow.test.tsx` adds "titles the dock with a restored preset main's presets hold",
-    "titles CUSTOM a restored preset beside a presets file kept aside, its name kept as the base"
-    and "titles CUSTOM a restored preset a hand's edit took out of the presets file".
-
-  - The controller reports again where the active preset changes. The title turns `CUSTOM` at
-    Dockview's late layout change, after that change's report, which would otherwise leave the
-    menu checking the preset. `restore` now sets the base preset and the previous layout before the
-    active preset, so that this report carries them. `dockController.test.tsx` adds "reports the
-    title turning CUSTOM", and "reports every first copy and each shown further copy" now ends
-    with no active preset.
-  - `parseDockReport` reads the presets: at most `MAX_REPORTED_PRESETS` (the built-ins and
-    `MAX_USER_PRESETS`), each named by `isPresetName` with a boolean `builtIn`, none twice. The
-    active preset is `null` or among them, and `hasPrevious` is a boolean.
-    `parseDockReport.test.ts` adds two tests of the presets' shape and of `hasPrevious` beside the
-    plan's.
-  - `readMenuCommand` takes `apply-preset` with a name `isPresetName` passes, and `reset-layout`
-    and `restore-previous`, leaving out any other member.
-  - The controller makes its wholesale change in its constructor (`createWholesale(this, api)`;
-    `wholesale.ts` imports only the controller's type). `run` hands the three commands to it and,
-    once each ends, reports whether or not it changed anything, unless the dock is disposed. A
-    change that fails is logged as `dock: LAYOUT NOT APPLIED: <reason>` until W06.T5's bar states
-    it, and one that breaks an invariant is logged as an error. An applied change that moves panels
-    reports twice: the change's own `flush`, then this one. `dockController.test.tsx` adds "reports
-    again after an apply the dock refuses, its check where it was", and tests of applying a preset
-    of the profile's own, Reset and Restore Previous through `run`.
-  - A command the lock refuses is dropped before `run`'s switch, with no report of its own.
-    Under the lock the items are disabled, so only a menu drawn before the lock sends one, and
-    main's `dispatchMenuCommand` draws the menu again after each command, from the last report,
-    which puts the radio mark back.
-  - The presets at start, as the ruling asks: `MainWindow` reads `loadPresets` beside
-    `loadLayout` before it mounts the dock. `Dock` takes them as `presets` and hands them to the
-    controller in `DockControllerOptions.presets`, so the first restore knows them and no report
-    names a preset its own `presets` lack. Where main gives no presets, they stay unknown: Station
-    Layouts lists the built-ins alone, a restored preset keeps its title, and a warning is logged.
-    `setPresets` takes later writes, and reports. `Dock.test.tsx` adds "lists the profile's
-    presets from its first report". `dockController.test.tsx` adds "lists the presets main gave
-    it". `MainWindow.test.tsx` adds "keeps a restored preset's title, the built-ins alone listed,
-    where main gives no presets".
-  - In a pod, a headless built run driven through the main process's inspector, the menu's items
-    clicked there, with `TRIPLE` and `SOLO` in `presets.json`:
-    - Station Layouts listed `DEFAULT`, `SOLO` and `TRIPLE` as radio items, `DEFAULT` checked.
-      Restore Previous Layout was disabled until a change kept a previous layout.
-    - Applying `SOLO`, then `TRIPLE`, Reset to Default and Restore Previous Layout each changed the
-      dock and its title, and the radio mark followed each.
-    - Under the lock, Station Layouts stayed enabled and its presets, Reset and Restore greyed. An
-      `apply-preset` sent over the channel while locked changed nothing.
-    - Once the layout turned `CUSTOM`, no preset was checked. After a relaunch, Restore Previous
-      Layout went back.
-    - Rebased onto W06.T3 as landed (`9cde478f`, over W03.T3 and T4, W05.T4 and T5), each step
-      held, with the zoom items after Lock View.
-    - The ruling's cases. A relaunch whose active preset `TRIPLE` a hand's edit had taken out of
-      `presets.json` opened titled `CUSTOM`, no preset checked, `TRIPLE` kept as the base
-      preset. Restore Previous of `SOLO`, deleted since, brought back its arrangement titled
-      `CUSTOM`. Beside a `presets.json` main kept aside (a version 2), the dock opened titled
-      `CUSTOM`, `DEFAULT` alone listed.
-  - Not checked by hand on the development machine: it is the owner's (`owner-checks.md`). A
-    headless run reads Electron's menu model, not the native menu, so the two Risks above that
-    wait on this check, the radio group with none checked and the flash as a preset applies, stay
-    open.
+  - `stationLayoutsMenu(dock, locked)` returns the `MenuSubmenu` (`STATION_LAYOUTS_LABEL`), as
+    `instrumentPanelsMenu` does, between Instrument Panels and Lock View: the presets as adjacent
+    radio items, a separator, Reset to Default and Restore Previous Layout. It is disabled before
+    the first report, and Restore while none is kept. Under the lock the presets, Reset and Restore
+    are disabled and the submenu stays open. W06.T5's two items go between the presets and the
+    separator before Reset.
+  - The report carries `presets` (`menuPresets`), `activePreset`, named only where it is among
+    them, and `hasPrevious`. `parseDockReport` checks them (`MAX_REPORTED_PRESETS`,
+    `isPresetName`, none twice). The controller reports again where the active preset changes,
+    `restore` setting the base and previous layout before it.
+  - `readMenuCommand` takes `apply-preset` with a name of the rule, `reset-layout` and
+    `restore-previous`. `lockRefuses` refuses all three, and `run` drops one with no report of
+    its own: main's redraw after each command puts the radio mark back.
+  - The controller makes `createWholesale(this, api)` in its constructor. `run` hands it the three
+    commands and reports once each ends, whatever it changed. A change that fails is logged as
+    `dock: LAYOUT NOT APPLIED: <why>` until W06.T5's bar states it. Once the dock has closed,
+    nothing is reported or logged.
+  - Ruled, 2026-12-11 (the W06.T3 validator), closing W06.T3's QUESTION: an active preset the profile
+    no longer holds is titled `CUSTOM`, `activePreset` `null` and `basePreset` keeping the name,
+    so that Save Layout As… still offers it. `MainWindow` reads `loadPresets` beside `loadLayout`,
+    and `Dock`'s `presets` reach `DockControllerOptions.presets` before the first restore. The
+    controller demotes in `restore` and in `setPresets` (`#held`), and W06.T5's deletion of the
+    active preset follows the same rule. Where main gives no presets they stay unknown, and any name
+    holds.
+  - The tests beyond the plan's cover the ruling's three cases (a preset deleted since and brought
+    back by Restore Previous, a `presets.json` kept aside, one edited by hand), the base preset
+    kept, the report naming no preset its `presets` lack, the title turning `CUSTOM`, a refused
+    apply's report, and a dock closed while a change waited.
+  - Checked headless in a pod: applying a preset, Reset and Restore Previous each changed the layout,
+    the radio mark following; under the lock all three were greyed and refused; the ruling's cases
+    titled the dock `CUSTOM`, the base kept. The native menus are the owner's to check.

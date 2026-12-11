@@ -176,11 +176,21 @@ describe("MainWindow", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
     await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    const title = headerStrip().getByRole("heading", { level: 1 }).textContent;
+    const activePresets = main.reports.map((report) => report.activePreset);
+    // A change saves the layout, its base preset with it.
+    act(() => {
+      main.send({ kind: "toggle-panel", panel: "list-test" });
+    });
+    await vi.waitFor(() => {
+      expect(main.saved.length).toBeGreaterThan(0);
+    });
 
-    expect([
-      headerStrip().getByRole("heading", { level: 1 }).textContent,
-      main.reports.map((report) => report.activePreset),
-    ]).toEqual(["CUSTOM", main.reports.map(() => null)]);
+    expect([title, activePresets, main.saved.at(-1)?.basePreset]).toEqual([
+      "CUSTOM",
+      activePresets.map(() => null),
+      "HELM",
+    ]);
   });
 
   it("titles CUSTOM a restored preset a hand's edit took out of the presets file", async () => {
@@ -195,8 +205,16 @@ describe("MainWindow", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
     await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    const title = headerStrip().getByRole("heading", { level: 1 }).textContent;
+    // A change saves the layout, its base preset with it.
+    act(() => {
+      main.send({ kind: "toggle-panel", panel: "list-test" });
+    });
+    await vi.waitFor(() => {
+      expect(main.saved.length).toBeGreaterThan(0);
+    });
 
-    expect(headerStrip().getByRole("heading", { level: 1 }).textContent).toBe("CUSTOM");
+    expect([title, main.saved.at(-1)?.basePreset]).toEqual(["CUSTOM", "HELM"]);
   });
 
   it("keeps a restored preset's title, the built-ins alone listed, where main gives no presets", async () => {

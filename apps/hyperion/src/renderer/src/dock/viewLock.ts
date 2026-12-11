@@ -81,7 +81,7 @@ export function lockOptions(locked: boolean): LockOptions {
  *
  * @remarks
  * An exhaustive switch with no default, so that a command kind a later plan adds fails to compile
- * until it is classed here: W06's are its own.
+ * until it is classed here, as each of W03's, W04's, W06's and W07's kinds is.
  */
 export function lockRefuses(command: DockCommand): boolean {
   let refused: boolean;

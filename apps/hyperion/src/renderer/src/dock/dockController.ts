@@ -511,10 +511,10 @@ export class DockController {
    * Runs a wholesale change, then reports whether or not it changed anything (plan W06, Design
    * note 9), so that a radio item its click checked but the dock refused is put right in one round
    * trip. A change that fails is logged until W06.T5's layout bar states it, and one that breaks
-   * an invariant is logged as an error.
+   * an invariant is logged as an error; once the dock has closed, nothing is reported or logged.
    */
   #change(target: WholesaleTarget): void {
-    this.#changeThenReport(target).catch((error: unknown) => {
+    void this.#changeThenReport(target).catch((error: unknown) => {
       console.error("dock: a wholesale change broke", error);
     });
   }
@@ -523,7 +523,8 @@ export class DockController {
   async #changeThenReport(target: WholesaleTarget): Promise<void> {
     try {
       const outcome = await this.#wholesale(target);
-      if (outcome.kind === "failed") {
+      // A dock that has closed has no change to tell of.
+      if (outcome.kind === "failed" && !this.#disposed) {
         console.warn(`dock: LAYOUT NOT APPLIED: ${outcome.reason}`);
       }
     } finally {

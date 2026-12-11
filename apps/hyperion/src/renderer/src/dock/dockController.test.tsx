@@ -1788,6 +1788,27 @@ describe("Station Layouts' commands (plan W06, W06.T4)", () => {
     expect(main.reports.at(-1)).toEqual(main.reports.at(-2));
   });
 
+  it("reports nothing once the dock has closed while a change waited", async () => {
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    const sent = main.reports.length;
+    controller.run({ kind: "apply-preset", name: DEFAULT_PRESET });
+    controller.dispose();
+    await settled();
+
+    expect(main.reports).toHaveLength(sent);
+  });
+
+  it("warns of nothing once the dock has closed while a change waited", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { controller } = await defaultDock(fakeDock().api);
+    controller.run({ kind: "apply-preset", name: DEFAULT_PRESET });
+    controller.dispose();
+    await settled();
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("reports again after an apply the dock refuses, its check where it was", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const main = fakeDock();
