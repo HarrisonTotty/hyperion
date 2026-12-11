@@ -4,6 +4,7 @@ import type {
   DockviewBranchJson,
   DockviewLayoutJson,
   DockviewNodeJson,
+  DockviewPopoutJson,
 } from "../../../preload/api";
 import { sameArrangement } from "./arrangement";
 
@@ -94,5 +95,79 @@ describe("sameArrangement", () => {
       // A point and a tenth.
       sameArrangement(base, twoGroups(0.511)),
     ]).toEqual([false, false, false]);
+  });
+});
+
+/** A box a popout was saved at. */
+const POPOUT_BOX = { left: 1700, top: 120, width: 640, height: 480 };
+
+/** `TEST PATTERN` alone in the main grid, whose second group a popout left empty and hidden. */
+const MAIN = split(
+  [group("a", ["test-pattern"], 500), { ...group("b", [], 500), visible: false }],
+  600,
+);
+
+/** A popout of one group of `views`, at `box`, from the group `b`. */
+function onePopout(id: string, views: ReadonlyArray<string>, box = POPOUT_BOX): DockviewPopoutJson {
+  return { gridReferenceGroup: "b", position: box, data: { id, views: [...views] } };
+}
+
+/** A popout of `LIST TEST` beside copy 2 of `TEST PATTERN`, the first at `share` of 640 px. */
+function splitPopout(share: number, box = POPOUT_BOX): DockviewPopoutJson {
+  return {
+    position: box,
+    grid: {
+      root: split(
+        [group("p", ["list-test"], share * 640), group("q", ["test-pattern:2"], (1 - share) * 640)],
+        480,
+      ),
+      width: 640,
+      height: 480,
+      orientation: "HORIZONTAL",
+    },
+  };
+}
+
+/** {@link MAIN} with `popouts`. */
+function withPopouts(popouts: ReadonlyArray<DockviewPopoutJson>): DockviewLayoutJson {
+  return { ...layout(MAIN), popoutGroups: popouts };
+}
+
+describe("sameArrangement across windows (plan W06, W06.T1.b)", () => {
+  it("tells a group moved into a popout", () => {
+    // Copy 2's group, a popout of its own, moved to LIST TEST's right in LIST TEST's popout.
+    const apart = withPopouts([
+      onePopout("p", ["list-test"]),
+      onePopout("q", ["test-pattern:2"], { ...POPOUT_BOX, top: 700 }),
+    ]);
+
+    expect(sameArrangement(apart, withPopouts([splitPopout(0.5)]))).toBe(false);
+  });
+
+  it("tells a split moved within a popout", () => {
+    // A point and a tenth.
+    expect(
+      sameArrangement(withPopouts([splitPopout(0.5)]), withPopouts([splitPopout(0.511)])),
+    ).toBe(false);
+  });
+
+  it("ignores a popout's box", () => {
+    const moved = { left: 3000, top: 40, width: 900, height: 700 };
+
+    expect(
+      sameArrangement(
+        withPopouts([onePopout("p", ["list-test"]), splitPopout(0.5)]),
+        withPopouts([onePopout("r", ["list-test"], moved), splitPopout(0.5, moved)]),
+      ),
+    ).toBe(true);
+  });
+
+  it("matches the popouts whatever their order", () => {
+    expect(
+      sameArrangement(
+        withPopouts([onePopout("p", ["list-test"]), splitPopout(0.5)]),
+        withPopouts([splitPopout(0.5), onePopout("p", ["list-test"])]),
+      ),
+    ).toBe(true);
   });
 });

@@ -1,9 +1,14 @@
 /**
- * Whether two layouts are one arrangement (plan W02, Design note 7): what the station title reads
- * `CUSTOM` at the first difference from.
+ * Whether two layouts are one arrangement (plan W02, Design note 7; plan W06, Design note 8): what
+ * the station title reads `CUSTOM` at the first difference from.
  */
 
-import type { DockviewLayoutJson, DockviewNodeJson } from "../../../preload/api";
+import type {
+  DockviewBranchJson,
+  DockviewLayoutJson,
+  DockviewNodeJson,
+  DockviewPopoutJson,
+} from "../../../preload/api";
 
 type GridNode = DockviewNodeJson;
 
@@ -59,14 +64,59 @@ function sameNode(a: GridNode, b: GridNode): boolean {
   });
 }
 
+/** A popout's groups as a branch: its window's grid, or its one group as a grid of one. */
+function popoutRoot(popout: DockviewPopoutJson): DockviewBranchJson {
+  return "grid" in popout
+    ? popout.grid.root
+    : { type: "branch", data: [{ type: "leaf", data: popout.data, size: 0 }], size: 0 };
+}
+
 /**
- * Whether two layouts' main grids are one arrangement: the same panels in the same groups, in the
- * same tab order, under the same splits, each split's share within a percentage point.
+ * Whether two popouts hold one arrangement: the same groups and tabs under the same splits, laid
+ * out the same way where both split. Neither box counts, since it follows the displays and the
+ * clamp, nor the group each came from.
+ */
+function samePopout(a: DockviewPopoutJson, b: DockviewPopoutJson): boolean {
+  const orientationsAgree =
+    !("grid" in a) || !("grid" in b) || a.grid.orientation === b.grid.orientation;
+  return orientationsAgree && sameNode(popoutRoot(a), popoutRoot(b));
+}
+
+/** Whether two lists of popouts are one arrangement, each of `a`'s matched by one of `b`'s. */
+function samePopouts(
+  a: ReadonlyArray<DockviewPopoutJson>,
+  b: ReadonlyArray<DockviewPopoutJson>,
+): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  // Matched whatever their order: Dockview reopens popouts one by one, a late one last.
+  const unmatched = [...b];
+  return a.every((popout) => {
+    const at = unmatched.findIndex((other) => samePopout(popout, other));
+    if (at < 0) {
+      return false;
+    }
+    unmatched.splice(at, 1);
+    return true;
+  });
+}
+
+/**
+ * Whether two layouts are one arrangement: in the main grid and in each popout window, the same
+ * panels in the same groups, in the same tab order, under the same splits, each split's share
+ * within a percentage point.
  *
  * @remarks
- * It ignores the tab shown (Decision 4), the group IDs, the active group and the grid's size, so
- * that switching a tab or resizing the window leaves the station title. W06 adds the popouts.
+ * It ignores the tab shown (Decision 4), the group IDs, the active group, the grid's size and a
+ * popout's box, so that switching a tab, resizing the window or a popout moving onto another
+ * display leaves the station title (plan W06, Design note 8). A group moved into a popout, or a
+ * split moved within one, is a new arrangement.
  */
 export function sameArrangement(a: DockviewLayoutJson, b: DockviewLayoutJson): boolean {
-  return a.grid.orientation === b.grid.orientation && sameNode(a.grid.root, b.grid.root);
+  return (
+    a.grid.orientation === b.grid.orientation &&
+    sameNode(a.grid.root, b.grid.root) &&
+    samePopouts(a.popoutGroups ?? [], b.popoutGroups ?? [])
+  );
 }

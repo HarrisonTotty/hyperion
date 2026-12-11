@@ -362,6 +362,8 @@ Two subtasks, both pure.
     group moved into a popout", "tells a split moved within a popout", "ignores a popout's box".
   - Accept: `pnpm --filter hyperion exec vitest run src/renderer/src/dock` passes; `just ci`
     passes.
+  - **Built** (2026-12-11): see "Deviations in W06.T1.b, as built" under
+    [Risks](#risks-and-open-points).
 
 ### W06.T2 The presets' file in the profile
 
@@ -593,3 +595,16 @@ None: the plan is client-only and moves no generated output.
     preset is dropped with a log line and `loadPresets` answers the rest; `writePresets` writes
     at once; a list out of shape is refused across the bridge; a version-2 file is kept aside over
     an older `.invalid`, and `loadPresets` answers none.
+- **Deviations in W06.T1.b, as built (2026-12-11).**
+  - `freshGroupIds` gives each group ID one new ID wherever it stands, asked of `newId` in this
+    order: the main grid, then each popout (its reference, then its groups), then the active
+    group, then the hidden places. A place in a group gone from the layout takes a fresh ID too.
+    It answers the two `PresetLayout` members alone, so W06.T3 spreads the rest of a
+    `SavedLayout` back.
+  - `sameArrangement` matches the popouts whatever their order, since Dockview reopens them one by
+    one. A one-group popout compares as a grid of one group, and a popout's reference group is
+    ignored with its box.
+  - For W06.T3: with the popouts compared, a preset that holds popouts turns `CUSTOM` as they
+    open, unless the controller's baseline waits for `popoutRestorationPromise` (note 8; T3's
+    "keeps the title while a restored popout opens"). Until T3, no layout the dock writes keeps an
+    active preset with popouts, since a pop out changes the main grid first.
