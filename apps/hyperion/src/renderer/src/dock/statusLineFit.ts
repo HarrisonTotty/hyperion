@@ -86,7 +86,8 @@ function stands(room: StatusLineRoom, cut: number, sparePx: number): boolean {
  * widest, so that a reading's length doesn't move it either.
  *
  * @param previous - How many had given way before, from 0 to 3.
- * @returns From 0, the whole line, to 3, the mode banner alone.
+ * @returns From 0, the whole line, to 3, only the parts that never give way (the mode banner and
+ * Lock View's mark), or nothing.
  */
 export function partsGivingWay(room: StatusLineRoom, previous: number): number {
   for (let cut = 0; cut < GIVE_WAY_ORDER.length; cut += 1) {

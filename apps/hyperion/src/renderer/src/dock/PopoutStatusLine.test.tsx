@@ -5,7 +5,7 @@ import type { StatusAreaState } from "../components/StatusArea";
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { PopoutStatusLine } from "./PopoutStatusLine";
-import { createViewLock, ViewLockContext } from "./viewLock";
+import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
 
 /** Text as the line exposes it: not the hidden forms it measures its parts by. */
 const EXPOSED = { ignore: "script, style, [aria-hidden='true'] *" } as const;
@@ -51,7 +51,13 @@ describe("a popout's status line", () => {
       </ViewLockContext>,
     );
 
-    expect(screen.getByRole("status", { name: "View lock" }).textContent).toBe("VIEW LOCKED");
+    const mark = screen.getByRole("status", { name: "View lock" });
+
+    // At the line's start, as the header strip carries it after its title.
+    expect([
+      mark.textContent,
+      screen.getByRole("region", { name: "Status area" }).firstElementChild === mark,
+    ]).toEqual(["VIEW LOCKED", true]);
   });
 });
 
@@ -115,10 +121,13 @@ function laidOutHeader(styled = true): {
 /**
  * Renders the line as Dockview holds it, in a group header beside its `DOCK BACK`, under Lock View
  * `locked`, unlocked by default.
+ *
+ * @returns The lock, which the test may set.
  */
-function renderInHeader(status?: StatusAreaState, locked = false): void {
+function renderInHeader(status?: StatusAreaState, locked = false): ViewLock {
+  const lock = createViewLock(locked);
   render(
-    <ViewLockContext value={createViewLock(locked)}>
+    <ViewLockContext value={lock}>
       <StatusAreaHarness {...(status === undefined ? {} : { status })}>
         <div className="dv-tabs-and-actions-container">
           <div className="dv-tabs-container" />
@@ -132,6 +141,7 @@ function renderInHeader(status?: StatusAreaState, locked = false): void {
       </StatusAreaHarness>
     </ViewLockContext>,
   );
+  return lock;
 }
 
 /** Lays the header out at `px` and tells the line, as its window's `ResizeObserver` does. */
@@ -223,5 +233,17 @@ describe("a popout's status line in a narrow group header", () => {
       screen.getByRole("status", { name: "View lock" }).textContent,
       screen.getByRole("region", { name: "Status area" }).getAttribute("aria-label"),
     ]).toEqual([true, null, "VIEW LOCKED", "Status area"]);
+  });
+
+  it("gives the link way as the view locks in a narrow header", () => {
+    const { header } = laidOutHeader();
+    const lock = renderInHeader();
+    resizedTo(header, 484);
+    const unlocked = screen.queryByRole("status", { name: "Server link" }) !== null;
+    act(() => {
+      lock.set(true);
+    });
+
+    expect([unlocked, screen.queryByRole("status", { name: "Server link" })]).toEqual([true, null]);
   });
 });

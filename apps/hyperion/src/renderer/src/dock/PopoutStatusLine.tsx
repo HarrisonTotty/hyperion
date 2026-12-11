@@ -118,7 +118,8 @@ function roomOf(
  * Where the header can't hold its tabs, the line and the controls whole, the line gives way (the UX
  * ruling val-w03-t10, {@link partsGivingWay}): the time, then the graphics mode banner, then the
  * tab strip's room, then the link status, never the mode banner or the lock's mark, which the fit
- * counts all the same, so that neither pushes `DOCK BACK` out. Each part counts at the widest
+ * counts all the same, so that neither pushes a control in the header out (the UX ruling
+ * val-w04-t5). Each part counts at the widest
  * form it can take, measured in the line's own styles from a hidden sizer of every form, so that
  * none comes and goes with its readings; the link status stands in `StatusArea`'s slot, as wide
  * as its widest label, as in the header strip (the UX ruling val-w03-t10). It measures at each

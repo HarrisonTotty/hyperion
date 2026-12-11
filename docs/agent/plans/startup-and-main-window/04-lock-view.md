@@ -261,6 +261,9 @@ platform, and its TSDoc states the Linux caveat.
 
 ### W04.T5 The mark, and the guide's draft
 
+**Built** (2026-12-11): see "Deviations in W04.T5, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `LockMark` in `HeaderStrip` and `PopoutStatusLine`; in the guide, the draft entry under
 "Layout" and `VIEW LOCKED`'s row in the nomenclature list, as a Status, for the UX review agent
 (Design note 14).
@@ -460,3 +463,59 @@ None: the plan is client-only and moves no generated output.
 - **W04.T4, the validation's fixes (2026-12-11).** "ignores a lock that hasn't changed"
   (`main/popouts.test.ts`): each report sets the lock again, and with `setLocked`'s guard gone the
   other tests all passed.
+- **Deviations in W04.T5, as built (2026-12-11).**
+  - **`LockMark`** (`components/LockMark.tsx`) is an `output` named "View lock" reading
+    `VIEW_LOCKED` (`VIEW LOCKED`) while locked and empty while unlocked. It renders nothing where
+    no lock is given (the development console). `HeaderStrip` puts it after the title in
+    `.console__identity`.
+  - **Mounting.** It mounts as the layout answers, `MainWindow` giving `ViewLockContext` then, not
+    with the strip, so a lock restored at launch stands unannounced. That matches nothing being
+    announced as a layout loads (the ruling below).
+  - **In a popout.** `PopoutStatusLine` puts it at the line's start. `statusLineFit.ts`'s
+    `StatusLinePart` adds `"lock"`, a part of `StatusLineRoom.partPx` that never gives way,
+    measured from the line's hidden sizer as W03.T10's record asks, so the fit counts it.
+    - A line holding the mark names its region even with every other part gone.
+    - `.lock-mark:empty` stands out of the flow (`position: absolute`), so an empty mark takes no
+      flex gap and stays a live region.
+  - **Tests:** the plan's, and also:
+    - "counts VIEW LOCKED, giving the link way sooner so that DOCK BACK stands"
+      (`PopoutStatusLine.test.tsx`);
+    - "counts the lock's mark, which never gives way" (`statusLineFit.test.ts`);
+    - "puts VIEW LOCKED after the station title" (`HeaderStrip.test.tsx`).
+  - **For W04.T2.** Under the lock `DockHeaderActions` renders neither `POP OUT` nor `DOCK BACK`
+    (Design note 4). T2 takes `DOCK BACK` out of the locked fit test's header and renames that test.
+  - **The pod's run.** Headless, on the built run, the lock set and cleared over the dock's
+    menu-command channel (`set-lock`):
+    - The strip's mark was empty while unlocked: out of the flow, 0 px wide.
+    - Locked, it read `VIEW LOCKED` (113 px, `--text-muted`) after the title, and at the start of a
+      popout's line.
+    - In a split popout's 400 px and 330 px corner group the link gave way and the mark stood, with
+      `DOCK BACK` whole at the edge.
+    - Unlocked again, both marks emptied. Quit exited 0.
+- **Ruled 2026-12-11 (val-w04-t5, as the UX decision agent): accepted with two amendments.**
+  - (1) `VIEW LOCKED` never gives way in a popout's narrow header, as the mode banner does not.
+    Under the lock it is the popout's only statement of why its chrome holds ("Elements with states
+    or modes always show the current one"), while the link's loss still shows on every server
+    value. Once W04.T2 takes `DOCK BACK` away under the lock, it costs about 375 px of header in the
+    fit test's terms, not the 485 px measured with `DOCK BACK` standing.
+  - (2) The accessible name "View lock" stands: the subject is named and its state is the content,
+    as "Mode", "Graphics mode" and "Server link" are.
+  - (3) The empty mark taken out of the flex flow by `position: absolute` stands: `display: none`
+    or unmounting would take the live region out of the accessibility tree. It mounts as the
+    layout answers, so a lock restored at launch stands unannounced, as nothing is announced as a
+    layout loads (the UX ruling of 2026-12-10).
+  - (4) The row stands as amended.
+  - Amendment (a): in the give-way sub-bullet of "A popout's status line", "so that neither pushes
+    `DOCK BACK` out" reads "so that neither pushes a control in the header out", since under the
+    lock (Design note 4) `VIEW LOCKED` never stands beside `DOCK BACK`. `PopoutStatusLine`'s TSDoc
+    follows, and W04.T2 takes `DOCK BACK` out of the locked fit test's header and renames that
+    test.
+  - Amendment (b): `VIEW LOCKED`'s row reads "Lock View's mark, a draft: after the header strip's
+    station title, and at the start of a popout's status line, while the view is locked; the
+    dock's arrangement then holds as it stands, and choosing View > Lock View, checked while the
+    lock holds, clears it. Here "view" is the arrangement of the console's instrument panels and
+    their windows, the View menu's word, which the mark's place in the console's own chrome tells
+    apart from the `VIEW` display and its pictures, which no lock holds (the UX ruling of
+    2026-12-11)".
+  - For the owner (the reviewer's consider): renaming to `Lock Layout` / `LAYOUT LOCKED` would remove
+    the overlap with the `VIEW` display, but would change W04.T3's menu as built.
