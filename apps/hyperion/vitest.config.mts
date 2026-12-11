@@ -21,6 +21,7 @@ const DOM_TESTS = [
   "src/renderer/src/dock/panels/gpu/maySubmit.test.ts",
   "src/renderer/src/dock/popouts.test.ts",
   "src/renderer/src/dock/savedDockview.test.ts",
+  "src/renderer/src/dock/tabStrip.test.ts",
   "src/renderer/src/dock/tearOut.test.ts",
   "src/renderer/src/dock/theme.test.ts",
   "src/renderer/src/dock/wholesale.test.ts",

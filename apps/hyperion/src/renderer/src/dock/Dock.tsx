@@ -23,6 +23,7 @@ import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { domStripMeasure, watchTabStrips } from "./tabStrip";
 import { watchTearOut } from "./tearOut";
 import { HYPERION_DOCK_THEME } from "./theme";
 import { createViewLock, lockOptions, ViewLockContext } from "./viewLock";
@@ -77,6 +78,8 @@ interface DockProps {
  * each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
  * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through
  * the dock's announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
+ * One {@link watchTabStrips} reads every group's tab strip while the dock stands (plan W07,
+ * W07.T2.a).
  */
 export function Dock({
   developmentBuild,
@@ -123,6 +126,12 @@ export function Dock({
   useEffect(() => (api === null ? undefined : watchTearOut(api, bridge ?? null)), [api, bridge]);
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
+  // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,
+  // Design note 7): one watcher for the dock's life, which sets nothing on Dockview.
+  useEffect(
+    () => (api === null ? undefined : watchTabStrips(api, domStripMeasure()).dispose),
+    [api],
+  );
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
       developmentBuild,

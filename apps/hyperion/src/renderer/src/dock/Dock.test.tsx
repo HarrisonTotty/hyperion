@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
+import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import type { SavedLayout } from "../../../preload/api";
@@ -288,5 +289,28 @@ describe("the dock under Lock View (plan W04)", () => {
     const { ready } = await dockUnder(lock);
 
     expect(ready.feeds.locked).toBe(lock);
+  });
+});
+
+/**
+ * How many of the window's observers, which the tests stub, hear a tab: the strip watcher's alone,
+ * since Dockview's own hear each strip, for its overflow dropdown.
+ */
+function hearingTabs(): number {
+  return FakeResizeObserver.instances.filter((observer) =>
+    [...observer.observed].some((element) => element.classList.contains("dv-tab")),
+  ).length;
+}
+
+describe("the dock's tab strips (plan W07)", () => {
+  it("makes one strip watcher and disposes it with the dock", async () => {
+    const { unmount } = render(
+      <Dock developmentBuild onReady={vi.fn<(dock: DockReady) => void>()} />,
+    );
+    await act(async () => undefined);
+    const standing = hearingTabs();
+    unmount();
+
+    expect([standing, hearingTabs()]).toEqual([1, 0]);
   });
 });

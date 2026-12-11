@@ -402,6 +402,9 @@ passes `announcer` and `getAnnouncement`, W02's words moved into the announcer u
 
 #### W07.T2.a The strip's measure
 
+**Built** (2026-12-11): see "Deviations in W07.T2.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `dock/tabStrip.ts` (`watchTabStrips`, `domStripMeasure`, `overflowing`, the tab kept in
 view, the read at a `focusout`) and `test/fakeStripMeasure.ts`. `Dock` makes the one
 `watchTabStrips(api, domStripMeasure())` at its ready and disposes it with the dock (Design note
@@ -704,3 +707,18 @@ None: the plan is client-only and moves no generated output.
   `LEFT OF`, `RIGHT OF`, `ABOVE` and `BELOW` are kept. `POPPED OUT` is spoken once the window has
   opened (W07.T1's `popOut` promise); a failure takes words of its own, shown by the announcer
   (the val-w03-t2 ruling).
+- **Deviations in W07.T2.a, as built (2026-12-11).**
+  - **`TabStrips.needPx(group)`**, added: the need, its tabs' widths and its header actions' (0 for
+    a group not watched), which T2.b's `full` adds a tab to. The need leaves out Dockview's overflow
+    dropdown, which stands in the right actions container while the tabs clip.
+  - **`StripMeasure`**: `widthPx`, `contentPx`, `roomPx`, `spanPx`, `scrollPx`, `scrollTo` and
+    `watchSize(element, changed)`, the last through one `ResizeObserver` per window, the element's
+    own.
+  - **`Dock`** makes the watcher in an effect on its API and disposes it at the effect's cleanup,
+    not in `ready`, since `StrictMode` runs effects twice. T2.b, which gives it to
+    `DockControllerOptions.strips` in `ready`, makes it there and disposes it with the dock.
+  - **The read at a `focusout`** waits a microtask, for the focus to have moved (lean, 2026-12-11).
+  - **`domStripMeasure`'s scroll dispatches a `scroll` event** on the strip at once (lean,
+    2026-12-11). Dockview's custom scrollbar learns the strip's scroll only from that event, and a
+    frame after a resize puts back the one it last learned: in the built run, a popout's shown tab
+    was left out of view at its first layout. With T3's `scrollbars: "native"` the event may go.
