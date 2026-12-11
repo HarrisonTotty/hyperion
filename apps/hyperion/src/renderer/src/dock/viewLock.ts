@@ -12,7 +12,7 @@
 
 import { createContext, useContext } from "react";
 
-import type { MenuCommand } from "../../../preload/api";
+import type { DockCommand } from "./dockCommands";
 import { fixedValue, type HostValue, useHostValue } from "./panelHost";
 
 /** Lock View in the renderer: a watched value, as a panel's host reads it, which the dock sets. */
@@ -74,20 +74,21 @@ export function lockOptions(locked: boolean): LockOptions {
 }
 
 /**
- * Whether the lock refuses `command` (Design note 5): a show, a hide, a new copy and a popout's
- * docking back change the layout and are refused; the lock itself, a focus and the interface scale
- * (W03.T4) are not.
+ * Whether the lock refuses `command` (Design note 5): a show, a hide, a new copy, a popout's
+ * docking back and the keyboard's move (plan W07, Design note 11) change the layout and are
+ * refused; the lock itself, a focus and the interface scale (W03.T4) are not.
  *
  * @remarks
  * An exhaustive switch with no default, so that a command kind a later plan adds fails to compile
  * until it is classed here: W06's are its own.
  */
-export function lockRefuses(command: MenuCommand): boolean {
+export function lockRefuses(command: DockCommand): boolean {
   let refused: boolean;
   switch (command.kind) {
     case "toggle-panel":
     case "new-copy":
     case "close-popout":
+    case "move-panel":
       refused = true;
       break;
     case "focus-panel":

@@ -1,16 +1,26 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DockviewApi } from "dockview-react";
+import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { DockviewLayoutJson, PanelPlace, SavedLayout, ScreenBox } from "../../../preload/api";
+import type {
+  DockviewLayoutJson,
+  DockviewNodeJson,
+  PanelPlace,
+  SavedLayout,
+  ScreenBox,
+} from "../../../preload/api";
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
+import { announcements } from "../test/liveRegions";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { helmPreset } from "../test/presetFixtures";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
+import type { PanelInstanceId } from "./catalogue";
+import type { MoveTarget } from "./dockCommands";
+import { createPanelHost, fixedValue } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
-import { dockBack, popoutWindowOf } from "./popouts";
+import { dockBack, popoutWindowOf, watchPopouts } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import { createWholesale } from "./wholesale";
@@ -1331,5 +1341,241 @@ describe("the station title across wholesale changes (plan W06, W06.T3)", () => 
     await resized(await loadPopout(opened, newer));
 
     expect(controller.station.get()).toBe("HELM");
+  });
+});
+
+/** The panel `id` in `api`'s dock, which must hold it. */
+function panelOf(api: DockviewApi, id: string): IDockviewPanel {
+  const panel = api.getPanel(id);
+  if (panel === undefined) {
+    throw new Error(`the dock holds no ${id}`);
+  }
+  return panel;
+}
+
+/** A node of the kept grid as nested lists: a shown group as its panels, a branch as its nodes. */
+type Nested = ReadonlyArray<string> | ReadonlyArray<Nested>;
+
+/** `node` as {@link Nested}, its hidden groups left out. */
+function nested(node: DockviewNodeJson): Nested {
+  return node.type === "leaf"
+    ? node.data.views
+    : node.data.filter((child) => child.visible !== false).map(nested);
+}
+
+/** The panels of `id`'s group, in tab order. */
+function tabsBeside(api: DockviewApi, id: string): ReadonlyArray<string> {
+  return panelOf(api, id).group.panels.map((panel) => panel.id);
+}
+
+/** The keyboard's move of `panel` to `target`, as `run` takes it. */
+function move(controller: DockController, panel: PanelInstanceId, target: MoveTarget): void {
+  controller.run({ kind: "move-panel", panel, target });
+}
+
+describe("the keyboard's move (plan W07, W07.T5.a)", () => {
+  it("moves a panel into another group, last", async () => {
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({ group: panelOf(api, "list-test").group });
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+
+    expect(columns(api)).toEqual([["list-test", "test-pattern:2", "test-pattern"]]);
+  });
+
+  it("splits a panel to a side of a group", async () => {
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    // A group of one moves whole, keeping its ID (Design note 4).
+    const group = panelOf(api, "test-pattern").group.id;
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "bottom",
+    });
+
+    expect([
+      nested(keptLayout(api.toJSON()).grid.root),
+      panelOf(api, "test-pattern").group.id,
+    ]).toEqual([[[["list-test"], ["test-pattern"]]], group]);
+  });
+
+  it("moves a panel into a popout's group", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    await poppedOut(api, panelOf(api, "list-test"), opened);
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+
+    expect([standing(api, "test-pattern"), tabsBeside(api, "test-pattern")]).toEqual([
+      "popout",
+      ["list-test", "test-pattern"],
+    ]);
+  });
+
+  it("closes a popout whose last panel it moves out", async () => {
+    const { opened } = popoutWindows();
+    const main = fakeDock();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    const stop = watchPopouts(api, main.api);
+    onTestFinished(stop);
+    const popout = await poppedOut(api, panelOf(api, "test-pattern"), opened);
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+    await settled();
+
+    // W03's close path takes the window: main is asked to close it.
+    expect([popout.closes() > 0, api.getPopouts().length, main.closed]).toEqual([
+      true,
+      0,
+      [popout.name],
+    ]);
+  });
+
+  it("focuses the moved panel's tab", async () => {
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+
+    expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
+  });
+
+  it("pops a panel out by its POP OUT target", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    move(controller, "test-pattern", { kind: "pop-out" });
+    nthPopout(opened, 0).second.window.dispatchEvent(new Event("load"));
+
+    await vi.waitFor(() => {
+      expect(standing(fixture.api, "test-pattern")).toBe("popout");
+    });
+  });
+
+  it("pops a panel out through the popOut it is given", async () => {
+    const fixture = dockFixture();
+    const popped: string[] = [];
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+      popOut: (panel) => {
+        popped.push(panel.id);
+      },
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    controller.restore(controller.defaultSaved());
+    move(controller, "list-test", { kind: "pop-out" });
+
+    expect(popped).toEqual(["list-test"]);
+  });
+
+  it("says no dock back for a lone group moved out of a popout", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    // LIST TEST's popout split with TEST PATTERN 2's group, a group of one, which moves whole.
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "right",
+    });
+    await settled();
+    // Dockview's live regions in both windows say nothing of the move. W02's words silence its
+    // dock and popout kinds; W07.T1's hold around the move is to keep them so whatever words those
+    // kinds take.
+    const heard = await announcements(async () => {
+      move(controller, "test-pattern:2", {
+        kind: "group",
+        group: panelOf(api, "test-pattern").group.id,
+        side: "right",
+      });
+      await settled();
+    }, [document, popout.second.document]);
+
+    expect([standing(api, "test-pattern:2"), heard.map((region) => region.textContent)]).toEqual([
+      "grid",
+      [],
+    ]);
+  });
+
+  it("rebinds a moved panel's host once, at the move's end", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    const panel = panelOf(api, "test-pattern");
+    const host = createPanelHost(panel.api, { locked: fixedValue(false) });
+    const told: string[] = [];
+    const rebound: boolean[] = [];
+    const location = panel.api.onDidLocationChange((event) => {
+      told.push(event.location.type);
+    });
+    onTestFinished(() => {
+      location.dispose();
+    });
+    const stop = host.window.watch(() => {
+      rebound.push(host.window.get().window === popout.second.window);
+    });
+    onTestFinished(stop);
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+
+    expect([told, rebound]).toEqual([["popout"], [true]]);
+  });
+
+  it("takes nothing into a hidden group, a gone one, or its own strip", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({ group: panelOf(api, "test-pattern").group });
+    // LIST TEST's group popped out whole leaves its hidden group in the main grid.
+    await poppedOut(api, panelOf(api, "list-test").group, opened);
+    const hidden = api.groups.find((group) => !group.api.isVisible);
+    if (hidden === undefined) {
+      throw new Error("a group popped out whole leaves a hidden group");
+    }
+    const before = api.toJSON();
+    for (const group of [hidden.id, "no-such-group", panelOf(api, "test-pattern").group.id]) {
+      move(controller, "test-pattern", { kind: "group", group, side: "center" });
+    }
+
+    expect(keptLayout(api.toJSON())).toEqual(keptLayout(before));
+  });
+
+  it("drops a move-panel while locked", async () => {
+    const { controller, api } = await lockedDock(createViewLock(true));
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+
+    expect(columns(api)).toEqual([["test-pattern"], ["list-test"]]);
   });
 });

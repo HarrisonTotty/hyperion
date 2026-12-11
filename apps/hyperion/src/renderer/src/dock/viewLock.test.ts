@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MenuCommand } from "../../../preload/api";
+import type { DockCommand } from "./dockCommands";
 import { createViewLock, lockOptions, lockRefuses } from "./viewLock";
 
 describe("the lock's classes of command", () => {
@@ -23,6 +24,20 @@ describe("the lock's classes of command", () => {
     ];
 
     expect(allowed.map(lockRefuses)).toEqual([false, false, false, false]);
+  });
+
+  it("classes move-panel as refused", () => {
+    // The keyboard's move (plan W07, Design note 11), to a group's side and out to a popout.
+    const moves: ReadonlyArray<DockCommand> = [
+      {
+        kind: "move-panel",
+        panel: "test-pattern",
+        target: { kind: "group", group: "6f1c3e2a-5b7d-4e19-9a2c-1d8e4f6b7a01", side: "center" },
+      },
+      { kind: "move-panel", panel: "list-test:2", target: { kind: "pop-out" } },
+    ];
+
+    expect(moves.map(lockRefuses)).toEqual([true, true]);
   });
 });
 

@@ -489,6 +489,9 @@ and 11).
 
 #### W07.T5.a The move's model and the controller's move
 
+**Built** (2026-12-11): see "Deviations in W07.T5.a, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/dockCommands.ts`; `lockRefuses` over `DockCommand`; `dock/keyboardMove.ts`;
 `run`'s `move-panel` and `DockControllerOptions.popOut` (Design notes 3, 4 and 11).
 
@@ -659,3 +662,18 @@ None: the plan is client-only and moves no generated output.
   the refusals that say why (Design note 12), before a built run offers its first real panel.
   Since W03.T2's theme fix every popout's `body` carries `dock-theme`, so a `.dock-theme` rule now
   reaches popouts; W07's own classes (Design note 9) still serve.
+- **Deviations in W07.T5.a, as built (2026-12-11).**
+  - **Before W07.T1 and T2.** `moveOffer` takes `MoveStrips`, `TabStrips.full`'s signature alone,
+    which a `TabStrips` meets. `run` holds no announcer: W02's `dockAnnouncement` keeps Dockview's
+    `dock` and `popout` kinds silent, so "says no dock back…" passes on W02's words.
+  - **For W07.T1:** hold the announcer around both of `run`'s moves, the pop out until W03's `popOut`
+    settles, and give that test words for those kinds, so that it fails without the hold.
+  - **`MoveOffer.start`**, added: the target the move starts at, `groups.length` for `POP OUT`, since
+    a lone own group is no target and "the next" can't be read from `groups`. It wraps to the first.
+  - **`DockControllerOptions.popOut` is optional**, W03's `popOut` over the dock's API by default;
+    `Dock` passes none. `run` takes nothing into a hidden or gone group, or `INTO` the panel's own.
+  - **The words:** the count upper case, `GROUP LIST TEST: 2 OF 4` and `POP OUT: 4 OF 4`, as one
+    annunciation (the review's UX reading, as the guide's `TRACKS PENDING 12 OF 261`); each side
+    names the group; `moveWords` names the steps alone, the `MOVING` line and outcomes being T5.b's.
+  - **`dockCommands.ts`** holds `MovePanelCommand` alone as `LayoutCommand`; W07.T6 adds the resize.
+    `test/liveRegions.ts`'s `announcements` takes the documents it watches, realm-safe.

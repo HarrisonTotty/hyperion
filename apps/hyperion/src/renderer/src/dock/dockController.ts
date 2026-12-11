@@ -15,7 +15,6 @@ import type {
   DockApi,
   DockReport,
   DockviewLayoutJson,
-  MenuCommand,
   PanelPlace,
   PreviousLayout,
   RestoredBox,
@@ -36,6 +35,7 @@ import {
 } from "./catalogue";
 import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
+import type { DockCommand, MoveTarget } from "./dockCommands";
 import { focusTab } from "./dockKeys";
 import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
@@ -100,6 +100,11 @@ export interface DockControllerOptions {
    * the saved layout carry; an unlocked one of the controller's own where none is given.
    */
   readonly lock?: ViewLock;
+  /**
+   * Pops a panel out by the keyboard's move (plan W07, Design note 4): W03's `popOut` over the
+   * dock's API, its failure logged, where none is given.
+   */
+  readonly popOut?: (panel: IDockviewPanel) => void;
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -393,9 +398,10 @@ export class DockController {
   }
 
   /**
-   * Runs a command from main's menu (`onMenuCommand`), its panel read first: one this build or the
-   * instance grammar doesn't know does nothing; `close-popout` docks back the popout of its name
-   * (plan W03). The report follows.
+   * Runs a command from main's menu (`onMenuCommand`) or the renderer's own (plan W07), its panel
+   * read first: one this build or the instance grammar doesn't know does nothing; `close-popout`
+   * docks back the popout of its name (plan W03); `move-panel` is the keyboard's move. The report
+   * follows.
    *
    * @remarks
    * While the view is locked a command the lock refuses is dropped, one sent before main drew the
@@ -403,7 +409,7 @@ export class DockController {
    * at once, since Dockview tells no layout change for it, and leaves the station title as it
    * stands (Design note 7).
    */
-  run(command: MenuCommand): void {
+  run(command: DockCommand): void {
     if (this.#lock.get() && lockRefuses(command)) {
       return;
     }
@@ -429,6 +435,9 @@ export class DockController {
       }
       case "close-popout":
         this.#closePopout(command.name);
+        break;
+      case "move-panel":
+        this.#movePanel(command.panel, command.target);
         break;
       case "set-lock":
         this.#lock.set(command.locked);
@@ -456,6 +465,61 @@ export class DockController {
     if (group !== undefined) {
       popoutWindowOf(group)?.close();
     }
+  }
+
+  /**
+   * Moves a shown panel by the keyboard's move (plan W07, Design note 4), as a drag would: into a
+   * group's strip, last, or split to a side of it, in any window; or pops it out. Its tab then takes
+   * the focus, through {@link focus}, which raises a popout, since Dockview moves none.
+   *
+   * @remarks
+   * Dockview's `moveTo` takes the drop's path (`_doMoveGroupOrPanel`): a new group takes a fresh ID
+   * and half the target's size, a side from a group of one moves that group, keeping its ID, but
+   * for a popout's only group, and a popout the move empties closes, by W03's close path. The panel
+   * tells its location once, at the move's end (`deferLocationChange`), so its host rebinds as after
+   * a drag. Dockview's layout change then reads the places, the report, the save and the title. A
+   * group that no longer stands or is hidden, such as one a popped-out group left, takes nothing,
+   * nor does the panel's own strip, where it stands already.
+   */
+  #movePanel(instance: PanelInstanceId, target: MoveTarget): void {
+    const panel = this.#api.getPanel(instance);
+    if (panel === undefined) {
+      return;
+    }
+    switch (target.kind) {
+      case "pop-out":
+        // W03's popOut gives its tab the focus once its window has opened.
+        this.#popOut(panel);
+        break;
+      case "group": {
+        const group = this.#api.groups.find((each) => each.id === target.group);
+        if (
+          group === undefined ||
+          !group.api.isVisible ||
+          (target.side === "center" && group === panel.group)
+        ) {
+          return;
+        }
+        panel.api.moveTo(
+          target.side === "center"
+            ? { group, position: "center", index: group.panels.length }
+            : { group, position: target.side },
+        );
+        this.focus(instance);
+        break;
+      }
+    }
+  }
+
+  /** Pops `panel` out: the option's, or W03's `popOut` over the dock's API. */
+  #popOut(panel: IDockviewPanel): void {
+    if (this.#options.popOut !== undefined) {
+      this.#options.popOut(panel);
+      return;
+    }
+    void popOut(this.#api, panel).catch((error: unknown) => {
+      console.warn(`dock: ${panel.id} could not be popped out`, error);
+    });
   }
 
   /** The default layout of this build, in fresh groups. */
