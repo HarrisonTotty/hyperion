@@ -203,7 +203,16 @@ export function openingBox(
  */
 export function minimumWindowDip(rootFontPx: number, frame: DipSize): DipSize {
   return {
-    width: Math.ceil(CONSOLE_FLOOR_REM.widthRem * rootFontPx + Math.max(0, frame.width)),
-    height: Math.ceil(CONSOLE_FLOOR_REM.heightRem * rootFontPx + Math.max(0, frame.height)),
+    width: Math.ceil(remDip(CONSOLE_FLOOR_REM.widthRem, rootFontPx) + Math.max(0, frame.width)),
+    height: Math.ceil(remDip(CONSOLE_FLOOR_REM.heightRem, rootFontPx) + Math.max(0, frame.height)),
   };
+}
+
+/**
+ * `rem` at `rootFontPx`, DIP, to a millionth: a scale's root font size carries a binary fraction's
+ * error, so that 45 rem at 110%'s 17.6 px is 792.0000000000001, which the floor's ceiling would
+ * take to 793 (plan W03, W03.T4).
+ */
+function remDip(rem: number, rootFontPx: number): number {
+  return Math.round(rem * rootFontPx * 1e6) / 1e6;
 }

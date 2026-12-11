@@ -1148,36 +1148,48 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
     `steppedScale(scale, step)` (`1` or `-1`), `capToWorkArea` and
     `scaledFloorDip(scale, frame, workArea)` are `main/interfaceScale.ts`'s, which imports no
     value but the floor's, so the preload's `readMenuCommand` and `readInterfaceScale` take
-    `isInterfaceScale` from it. `settings.ts` adds `readSettingsFile(value)`, giving
-    `{ settings, fault }`, whose fault main logs, beside `parseSettingsFile`.
+    `isInterfaceScale` from it: a type guard, in place of the Provides' `parseInterfaceScale`, since
+    its callers test membership alone. `settings.ts` adds `readSettingsFile(value)`, giving
+    `{ settings, fault }`, and `SettingsStore(store, log)`, which logs the fault, holds the scale
+    and saves it, telling its watches, beside `parseSettingsFile`.
   - View's three items stand between Instrument Panels ▸ and the full-screen item, a separator
     on either side. `MenuState.interfaceScale` and `ApplicationMenuHost.interfaceScale`; main's
-    `sendCommand` saves `settings.json` through the store and sets the floor before the command
-    is sent, the menu drawn again after. `DockHandlerDeps.interfaceScale` answers the new channel
-    `hyperion:dock:interface-scale`; a refused or failed answer reads as 100%.
-  - `MainWindowOpening.floor` (`MainWindowFloor`: `scale`, `workAreaOf`, `watch`) replaces W01's
-    floor at 16 px: `holdMainWindowFloor` sets the minimum at the reveal, at each `move`, at each
-    change of scale and at each display's change (`screen`'s three events), only where it
-    changes. `revealMainWindow` takes it as its third argument.
+    `sendCommand` has `SettingsStore` save the scale and the floor set again before the command
+    is sent; the menu is drawn again after the send, as W02.T7.b's `dispatchMenuCommand` does.
+    `DockHandlerDeps.interfaceScale` answers the new channel `hyperion:dock:interface-scale`; a
+    refused or failed answer reads as 100%.
+  - `MainWindowOpening.floor` (`MainWindowFloor`: `scale`, `workAreaOf`, and `watch`, which returns
+    its removal) replaces W01's floor at 16 px: `holdMainWindowFloor` sets the minimum at the
+    reveal, at each of the window's bounds events but `close`, at each change of scale and at each
+    display's change (`screen`'s three events), only where it changes, and releases its watch at
+    `closed`. `revealMainWindow` takes its `hold` as its third argument. W01's `minimumWindowDip`
+    rounds the rem product to a millionth before its ceiling: 45 rem at 110% was 793 DIP.
   - Renderer: `rootFontSizePx`, `setInterfaceScale(scale)`, which holds one dock document setup
-    setting the root's `font-size` and ends the one before, and `savedInterfaceScale(dock)`, which
+    setting the root's `font-size`, ends the one before and returns its own end (a test's), and
+    `savedInterfaceScale(dock)`, which
     `main.tsx` awaits on the main surface before opening its document. `DockController.run`'s
     `set-interface-scale` sets it, sets the minimums again from the registry and forces a layout,
     as a load does. `fakeDock` takes `interfaceScale`.
   - On W04.T1: `lockRefuses` allows `set-interface-scale` (Lock View allows the scale), in its
     allowed group and in its test's list.
-  - Tests beyond the list: `interfaceScale.test.tsx` "gives 16 px times the scale" and "takes
-    100% where there is no bridge, or main gives no scale"; `dockApi.test.ts` "asks main for the
-    interface scale on its channel, reading anything else as 100%"; `mainWindow.test.ts` "holds
-    its floor at the scale, capped at its display's work area, as either changes". The template's
+  - Tests beyond the list: `dock/interfaceScale.test.tsx` "gives 16 px times the scale", "passes
+    main's scale on", "takes 100% where there is no bridge, or main gives no scale" and "ends the
+    scale it set, each root losing its font size"; `dockApi.test.ts` "asks main for the interface
+    scale on its channel, reading anything else as 100%"; `main/interfaceScale.test.ts` "gives the
+    floor at each scale in whole DIP, its frame added"; `settings.test.ts`' store: "reads the saved
+    scale", "logs a file it can't read and stands at 100%", "saves a new scale to settings.json,
+    then tells its watches"; `mainWindow.test.ts` "caps its floor at its display's work area as
+    it shows", "sets its floor again at a new scale", "sets its floor again as it moves onto
+    another display", "stops watching the scale and the displays as it closes". The template's
     View list in "offers Developer's three items…" holds the three items.
-  - For W03.T6: "reports each popout's minimum at the new scale" joins T4's tests once T6's
-    `DockReport.popouts` stacks; a rescale sends a report already (`run` ends with one).
+  - With W03.T6 under it: "reports each popout's minimum at the new scale" holds a rescale's
+    report, T6's `popoutReports` at the main document's new rem, from which main sets each popout's
+    minimum size.
   - In a pod, headless on the built run (1600 × 900 screen, a popout of `LIST TEST`): Zoom In,
     Zoom Out and Actual Size, clicked through main's inspector, set the main window's and the
     popout's root to 12.8, 14.4, 16, 17.6, 20 and 24 px together, the tabs 26 to 48 px;
     `TEST PATTERN`'s `REM` followed (`12.80 px` to `24.00 px`) and `PIXEL RATIO` stayed `1.00000`;
     each item was disabled at its end. The floor read 1024 × 601 at 80%, 1280 × 745 at 100%,
-    1408 × 818 at 110%, and the 1600 × 900 work area from 125%. A pinch and Ctrl+wheel left the
+    1408 × 817 at 110%, and the 1600 × 900 work area from 125%. A pinch and Ctrl+wheel left the
     visual scale and the zoom factor at 1. A relaunch opened at the saved 150% and 110%, the
     floor with it. Still to run on the owner's Mac: Retina's ratio of 2, and a laptop's work area.

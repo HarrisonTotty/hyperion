@@ -261,7 +261,7 @@ describe("createPanelHost", () => {
     popout.window.addEventListener("resize", resized);
     onTestFinished(host.remPx.watch(changed));
 
-    setInterfaceScale(1.25);
+    onTestFinished(setInterfaceScale(1.25));
 
     await vi.waitFor(() => {
       expect(changed).toHaveBeenCalledTimes(1);

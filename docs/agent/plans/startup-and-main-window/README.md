@@ -123,7 +123,7 @@ Paths are under `apps/hyperion/src/`.
 | `clampOntoDisplays`, `DisplayArea`, `SavedWindowBounds`, `CONSOLE_FLOOR_REM`, `minimumWindowDip`                | `main/windowBounds.ts`          | W01                                                          |
 | `ProfileStore` (`read`, `write`, `layout`, `updateLayout(patch)`, `flushSync`), `LayoutFile`, `parseLayoutFile` | `main/profileStore.ts`          | W01; W02, W04, W06 (`presets.json`, `writeNow`, `keepAside`) |
 | `SettingsFile`, `parseSettingsFile`, `DEFAULT_SETTINGS`                                                         | `main/settings.ts`              | W03                                                          |
-| `INTERFACE_SCALES`, `steppedScale`, `capToWorkArea`                                                             | `main/interfaceScale.ts`        | W03                                                          |
+| `INTERFACE_SCALES`, `isInterfaceScale`, `steppedScale`, `capToWorkArea`                                         | `main/interfaceScale.ts`        | W03                                                          |
 | `menuTemplate(state, platform)` (pure), `MenuState`, `MenuEntry`, `MenuAction`                                  | `main/menu/template.ts`         | W01; W02, W03, W04, W06                                      |
 | `electronTemplate(entries, dispatch)`                                                                           | `main/menu/electronMenu.ts`     | W01; W02                                                     |
 | `instrumentPanelsMenu`                                                                                          | `main/menu/instrumentPanels.ts` | W02; W04                                                     |

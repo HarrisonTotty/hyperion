@@ -192,8 +192,12 @@ export interface MainWindowFloor {
   readonly scale: () => InterfaceScale;
   /** The work area of the display a box matches most: `screen.getDisplayMatching(box).workArea`. */
   readonly workAreaOf: (box: DipRect) => DipSize;
-  /** Calls `changed` at each change of the scale or of a display, for the floor to be set again. */
-  readonly watch: (changed: () => void) => void;
+  /**
+   * Calls `changed` at each change of the scale or of a display, for the floor to be set again.
+   *
+   * @returns The call that stops it, which the window's `closed` makes.
+   */
+  readonly watch: (changed: () => void) => () => void;
 }
 
 /** What {@link openMainWindow} is handed: the window's options, and Electron's steps around it. */
@@ -223,12 +227,17 @@ export interface MainWindowOpening<W extends MainBrowserWindow> {
 /**
  * Holds the main window's minimum at the console floor (plan W03, Design note 14): at the interface
  * scale's root font size with its frame and menu bar, capped at its display's work area, since at
- * 125% and 150% 80 rem passes a laptop's. It is set again as the window moves, as the scale changes
- * and as a display does, where the floor changes.
+ * 125% and 150% 80 rem passes a laptop's. It is set again at each change of the window's bounds or
+ * state, which may take it to another display or change its frame, and of the scale or a display,
+ * where the floor changes.
  *
- * @returns The call that sets it now, which the reveal makes first.
+ * @returns The call that sets it now, which the reveal makes first, and the call that stops the
+ *   watch of the scale and the displays, which the window's `closed` makes.
  */
-export function holdMainWindowFloor(window: MainBrowserWindow, floor: MainWindowFloor): () => void {
+export function holdMainWindowFloor(
+  window: MainBrowserWindow,
+  floor: MainWindowFloor,
+): { readonly hold: () => void; readonly release: () => void } {
   let set: DipSize | null = null;
   const hold = (): void => {
     const [outerWidth = 0, outerHeight = 0] = window.getSize();
@@ -243,9 +252,12 @@ export function holdMainWindowFloor(window: MainBrowserWindow, floor: MainWindow
       window.setMinimumSize(minimum.width, minimum.height);
     }
   };
-  window.on("move", hold);
-  floor.watch(hold);
-  return hold;
+  for (const event of BOUNDS_EVENTS) {
+    if (event !== "close") {
+      window.on(event, hold);
+    }
+  }
+  return { hold, release: floor.watch(hold) };
 }
 
 /**
@@ -305,9 +317,9 @@ export function recordWindowBounds(window: MainBrowserWindow, bounds: MainWindow
  */
 export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowOpening<W>): W {
   const window = opening.create(opening.options);
-  const holdFloor = holdMainWindowFloor(window, opening.floor);
+  const floor = holdMainWindowFloor(window, opening.floor);
   window.once("ready-to-show", () => {
-    revealMainWindow(window, opening.bounds.saved, holdFloor);
+    revealMainWindow(window, opening.bounds.saved, floor.hold);
   });
   guardWindow(window.webContents, opening.openExternal);
   // After guardWindow, whose handler this replaces: setWindowOpenHandler keeps the last.
@@ -321,6 +333,7 @@ export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowO
   holdTitle(window, profileTitle(MAIN_WINDOW_TITLE, opening.profile));
   recordWindowBounds(window, opening.bounds);
   window.once("closed", () => {
+    floor.release();
     opening.quit();
   });
   opening.load(window);

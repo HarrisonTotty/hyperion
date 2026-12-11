@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
+import { fakeDock } from "../test/fakeDock";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { secondWindow } from "../test/secondWindow";
 import { DockController } from "./dockController";
@@ -19,6 +20,13 @@ function opened(document: Document): void {
   onTestFinished(openDockDocument(document));
 }
 
+/** Ends whichever scale is set, the controller's among them, when the test ends. */
+function resetsTheScale(): void {
+  onTestFinished(() => {
+    setInterfaceScale(1)();
+  });
+}
+
 /** The root font size `document`'s root carries inline. */
 function rootFontSize(document: Document): string {
   return document.documentElement.style.fontSize;
@@ -26,6 +34,7 @@ function rootFontSize(document: Document): string {
 
 describe("the interface scale in the renderer (plan W03, Design note 14)", () => {
   it("sets 16 px times the scale on each dock document's root", () => {
+    resetsTheScale();
     const popout = secondWindow();
     opened(document);
     opened(popout.document);
@@ -45,6 +54,7 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
     onTestFinished(watchPopouts(api, null));
+    resetsTheScale();
     setInterfaceScale(1.5);
 
     const popout = await poppedOut(api, panel.group, windows);
@@ -53,6 +63,7 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
   });
 
   it("resets the panels' minimums", async () => {
+    resetsTheScale();
     opened(document);
     const { api } = dockFixture();
     const controller = new DockController(api, {
@@ -83,6 +94,41 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
   });
 });
 
+describe("the interface scale and the popouts (plan W03, W03.T6)", () => {
+  it("reports each popout's minimum at the new scale", async () => {
+    resetsTheScale();
+    opened(document);
+    const { opened: windows } = popoutWindows();
+    const { api } = dockFixture();
+    const dock = fakeDock();
+    const controller = new DockController(api, {
+      developmentBuild: true,
+      remPx: () => Number.parseFloat(rootFontSize(document)),
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: dock.api,
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    setInterfaceScale(1);
+    controller.restore(controller.defaultSaved());
+    await Promise.resolve();
+    const testPattern = api.getPanel("test-pattern");
+    if (testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN");
+    }
+    const popout = await poppedOut(api, testPattern.group, windows);
+
+    controller.run({ kind: "set-interface-scale", scale: 1.5 });
+
+    // TEST PATTERN's 24 × 22 rem at 24 px to the rem.
+    expect(dock.reports.at(-1)?.popouts).toEqual([
+      { name: popout.name, minimumPx: { width: 576, height: 528 } },
+    ]);
+  });
+});
+
 describe("rootFontSizePx and savedInterfaceScale", () => {
   it("gives 16 px times the scale", () => {
     expect(([0.8, 0.9, 1, 1.1, 1.25, 1.5] as const).map(rootFontSizePx)).toEqual([
@@ -90,14 +136,27 @@ describe("rootFontSizePx and savedInterfaceScale", () => {
     ]);
   });
 
+  it("passes main's scale on", async () => {
+    expect(await savedInterfaceScale({ interfaceScale: () => Promise.resolve(1.25) })).toBe(1.25);
+  });
+
   it("takes 100% where there is no bridge, or main gives no scale", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const scales = await Promise.all([
       savedInterfaceScale(undefined),
       savedInterfaceScale({ interfaceScale: () => Promise.reject(new Error("refused")) }),
-      savedInterfaceScale({ interfaceScale: () => Promise.resolve(1.25) }),
     ]);
 
-    expect([scales, warned.mock.calls.length]).toEqual([[1, 1, 1.25], 1]);
+    expect([scales, warned.mock.calls.length]).toEqual([[1, 1], 1]);
+  });
+
+  it("ends the scale it set, each root losing its font size", () => {
+    const popout = secondWindow();
+    opened(popout.document);
+    const end = setInterfaceScale(1.25);
+
+    end();
+
+    expect(rootFontSize(popout.document)).toBe("");
   });
 });

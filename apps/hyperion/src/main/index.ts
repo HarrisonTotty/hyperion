@@ -77,7 +77,7 @@ import { restoredBoxAnswer, tearOutAnswer } from "./tearOut";
 import { DEFAULT_PROFILE } from "./profile";
 import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
 import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
-import { readSettingsFile, type SettingsFile } from "./settings";
+import { SettingsStore } from "./settings";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -1055,20 +1055,19 @@ async function main(): Promise<void> {
   const saved = store.layout().mainWindow;
   // The interface scale (plan W03, Design note 14): `settings.json`'s, read now, a fault giving
   // 100% with a log line, and saved at each change, which also sets the main window's floor again.
-  const settingsRead = readSettingsFile(store.read("settings.json"));
-  if (settingsRead.fault !== null) {
-    console.warn(`settings: settings.json gives the defaults: ${settingsRead.fault}`);
-  }
-  let interfaceScale = settingsRead.settings.interfaceScale;
-  const floorChanges = new Set<() => void>();
-  const floorChanged = (): void => {
-    for (const changed of floorChanges) {
+  const settings = new SettingsStore(store, (line) => {
+    console.warn(line);
+  });
+  // The displays' changes, which move a work area under the main window's floor.
+  const displayChanges = new Set<() => void>();
+  const displayChanged = (): void => {
+    for (const changed of displayChanges) {
       changed();
     }
   };
-  screen.on("display-added", floorChanged);
-  screen.on("display-removed", floorChanged);
-  screen.on("display-metrics-changed", floorChanged);
+  screen.on("display-added", displayChanged);
+  screen.on("display-removed", displayChanged);
+  screen.on("display-metrics-changed", displayChanged);
   const displays: ReadonlyArray<DisplayArea> = screen
     .getAllDisplays()
     .map(({ id, workArea }) => ({ id, workArea }));
@@ -1102,10 +1101,15 @@ async function main(): Promise<void> {
     popouts,
     popoutContext,
     floor: {
-      scale: () => interfaceScale,
+      scale: () => settings.interfaceScale,
       workAreaOf: (box) => screen.getDisplayMatching(box).workArea,
       watch: (changed) => {
-        floorChanges.add(changed);
+        const stopScale = settings.watch(changed);
+        displayChanges.add(changed);
+        return () => {
+          stopScale();
+          displayChanges.delete(changed);
+        };
       },
     },
   });
@@ -1140,10 +1144,7 @@ async function main(): Promise<void> {
       sendCommand: (command) => {
         if (command.kind === "set-interface-scale") {
           // Saved and the floor set before the dock sets it; the menu is drawn again after.
-          interfaceScale = command.scale;
-          const settings: SettingsFile = { version: 1, interfaceScale };
-          store.write("settings.json", settings);
-          floorChanged();
+          settings.setInterfaceScale(command.scale);
         }
         if (!mainWindow.isDestroyed()) {
           dispatchMenuCommand(mainWindow.webContents, command, () => {
@@ -1164,7 +1165,7 @@ async function main(): Promise<void> {
         popoutName: (window) => popouts.nameOf(window.id),
       }),
     () => lock.locked,
-    () => interfaceScale,
+    () => settings.interfaceScale,
   );
   // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
   // frozen as the quit begins or the main window closes (plan W03, Design note 11).
@@ -1209,7 +1210,7 @@ async function main(): Promise<void> {
         box,
         screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
       ),
-    interfaceScale: () => interfaceScale,
+    interfaceScale: () => settings.interfaceScale,
     log: (line) => {
       console.warn(line);
     },

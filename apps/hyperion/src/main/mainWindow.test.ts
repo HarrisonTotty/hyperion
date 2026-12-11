@@ -22,7 +22,7 @@ import {
   windowPreferences,
 } from "./mainWindow";
 import type { OpenAnswer, OpenDetails, PopoutContext, TrackedWindow } from "./popouts";
-import type { DipRect, SavedWindowBounds } from "./windowBounds";
+import type { DipRect, DipSize, SavedWindowBounds } from "./windowBounds";
 
 /** A development build's launch on the safe mode at the low setting, with the PLANET VIEWER offered. */
 const LAUNCH: MainWindowLaunch = {
@@ -208,8 +208,47 @@ function boundsInto(
 const FLOOR: MainWindowFloor = {
   scale: () => 1,
   workAreaOf: () => ({ width: 3840, height: 2160 }),
-  watch: () => {},
+  watch: () => () => {},
 };
+
+/** A floor whose scale and work area a test sets, and whose watches it tells. */
+interface MovableFloor {
+  scale: InterfaceScale;
+  workArea: DipSize;
+  readonly watches: Set<() => void>;
+  readonly floor: MainWindowFloor;
+}
+
+/** A {@link MovableFloor} at `scale` on a display of `workArea`. */
+function movableFloor(scale: InterfaceScale, workArea: DipSize): MovableFloor {
+  const moving: Omit<MovableFloor, "floor"> = { scale, workArea, watches: new Set() };
+  return Object.assign(moving, {
+    floor: {
+      scale: () => moving.scale,
+      workAreaOf: () => moving.workArea,
+      watch: (changed: () => void) => {
+        moving.watches.add(changed);
+        return () => {
+          moving.watches.delete(changed);
+        };
+      },
+    },
+  });
+}
+
+/** The main window over `floor`, its frame 4 × 29 DIP, shown. */
+function shownOver(floor: MovableFloor): FakeWindow {
+  const window = opened(
+    "default",
+    () => {},
+    boundsInto([]),
+    () => {},
+    floor.floor,
+  );
+  window.frame = { width: 4, height: 29 };
+  window.emit("ready-to-show");
+  return window;
+}
 
 /**
  * The main window `openMainWindow` opens over a fake, of `profile`, quitting through `quit`, its
@@ -397,38 +436,43 @@ describe("the main window", () => {
     expect(window.done.slice(-2)).toEqual(["minimum 1284 × 749", "shown"]);
   });
 
-  it("holds its floor at the scale, capped at its display's work area, as either changes", () => {
-    let scale: InterfaceScale = 1.5;
-    let workArea = { width: 1440, height: 860 };
-    const watching: Array<() => void> = [];
-    const window = opened(
-      "default",
-      () => {},
-      boundsInto([]),
-      () => {},
-      {
-        scale: () => scale,
-        workAreaOf: () => workArea,
-        watch: (listener) => {
-          watching.push(listener);
-        },
-      },
-    );
-    window.frame = { width: 4, height: 29 };
-    window.emit("ready-to-show");
-    // 80 × 45 rem at 24 px is 1924 × 1109 DIP with the frame: capped at the laptop's work area.
-    const revealed = window.done.slice(-2);
-    scale = 1;
-    for (const changed of watching) {
+  it("caps its floor at its display's work area as it shows", () => {
+    // 80 × 45 rem at 150%'s 24 px is 1924 × 1109 DIP with the frame: past a laptop's work area.
+    const window = shownOver(movableFloor(1.5, { width: 1440, height: 860 }));
+
+    expect(window.done.slice(-2)).toEqual(["minimum 1440 × 860", "shown"]);
+  });
+
+  it("sets its floor again at a new scale", () => {
+    const floor = movableFloor(1.5, { width: 1440, height: 860 });
+    const window = shownOver(floor);
+
+    floor.scale = 1;
+    for (const changed of floor.watches) {
       changed();
     }
-    workArea = { width: 1000, height: 700 };
+
+    expect(window.done.at(-1)).toBe("minimum 1284 × 749");
+  });
+
+  it("sets its floor again as it moves onto another display", () => {
+    const floor = movableFloor(1, { width: 3840, height: 2160 });
+    const window = shownOver(floor);
+
+    floor.workArea = { width: 1000, height: 700 };
     window.change("move");
 
-    expect([revealed, window.done.slice(-2)]).toEqual([
-      ["minimum 1440 × 860", "shown"],
-      ["minimum 1284 × 749", "minimum 1000 × 700"],
-    ]);
+    expect(window.done.at(-1)).toBe("minimum 1000 × 700");
+  });
+
+  it("stops watching the scale and the displays as it closes", () => {
+    const floor = movableFloor(1, { width: 3840, height: 2160 });
+    const window = shownOver(floor);
+    const watching = floor.watches.size;
+
+    window.emit("closed");
+
+    expect([watching, floor.watches.size]).toEqual([1, 0]);
   });
 
   it("comes back maximized and focused when it was closed maximized", () => {

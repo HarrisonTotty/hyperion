@@ -23,25 +23,43 @@ export function rootFontSizePx(scale: InterfaceScale): number {
   return ROOT_FONT_PX_AT_ONE * scale;
 }
 
-/** The end of the dock document setup that holds the scale set last, or `null` before the first. */
-let holding: (() => void) | null = null;
+/** The scale set last: the end of its dock document setup, or `null` while none is set. */
+let holding: { readonly end: () => void } | null = null;
 
 /**
  * Sets the root font size of `scale` on every open dock document's root, and on each that opens
  * after, until the next call.
  *
  * @remarks
- * The setup of the scale before it ends with no change, so that no document's rem falls back
- * between the two.
+ * The setup of the scale before ends with no change, so that no document's rem falls back between
+ * the two. The page holds its scale for its life; a test ends it.
+ *
+ * @returns The call that ends this scale where it is still the one set: each open document's root
+ *   loses its font size.
  */
-export function setInterfaceScale(scale: InterfaceScale): void {
+export function setInterfaceScale(scale: InterfaceScale): () => void {
   const fontSize = `${String(rootFontSizePx(scale))}px`;
   const before = holding;
-  holding = addDockDocumentSetup((document) => {
-    document.documentElement.style.fontSize = fontSize;
-    return () => undefined;
-  });
-  before?.();
+  const hold = {
+    end: addDockDocumentSetup((document) => {
+      const root = document.documentElement;
+      root.style.fontSize = fontSize;
+      return () => {
+        // Replaced by the next scale, which set its own: the root keeps it.
+        if (holding === null) {
+          root.style.removeProperty("font-size");
+        }
+      };
+    }),
+  };
+  holding = hold;
+  before?.end();
+  return () => {
+    if (holding === hold) {
+      holding = null;
+      hold.end();
+    }
+  };
 }
 
 /**
