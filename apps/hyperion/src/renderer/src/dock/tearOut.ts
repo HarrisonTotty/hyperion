@@ -19,6 +19,7 @@
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 
 import type { DockApi, TearOutRequest } from "../../../preload/api";
+import type { HostValue } from "./panelHost";
 import { popOut, type PopoutItem } from "./popouts";
 
 /**
@@ -44,9 +45,16 @@ function dropEffectOf(event: Event): string | null {
  *
  * @param dock - The bridge to main, or `null` in a window that has none, a test's dock: its drags
  *   carry the private type and never tear out.
+ * @param lock - The view's lock (plan W04, Design note 5): no drag starts under `disableDnd`, and
+ *   a drag that ends while it holds pops nothing out, whatever main answers; `null` where the dock
+ *   has none.
  * @returns Its end, after which no answer still to come pops anything out.
  */
-export function watchTearOut(api: DockviewApi, dock: Pick<DockApi, "tearOut"> | null): () => void {
+export function watchTearOut(
+  api: DockviewApi,
+  dock: Pick<DockApi, "tearOut"> | null,
+  lock: Pick<HostValue<boolean>, "get"> | null,
+): () => void {
   let stopped = false;
   /** Stops the last drag's wait for its `dragend`, so that one drag's end is heard once. */
   let stopWaiting: (() => void) | null = null;
@@ -56,13 +64,13 @@ export function watchTearOut(api: DockviewApi, dock: Pick<DockApi, "tearOut"> | 
     item: PopoutItem,
     stands: () => boolean,
   ): Promise<void> => {
-    if (dock === null) {
+    if (dock === null || lock?.get() === true) {
       return;
     }
     const answer = await dock.tearOut(request);
-    // The item may have gone while main answered; `popOut` refuses what `canPopOut` does, all a
-    // popout holds among it, and moves the focus into the new window.
-    if (stopped || answer.kind === "inside" || !stands()) {
+    // The item may have gone, or the lock come, while main answered; `popOut` refuses what
+    // `canPopOut` does, all a popout holds among it, and moves the focus into the new window.
+    if (stopped || answer.kind === "inside" || !stands() || lock?.get() === true) {
       return;
     }
     await popOut(api, item, answer.box);

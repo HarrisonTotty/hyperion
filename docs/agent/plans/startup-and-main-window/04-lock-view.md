@@ -199,6 +199,9 @@ src/preload/dockApi.test.ts` passes; `just ci` passes.
 
 ### W04.T2 The dock's chrome under the lock
 
+**Built** (2026-12-11): see "Deviations in W04.T2, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `DockTab`, `DockHeaderActions` and `tabMenuItems` read the lock; `dock/lockedTabKeys.ts`,
 installed through `addDockDocumentSetup`, its test listed in `vitest.config.mts`'s `DOM_TESTS`;
 `watchTearOut`'s check (Design notes 4 and 5).
@@ -530,3 +533,14 @@ None: the plan is client-only and moves no generated output.
     `DEFAULT` and `DOCK BACK` rulings allow, told apart by the mark's place in the console's own
     chrome (amendment (b)). If a panel titled `VIEW` ever shares a group header with the mark, that
     panel's title takes the qualifier. Nothing waits on the owner.
+- **Deviations in W04.T2, as built (2026-12-11).**
+  - `tabMenuItems(params, locked)` takes the lock as its second argument; `Dock` passes
+    `lock.get()` as each menu opens. The plan's `dock/tabMenuItems.test.ts` test stands in W02's
+    `dock/tabMenu.test.tsx`.
+  - `watchTearOut(api, dock, lock)` takes the lock, `null` for a dock with none. It reads it before
+    it asks main and again once main answers, so a lock that comes meanwhile pops nothing out.
+  - `guardLockedTabKeys` stops the two keys with `preventDefault` and `stopPropagation` in the
+    capture phase, on a target whose own `matches(".dv-tab")` holds. `Dock` installs it through
+    `addDockDocumentSetup`.
+  - Under the lock, `DockHeaderActions` renders the popout's status line alone on the group that
+    holds its window's corner, and nothing on any other group. `DockTab` renders its title alone.

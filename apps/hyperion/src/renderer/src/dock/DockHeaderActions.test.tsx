@@ -9,6 +9,7 @@ import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { DockHeaderActions } from "./DockHeaderActions";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
 
 /**
  * Renders `group`'s header actions, as Dockview does in its header, under the status area's
@@ -16,18 +17,24 @@ import { tabMenuItems } from "./tabMenu";
  *
  * @returns The element they stand in.
  */
-function renderActions(api: DockviewApi, group: DockviewGroupPanel): HTMLElement {
+function renderActions(
+  api: DockviewApi,
+  group: DockviewGroupPanel,
+  lock: ViewLock = createViewLock(false),
+): HTMLElement {
   return render(
     <StatusAreaHarness>
-      <DockHeaderActions
-        api={group.api}
-        containerApi={api}
-        group={group}
-        panels={group.panels}
-        activePanel={group.activePanel}
-        isGroupActive
-        headerPosition="top"
-      />
+      <ViewLockContext value={lock}>
+        <DockHeaderActions
+          api={group.api}
+          containerApi={api}
+          group={group}
+          panels={group.panels}
+          activePanel={group.activePanel}
+          isGroupActive
+          headerPosition="top"
+        />
+      </ViewLockContext>
     </StatusAreaHarness>,
   ).container;
 }
@@ -185,7 +192,7 @@ describe("a group's header actions", () => {
     api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: panel } });
     const params = { api, panel, group: panel.group, event: new MouseEvent("contextmenu") };
     // The menu, opened before the header's press, and chosen while it reads PENDING.
-    const menuPopOut = tabMenuItems(params).find(
+    const menuPopOut = tabMenuItems(params, false).find(
       (item) => "label" in item && item.label === "POP OUT",
     );
     renderActions(api, panel.group);
@@ -194,7 +201,7 @@ describe("a group's header actions", () => {
       throw new Error("the main grid's tab offers POP OUT");
     }
     menuPopOut.action();
-    const labels = tabMenuItems(params).map((item) => ("label" in item ? item.label : ""));
+    const labels = tabMenuItems(params, false).map((item) => ("label" in item ? item.label : ""));
 
     expect([opened.length, labels]).toEqual([1, ["HIDE"]]);
   });
@@ -341,5 +348,39 @@ describe("a group's header actions", () => {
       statusLineIn(leftActions),
       within(rightActions).getByRole("region", STATUS_LINE).getAttribute("aria-label"),
     ]).toEqual([["Status area", null], null, "Status area"]);
+  });
+
+  it("offers neither POP OUT nor DOCK BACK while locked", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const main = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const popped = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { direction: "right" },
+    });
+    await poppedOut(api, popped.group, opened);
+    const lock = createViewLock(true);
+    renderActions(api, main.group, lock);
+    renderActions(api, popped.group, lock);
+
+    expect([
+      screen.queryByRole("button", { name: "POP OUT" }),
+      screen.queryByRole("button", { name: "DOCK BACK" }),
+    ]).toEqual([null, null]);
+  });
+
+  it("keeps the popout's status line while locked", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    await poppedOut(api, panel.group, opened);
+    laidOut(panel.group, { x: 0, y: 0, width: 800, height: 600 });
+
+    expect(
+      within(renderActions(api, panel.group, createViewLock(true)))
+        .getByRole("region", STATUS_LINE)
+        .getAttribute("aria-label"),
+    ).toBe("Status area");
   });
 });

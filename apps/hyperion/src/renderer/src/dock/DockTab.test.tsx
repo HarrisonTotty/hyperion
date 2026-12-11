@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { keptLayout } from "./savedDockview";
+import { createViewLock, ViewLockContext } from "./viewLock";
 
 /** A development build's dock, rendered and ready. */
 async function readyDock(): Promise<DockReady> {
@@ -76,5 +77,21 @@ describe("DockTab", () => {
     expect(
       within(screen.getByRole("tab", { name: "TEST PATTERN 2" })).getByText("TEST PATTERN 2"),
     ).toBeInTheDocument();
+  });
+
+  it("shows no HIDE while locked", async () => {
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    render(
+      <ViewLockContext value={createViewLock(true)}>
+        <Dock developmentBuild onReady={onReady} />
+      </ViewLockContext>,
+    );
+    await act(async () => undefined);
+
+    expect(
+      within(screen.getByRole("tab", { name: "LIST TEST" })).queryByRole("button", {
+        name: "HIDE",
+      }),
+    ).toBeNull();
   });
 });

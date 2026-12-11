@@ -1,6 +1,8 @@
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { useCallback, useSyncExternalStore } from "react";
 
+import { useViewLocked } from "./viewLock";
+
 /** The panel's Dockview title, heard on its changes, or its ID where it has none. */
 function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
   const subscribe = useCallback(
@@ -31,26 +33,41 @@ function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
  * Delete on the focused tab is the keyboard's and the screen reader's way to hide. The tab's menu
  * is the pointer's alone, since 8.11.1's menu takes no key: its items answer a click, and Enter
  * dismisses it.
+ *
+ * Under the lock (plan W04, Design note 4) the tab shows its title alone: no `HIDE`. The tab still
+ * switches, since a tab shown changes no layout (Decision 4).
  */
 export function DockTab({ api }: IDockviewPanelHeaderProps) {
   const title = useTitle(api);
+  const locked = useViewLocked();
   return (
     <span className="dock-tab">
       <span className="dock-tab__title">{title}</span>
-      <button
-        type="button"
-        className="dock-tab__hide"
-        tabIndex={-1}
-        // As Dockview's own close action does: no drag of the tab starts from it.
-        onPointerDown={(event) => {
-          event.preventDefault();
-        }}
-        onClick={() => {
-          api.close();
-        }}
-      >
-        HIDE
-      </button>
+      {locked ? null : <HideButton api={api} />}
     </span>
+  );
+}
+
+interface HideButtonProps {
+  readonly api: IDockviewPanelHeaderProps["api"];
+}
+
+/** A tab's `HIDE`, which hides its panel at its place. */
+function HideButton({ api }: HideButtonProps) {
+  return (
+    <button
+      type="button"
+      className="dock-tab__hide"
+      tabIndex={-1}
+      // As Dockview's own close action does: no drag of the tab starts from it.
+      onPointerDown={(event) => {
+        event.preventDefault();
+      }}
+      onClick={() => {
+        api.close();
+      }}
+    >
+      HIDE
+    </button>
   );
 }

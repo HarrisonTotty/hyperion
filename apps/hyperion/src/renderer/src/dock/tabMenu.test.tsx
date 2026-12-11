@@ -11,14 +11,21 @@ import type { DockReady } from "./Dock";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 
-/** The labels of `panel`'s tab's menu, in order. */
-function labelsOf(api: Parameters<typeof tabMenuItems>[0]["api"], panel: IDockviewPanel): string[] {
-  return tabMenuItems({
-    api,
-    panel,
-    group: panel.group,
-    event: new MouseEvent("contextmenu"),
-  }).map((item) => ("label" in item ? item.label : ""));
+/** The labels of `panel`'s tab's menu, in order, the view locked where `locked` says so. */
+function labelsOf(
+  api: Parameters<typeof tabMenuItems>[0]["api"],
+  panel: IDockviewPanel,
+  locked = false,
+): string[] {
+  return tabMenuItems(
+    {
+      api,
+      panel,
+      group: panel.group,
+      event: new MouseEvent("contextmenu"),
+    },
+    locked,
+  ).map((item) => ("label" in item ? item.label : ""));
 }
 
 describe("a tab's menu", () => {
@@ -90,5 +97,19 @@ describe("a tab's menu", () => {
     await second;
 
     expect([whileOpening, labelsOf(api, panel)]).toEqual([["HIDE"], ["DOCK BACK", "HIDE"]]);
+  });
+
+  it("offers nothing while locked", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const main = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const popped = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { direction: "right" },
+    });
+    await poppedOut(api, popped.group, opened);
+
+    expect([labelsOf(api, main, true), labelsOf(api, popped, true)]).toEqual([[], []]);
   });
 });

@@ -9,6 +9,7 @@ import { createDockAnnouncer } from "./announcer";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
+import { guardLockedTabKeys } from "./lockedTabKeys";
 import type { DockFrameContext } from "./dockContext";
 import { type DockBridge, DockController } from "./dockController";
 import { watchDockKeys } from "./dockKeys";
@@ -129,8 +130,15 @@ export function Dock({
     () => (api === null ? undefined : watchPopouts(api, bridge ?? null, views)),
     [api, bridge, views],
   );
-  // A tab or a header dragged to where nothing took it opens in a popout (plan W03, Design note 12).
-  useEffect(() => (api === null ? undefined : watchTearOut(api, bridge ?? null)), [api, bridge]);
+  // A tab or a header dragged to where nothing took it opens in a popout (plan W03, Design note 12),
+  // never under the lock (plan W04, Design note 5).
+  useEffect(
+    () => (api === null ? undefined : watchTearOut(api, bridge ?? null, lock)),
+    [api, bridge, lock],
+  );
+  // Delete and Backspace on a focused tab hide nothing under the lock, in every dock document
+  // (plan W04, Design note 4).
+  useEffect(() => addDockDocumentSetup((document) => guardLockedTabKeys(document, lock)), [lock]);
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
   // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,
@@ -166,7 +174,7 @@ export function Dock({
             components={COMPONENTS}
             defaultTabComponent={DockTab}
             watermarkComponent={DockWatermark}
-            getTabContextMenuItems={tabMenuItems}
+            getTabContextMenuItems={(params) => tabMenuItems(params, lock.get())}
             rightHeaderActionsComponent={DockHeaderActions}
             onReady={ready}
             announcer={announcer.announcer}

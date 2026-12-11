@@ -14,9 +14,18 @@ import { canPopOut, dockBack, inPopout, isPopoutOpening, popOut } from "./popout
  *
  * @remarks
  * Dockview 8.11.1's menu takes no key, so it is the pointer's: the keyboard pops out and docks back
- * from the group header's actions (`DockHeaderActions`).
+ * from the group header's actions (`DockHeaderActions`). While the view is locked (plan W04, Design
+ * note 4) it offers nothing, which Dockview shows as no menu.
+ *
+ * @param locked - Whether the view is locked: the dock's lock as the menu opens.
  */
-export function tabMenuItems(params: GetTabContextMenuItemsParams): ReactContextMenuItemConfig[] {
+export function tabMenuItems(
+  params: GetTabContextMenuItemsParams,
+  locked: boolean,
+): ReactContextMenuItemConfig[] {
+  if (locked) {
+    return [];
+  }
   const items: ReactContextMenuItemConfig[] = [];
   if (canPopOut(params.api, params.panel)) {
     items.push({
