@@ -2,7 +2,7 @@ import { DockviewReact } from "dockview-react";
 import type { SavedLayout } from "../../../preload/api";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
@@ -14,13 +14,14 @@ import { DockHeaderActions } from "./DockHeaderActions";
 import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
-import { fixedValue } from "./panelHost";
+import { type HostFeeds, useHostValue } from "./panelHost";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 import { watchTearOut } from "./tearOut";
 import { HYPERION_DOCK_THEME } from "./theme";
+import { createViewLock, lockOptions, ViewLockContext } from "./viewLock";
 
 // Each panel's Dockview component key is its panel ID; every one is rendered by the one frame.
 const COMPONENTS: Readonly<Record<string, FunctionComponent<IDockviewPanelProps>>> =
@@ -30,6 +31,8 @@ const COMPONENTS: Readonly<Record<string, FunctionComponent<IDockviewPanelProps>
 export interface DockReady {
   readonly controller: DockController;
   readonly api: DockviewApi;
+  /** What the dock feeds every panel's host: the lock among them (plan W04, Design note 1). */
+  readonly feeds: HostFeeds;
 }
 
 interface DockProps {
@@ -52,7 +55,10 @@ interface DockProps {
  *
  * @remarks
  * It owns the panels' state stores and the hosts' feeds, which its frames read through
- * {@link DockContext}; the lock's feed is a fixed `false` until W04. Its logic is the
+ * {@link DockContext}, the lock's feed being {@link ViewLockContext}'s lock, or an unlocked one of
+ * its own where none is given (plan W04, Design note 1). Dockview takes the lock's two options as
+ * props, so a dock whose lock starts set is built locked, before its layout loads (Design notes 2
+ * and 8). Its logic is the
  * {@link DockController}'s, made once Dockview is ready, with the main document's rem for the
  * panels' minimums. It wears {@link HYPERION_DOCK_THEME}, with {@link DockTab} for every tab and
  * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys on the main
@@ -62,10 +68,14 @@ interface DockProps {
  * each popout window Dockview lets go ({@link watchPopouts}).
  */
 export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
-  // Made once for the dock's life: the stores outlive every frame, and the lock's feed is fixed.
+  // The lock `MainWindow` gives, taken once for the dock's life, or one of the dock's own.
+  const given = useContext(ViewLockContext);
+  const [lock] = useState(() => given ?? createViewLock(false));
+  const locked = useHostValue(lock);
+  // Made once for the dock's life: the stores outlive every frame, and each host reads the lock.
   const [stores] = useState(() => ({
     states: new PanelStates(),
-    feeds: { locked: fixedValue(false) },
+    feeds: { locked: lock },
   }));
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
@@ -90,25 +100,30 @@ export function Dock({ developmentBuild, bridge, layout, onReady }: DockProps) {
       newGroupId: DOCK_OPTIONS.groupIdGenerator,
       states: stores.states,
       bridge: bridge ?? null,
+      lock,
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);
     setStanding(controller);
-    onReady({ controller, api: event.api });
+    onReady({ controller, api: event.api, feeds: stores.feeds });
   };
   return (
     <DockContext value={frame}>
-      <DockviewReact
-        className="dock"
-        theme={HYPERION_DOCK_THEME}
-        components={COMPONENTS}
-        defaultTabComponent={DockTab}
-        watermarkComponent={DockWatermark}
-        getTabContextMenuItems={tabMenuItems}
-        rightHeaderActionsComponent={DockHeaderActions}
-        onReady={ready}
-        {...DOCK_OPTIONS}
-      />
+      {/* The lock the dock holds, given or its own, for the chrome under it (plan W04). */}
+      <ViewLockContext value={lock}>
+        <DockviewReact
+          className="dock"
+          theme={HYPERION_DOCK_THEME}
+          components={COMPONENTS}
+          defaultTabComponent={DockTab}
+          watermarkComponent={DockWatermark}
+          getTabContextMenuItems={tabMenuItems}
+          rightHeaderActionsComponent={DockHeaderActions}
+          onReady={ready}
+          {...DOCK_OPTIONS}
+          {...lockOptions(locked)}
+        />
+      </ViewLockContext>
     </DockContext>
   );
 }

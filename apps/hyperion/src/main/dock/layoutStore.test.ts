@@ -88,7 +88,21 @@ describe("the layout store", () => {
       dockview: DOCK_WROTE,
       hiddenPlaces: {},
       activePreset: "DEFAULT",
+      locked: false,
     });
+  });
+
+  it("writes the lock with the dock's layout and answers it at the next launch", () => {
+    const first = stores({ version: 1, mainWindow: BOUNDS });
+    first.layouts.save({ ...SAVED, locked: true });
+    first.profile.flushSync();
+    const onDisk = first.onDisk();
+    const relaunched = stores(onDisk);
+
+    expect([
+      typeof onDisk === "object" && onDisk !== null && "locked" in onDisk ? onDisk.locked : null,
+      relaunched.layouts.load(),
+    ]).toEqual([true, { kind: "saved", layout: { ...SAVED, locked: true } }]);
   });
 
   it("keeps the dock's part through a bounds write", () => {
@@ -152,6 +166,7 @@ describe("the layout store", () => {
       dockview: null,
       hiddenPlaces: null,
       activePreset: null,
+      locked: false,
     });
   });
 

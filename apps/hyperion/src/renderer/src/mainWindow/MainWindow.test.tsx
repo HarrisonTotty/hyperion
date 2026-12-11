@@ -34,6 +34,7 @@ const LIST_TEST_ALONE: SavedLayout = {
   },
   hiddenPlaces: {},
   activePreset: null,
+  locked: false,
 };
 
 /** The header strip, which must stand. */
@@ -113,6 +114,32 @@ describe("MainWindow", () => {
       before,
       (await work.findAllByRole("tab")).map((tab) => tab.getAttribute("aria-label")),
     ]).toEqual([0, ["LIST TEST"]]);
+  });
+
+  it("builds the dock locked from the answered layout's lock", async () => {
+    const main = fakeDock({
+      layout: { kind: "saved", layout: { ...LIST_TEST_ALONE, locked: true } },
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    const tab = await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+
+    expect(tab.closest<HTMLElement>(".dv-tab")?.draggable).toBe(false);
+  });
+
+  it("refuses the menu's hide once the menu has set the lock", async () => {
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    const work = within(screen.getByRole("main"));
+    await work.findByRole("tab", { name: "LIST TEST" });
+
+    act(() => {
+      main.send({ kind: "set-lock", locked: true });
+      main.send({ kind: "toggle-panel", panel: "list-test" });
+    });
+
+    expect(work.getByRole("tab", { name: "LIST TEST" })).toBeInTheDocument();
   });
 
   it("opens on the default when main gives no layout", async () => {

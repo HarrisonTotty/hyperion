@@ -182,6 +182,17 @@ describe("the profile's store", () => {
     expect([store.layout(), lines.length, done]).toEqual([DEFAULT_LAYOUT_FILE, 1, []]);
   });
 
+  it("reads the lock beside the dock's layout", () => {
+    const store = openProfileStore(
+      DIR,
+      fakeIo({ [LAYOUT]: JSON.stringify({ version: 1, dockview: EMPTY_DOCK, locked: true }) }).io,
+      () => {},
+      CONTEXT,
+    );
+
+    expect(store.layout().locked).toBe(true);
+  });
+
   it("keeps the dock's part when the bounds are written", () => {
     const { io, files } = fakeIo({
       [LAYOUT]: JSON.stringify({ version: 1, mainWindow: null, dock: "two groups" }),
@@ -306,7 +317,7 @@ describe("the profile's store", () => {
 
   it("keeps a newer build's members it doesn't know and writes them back after its own", () => {
     const newer = {
-      locked: true,
+      stations: ["HELM"],
       version: 1,
       popoutBoxes: { a: { x: 0 } },
       mainWindow: null,
@@ -327,6 +338,7 @@ describe("the profile's store", () => {
       "hiddenPlaces",
       "activePreset",
       "locked",
+      "stations",
       "popoutBoxes",
     ]);
   });

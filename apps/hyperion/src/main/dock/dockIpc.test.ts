@@ -142,6 +142,7 @@ function outcomes(
 const REPORT: DockReport = {
   panels: [{ id: "test-pattern", shown: true, available: true }],
   popouts: [],
+  locked: false,
 };
 
 describe("the dock's channels in main", () => {

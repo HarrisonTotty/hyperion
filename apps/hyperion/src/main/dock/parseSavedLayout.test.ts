@@ -124,6 +124,29 @@ describe("the dock's saved layout", () => {
     });
   });
 
+  it("reads a layout without a lock as unlocked", () => {
+    const { locked: _locked, ...unlockedFile } = SAVED;
+    const read = parseSavedLayout(unlockedFile, DEVELOPMENT);
+
+    expect(read.kind === "layout" ? read.layout.locked : read.kind).toBe(false);
+  });
+
+  it("reads a locked layout as locked", () => {
+    expect(parseSavedLayout({ ...SAVED, locked: true }, DEVELOPMENT)).toMatchObject({
+      kind: "layout",
+      layout: { locked: true },
+    });
+  });
+
+  it("refuses a lock that is not a boolean", () => {
+    for (const locked of ["true", 1, {}, null]) {
+      expect(parseSavedLayout({ ...SAVED, locked }, DEVELOPMENT)).toEqual({
+        kind: "refused",
+        reason: "its lock is not true or false",
+      });
+    }
+  });
+
   it("refuses another version, a malformed grid and a non-finite size", () => {
     const root = ["dockview", "grid", "root"];
 
@@ -169,6 +192,7 @@ describe("the dock's saved layout", () => {
         dockview: null,
         hiddenPlaces: null,
         activePreset: null,
+        locked: false,
       },
       notes: ["it has no dock layout, so the dock opens on its default"],
     });

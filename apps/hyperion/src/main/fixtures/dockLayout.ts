@@ -142,6 +142,7 @@ export const SAVED: SavedLayout = {
   dockview: DOCK_WROTE,
   hiddenPlaces: {},
   activePreset: "DEFAULT",
+  locked: false,
 };
 
 /** `value` with the member at `path` set to `to`, every other member as it was. */

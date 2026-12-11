@@ -44,13 +44,19 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 /**
  * Reads a command main sent: one of the closed set, its panel an instance ID (a panel's ID for
- * New `<TITLE>`), or `close-popout` with a non-empty name (plan W03); `undefined` for anything else.
+ * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), or `set-lock` with a boolean (plan
+ * W04); `undefined` for anything else.
  */
 export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   const kind = value["kind"];
+  // View > Lock View (plan W04, Design note 5) sets the lock or clears it.
+  if (kind === "set-lock") {
+    const locked = value["locked"];
+    return typeof locked === "boolean" ? { kind, locked } : undefined;
+  }
   // File > Close Window on a popout (plan W03, Design note 18) names the popout's window.
   if (kind === "close-popout") {
     const name = value["name"];

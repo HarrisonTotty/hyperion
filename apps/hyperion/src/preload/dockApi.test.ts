@@ -64,6 +64,7 @@ const EMPTY_LAYOUT: SavedLayout = {
   },
   hiddenPlaces: {},
   activePreset: null,
+  locked: false,
 };
 
 describe("the preload's dock functions", () => {
@@ -88,7 +89,7 @@ describe("the preload's dock functions", () => {
       { kind: "toggle-panel", panel: "no-such-panel" },
       { kind: "toggle-panel", panel: "test-pattern:10" },
       { kind: "toggle-panel" },
-      { kind: "set-lock", locked: true },
+      { kind: "lock-view", locked: true },
       { kind: "toggle-panel", panel: 7 },
       "toggle-panel",
       null,
@@ -102,6 +103,25 @@ describe("the preload's dock functions", () => {
       [{ kind: "new-copy", panel: "test-pattern" }],
       [{ kind: "focus-panel", panel: "list-test" }],
       [{ kind: "toggle-panel", panel: "list-test" }],
+    ]);
+  });
+
+  it("hands on set-lock with its boolean", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const message of [
+      { kind: "set-lock", locked: true },
+      { kind: "set-lock", locked: false },
+      { kind: "set-lock", locked: "true" },
+      { kind: "set-lock" },
+    ]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, message);
+    }
+
+    expect(heard.mock.calls).toEqual([
+      [{ kind: "set-lock", locked: true }],
+      [{ kind: "set-lock", locked: false }],
     ]);
   });
 
@@ -148,6 +168,7 @@ describe("the preload's dock functions", () => {
     const report: DockReport = {
       panels: [{ id: "list-test", shown: false, available: true }],
       popouts: [],
+      locked: false,
     };
     await dockMember("main", renderer.deps).dock?.reportDock(report);
 

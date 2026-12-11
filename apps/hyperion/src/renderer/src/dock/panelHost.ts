@@ -79,7 +79,7 @@ export interface PanelHost {
   readonly remPx: HostValue<number>;
   /** Whether the panel is shown and the active tab of its group. */
   readonly visible: HostValue<boolean>;
-  /** Whether the layout is locked (W04); `false` until then. */
+  /** Whether the layout is locked: Lock View's `ViewLock`, which the dock feeds (plan W04). */
   readonly locked: HostValue<boolean>;
   /** The panel's size, or `null` before it is laid out or while it has no area. */
   readonly size: HostValue<PanelSize | null>;
@@ -132,7 +132,7 @@ export interface HostSource {
 
 /** What the dock feeds every host from outside the panel's own API. */
 export interface HostFeeds {
-  /** The layout's lock: W04's, a fixed `false` until then. */
+  /** The layout's lock: `MainWindow`'s `ViewLock`, or the dock's own where none is given (W04). */
   readonly locked: HostValue<boolean>;
 }
 

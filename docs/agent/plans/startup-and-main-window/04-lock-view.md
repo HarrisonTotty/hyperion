@@ -177,6 +177,9 @@ Dockview's facts are from 8.11.1's source at its tag (`dockviewComponent.ts`, `g
 
 ### W04.T1 The lock in the renderer, saved and reported
 
+**Built** (2026-12-11): see "Deviations in W04.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/viewLock.ts`; `MainWindow` makes the lock and gives it; `Dock` passes `lockOptions`;
 each host's `locked`; `run` takes `set-lock`, drops what `lockRefuses` names and flushes; the report
 and saved layout carry `locked`, and `restore` ignores it; `api.ts`'s members, `readMenuCommand`
@@ -310,3 +313,38 @@ None: the plan is client-only and moves no generated output.
   window that isn't closable (`WebContents::CloseContents` destroys the contents unchecked), and
   that `disableDnd`'s update reaches popout groups (`createGroup` adds each to the component's
   `groups`). The checks by hand of W04.T2 and T4 cover both.
+- **Deviations in W04.T1, as built (2026-12-11).**
+  - `DockControllerOptions.lock?: ViewLock` is optional, the controller making an unlocked one of
+    its own where none is given, so that a dock built without `MainWindow` (a test's) stands.
+    `Dock` takes `ViewLockContext`'s lock once, or one of its own, feeds it to every host and the
+    controller, passes `lockOptions` after `DOCK_OPTIONS`, and gives the lock it holds by
+    `ViewLockContext` around Dockview, so that T2's and T5's chrome reads it under any dock.
+    `DockReady` gains `feeds`, the hosts' feeds: no panel renders its host's lock yet, and a readout
+    in `TEST PATTERN` would be new words for the UX ruling, so the dock's test reads the feed.
+    `MainWindow` makes the lock beside the answer it holds (`Loaded`), not in a render.
+  - `run` drops a refused command before its switch while locked, sending no report; `set-lock`
+    sets the lock and calls `flush`. `set-interface-scale` is not yet a `MenuCommand`: W03.T4,
+    which adds it, classes it allowed in `lockRefuses` (its compile error names the place) and
+    adds it to `viewLock.test.ts`' allowed list.
+  - `parseSavedLayout` reads an absent lock as `false`, and refuses the dock part for any value that
+    isn't a boolean, `null` among them, the profile store then opening the default, unlocked.
+    `LayoutFile` gains `locked` (`false` beside no dock layout), which `LayoutStore.save` writes
+    with the dock's other members through `updateLayout`. `parseDockReport` refuses a report whose
+    `locked` isn't a boolean. W02's preload test's command outside the set was `set-lock`; it is
+    `lock-view` now.
+  - The names shared with W03, read as built: `DockHeaderActions` (W03.T2) and `FocusedWindow`
+    (`main/menu/focusedWindow.ts`, W03.T9) stand. `addDockDocumentSetup` (W03.T3),
+    `PopoutStatusLine` (W03.T10) and `set-interface-scale` (W03.T4) don't yet, so T2's install of
+    `guardLockedTabKeys` waits on W03.T3, and T5's mark in the status line on W03.T10.
+  - A lock in `layout.json` holds only beside a dock layout, which a fresh profile writes at its
+    first change: T2's check by hand sets `"locked": true` in a file that holds one.
+  - For T4, from W03.T6's lane: unlocking a popout must apply its last minimums after
+    `setResizable(true)` (Design note 9), and the layout store's freeze at `before-quit` is never
+    lifted, so a quit the lock cancels would leave later changes unsaved: `unlockForQuit` must run
+    before the freeze, or a cancelled quit must lift it.
+  - In a pod, a headless built run driven over the dock's menu-command channel from main:
+    `set-lock` made every tab undraggable and disabled every sash; a hide and a new copy sent after
+    it were dropped; `layout.json` held `"locked": true` at once; a relaunch built the dock locked;
+    `set-lock` false cleared and saved it. On a staged two-tab group, locked, a `pointerdown` and
+    Enter each switched the tab shown. Delete on a focused tab still hides it: T2's
+    `guardLockedTabKeys`.

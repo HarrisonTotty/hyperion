@@ -176,5 +176,10 @@ export function parseDockReport(value: unknown): DockReportRead {
   if (popouts.kind === "refused") {
     return popouts;
   }
-  return { kind: "report", report: { panels: read, popouts: popouts.popouts } };
+  // Main's copy of Lock View (plan W04, Design note 1), which every report carries.
+  const locked = value["locked"];
+  if (typeof locked !== "boolean") {
+    return { kind: "refused", reason: "it has no lock, true or false" };
+  }
+  return { kind: "report", report: { panels: read, popouts: popouts.popouts, locked } };
 }

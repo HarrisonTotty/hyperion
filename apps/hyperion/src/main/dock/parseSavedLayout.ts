@@ -796,8 +796,9 @@ export function parseHiddenPlaces(value: unknown, context: LayoutContext): Hidde
 
 /**
  * Reads a saved layout: `layout.json`'s dock members, or the renderer's `saveLayout`. Another
- * version, or a Dockview part or hidden places out of shape, refuses it; a file with no Dockview
- * part, W01's, or a `null` one, has none.
+ * version, a Dockview part or hidden places out of shape, or a lock that is not a boolean (plan
+ * W04, Design note 12), refuses it; a file with no Dockview part, W01's, or a `null` one, has none,
+ * and one with no lock is unlocked.
  */
 export function parseSavedLayout(value: unknown, context: LayoutContext): SavedLayoutRead {
   if (!isRecord(value)) {
@@ -827,9 +828,22 @@ export function parseSavedLayout(value: unknown, context: LayoutContext): SavedL
   if (activePreset !== null && !isName(activePreset)) {
     return refused("its active preset is not a name");
   }
+  // A file without the lock is unlocked, so W02's files stay valid; any other value that isn't a
+  // boolean, `null` among them, fails the file (plan W04, Design note 12).
+  const given = value["locked"];
+  const locked = given === undefined ? false : given;
+  if (typeof locked !== "boolean") {
+    return refused("its lock is not true or false");
+  }
   return {
     kind: "layout",
-    layout: { version: 1, dockview: dockview.dockview, hiddenPlaces: hidden.places, activePreset },
+    layout: {
+      version: 1,
+      dockview: dockview.dockview,
+      hiddenPlaces: hidden.places,
+      activePreset,
+      locked,
+    },
     dropped: [...new Set([...dockview.dropped, ...hidden.dropped])],
     leftOut: dockview.leftOut + hidden.leftOut,
   };

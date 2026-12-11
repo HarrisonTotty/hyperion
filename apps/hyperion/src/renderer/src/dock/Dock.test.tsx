@@ -1,12 +1,15 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import type { SavedLayout } from "../../../preload/api";
+import { defaultLayout } from "./defaultLayout";
 import { DEFAULT_PRESET } from "./presets";
 import { keptLayout } from "./savedDockview";
+import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
 
 /**
  * A development build's dock, rendered, once Dockview is ready and the load's own layout changes,
@@ -22,6 +25,15 @@ async function readyDock(): Promise<DockReady> {
   }
   return ready;
 }
+
+/** The default layout of a development build, as a saved one, under fixed group IDs. */
+const SAVED_DEFAULT: SavedLayout = {
+  version: 1,
+  dockview: defaultLayout(["test-pattern", "list-test"], () => crypto.randomUUID()),
+  hiddenPlaces: {},
+  activePreset: DEFAULT_PRESET,
+  locked: false,
+};
 
 /** A panel the dock shows. */
 function panelOf({ api }: DockReady, panel: string) {
@@ -138,6 +150,7 @@ describe("the dock's station title", () => {
         dockview: keptLayout(dock.api.toJSON()),
         hiddenPlaces: {},
         activePreset: DEFAULT_PRESET,
+        locked: false,
       });
     });
 
@@ -168,5 +181,80 @@ describe("the dock's station title", () => {
     });
 
     expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+});
+
+/** A development build's dock under `lock`, rendered and ready, its layout `layout`. */
+async function dockUnder(
+  lock: ViewLock,
+  layout?: SavedLayout,
+): Promise<{ readonly ready: DockReady; readonly container: HTMLElement }> {
+  const onReady = vi.fn<(dock: DockReady) => void>();
+  const { container } = render(
+    <ViewLockContext value={lock}>
+      <Dock developmentBuild layout={layout} onReady={onReady} />
+    </ViewLockContext>,
+  );
+  await act(async () => undefined);
+  const ready = onReady.mock.calls[0]?.[0];
+  if (ready === undefined) {
+    throw new Error("the dock is ready once it has rendered");
+  }
+  return { ready, container };
+}
+
+describe("the dock under Lock View (plan W04)", () => {
+  it("builds the dock locked when the answered layout is locked", async () => {
+    const answered: SavedLayout = { ...SAVED_DEFAULT, locked: true };
+    // `MainWindow` makes the lock from the answered layout, and the dock is built under it.
+    const { container } = await dockUnder(createViewLock(answered.locked), answered);
+    // Split views have no role: their class is Dockview's only mark.
+    const grids = [...container.querySelectorAll(".dv-split-view-container")];
+    const tabs = within(container).getAllByRole("tab");
+
+    expect(
+      grids.length > 0 && grids.every((grid) => grid.classList.contains("dv-splitview-disabled")),
+    ).toBe(true);
+    expect(tabs.length > 0 && tabs.every((tab) => !tab.draggable)).toBe(true);
+  });
+
+  it("locks and unlocks Dockview as the lock changes", async () => {
+    const lock = createViewLock(false);
+    const { container } = await dockUnder(lock);
+    const draggable = (): ReadonlyArray<boolean> =>
+      within(container)
+        .getAllByRole("tab")
+        .map((tab) => tab.draggable);
+    const before = draggable();
+    act(() => {
+      lock.set(true);
+    });
+    const locked = draggable();
+    act(() => {
+      lock.set(false);
+    });
+
+    expect([before, locked, draggable()]).toEqual([
+      [true, true],
+      [false, false],
+      [true, true],
+    ]);
+  });
+
+  it("keeps the station title as Dockview takes the lock", async () => {
+    const lock = createViewLock(false);
+    const { ready } = await dockUnder(lock);
+    await act(async () => {
+      lock.set(true);
+    });
+
+    expect(ready.controller.station.get()).toBe(DEFAULT_PRESET);
+  });
+
+  it("gives each panel's host the lock", async () => {
+    const lock = createViewLock(false);
+    const { ready } = await dockUnder(lock);
+
+    expect(ready.feeds.locked).toBe(lock);
   });
 });

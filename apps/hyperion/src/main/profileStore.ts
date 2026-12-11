@@ -66,6 +66,8 @@ export interface LayoutFile extends LayoutBase {
   readonly hiddenPlaces: Readonly<Record<string, PanelPlace>> | null;
   /** The preset last applied, or `null` for `CUSTOM` or beside no layout. */
   readonly activePreset: string | null;
+  /** Lock View (plan W04, Design note 12), `false` where the file has none or no dock layout. */
+  readonly locked: boolean;
 }
 
 /** `layout.json` where there is none, or none that reads. */
@@ -75,6 +77,7 @@ export const DEFAULT_LAYOUT_FILE: LayoutFile = {
   dockview: null,
   hiddenPlaces: null,
   activePreset: null,
+  locked: false,
 };
 
 /**
@@ -109,7 +112,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 /** The dock's members where the file has none or its dock part is refused. */
-const NO_DOCK = { dockview: null, hiddenPlaces: null, activePreset: null } as const;
+const NO_DOCK = { dockview: null, hiddenPlaces: null, activePreset: null, locked: false } as const;
 
 /**
  * The dock's members of `layout.json`'s parsed text (plan W02, Design note 11), with a note of a
@@ -119,19 +122,19 @@ function dockMembers(
   value: unknown,
   context: LayoutContext,
 ): {
-  readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset">;
+  readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset" | "locked">;
   readonly notes: ReadonlyArray<string>;
 } {
   const read = parseSavedLayout(value, context);
   let dock: {
-    readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset">;
+    readonly members: Pick<LayoutFile, "dockview" | "hiddenPlaces" | "activePreset" | "locked">;
     readonly notes: ReadonlyArray<string>;
   };
   switch (read.kind) {
     case "layout": {
-      const { dockview, hiddenPlaces, activePreset } = read.layout;
+      const { dockview, hiddenPlaces, activePreset, locked } = read.layout;
       dock = {
-        members: { dockview, hiddenPlaces, activePreset },
+        members: { dockview, hiddenPlaces, activePreset, locked },
         notes: describeLeftOut(read).map((what) => `its dock layout leaves out ${what}`),
       };
       break;

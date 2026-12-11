@@ -10,6 +10,7 @@ const REPORT = {
     { id: "test-pattern:2", shown: true, available: true },
   ],
   popouts: [],
+  locked: false,
 };
 
 /** The report with its panels replaced by `panels`. */
@@ -56,6 +57,23 @@ describe("the dock's report", () => {
       "it lists test-pattern twice",
       `it lists ${String(MAX_REPORTED_PANELS + 1)} panels, more than the ${String(MAX_REPORTED_PANELS)} there can be`,
     ]);
+  });
+
+  it("reads the report's lock", () => {
+    expect(parseDockReport({ ...REPORT, locked: true })).toEqual({
+      kind: "report",
+      report: { ...REPORT, locked: true },
+    });
+  });
+
+  it("refuses a report without its lock", () => {
+    const { locked: _locked, ...unlocked } = REPORT;
+    for (const report of [unlocked, { ...REPORT, locked: "false" }]) {
+      expect(parseDockReport(report)).toEqual({
+        kind: "refused",
+        reason: "it has no lock, true or false",
+      });
+    }
   });
 
   it("refuses a report out of shape", () => {

@@ -7,6 +7,7 @@ import { Dock } from "../dock/Dock";
 import type { DockReady } from "../dock/Dock";
 import { fixedValue, useHostValue } from "../dock/panelHost";
 import { DEFAULT_PRESET } from "../dock/presets";
+import { createViewLock, type ViewLock, ViewLockContext } from "../dock/viewLock";
 import { useServerConnection } from "../lib/connection";
 import { openLinkSocket } from "../lib/linkSocket";
 import { ServerLinkContext, useServerLinkValue } from "../lib/serverLink";
@@ -16,6 +17,20 @@ import { useSurfaceModuleCheck } from "../wasm/useSurfaceModuleCheck";
 
 /** The station title before the dock is ready: the preset it loads (plan W02, Design note 7). */
 const LOADING_STATION = fixedValue(DEFAULT_PRESET);
+
+/** Main's answer to `loadLayout`, and the lock made from it (plan W04, Design notes 1 and 8). */
+interface Loaded {
+  readonly answer: LayoutAnswer;
+  readonly lock: ViewLock;
+}
+
+/** The answer, with the lock it starts: the saved layout's, or unlocked for the default. */
+function loaded(answer: LayoutAnswer): Loaded {
+  return {
+    answer,
+    lock: createViewLock(answer.kind === "saved" && answer.layout.locked),
+  };
+}
 
 /**
  * The root of the main window's surface (plan W01, Design note 14): the header strip over the work
@@ -28,8 +43,11 @@ const LOADING_STATION = fixedValue(DEFAULT_PRESET);
  * the page's scheme. The work area holds the dock (plan W02, W02.T4.a), mounted once main has
  * answered `loadLayout` with the layout it kept or the default (W02.T8.b), the work area empty
  * meanwhile, with no "Loading…". The strip's station title is the dock's: the active preset's
- * name, or `CUSTOM` once the arrangement changes (W02.T4.b). There is no navigation bar and there
- * are no display keys: the panels and presets take the place of the station's fixed displays.
+ * name, or `CUSTOM` once the arrangement changes (W02.T4.b). Lock View (plan W04) is made once
+ * main has answered, from the answered layout's `locked`, and given around the header strip and
+ * the dock, so that the dock is built locked before its layout loads. There is no navigation bar
+ * and there are no display keys: the panels and presets take the place of the station's fixed
+ * displays.
  */
 export function MainWindow() {
   const connection = useServerConnection(
@@ -39,9 +57,10 @@ export function MainWindow() {
   );
   useSurfaceModuleCheck(connection.serverGeneratorVersion);
   const link = useServerLinkValue(connection);
-  // The layout main kept, `null` while it answers; a window with no bridge opens on the default.
-  const [layout, setLayout] = useState<LayoutAnswer | null>(() =>
-    window.hyperion.dock === undefined ? { kind: "default" } : null,
+  // The layout main kept and the lock made from it, `null` while main answers; a window with no
+  // bridge opens on the default, unlocked.
+  const [layout, setLayout] = useState<Loaded | null>(() =>
+    window.hyperion.dock === undefined ? loaded({ kind: "default" }) : null,
   );
   useEffect(() => {
     const bridge = window.hyperion.dock;
@@ -58,7 +77,7 @@ export function MainWindow() {
         answer = { kind: "default" };
       }
       if (!ignore) {
-        setLayout(answer);
+        setLayout(loaded(answer));
       }
     };
     void load().catch((error: unknown) => {
@@ -82,19 +101,21 @@ export function MainWindow() {
   return (
     <GraphicsStatusProvider graphics={window.hyperion.graphics} gpu={navigatorGpu()}>
       <ServerLinkContext value={link}>
-        <div className="main-window">
-          <HeaderStrip title={station} linkStatus={connection.status} modeBanner={null} />
-          <main className="main-window__work">
-            {layout === null ? null : (
-              <Dock
-                developmentBuild={window.hyperion.developmentBuild}
-                bridge={window.hyperion.dock}
-                layout={layout.kind === "saved" ? layout.layout : undefined}
-                onReady={setDock}
-              />
-            )}
-          </main>
-        </div>
+        <ViewLockContext value={layout?.lock ?? null}>
+          <div className="main-window">
+            <HeaderStrip title={station} linkStatus={connection.status} modeBanner={null} />
+            <main className="main-window__work">
+              {layout === null ? null : (
+                <Dock
+                  developmentBuild={window.hyperion.developmentBuild}
+                  bridge={window.hyperion.dock}
+                  layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
+                  onReady={setDock}
+                />
+              )}
+            </main>
+          </div>
+        </ViewLockContext>
       </ServerLinkContext>
     </GraphicsStatusProvider>
   );

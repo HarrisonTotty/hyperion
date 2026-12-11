@@ -67,6 +67,7 @@ describe("DockTab", () => {
         dockview: keptLayout(ready.api.toJSON()),
         hiddenPlaces: {},
         activePreset: null,
+        locked: false,
       });
     });
 

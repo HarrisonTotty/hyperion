@@ -41,6 +41,7 @@ import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placem
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
+import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
 
 /** How long the dock waits after its last layout change before it saves the layout, ms. */
 export const SAVE_DEBOUNCE_MS = 250;
@@ -83,6 +84,11 @@ export interface DockControllerOptions {
   readonly states: PanelStates;
   /** The bridge to main, or `null` in a window that has none: a test's dock, never the console. */
   readonly bridge: DockBridge | null;
+  /**
+   * Lock View (plan W04, Design note 1): `MainWindow`'s, which `set-lock` sets and the report and
+   * the saved layout carry; an unlocked one of the controller's own where none is given.
+   */
+  readonly lock?: ViewLock;
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -95,6 +101,7 @@ export type RestoreAnswer = "restored" | "defaulted";
 export class DockController {
   readonly #api: DockviewApi;
   readonly #options: DockControllerOptions;
+  readonly #lock: ViewLock;
   // The preset last applied, `null` once the arrangement differs from it (Design note 7).
   #activePreset: string | null = null;
   // The arrangement read back after the last load, which `#activePreset` holds while it stands.
@@ -126,6 +133,7 @@ export class DockController {
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
     this.#options = options;
+    this.#lock = options.lock ?? createViewLock(false);
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
@@ -314,6 +322,7 @@ export class DockController {
         ...further,
       ],
       popouts: popoutReports(this.#api, this.#options.remPx()),
+      locked: this.#lock.get(),
     };
   }
 
@@ -321,8 +330,17 @@ export class DockController {
    * Runs a command from main's menu (`onMenuCommand`), its panel read first: one this build or the
    * instance grammar doesn't know does nothing; `close-popout` docks back the popout of its name
    * (plan W03). The report follows.
+   *
+   * @remarks
+   * While the view is locked a command the lock refuses is dropped, one sent before main drew the
+   * menu again among them (plan W04, Design note 5). `set-lock` sets the lock and reports and saves
+   * at once, since Dockview tells no layout change for it, and leaves the station title as it
+   * stands (Design note 7).
    */
   run(command: MenuCommand): void {
+    if (this.#lock.get() && lockRefuses(command)) {
+      return;
+    }
     switch (command.kind) {
       case "toggle-panel": {
         const instance = this.#instanceOf(command.panel);
@@ -346,6 +364,10 @@ export class DockController {
       case "close-popout":
         this.#closePopout(command.name);
         break;
+      case "set-lock":
+        this.#lock.set(command.locked);
+        this.flush();
+        return;
     }
     this.#sendReport();
   }
@@ -374,6 +396,7 @@ export class DockController {
       dockview: this.defaultLayout(),
       hiddenPlaces: {},
       activePreset: DEFAULT_PRESET,
+      locked: this.#lock.get(),
     };
   }
 
@@ -387,6 +410,7 @@ export class DockController {
       dockview: this.#kept(),
       hiddenPlaces: Object.fromEntries(this.#hiddenPlaces),
       activePreset: this.#activePreset,
+      locked: this.#lock.get(),
     };
   }
 
@@ -411,7 +435,9 @@ export class DockController {
    * so a refused layout gives the default in its place, with a warning. A place is taken only for
    * a first copy this build offers that the layout doesn't show. The dock's first layout counts as
    * saved: its load writes nothing back, so a refused file stays until the kept layout changes, a
-   * tab switch included.
+   * tab switch included. Its `locked` is left as it is: the lock is the client's, which only
+   * `MainWindow`'s first read takes, so a preset, an import or the previous layout keeps the
+   * client's lock (plan W04, Design note 12).
    */
   restore(layout: SavedLayout): RestoreAnswer {
     let answer: RestoreAnswer = "restored";

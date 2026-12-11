@@ -9,7 +9,9 @@ import { fakeDock } from "../test/fakeDock";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
 import { PanelStateKey, PanelStates } from "./panelState";
+import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
+import { createViewLock, type ViewLock } from "./viewLock";
 
 /**
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
@@ -112,7 +114,7 @@ function changed(empty: DockviewLayoutJson): DockviewLayoutJson {
 
 /** `dockview` as a layout main kept, with no hidden place, under `activePreset`. */
 function saved(dockview: DockviewLayoutJson, activePreset: string | null = null): SavedLayout {
-  return { version: 1, dockview, hiddenPlaces: {}, activePreset };
+  return { version: 1, dockview, hiddenPlaces: {}, activePreset, locked: false };
 }
 
 /** Each panel's ID with what `read` gives of it, in the dock's order. */
@@ -419,6 +421,7 @@ describe("DockController", () => {
         { id: "test-pattern:2", shown: true, available: true },
       ],
       popouts: [],
+      locked: false,
     });
   });
 
@@ -533,6 +536,7 @@ describe("DockController", () => {
       dockview: withTestPattern,
       hiddenPlaces: { "list-test": LIST_TEST_PLACE },
       activePreset: null,
+      locked: false,
     });
 
     expect([
@@ -913,5 +917,84 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
     await settled();
 
     expect(standing(api, "test-pattern")).toBe("none");
+  });
+});
+
+/** A development build's dock on the default layout under `lock`, reporting to `bridge`. */
+async function lockedDock(
+  lock: ViewLock,
+  bridge: DockBridge | null = null,
+): Promise<{ readonly controller: DockController; readonly api: DockviewApi }> {
+  const fixture = dockFixture();
+  const controller = new DockController(fixture.api, {
+    developmentBuild: true,
+    remPx: () => 20,
+    newGroupId: () => crypto.randomUUID(),
+    states: new PanelStates(),
+    bridge,
+    lock,
+  });
+  onTestFinished(() => {
+    controller.dispose();
+  });
+  controller.restore(controller.defaultSaved());
+  await Promise.resolve();
+  return { controller, api: fixture.api };
+}
+
+describe("Lock View (plan W04)", () => {
+  it("drops a refused command while locked", async () => {
+    const { controller, api } = await lockedDock(createViewLock(true));
+    controller.run({ kind: "toggle-panel", panel: "list-test" });
+    controller.run({ kind: "new-copy", panel: "test-pattern" });
+
+    expect(api.panels.map(({ id }) => id).toSorted()).toEqual(["list-test", "test-pattern"]);
+  });
+
+  it("runs every command while unlocked", async () => {
+    const { opened } = popoutWindows();
+    const lock = createViewLock(false);
+    const { controller, api } = await lockedDock(lock);
+    const listTest = api.getPanel("list-test");
+    if (listTest === undefined) {
+      throw new Error("the default layout holds LIST TEST");
+    }
+    const popout = await poppedOut(api, listTest, opened);
+    controller.run({ kind: "close-popout", name: popout.name });
+    controller.run({ kind: "toggle-panel", panel: "list-test" });
+    controller.run({ kind: "new-copy", panel: "test-pattern" });
+    controller.run({ kind: "focus-panel", panel: "test-pattern" });
+    controller.run({ kind: "set-lock", locked: true });
+
+    expect([popout.closes() > 0, api.panels.map(({ id }) => id).toSorted(), lock.get()]).toEqual([
+      true,
+      ["test-pattern", "test-pattern:2"],
+      true,
+    ]);
+  });
+
+  it("reports and saves at once on set-lock", async () => {
+    const main = fakeDock();
+    const { controller } = await lockedDock(createViewLock(false), main.api);
+    controller.run({ kind: "set-lock", locked: true });
+
+    // No timer has run: the report and the save are both at once.
+    expect([main.reports.at(-1)?.locked, main.saved.at(-1)?.locked]).toEqual([true, true]);
+  });
+
+  it("keeps the station title when the lock is set", async () => {
+    const { controller } = await lockedDock(createViewLock(false));
+    controller.run({ kind: "set-lock", locked: true });
+    await Promise.resolve();
+
+    expect(controller.station.get()).toBe(DEFAULT_PRESET);
+  });
+
+  it("keeps the client's lock across a restore", async () => {
+    const lock = createViewLock(true);
+    const { controller } = await lockedDock(lock);
+    controller.restore({ ...controller.defaultSaved(), locked: false });
+
+    expect([lock.get(), controller.saved().locked]).toEqual([true, true]);
   });
 });

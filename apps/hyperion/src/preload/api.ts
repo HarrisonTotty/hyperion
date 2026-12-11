@@ -586,6 +586,8 @@ export interface DockReport {
   readonly panels: ReadonlyArray<DockReportPanel>;
   /** Each popout window open, by its name, with its content's minimum (plan W03, W03.T6). */
   readonly popouts: ReadonlyArray<PopoutReport>;
+  /** Lock View (plan W04, Design note 1): main's copy, for the menu and the popouts' windows. */
+  readonly locked: boolean;
 }
 
 /**
@@ -610,6 +612,11 @@ export interface SavedLayout {
   readonly hiddenPlaces: Readonly<Record<string, PanelPlace>>;
   /** The preset last applied, `DEFAULT` in W02, or `null` while the station title reads `CUSTOM`. */
   readonly activePreset: string | null;
+  /**
+   * Lock View (plan W04, Design note 12): HYPERION's part, a file without it reading unlocked. Only
+   * the main window's first read takes it; a layout the dock restores later leaves the lock as it is.
+   */
+  readonly locked: boolean;
 }
 
 /**
@@ -796,6 +803,11 @@ export type MenuCommand =
       readonly kind: "close-popout";
       /** The popout's window name, by which main tracks it. */
       readonly name: string;
+    }
+  | {
+      /** View > Lock View (plan W04, Design note 5): the lock set or cleared. */
+      readonly kind: "set-lock";
+      readonly locked: boolean;
     };
 
 /**
