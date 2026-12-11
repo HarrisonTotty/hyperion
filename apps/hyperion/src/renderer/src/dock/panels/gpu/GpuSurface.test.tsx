@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { fakePanelHost, type FakePanelHost } from "../../../test/fakePanelHost";
 import { FakeRenderEngine, FakeView } from "../../../test/fakeRenderEngine";
+import type { FramePacingName } from "../../../../../preload/api";
 import type { ViewEngineSource } from "../../../displays/view/useViewEngine";
 import { fakeViewEngineSource } from "../../../test/fakeViewEngine";
 import { secondWindow, type TestWindow } from "../../../test/secondWindow";
@@ -44,11 +45,29 @@ function hostWindowOf(popout?: TestWindow): HostWindow {
     : { window: popout.window, document: popout.document, kind: "popout" };
 }
 
-/**
- * Mounts a surface on a fake host in `popout`, or the test's own window, once its engine stands;
- * `viewless`, on an engine that refuses every canvas a view.
- */
-async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> {
+/** How a test's surface is mounted. */
+interface MountOptions {
+  /** The popout it stands in; the test's own window unless given. */
+  readonly popout?: TestWindow;
+  /** Whether the engine refuses every canvas a view. */
+  readonly viewless?: boolean;
+  /** The launch's pacing: `display` unless given. */
+  readonly framePacing?: FramePacingName;
+  /** The view's design rate: 60 Hz unless given. */
+  readonly rateHz?: 60 | 30;
+  /** Whether the host is shown at the start: shown unless given. */
+  readonly visible?: boolean;
+}
+
+/** Mounts a surface on a fake host, as `options` say, once its engine stands. */
+async function mounted(options: MountOptions = {}): Promise<Mounted> {
+  const {
+    popout,
+    viewless = false,
+    framePacing = "display",
+    rateHz = 60,
+    visible = true,
+  } = options;
   const fakeSource = fakeViewEngineSource();
   const engines: FakeRenderEngine[] = fakeSource.engines;
   const source: ViewEngineSource = viewless
@@ -66,6 +85,7 @@ async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> 
   const fake = fakePanelHost({
     window: hostWindowOf(popout),
     size: { widthPx: 320, heightPx: 200 },
+    visible,
   });
   const state = createGpuViewStore();
   const drawn: Drawn[] = [];
@@ -74,7 +94,7 @@ async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> 
   doc.body.append(container);
   const dock = (children: ReactNode): ReactNode => (
     <GraphicsStatusContext value={store}>
-      <DockGpuProvider views={views} framePacing="display" source={source}>
+      <DockGpuProvider views={views} framePacing={framePacing} source={source}>
         {children}
       </DockGpuProvider>
     </GraphicsStatusContext>
@@ -84,7 +104,7 @@ async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> 
       <GpuSurface
         host={fake.host}
         viewName="gpu-test"
-        rateHz={60}
+        rateHz={rateHz}
         draw={(view, frame) => {
           drawn.push({ view, frame });
         }}
@@ -94,8 +114,10 @@ async function mounted(popout?: TestWindow, viewless = false): Promise<Mounted> 
     { container },
   );
   await vi.waitFor(() => {
-    expect(fake.pendingFrames()).toBe(1);
+    expect(engines).toHaveLength(1);
   });
+  // The engine's state reaches the surface, which asks its first frame where shown.
+  await act(async () => {});
   return { fake, views, engines, state, drawn, container, unmount };
 }
 
@@ -195,7 +217,7 @@ describe("the GPU surface's view", () => {
 
   it("a popout's closing drops its view, and docked back it makes a new one", async () => {
     const popout = secondWindow();
-    const mount = await mounted(popout);
+    const mount = await mounted({ popout });
     frameAt(mount, 16);
     act(() => {
       mount.views.closing(popout.window);
@@ -255,7 +277,7 @@ describe("the GPU surface's view", () => {
 
   it("never submits once its window has closed", async () => {
     const popout = secondWindow();
-    const mount = await mounted(popout);
+    const mount = await mounted({ popout });
     frameAt(mount, 16);
     frameAt(mount, 32);
     const drawnOpen = mount.drawn.length;
@@ -358,12 +380,16 @@ describe("the GPU surface's view", () => {
     frameAt(mount, 16);
     frameAt(mount, 32);
 
-    expect([madeViews(mount).length, mount.drawn.length]).toEqual([1, 0]);
+    expect([madeViews(mount).length, mount.drawn.length, nthView(mount, 0).sizes]).toEqual([
+      1,
+      0,
+      [],
+    ]);
   });
 
   it("logs a canvas the engine refuses a view, and asks no more frames", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const mount = await mounted(undefined, true);
+    const mount = await mounted({ viewless: true });
     frameAt(mount, 16);
 
     expect([
@@ -373,3 +399,181 @@ describe("the GPU surface's view", () => {
     ]).toEqual([1, true, 0]);
   });
 });
+
+/** Runs `count` frames `stepMs` apart from `startMs`, and gives the time of the last. */
+function framesEvery(mount: Mounted, count: number, stepMs: number, startMs: number): number {
+  let timeMs = startMs;
+  for (let n = 0; n < count; n += 1) {
+    timeMs += stepMs;
+    frameAt(mount, timeMs);
+  }
+  return timeMs;
+}
+
+/** Of `count` frames `stepMs` apart from `startMs`, those the view drew in, by their order. */
+function drawnFrames(mount: Mounted, count: number, stepMs: number, startMs: number): number[] {
+  const drawn: number[] = [];
+  let timeMs = startMs;
+  for (let n = 0; n < count; n += 1) {
+    timeMs += stepMs;
+    const before = mount.drawn.length;
+    frameAt(mount, timeMs);
+    if (mount.drawn.length > before) {
+      drawn.push(n);
+    }
+  }
+  return drawn;
+}
+
+describe("the GPU surface's frames, pacing and size", () => {
+  it("asks no frame while hidden and keeps its view", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    frameAt(mount, 32);
+    act(() => {
+      mount.fake.setVisible(false);
+    });
+    const whileHidden = [mount.fake.pendingFrames(), nthView(mount, 0).disposed];
+    act(() => {
+      mount.fake.setVisible(true);
+    });
+    const drawnBefore = mount.drawn.length;
+    frameAt(mount, 48);
+
+    expect([
+      whileHidden,
+      madeViews(mount).length,
+      mount.drawn.length - drawnBefore,
+      mount.drawn.at(-1)?.view === nthView(mount, 0),
+    ]).toEqual([[0, false], 1, 1, true]);
+  });
+
+  it("restored as a background tab, configures once at its first visible frame", async () => {
+    const mount = await mounted({ visible: false });
+    const hidden = [mount.fake.pendingFrames(), madeViews(mount).length];
+    act(() => {
+      mount.fake.setVisible(true);
+    });
+    frameAt(mount, 16);
+    const atFirstShownFrame = madeViews(mount).length;
+    act(() => {
+      mount.fake.setVisible(false);
+    });
+    act(() => {
+      mount.fake.setVisible(true);
+    });
+    frameAt(mount, 32);
+
+    expect([hidden, atFirstShownFrame, madeViews(mount).length, nthView(mount, 0).sizes]).toEqual([
+      [0, 0],
+      1,
+      1,
+      [{ widthPx: 320, heightPx: 200 }],
+    ]);
+  });
+
+  it("under rate pacing a 30 Hz view draws in every second frame at 60 Hz and every fourth at 120 Hz", async () => {
+    const at60 = await mounted({ framePacing: "rate", rateHz: 30 });
+    // Past the frames the vsync clock takes to measure the period.
+    const after60 = framesEvery(at60, 40, 1000 / 60, 0);
+    const drawn60 = drawnFrames(at60, 12, 1000 / 60, after60);
+    at60.unmount();
+    const at120 = await mounted({ framePacing: "rate", rateHz: 30 });
+    const after120 = framesEvery(at120, 40, 1000 / 120, 0);
+    const drawn120 = drawnFrames(at120, 12, 1000 / 120, after120);
+
+    expect([gapsOf(drawn60), gapsOf(drawn120)]).toEqual([
+      [2, 2, 2, 2, 2],
+      [4, 4],
+    ]);
+  });
+
+  it("under display pacing it draws in every second frame at both", async () => {
+    const at60 = await mounted({ framePacing: "display", rateHz: 30 });
+    const after60 = framesEvery(at60, 40, 1000 / 60, 0);
+    const drawn60 = drawnFrames(at60, 12, 1000 / 60, after60);
+    at60.unmount();
+    const at120 = await mounted({ framePacing: "display", rateHz: 30 });
+    const after120 = framesEvery(at120, 40, 1000 / 120, 0);
+    const drawn120 = drawnFrames(at120, 12, 1000 / 120, after120);
+
+    expect([gapsOf(drawn60), gapsOf(drawn120)]).toEqual([
+      [2, 2, 2, 2, 2],
+      [2, 2, 2, 2, 2],
+    ]);
+  });
+
+  it("makes a new pacer at a move", async () => {
+    const mount = await mounted({ framePacing: "display", rateHz: 30 });
+    // The first view's pacer: made at one frame, then three of its own, drawing in its first and third.
+    const drawnFirst = drawnFrames(mount, 4, 16, 0);
+    const popout = secondWindow();
+    act(() => {
+      popout.document.body.append(mount.container);
+      mount.fake.setWindow(hostWindowOf(popout));
+    });
+    // The second view: made at one frame, then drawn in its pacer's first frame, as a new pacer does.
+    const drawnSecond = drawnFrames(mount, 3, 16, 64);
+
+    expect([drawnFirst, drawnSecond, mount.drawn.at(-1)?.view === nthView(mount, 1)]).toEqual([
+      [1, 3],
+      [1],
+      true,
+    ]);
+  });
+
+  it("a ratio change resizes the view to the new device pixels", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    act(() => {
+      mount.fake.setDevicePixelRatio(2);
+    });
+
+    expect(nthView(mount, 0).sizes).toEqual([
+      { widthPx: 320, heightPx: 200 },
+      { widthPx: 640, heightPx: 400 },
+    ]);
+  });
+
+  it("keeps a size that rounds to the same device pixels", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    act(() => {
+      mount.fake.setSize({ widthPx: 320.2, heightPx: 200 });
+    });
+
+    expect(nthView(mount, 0).sizes).toEqual([{ widthPx: 320, heightPx: 200 }]);
+  });
+
+  it("asks no frame for a refused canvas when shown again", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const mount = await mounted({ viewless: true });
+    frameAt(mount, 16);
+    act(() => {
+      mount.fake.setVisible(false);
+    });
+    act(() => {
+      mount.fake.setVisible(true);
+    });
+
+    expect([mount.fake.pendingFrames(), errors.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it("a size change resizes it", async () => {
+    const mount = await mounted();
+    frameAt(mount, 16);
+    act(() => {
+      mount.fake.setSize({ widthPx: 400, heightPx: 300 });
+    });
+
+    expect(nthView(mount, 0).sizes).toEqual([
+      { widthPx: 320, heightPx: 200 },
+      { widthPx: 400, heightPx: 300 },
+    ]);
+  });
+});
+
+/** The gaps between successive entries of `frames`. */
+function gapsOf(frames: ReadonlyArray<number>): number[] {
+  return frames.slice(1).map((frame, at) => frame - (frames[at] ?? frame));
+}

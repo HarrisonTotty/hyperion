@@ -325,6 +325,9 @@ each; T3.b gates the frames by visibility and paces them. `maySubmit.test.ts` jo
 
 #### W05.T3.b Its frames, its pacing and its size
 
+**Built** (2026-12-11): see "Deviations in W05.T3.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. In `GpuSurface.tsx` (Design notes 5 and 6): T3.a's every-frame request gated by the
 host's visibility, so frames come only while visible and a view is made at a visible frame; a
 `FramePacer` a view in the launch's `framePacing`, which decides the frames it draws in; the size
@@ -559,3 +562,16 @@ None: the plan is client-only and moves no generated output.
     fixed; it reads the store by `useSyncExternalStore(state.watch, state.get)`, names its canvas
     if the guide asks (the surface gives it no label), and a draw comes two frames after the
     engine is ready.
+- **Deviations in W05.T3.b, as built (2026-12-11).**
+  - Frames are asked only while `host.visible` reads true: the visibility watch, after looking for
+    a release, asks one at a show and cancels the pending one at a hide. A refused canvas ends the
+    loop for good, a show included.
+  - Each view's `FramePacer` (`DockGpu.framePacing`) replaces T3.a's `VsyncClock`: made with the
+    view and told only of its frames after; `periodMs` is its clock's. `rateHz` is read through
+    `useEffectEvent`, so a change of rate keeps the view (the pacer keeps a beat a rate).
+  - The view is sized to the host's size × ratio, rounded, at its making and at each `size` or
+    `devicePixelRatio` change, after looking for a release; an unchanged size is skipped, nothing
+    is sized while the host has no size, and the panel's `draw` never resizes.
+  - For T6: frames stop while hidden, so the first interval after a show spans the hidden spell and
+    `GPU TEST`'s intervals leave it out. `periodMs` reads `DEFAULT_VSYNC_MS` until 30 of a view's
+    own intervals are seen, again after each move.

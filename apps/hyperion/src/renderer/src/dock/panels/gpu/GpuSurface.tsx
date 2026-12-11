@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { VsyncClock } from "../../../lib/vsyncPacing";
+import { FramePacer } from "../../../view/budget/framePacing";
 import type { RenderView, ViewSize } from "../../../view/engine/types";
 import type { HeldView, ViewRelease } from "../../../view/windowViews";
 import { useDockEngine, useDockGpu } from "../../gpu/DockGpuProvider";
@@ -67,7 +67,7 @@ export interface GpuSurfaceProps {
   readonly host: PanelHost;
   /** The view's name in the engine's pass times: the panel's instance ID. */
   readonly viewName: string;
-  /** The view's design rate, Hz, by which W05.T3.b paces its draws; until then it draws every frame. */
+  /** The view's design rate, Hz: its pacer draws it in the frames that rate takes. */
   readonly rateHz: 60 | 30;
   /** Draws a frame of the panel's on its view. */
   readonly draw: (view: RenderView, frame: GpuFrame) => void;
@@ -93,17 +93,24 @@ type Making =
   | { readonly kind: "not-yet" }
   | { readonly kind: "refused" };
 
-/** A view the surface holds, the document it was made in, and its window's frame clock. */
+/** A view the surface holds, the document it was made in, its pacer, and the size it was given. */
 interface Holding {
   readonly held: HeldView;
   readonly madeIn: Document;
-  /** The vsync period of the window the view was made in, measured from its frames alone. */
-  readonly clock: VsyncClock;
+  /** The view's own pacing, in its window's frames alone: a move makes a new one (Design note 5). */
+  readonly pacer: FramePacer;
+  /** The device px the view was last sized to, `null` before it was. */
+  sizedPx: ViewSize | null;
+}
+
+/** Whether two sizes are the same. */
+function sameSize(a: ViewSize, b: ViewSize): boolean {
+  return a.widthPx === b.widthPx && a.heightPx === b.heightPx;
 }
 
 /**
  * The canvas a GPU panel draws through, on the dock's one engine, in whichever window the panel
- * stands (plan W05, Design notes 3 and 4).
+ * stands (plan W05, Design notes 3 to 6).
  *
  * @remarks
  * Its view is made at a frame, on a canvas that stands in the host's document, in a window that may
@@ -112,21 +119,29 @@ interface Holding {
  * move, so the surface goes by its canvas: a held view whose canvas has left the document it was
  * made in is released by `move`, found at each frame and at the host's window or visibility change.
  * After any release but the unmount it renders a new canvas, keyed by its count of releases, in
- * the portal's current document; an adopted canvas is never configured again. A draw goes ahead only
- * where {@link maySubmit} allows it, with the period a clock made with the view measures in its
- * window. A canvas the engine refuses a view is logged and drawn on no more. Until W05.T3.b it asks
- * for a frame at every frame, shown or not, and draws in each.
+ * the portal's current document; an adopted canvas is never configured again. A canvas the engine
+ * refuses a view is logged and drawn on no more.
+ *
+ * It asks for its window's frames only while the host is visible and keeps its view while hidden,
+ * so a tab switch draws at once, and a panel restored as a background tab configures its canvas
+ * once, at its first visible frame. Each view has its own {@link FramePacer} in the launch's
+ * `framePacing`, which decides the frames it draws in at `rateHz` and measures its window's
+ * period. The view is sized to the host's size times its ratio when made, and again as either
+ * changes, a popout reaching a display of another scale among them. A draw goes ahead only where
+ * {@link maySubmit} allows it.
  */
-export function GpuSurface({ host, viewName, draw, state }: GpuSurfaceProps) {
+export function GpuSurface({ host, viewName, rateHz, draw, state }: GpuSurfaceProps) {
   const engine = useDockEngine();
   const gpu = useDockGpu();
   const [releases, setReleases] = useState(0);
   // The canvas as React mounts it, a new one at each release's key.
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
-  // The panel's latest draw, so that a new callback reaches the frames without a new view.
+  // The panel's latest draw and rate, so that a new callback or rate reaches the frames without a
+  // new view: the pacer keeps a beat for each rate.
   const onDraw = useEffectEvent((view: RenderView, frame: GpuFrame): void => {
     draw(view, frame);
   });
+  const drawsNow = useEffectEvent((pacer: FramePacer): boolean => pacer.draws(rateHz));
   useEffect(() => {
     if (engine.kind !== "ready" || canvas === null) {
       return undefined;
@@ -134,9 +149,26 @@ export function GpuSurface({ host, viewName, draw, state }: GpuSurfaceProps) {
     let holding: Holding | null = null;
     // Read through the object: a release found at a window or visibility change ends the loop.
     const life = { ended: false };
-    let cancelFrame = (): void => undefined;
+    /** The frame asked of the host, `null` while none is. */
+    let asked: (() => void) | null = null;
     const record = (patch: Partial<GpuViewState>): void => {
       state.set({ ...state.get(), ...patch });
+    };
+    const unask = (): void => {
+      asked?.();
+      asked = null;
+    };
+    /** Sizes the held view to the host's device px, where they changed since it was last sized. */
+    const fit = (): void => {
+      const view = holding?.held.view() ?? null;
+      const sizePx = framePx(host);
+      if (holding === null || view === null || sizePx === null) {
+        return;
+      }
+      if (holding.sizedPx === null || !sameSize(holding.sizedPx, sizePx)) {
+        view.resize(sizePx);
+        holding.sizedPx = sizePx;
+      }
     };
     /** A held view's release, found: a new canvas for the next view. */
     const releasedNow = (): boolean => {
@@ -152,7 +184,7 @@ export function GpuSurface({ host, viewName, draw, state }: GpuSurfaceProps) {
       }
       holding = null;
       life.ended = true;
-      cancelFrame();
+      unask();
       record({ lastRelease: by, window: null });
       setReleases((count) => count + 1);
       return true;
@@ -181,11 +213,19 @@ export function GpuSurface({ host, viewName, draw, state }: GpuSurfaceProps) {
         holding: {
           held: gpu.viewsIn(hostWindow.window).hold(view, canvas),
           madeIn: hostWindow.document,
-          clock: new VsyncClock(),
+          pacer: new FramePacer(gpu.framePacing),
+          sizedPx: null,
         },
       };
     };
+    /** Asks the host's next frame, while it is shown and none is asked. */
+    const ask = (): void => {
+      if (!life.ended && asked === null && host.visible.get()) {
+        asked = host.requestFrame(frame);
+      }
+    };
     const frame = (nowMs: number): void => {
+      asked = null;
       if (life.ended) {
         return;
       }
@@ -193,38 +233,63 @@ export function GpuSurface({ host, viewName, draw, state }: GpuSurfaceProps) {
       if (holding === null) {
         const making = make(hostWindow);
         if (making.kind === "refused") {
-          // The loop ends: the engine refused this canvas, and the next would fare no better.
+          // The loop ends, a show included: the engine refused this canvas, and asking again would
+          // fare no better.
+          life.ended = true;
           return;
         }
-        holding = making.kind === "made" ? making.holding : null;
+        if (making.kind === "made") {
+          holding = making.holding;
+          fit();
+        }
       } else if (releasedNow()) {
         // The loop ends here; the new canvas's starts the next view's.
         return;
       } else {
-        holding.clock.note(nowMs);
+        holding.pacer.frame(nowMs);
+        const due = drawsNow(holding.pacer);
         const view = holding.held.view();
         const sizePx = framePx(host);
         if (
+          due &&
           view !== null &&
           sizePx !== null &&
           maySubmit(holding.held, canvas, holding.madeIn, hostWindow)
         ) {
-          onDraw(view, { nowMs, periodMs: holding.clock.periodMs, sizePx });
+          onDraw(view, { nowMs, periodMs: holding.pacer.periodMs, sizePx });
         }
       }
-      cancelFrame = host.requestFrame(frame);
+      ask();
     };
-    cancelFrame = host.requestFrame(frame);
-    const check = (): void => {
+    ask();
+    const stopWindow = host.window.watch(() => {
       releasedNow();
+    });
+    const stopVisible = host.visible.watch(() => {
+      if (releasedNow()) {
+        return;
+      }
+      if (host.visible.get()) {
+        ask();
+      } else {
+        unask();
+      }
+    });
+    // A size found on a canvas that has moved is the next view's: the release comes first.
+    const refit = (): void => {
+      if (!releasedNow()) {
+        fit();
+      }
     };
-    const stopWindow = host.window.watch(check);
-    const stopVisible = host.visible.watch(check);
+    const stopSize = host.size.watch(refit);
+    const stopRatio = host.devicePixelRatio.watch(refit);
     return () => {
       life.ended = true;
-      cancelFrame();
+      unask();
       stopWindow();
       stopVisible();
+      stopSize();
+      stopRatio();
       if (holding !== null && holding.held.releasedBy() === null) {
         // At a re-run the panel stays: a canvas that left its view's document is a move's, and the
         // next view takes a new canvas, as after any release. After an unmount the count is moot.
