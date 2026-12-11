@@ -893,3 +893,54 @@ None: the plan is client-only and moves no generated output.
     neighbour gone to the main window", "shows it in the popout standing at its very box after a
     restart", "shows it in the popout it left though that has moved since", and, for the move
     listener, "keeps the box a popout was moved to, hidden from its tab".
+- **W03.T2, the second validation's fixes (2026-12-11).**
+  - **`DOCK BACK` while a tab pops out of its popout.** The header gave a popout group's `DOCK BACK`
+    `aria-disabled` while a popout from its group opened, one of its tabs popping out from the tab's
+    menu, yet a press still docked the whole popout back, the tab on its way out among it.
+    - Now `dockBack` docks nothing back while `isPopoutOpening(item)`, and the header's `DOCK BACK`
+      reads `PENDING` meanwhile, as the main grid's `POP OUT` does.
+    - The tab's menu offers no `DOCK BACK` then, as it offers no `POP OUT`.
+    - Tests: "reads PENDING for DOCK BACK, docking nothing back, while a tab pops out of its popout"
+      (`DockHeaderActions.test.tsx`); "offers neither while another tab of its popout pops out"
+      (`tabMenu.test.tsx`).
+  - **The watermark with every panel popped out.** The main grid read `NO PANELS SHOWN: choose one
+under View > Instrument Panels`, which is false: the panels are shown, in popouts.
+    - `DockWatermark` hears the dock's layout (`onDidLayoutChange`). While any popout holds a panel
+      it reads `PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here`, the ruling's
+      words below.
+    - The main grid's watermark and the one each hidden, empty source group mounts read alike.
+    - Test: "says the panels stand in popouts once every one is popped out"
+      (`DockWatermark.test.tsx`), through the real dock.
+  - **The pod's run.** Headless, on the built run, with both groups popped out by their headers:
+    the main window read `PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here` and
+    offered no header action. With one docked back, its panel stood in the main grid again and the
+    statement went. The race of a tab popping out while `DOCK BACK` is pressed is jsdom's to test:
+    a window opens too fast to press meanwhile.
+- **Ruled 2026-12-11 (val-w03-t2-second, as the UX decision agent).**
+  - **(a) The third statement** stands as drafted: `PANELS IN POPOUTS: choose DOCK BACK in one to
+bring its panels here`.
+    - Its state is upper case and its sentence mixed case, through `StatusText`, as its siblings.
+    - `ALL PANELS IN POPOUTS` is refused: four words, past "three words or fewer", and "all" is
+      false while another panel is hidden.
+    - `DOCK BACK in a popout brings its panels here` is refused: the siblings give the action as a
+      command.
+    - It names no View > Instrument Panels: once every panel the build offers stands in a popout,
+      the clause would be false. If the owner wants the menu named, the clause (`..., or show one
+under View > Instrument Panels`) is added only while the menu would show a panel into the
+      main grid.
+  - **(b) Pending.** While a popout from a group opens, that group's header action reads `PENDING`,
+    held back with `aria-disabled`: `POP OUT` on a group of the main grid, and `DOCK BACK` on a
+    popout's group. The pending state is the group's (`isPopoutOpening`).
+    - A popout's group carries no `POP OUT`, and one of its tabs pops out only from the tab's menu,
+      which closes once chosen. A held-back `DOCK BACK` would show the pending pop-out nowhere and
+      would owe a reason.
+    - The tab's menu leaves `DOCK BACK` out meanwhile.
+    - This replaces val-w03-t2's draft "the header's `POP OUT` alone reads it".
+  - **(c) The main grid speaks** while it is empty and panels stand in popouts: an empty work area
+    with no statement reads as a fault or a lost layout.
+  - **Wording.** The draft marks came off the statement, and "but nothing is hidden" became "though
+    its panels are shown", since a panel can be hidden while the others stand in popouts.
+  - **Not covered**, for the owner's checks: the statement at 1920 x 1080 and 1280 x 720; the
+    header's `PENDING` during a real window's opening on the owner's Mac and on X11; and the popout
+    window's own close button while one of its tabs pops out, Dockview's close path, which
+    `dockBack`'s check doesn't cover.

@@ -45,11 +45,13 @@ function useVisible(api: IDockviewHeaderActionsProps["api"]): boolean {
  * @remarks
  * Each is a control, at least 2rem square: it changes only what the console shows. Dockview 8.11.1's
  * tab menu takes no key, so these are the keyboard's way to pop out and dock back, Tab reaching
- * them from the group's tab strip. While its window opens, `POP OUT` reads `PENDING`, held back,
- * so that a second press, or the tab's menu, opens no second window; `aria-disabled` holds it back
- * rather than `disabled`, which would drop the focus mid-press. A group with no panels, or hidden,
- * such as the one a popped-out group leaves in the main grid, offers nothing, so no control stands
- * out of sight in the Tab order.
+ * them from the group's tab strip. While a popout from the group opens, its action reads
+ * `PENDING`, held back: `POP OUT` on a group of the main grid, so that a second press, or the tab's
+ * menu, opens no second window, and `DOCK BACK` on a popout's group while one of its tabs pops
+ * out, so that nothing docks back meanwhile (the UX ruling val-w03-t2-second). `aria-disabled`
+ * holds it back rather than `disabled`, which would drop the focus mid-press. A group with no
+ * panels, or hidden, such as the one a popped-out group leaves in the main grid, offers nothing,
+ * so no control stands out of sight in the Tab order.
  */
 export function DockHeaderActions({
   api,
@@ -74,7 +76,7 @@ export function DockHeaderActions({
       break;
     case "popout":
       action = {
-        label: "DOCK BACK",
+        label: pending ? "PENDING" : "DOCK BACK",
         act: () => {
           dockBack(containerApi, group);
         },

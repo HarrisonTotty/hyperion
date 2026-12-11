@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockHeaderActions } from "./DockHeaderActions";
+import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 
 /**
@@ -176,5 +177,39 @@ describe("a group's header actions", () => {
     const labels = tabMenuItems(params).map((item) => ("label" in item ? item.label : ""));
 
     expect([opened.length, labels]).toEqual([1, ["HIDE"]]);
+  });
+
+  it("reads PENDING for DOCK BACK, docking nothing back, while a tab pops out of its popout", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const tab = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const other = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: tab },
+    });
+    const first = popOut(api, tab.group);
+    nthPopout(opened, 0).load();
+    await first;
+    renderActions(api, tab.group);
+    // LIST TEST, one tab of the popout's two, on its way into a window of its own.
+    act(() => {
+      void popOut(api, other);
+    });
+    const pending = screen.getByRole("button", { name: "PENDING" });
+    const held = pending.getAttribute("aria-disabled");
+    await user.click(pending);
+    const whileOpening = [nthPopout(opened, 0).closes(), tab.group.api.location.type];
+    await act(async () => {
+      nthPopout(opened, 1).load();
+      await Promise.resolve();
+    });
+
+    expect([
+      held,
+      whileOpening,
+      screen.getByRole("button", { name: "DOCK BACK" }).getAttribute("aria-disabled"),
+    ]).toEqual(["true", [0, "popout"], null]);
   });
 });

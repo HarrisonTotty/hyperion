@@ -5,7 +5,7 @@
 
 import type { GetTabContextMenuItemsParams, ReactContextMenuItemConfig } from "dockview-react";
 
-import { canPopOut, dockBack, inPopout, popOut } from "./popouts";
+import { canPopOut, dockBack, inPopout, isPopoutOpening, popOut } from "./popouts";
 
 /**
  * The items of a tab's context menu: `POP OUT` for a tab of the main grid, or one of several in a
@@ -28,7 +28,8 @@ export function tabMenuItems(params: GetTabContextMenuItemsParams): ReactContext
       },
     });
   }
-  if (inPopout(params.panel)) {
+  // Not while a tab of the group pops out, the header's `DOCK BACK` then reading `PENDING`.
+  if (inPopout(params.panel) && !isPopoutOpening(params.panel)) {
     items.push({
       label: "DOCK BACK",
       action: () => {

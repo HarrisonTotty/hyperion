@@ -184,10 +184,14 @@ function isWholePopout(api: DockviewApi, item: PopoutItem): boolean {
  * name the group it came from. A group moves there whole (`moveTo` with no group adds one at the
  * main grid's edge); a tab moves into a group added there, since a panel's `moveTo` with no group
  * keeps it in its own.
+ *
+ * It docks nothing back while a popout from `item`'s group is opening, a tab of it popping out into
+ * a window of its own, as the header's `DOCK BACK` then stands held back: else the whole popout,
+ * the tab on its way out among it, would go back.
  */
 export function dockBack(api: DockviewApi, item: PopoutItem): void {
   const popout = popoutWindowOf(groupOf(item));
-  if (popout === null) {
+  if (popout === null || isPopoutOpening(item)) {
     return;
   }
   if (isWholePopout(api, item)) {

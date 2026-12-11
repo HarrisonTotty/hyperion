@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { IDockviewPanel } from "dockview-react";
 
 import { dockFixture } from "../test/dockFixture";
-import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
 
 /** The labels of `panel`'s tab's menu, in order. */
@@ -67,5 +68,22 @@ describe("a tab's menu", () => {
     await poppedOut(api, panel.group, opened);
 
     expect(labelsOf(api, panel)).toEqual(["POP OUT", "DOCK BACK", "HIDE"]);
+  });
+
+  it("offers neither while another tab of its popout pops out", async () => {
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const other = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: panel },
+    });
+    const first = popOut(api, panel.group);
+    nthPopout(opened, 0).load();
+    await first;
+    void popOut(api, other);
+
+    expect(labelsOf(api, panel)).toEqual(["HIDE"]);
   });
 });
