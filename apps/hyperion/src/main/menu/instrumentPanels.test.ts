@@ -14,6 +14,9 @@ const REPORT: DockReport = {
   ],
   popouts: [],
   locked: false,
+  presets: [],
+  activePreset: null,
+  hasPrevious: false,
 };
 
 /** A built run's dock: neither test panel offered. */
@@ -24,6 +27,9 @@ const NONE_AVAILABLE: DockReport = {
   ],
   popouts: [],
   locked: false,
+  presets: [],
+  activePreset: null,
+  hasPrevious: false,
 };
 
 /** An entry as one line: a submenu's label, or a checkbox's mark, label and command. */
@@ -90,6 +96,9 @@ describe("View > Instrument Panels", () => {
       ],
       popouts: [],
       locked: false,
+      presets: [],
+      activePreset: null,
+      hasPrevious: false,
     };
     const debug = submenus(instrumentPanelsMenu(hidden, true, false))[0];
 
@@ -109,6 +118,9 @@ describe("View > Instrument Panels", () => {
       ],
       popouts: [],
       locked: false,
+      presets: [],
+      activePreset: null,
+      hasPrevious: false,
     };
     const debug = submenus(instrumentPanelsMenu(full, true, false))[0];
 

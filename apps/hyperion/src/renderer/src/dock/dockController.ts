@@ -44,9 +44,10 @@ import type { PanelStates } from "./panelState";
 import { panelRenderer, withRegistryRenderers } from "./gpu/panelRenderer";
 import { dockShapeOf, placesOf, type ShowPosition, showPosition } from "./placement";
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
-import { CUSTOM_TITLE, DEFAULT_PRESET } from "./presets";
+import { CUSTOM_TITLE, DEFAULT_PRESET, menuPresets } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
+import { createWholesale, type WholesaleOutcome, type WholesaleTarget } from "./wholesale";
 
 /** How long the dock waits after its last layout change before it saves the layout, ms. */
 export const SAVE_DEBOUNCE_MS = 250;
@@ -112,6 +113,12 @@ export interface DockControllerOptions {
    * given.
    */
   readonly announcer?: DockAnnouncer;
+  /**
+   * The profile's own presets as main gave them (plan W06, W06.T4), which `MainWindow` reads
+   * beside the layout, so that the first restore knows them; unknown where not given, until
+   * {@link DockController.setPresets}.
+   */
+  readonly presets?: ReadonlyArray<SavedPreset>;
 }
 
 /** How a {@link DockController.restore} went: the layout given, or the default in its place. */
@@ -137,14 +144,18 @@ export class DockController {
   #basePreset: string | null = null;
   // All of the layout the last wholesale change replaced (plan W06, Design note 7).
   #previous: PreviousLayout | null = null;
-  // The profile's own presets, which W06.T4 hands the dock from main (plan W06, W06.T3).
-  #presets: ReadonlyArray<SavedPreset> = [];
+  // The profile's own presets, as main last gave them (plan W06, W06.T3 and T4).
+  #presets: ReadonlyArray<SavedPreset>;
+  // Whether main has given the presets, before which no active preset is taken as gone.
+  #presetsKnown = false;
   readonly #stationWatchers = new Set<() => void>();
   readonly #layoutChange: HostDisposable;
   // A popout opening or closing, which a restored one does with no change of structure (W03.T6).
   readonly #popoutChanges: ReadonlyArray<HostDisposable>;
   // A popout window moved or resized, whose box its panels' places keep (W03.T8).
   readonly #popoutMoves: ReadonlyArray<HostDisposable>;
+  // Station Layouts' changes, one at a time (plan W06, W06.T3 and T4).
+  readonly #wholesale: (target: WholesaleTarget) => Promise<WholesaleOutcome>;
   // The panels whose closed popout's box main is asked about, each shown once it answers (W03.T8).
   readonly #restoring = new Set<PanelId>();
   #disposed = false;
@@ -172,6 +183,8 @@ export class DockController {
     this.#options = options;
     this.#lock = options.lock ?? createViewLock(false);
     this.#announcer = options.announcer ?? createDockAnnouncer();
+    this.#presets = options.presets ?? [];
+    this.#presetsKnown = options.presets !== undefined;
     this.#layoutChange = api.onDidLayoutChange((event) => {
       this.#layoutChanged(event.reasons);
     });
@@ -188,6 +201,7 @@ export class DockController {
         this.#readPlaces();
       }),
     ];
+    this.#wholesale = createWholesale(this, api);
   }
 
   /**
@@ -234,9 +248,20 @@ export class DockController {
     return this.#presets;
   }
 
-  /** Takes the profile's own presets, as main gives them at start and after each write. */
+  /**
+   * Takes the profile's own presets as main gives them after each write (W06.T5's), and reports them
+   * for Station Layouts; the first come in {@link DockControllerOptions.presets}.
+   *
+   * @remarks
+   * An active preset they no longer hold titles the station `CUSTOM`, its name kept as the base
+   * preset, so that Save Layout As… still offers it: the W06.T3 validator's ruling (2026-12-11),
+   * which a deleted active preset follows too (Design note 10).
+   */
   setPresets(presets: ReadonlyArray<SavedPreset>): void {
     this.#presets = presets;
+    this.#presetsKnown = true;
+    this.#setActivePreset(this.#held(this.#activePreset));
+    this.#sendReport();
   }
 
   /** Whether the view is locked: the client's lock, which a wholesale change reads (plan W04). */
@@ -372,7 +397,9 @@ export class DockController {
    *
    * @remarks
    * A change of the interface scale is reported again, the minimums with it: W03.T4's
-   * `set-interface-scale`, as every command, ends in a report, at the rem it has set.
+   * `set-interface-scale`, as every command, ends in a report, at the rem it has set. Station
+   * Layouts reads its presets, the active preset where it is among them (none while the title
+   * reads `CUSTOM`), and whether a previous layout is kept (plan W06, Design note 9).
    */
   report(): DockReport {
     const developmentBuild = this.#options.developmentBuild;
@@ -392,6 +419,7 @@ export class DockController {
           available: panelAvailable(entry, developmentBuild),
         })),
     );
+    const presets = menuPresets(this.#presets);
     return {
       panels: [
         ...PANEL_CATALOGUE.map((entry) => ({
@@ -403,6 +431,11 @@ export class DockController {
       ],
       popouts: popoutReports(this.#api, this.#options.remPx()),
       locked: this.#lock.get(),
+      presets,
+      activePreset: presets.some((preset) => preset.name === this.#activePreset)
+        ? this.#activePreset
+        : null,
+      hasPrevious: this.#previous !== null,
     };
   }
 
@@ -416,7 +449,8 @@ export class DockController {
    * While the view is locked a command the lock refuses is dropped, one sent before main drew the
    * menu again among them (plan W04, Design note 5). `set-lock` sets the lock and reports and saves
    * at once, since Dockview tells no layout change for it, and leaves the station title as it
-   * stands (Design note 7).
+   * stands (Design note 7). Applying a preset, Reset to Default and Restore Previous Layout run as
+   * wholesale changes, one at a time, each reported once it ends (plan W06, Design note 9).
    */
   run(command: DockCommand): void {
     if (this.#lock.get() && lockRefuses(command)) {
@@ -460,8 +494,44 @@ export class DockController {
         this.#applyRegistry();
         this.#api.layout(this.#api.width, this.#api.height, true);
         break;
+      case "apply-preset":
+        this.#change({ kind: "preset", name: command.name });
+        return;
+      case "reset-layout":
+        this.#change({ kind: "reset" });
+        return;
+      case "restore-previous":
+        this.#change({ kind: "restore-previous" });
+        return;
     }
     this.#sendReport();
+  }
+
+  /**
+   * Runs a wholesale change, then reports whether or not it changed anything (plan W06, Design
+   * note 9), so that a radio item its click checked but the dock refused is put right in one round
+   * trip. A change that fails is logged until W06.T5's layout bar states it, and one that breaks
+   * an invariant is logged as an error.
+   */
+  #change(target: WholesaleTarget): void {
+    this.#changeThenReport(target).catch((error: unknown) => {
+      console.error("dock: a wholesale change broke", error);
+    });
+  }
+
+  /** Runs `target`'s wholesale change, then reports, whatever it changed, while the dock stands. */
+  async #changeThenReport(target: WholesaleTarget): Promise<void> {
+    try {
+      const outcome = await this.#wholesale(target);
+      if (outcome.kind === "failed") {
+        console.warn(`dock: LAYOUT NOT APPLIED: ${outcome.reason}`);
+      }
+    } finally {
+      if (!this.#disposed) {
+        this.#reportedText = null;
+        this.#sendReport();
+      }
+    }
   }
 
   /**
@@ -672,9 +742,12 @@ export class DockController {
         }
       }
     }
-    this.#setActivePreset(answer === "defaulted" ? DEFAULT_PRESET : layout.activePreset);
     this.#basePreset = answer === "defaulted" ? DEFAULT_PRESET : layout.basePreset;
     this.#previous = layout.previous;
+    // Last, since a change of the active preset reports, the base and previous layout with it.
+    this.#setActivePreset(
+      this.#held(answer === "defaulted" ? DEFAULT_PRESET : layout.activePreset),
+    );
     this.#cancelSave();
     // The dock's first load counts as saved, so that it writes nothing back and a refused file
     // stays; a later one, W06's wholesale loads, saves once its own late change rests.
@@ -1014,12 +1087,30 @@ export class DockController {
     return added;
   }
 
+  /**
+   * `name` as the active preset where the profile holds it, or none, `CUSTOM`, where it holds no
+   * such preset any longer (the W06.T3 validator's ruling): a restored layout's, or a previous
+   * layout's, named for a preset since deleted. Before main has given the presets, any name holds.
+   */
+  #held(name: string | null): string | null {
+    return !this.#presetsKnown ||
+      name === null ||
+      menuPresets(this.#presets).some((preset) => preset.name === name)
+      ? name
+      : null;
+  }
+
+  /**
+   * Sets the active preset, telling the station title's watchers, and main, whose Station Layouts
+   * checks it (plan W06, Design note 9), where it changes.
+   */
   #setActivePreset(next: string | null): void {
     if (next !== this.#activePreset) {
       this.#activePreset = next;
       for (const watcher of this.#stationWatchers) {
         watcher();
       }
+      this.#sendReport();
     }
   }
 

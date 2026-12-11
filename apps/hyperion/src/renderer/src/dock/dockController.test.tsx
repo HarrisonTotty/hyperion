@@ -6,8 +6,10 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
   DockviewLayoutJson,
   DockviewNodeJson,
+  MenuCommand,
   PanelPlace,
   SavedLayout,
+  SavedPreset,
   ScreenBox,
 } from "../../../preload/api";
 import { dockFixture, type DockFixtureOptions } from "../test/dockFixture";
@@ -29,11 +31,13 @@ import { createViewLock, type ViewLock } from "./viewLock";
 
 /**
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
- * `bridge` where one is given, and disposed when the test ends.
+ * `bridge` where one is given, with the presets main gave where they are given, and disposed when
+ * the test ends.
  */
 function controlled(
   bridge: DockBridge | null = null,
   options: DockFixtureOptions = {},
+  presets?: ReadonlyArray<SavedPreset>,
 ): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
@@ -48,6 +52,7 @@ function controlled(
     states,
     bridge,
     announcer: fixture.announcer,
+    ...(presets === undefined ? {} : { presets }),
   });
   onTestFinished(() => {
     controller.dispose();
@@ -449,6 +454,9 @@ describe("DockController", () => {
       ],
       popouts: [],
       locked: false,
+      presets: [{ name: "DEFAULT", builtIn: true }],
+      activePreset: null,
+      hasPrevious: false,
     });
   });
 
@@ -1710,5 +1718,167 @@ describe("the dock's announcer (plan W07, W07.T1)", () => {
     });
 
     expect(heard.map((region) => region.textContent)).toEqual(["LIST TEST HIDDEN"]);
+  });
+});
+
+/** Runs `command`, then the station title once the dock has reported after it. */
+async function reportedAfter(
+  controller: DockController,
+  main: ReturnType<typeof fakeDock>,
+  command: MenuCommand,
+): Promise<string> {
+  const sent = main.reports.length;
+  controller.run(command);
+  await vi.waitFor(() => {
+    expect(main.reports.length).toBeGreaterThan(sent);
+  });
+  return controller.station.get();
+}
+
+describe("Station Layouts' commands (plan W06, W06.T4)", () => {
+  it("reports again after an apply that changes nothing", async () => {
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    const sent = main.reports.length;
+    // DEFAULT applied again: the same arrangement, the same title, nothing new to report.
+    controller.run({ kind: "apply-preset", name: DEFAULT_PRESET });
+    await vi.waitFor(() => {
+      expect(main.reports).toHaveLength(sent + 1);
+    });
+
+    expect(main.reports.at(-1)).toEqual(main.reports.at(-2));
+  });
+
+  it("reports again after an apply the dock refuses, its check where it was", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    const sent = main.reports.length;
+    // A preset the profile no longer holds, which Electron's click checked in the menu.
+    controller.run({ kind: "apply-preset", name: "GONE" });
+    await vi.waitFor(() => {
+      expect(main.reports).toHaveLength(sent + 1);
+    });
+
+    expect([main.reports.at(-1)?.activePreset, warn.mock.calls]).toEqual([
+      DEFAULT_PRESET,
+      [["dock: LAYOUT NOT APPLIED: no layout is named GONE"]],
+    ]);
+  });
+
+  it("applies a preset of the profile's own on apply-preset, keeping the layout it replaced", async () => {
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    controller.setPresets([helmPreset()]);
+    controller.run({ kind: "apply-preset", name: "HELM" });
+    await vi.waitFor(() => {
+      expect(main.reports.at(-1)?.activePreset).toBe("HELM");
+    });
+
+    expect([controller.station.get(), main.reports.at(-1)?.hasPrevious]).toEqual(["HELM", true]);
+  });
+
+  it("resets to the default on reset-layout, and goes back on restore-previous", async () => {
+    const main = fakeDock();
+    const { controller } = await defaultDock(main.api);
+    controller.setPresets([helmPreset()]);
+    const applied = await reportedAfter(controller, main, { kind: "apply-preset", name: "HELM" });
+    const reset = await reportedAfter(controller, main, { kind: "reset-layout" });
+    const restored = await reportedAfter(controller, main, { kind: "restore-previous" });
+
+    expect([applied, reset, restored]).toEqual(["HELM", DEFAULT_PRESET, "HELM"]);
+  });
+
+  it("lists the presets main gave it", async () => {
+    const main = fakeDock();
+    const { controller } = controlled(main.api, {}, [helmPreset()]);
+    controller.restore(controller.defaultSaved());
+    await settled();
+
+    expect(main.reports.at(-1)?.presets).toEqual([
+      { name: DEFAULT_PRESET, builtIn: true },
+      { name: "HELM", builtIn: false },
+    ]);
+  });
+
+  it("names in no report a restored preset the presets main gave it lack", async () => {
+    const main = fakeDock();
+    const { controller } = controlled(main.api, {}, []);
+    controller.restore(saved(controller.defaultLayout(), "GONE"));
+    await settled();
+
+    expect([
+      controller.station.get(),
+      controller.basePreset,
+      main.reports.map((report) => report.activePreset),
+    ]).toEqual(["CUSTOM", "GONE", main.reports.map(() => null)]);
+  });
+
+  it("titles CUSTOM the layout Restore Previous brings back of a preset deleted since", async () => {
+    const main = fakeDock();
+    const { controller } = controlled(main.api, {}, [helmPreset()]);
+    controller.restore(controller.defaultSaved());
+    await settled();
+    await reportedAfter(controller, main, { kind: "apply-preset", name: "HELM" });
+    await reportedAfter(controller, main, { kind: "reset-layout" });
+    // HELM deleted, as W06.T5's Delete Layout… or a hand's edit of presets.json does.
+    controller.setPresets([]);
+    const restored = await reportedAfter(controller, main, { kind: "restore-previous" });
+
+    expect([restored, controller.basePreset, main.reports.at(-1)?.activePreset]).toEqual([
+      "CUSTOM",
+      "HELM",
+      null,
+    ]);
+  });
+
+  it("reports no active preset the profile no longer holds", async () => {
+    const main = fakeDock();
+    const dock = controlled(main.api);
+    dock.controller.restore(saved(dock.controller.defaultLayout(), "GONE"));
+    await settled();
+
+    expect([dock.controller.station.get(), main.reports.at(-1)?.activePreset]).toEqual([
+      "GONE",
+      null,
+    ]);
+  });
+
+  it("titles CUSTOM a layout whose preset the profile no longer holds once main gives the presets, its name kept as the base", async () => {
+    const main = fakeDock();
+    const dock = controlled(main.api);
+    dock.controller.restore(saved(dock.controller.defaultLayout(), "GONE"));
+    await settled();
+    const before = dock.controller.station.get();
+    dock.controller.setPresets([helmPreset()]);
+
+    expect([
+      before,
+      dock.controller.station.get(),
+      dock.controller.basePreset,
+      main.reports.at(-1)?.activePreset,
+    ]).toEqual(["GONE", "CUSTOM", "GONE", null]);
+  });
+
+  it("keeps the title of a preset the profile holds as main gives the presets", async () => {
+    const dock = controlled(fakeDock().api);
+    const helm = helmPreset();
+    dock.controller.restore(saved(helm.layout.dockview, "HELM"));
+    await settled();
+    dock.controller.setPresets([helm]);
+
+    expect(dock.controller.station.get()).toBe("HELM");
+  });
+
+  it("reports the title turning CUSTOM", async () => {
+    const main = fakeDock();
+    const dock = await defaultDock(main.api);
+    dock.controller.hide("list-test");
+    await settled();
+
+    expect([dock.controller.station.get(), main.reports.at(-1)?.activePreset]).toEqual([
+      "CUSTOM",
+      null,
+    ]);
   });
 });

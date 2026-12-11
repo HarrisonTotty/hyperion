@@ -389,6 +389,9 @@ describe("the installed application menu", () => {
       panels: [{ id: "test-pattern", shown: true, available: true }],
       popouts: [],
       locked: false,
+      presets: [],
+      activePreset: null,
+      hasPrevious: false,
     });
     focus(main);
     focus(main);

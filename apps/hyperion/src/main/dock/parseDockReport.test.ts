@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_REPORTED_PANELS, parseDockReport } from "./parseDockReport";
+import { MAX_REPORTED_PANELS, MAX_REPORTED_PRESETS, parseDockReport } from "./parseDockReport";
 
-/** A development build's report: both test panels shown, and copy 2 of TEST PATTERN. */
+/**
+ * A development build's report: both test panels shown, and copy 2 of TEST PATTERN; `DEFAULT` and a
+ * preset of the profile's own, `DEFAULT` active, and no previous layout.
+ */
 const REPORT = {
   panels: [
     { id: "test-pattern", shown: true, available: true },
@@ -11,6 +14,12 @@ const REPORT = {
   ],
   popouts: [],
   locked: false,
+  presets: [
+    { name: "DEFAULT", builtIn: true },
+    { name: "HELM", builtIn: false },
+  ],
+  activePreset: "DEFAULT",
+  hasPrevious: false,
 };
 
 /** The report with its panels replaced by `panels`. */
@@ -92,6 +101,50 @@ describe("the dock's report", () => {
       "panel 0 is not an object",
       "panel 0 has no ID",
     ]);
+  });
+});
+
+describe("the report's presets (plan W06, W06.T4)", () => {
+  it("refuses a report whose active preset is not among its presets", () => {
+    expect([
+      verdict({ ...REPORT, activePreset: "SCIENCE" }),
+      verdict({ ...REPORT, activePreset: 4 }),
+      verdict({ ...REPORT, activePreset: null }),
+    ]).toEqual([
+      "its active preset is not among its presets",
+      "its active preset is not among its presets",
+      "accepted",
+    ]);
+  });
+
+  it("refuses a preset without a name of the rule or its built-in mark, a duplicate and an over-long list", () => {
+    const many = Array.from({ length: MAX_REPORTED_PRESETS + 1 }, (_, n) => ({
+      name: `LAYOUT ${String(n)}`,
+      builtIn: false,
+    }));
+    const presets = (list: unknown): unknown => ({ ...REPORT, presets: list, activePreset: null });
+
+    expect([
+      verdict(presets([{ name: "helm", builtIn: false }])),
+      verdict(presets([{ builtIn: false }])),
+      verdict(presets([{ name: "HELM", builtIn: "no" }])),
+      verdict(presets([REPORT.presets[1], REPORT.presets[1]])),
+      verdict(presets(many)),
+      verdict(presets("HELM")),
+    ]).toEqual([
+      "preset 0 has no name of the preset rule",
+      "preset 0 has no name of the preset rule",
+      "preset HELM is not built in, true or false",
+      "it lists the preset HELM twice",
+      `it lists ${String(MAX_REPORTED_PRESETS + 1)} presets, more than the ${String(MAX_REPORTED_PRESETS)} there can be`,
+      "it has no list of presets",
+    ]);
+  });
+
+  it("refuses a report that doesn't say whether a previous layout is kept", () => {
+    expect(verdict({ ...REPORT, hasPrevious: "yes" })).toBe(
+      "it doesn't say whether a previous layout is kept",
+    );
   });
 });
 

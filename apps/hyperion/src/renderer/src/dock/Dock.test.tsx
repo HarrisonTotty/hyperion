@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
+import { fakeDock } from "../test/fakeDock";
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
+import { helmPreset } from "../test/presetFixtures";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import type { SavedLayout } from "../../../preload/api";
@@ -312,5 +314,25 @@ describe("the dock's tab strips (plan W07)", () => {
     unmount();
 
     expect([standing, hearingTabs()]).toEqual([1, 0]);
+  });
+});
+
+describe("the dock's presets (plan W06, W06.T4)", () => {
+  it("lists the profile's presets from its first report", async () => {
+    const main = fakeDock();
+    render(
+      <Dock
+        developmentBuild
+        bridge={main.api}
+        presets={[helmPreset()]}
+        onReady={() => undefined}
+      />,
+    );
+    await act(async () => undefined);
+
+    expect(main.reports[0]?.presets).toEqual([
+      { name: DEFAULT_PRESET, builtIn: true },
+      { name: "HELM", builtIn: false },
+    ]);
   });
 });

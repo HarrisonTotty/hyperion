@@ -1,5 +1,5 @@
 import { DockviewReact } from "dockview-react";
-import type { FramePacingName, SavedLayout } from "../../../preload/api";
+import type { FramePacingName, SavedLayout, SavedPreset } from "../../../preload/api";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -50,6 +50,12 @@ interface DockProps {
    * when Dockview is ready.
    */
   readonly layout?: SavedLayout | undefined;
+  /**
+   * The profile's own presets main gave (`loadPresets`, plan W06, W06.T4), read with the layout,
+   * so that its first restore knows them; unknown where not given. Read once, when Dockview is
+   * ready: a later write reaches the controller through its `setPresets`.
+   */
+  readonly presets?: ReadonlyArray<SavedPreset> | undefined;
   /** Called once Dockview is ready and the layout loaded, the default's title `DEFAULT`. */
   readonly onReady: (ready: DockReady) => void;
   /**
@@ -85,6 +91,7 @@ export function Dock({
   developmentBuild,
   bridge,
   layout,
+  presets,
   onReady,
   framePacing = "display",
 }: DockProps) {
@@ -141,6 +148,7 @@ export function Dock({
       bridge: bridge ?? null,
       lock,
       announcer,
+      ...(presets === undefined ? {} : { presets }),
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);

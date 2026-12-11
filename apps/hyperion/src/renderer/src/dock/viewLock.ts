@@ -75,7 +75,8 @@ export function lockOptions(locked: boolean): LockOptions {
 
 /**
  * Whether the lock refuses `command` (Design note 5): a show, a hide, a new copy, a popout's
- * docking back and the keyboard's move (plan W07, Design note 11) change the layout and are
+ * docking back, the keyboard's move (plan W07, Design note 11) and W06's wholesale changes
+ * (applying a preset, Reset to Default and Restore Previous Layout) change the layout and are
  * refused; the lock itself, a focus and the interface scale (W03.T4) are not.
  *
  * @remarks
@@ -89,6 +90,9 @@ export function lockRefuses(command: DockCommand): boolean {
     case "new-copy":
     case "close-popout":
     case "move-panel":
+    case "apply-preset":
+    case "reset-layout":
+    case "restore-previous":
       refused = true;
       break;
     case "focus-panel":

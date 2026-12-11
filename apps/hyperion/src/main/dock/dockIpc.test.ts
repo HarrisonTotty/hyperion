@@ -160,6 +160,9 @@ const REPORT: DockReport = {
   panels: [{ id: "test-pattern", shown: true, available: true }],
   popouts: [],
   locked: false,
+  presets: [],
+  activePreset: null,
+  hasPrevious: false,
 };
 
 describe("the dock's channels in main", () => {

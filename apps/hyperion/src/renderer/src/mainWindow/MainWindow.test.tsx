@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LayoutAnswer, SavedLayout } from "../../../preload/api";
 import { fakeDock } from "../test/fakeDock";
+import { helmPreset } from "../test/presetFixtures";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
 import { nthPopout, popoutWindows } from "../test/popoutWindows";
@@ -143,6 +144,86 @@ describe("MainWindow", () => {
     });
 
     expect(work.getByRole("tab", { name: "LIST TEST" })).toBeInTheDocument();
+  });
+
+  it("titles the dock with a restored preset main's presets hold", async () => {
+    const main = fakeDock({
+      layout: {
+        kind: "saved",
+        layout: { ...LIST_TEST_ALONE, activePreset: "HELM", basePreset: "HELM" },
+      },
+      presets: [helmPreset()],
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+
+    expect([
+      headerStrip().getByRole("heading", { level: 1 }).textContent,
+      main.reports.map((report) => report.activePreset),
+    ]).toEqual(["HELM", main.reports.map(() => "HELM")]);
+  });
+
+  it("titles CUSTOM a restored preset beside a presets file kept aside, its name kept as the base", async () => {
+    // A presets.json main kept aside answers no presets.
+    const main = fakeDock({
+      layout: {
+        kind: "saved",
+        layout: { ...LIST_TEST_ALONE, activePreset: "HELM", basePreset: "HELM" },
+      },
+      presets: [],
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+
+    expect([
+      headerStrip().getByRole("heading", { level: 1 }).textContent,
+      main.reports.map((report) => report.activePreset),
+    ]).toEqual(["CUSTOM", main.reports.map(() => null)]);
+  });
+
+  it("titles CUSTOM a restored preset a hand's edit took out of the presets file", async () => {
+    const science = { ...helmPreset(), name: "SCIENCE" };
+    const main = fakeDock({
+      layout: {
+        kind: "saved",
+        layout: { ...LIST_TEST_ALONE, activePreset: "HELM", basePreset: "HELM" },
+      },
+      presets: [science],
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+
+    expect(headerStrip().getByRole("heading", { level: 1 }).textContent).toBe("CUSTOM");
+  });
+
+  it("keeps a restored preset's title, the built-ins alone listed, where main gives no presets", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock({
+      layout: {
+        kind: "saved",
+        layout: { ...LIST_TEST_ALONE, activePreset: "HELM", basePreset: "HELM" },
+      },
+    });
+    vi.stubGlobal("hyperion", {
+      ...window.hyperion,
+      developmentBuild: true,
+      dock: { ...main.api, loadPresets: () => Promise.reject(new Error("refused")) },
+    });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+
+    expect([
+      headerStrip().getByRole("heading", { level: 1 }).textContent,
+      main.reports.at(-1)?.presets,
+      warn.mock.calls.map(([line]) => line),
+    ]).toEqual([
+      "HELM",
+      [{ name: "DEFAULT", builtIn: true }],
+      ["dock: main gave no presets, so Station Layouts lists the built-ins alone"],
+    ]);
   });
 
   it("opens on the default when main gives no layout", async () => {

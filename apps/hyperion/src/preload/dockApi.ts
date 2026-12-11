@@ -50,7 +50,9 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 /**
  * Reads a command main sent: one of the closed set, its panel an instance ID (a panel's ID for
  * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), `set-lock` with a boolean (plan
- * W04), or `set-interface-scale` at one of the six scales; `undefined` for anything else.
+ * W04), `set-interface-scale` at one of the six scales (plan W03), `apply-preset` with a name of
+ * the preset rule, or `reset-layout` or `restore-previous` (plan W06, Design note 9); `undefined`
+ * for anything else.
  */
 export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (!isRecord(value)) {
@@ -61,6 +63,14 @@ export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (kind === "set-lock") {
     const locked = value["locked"];
     return typeof locked === "boolean" ? { kind, locked } : undefined;
+  }
+  // Station Layouts (plan W06, Design note 9): a preset by a name of the rule, Reset and Restore.
+  if (kind === "apply-preset") {
+    const name = value["name"];
+    return typeof name === "string" && isPresetName(name) ? { kind, name } : undefined;
+  }
+  if (kind === "reset-layout" || kind === "restore-previous") {
+    return { kind };
   }
   // File > Close Window on a popout (plan W03, Design note 18) names the popout's window.
   if (kind === "close-popout") {

@@ -8,21 +8,31 @@
  * instance ID of the catalogue's grammar, never twice, and never a further copy of a one-copy panel;
  * the list is no longer than every panel's first copy and each further copy to the cap. A popout
  * (plan W03, W03.T6) has a popout's name, never twice, and a minimum of two finite lengths of 0 to
- * 16,384 px; there are no more popouts than panels. Members it doesn't know, a later plan's, are
- * left out.
+ * 16,384 px; there are no more popouts than panels. A preset (plan W06, W06.T4) has a name of the
+ * preset rule (`presetNames.ts`), never twice, and says whether it is built in; there are no more
+ * than the built-ins and a profile's own, and the active preset is one of them or none. Members it
+ * doesn't know, a later plan's, are left out.
  */
 
-import type { DockReport, DockReportPanel, PopoutReport } from "../../preload/api";
+import type { DockReport, DockReportPanel, PopoutReport, PresetEntry } from "../../preload/api";
 import {
   catalogueEntry,
   MAX_PANEL_COPIES,
   PANEL_CATALOGUE,
   parseInstanceId,
 } from "../../renderer/src/dock/catalogue";
+import {
+  BUILT_IN_PRESET_NAMES,
+  isPresetName,
+  MAX_USER_PRESETS,
+} from "../../renderer/src/dock/presetNames";
 import { isPopoutName } from "../popouts";
 
 /** The most panels a report can hold: every panel's copies to the cap. */
 export const MAX_REPORTED_PANELS = PANEL_CATALOGUE.length * MAX_PANEL_COPIES;
+
+/** The most presets a report can list: the built-ins and a profile's own (plan W06). */
+export const MAX_REPORTED_PRESETS = BUILT_IN_PRESET_NAMES.length + MAX_USER_PRESETS;
 
 /** The longest side a popout's minimum may take, px: Chromium's largest window. */
 const MAX_MINIMUM_PX = 16_384;
@@ -143,6 +153,42 @@ function parsePopouts(
   return { kind: "popouts", popouts: read };
 }
 
+/** The report's presets, or why they are refused (plan W06, Design note 9). */
+function parsePresets(
+  value: unknown,
+):
+  | { readonly kind: "presets"; readonly presets: ReadonlyArray<PresetEntry> }
+  | { readonly kind: "refused"; readonly reason: string } {
+  if (!Array.isArray(value)) {
+    return { kind: "refused", reason: "it has no list of presets" };
+  }
+  const presets: ReadonlyArray<unknown> = value;
+  if (presets.length > MAX_REPORTED_PRESETS) {
+    return {
+      kind: "refused",
+      reason: `it lists ${String(presets.length)} presets, more than the ${String(MAX_REPORTED_PRESETS)} there can be`,
+    };
+  }
+  const read: PresetEntry[] = [];
+  const seen = new Set<string>();
+  for (const [index, each] of presets.entries()) {
+    const name = isRecord(each) ? each["name"] : undefined;
+    const builtIn = isRecord(each) ? each["builtIn"] : undefined;
+    if (typeof name !== "string" || !isPresetName(name)) {
+      return { kind: "refused", reason: `preset ${String(index)} has no name of the preset rule` };
+    }
+    if (typeof builtIn !== "boolean") {
+      return { kind: "refused", reason: `preset ${name} is not built in, true or false` };
+    }
+    if (seen.has(name)) {
+      return { kind: "refused", reason: `it lists the preset ${name} twice` };
+    }
+    seen.add(name);
+    read.push({ name, builtIn });
+  }
+  return { kind: "presets", presets: read };
+}
+
 /** Reads the dock's report, refusing it whole at the first member out of shape. */
 export function parseDockReport(value: unknown): DockReportRead {
   if (!isRecord(value)) {
@@ -181,5 +227,32 @@ export function parseDockReport(value: unknown): DockReportRead {
   if (typeof locked !== "boolean") {
     return { kind: "refused", reason: "it has no lock, true or false" };
   }
-  return { kind: "report", report: { panels: read, popouts: popouts.popouts, locked } };
+  // Station Layouts (plan W06, Design note 9): the presets, the one checked, and Restore Previous.
+  const presets = parsePresets(value["presets"]);
+  if (presets.kind === "refused") {
+    return presets;
+  }
+  const activePreset = value["activePreset"];
+  if (
+    activePreset !== null &&
+    (typeof activePreset !== "string" ||
+      !presets.presets.some((preset) => preset.name === activePreset))
+  ) {
+    return { kind: "refused", reason: "its active preset is not among its presets" };
+  }
+  const hasPrevious = value["hasPrevious"];
+  if (typeof hasPrevious !== "boolean") {
+    return { kind: "refused", reason: "it doesn't say whether a previous layout is kept" };
+  }
+  return {
+    kind: "report",
+    report: {
+      panels: read,
+      popouts: popouts.popouts,
+      locked,
+      presets: presets.presets,
+      activePreset,
+      hasPrevious,
+    },
+  };
 }

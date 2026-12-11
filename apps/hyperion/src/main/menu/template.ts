@@ -17,6 +17,7 @@ import { steppedScale } from "../interfaceScale";
 import type { FocusedWindow } from "./focusedWindow";
 import { instrumentPanelsMenu } from "./instrumentPanels";
 import type { HelpLink } from "./links";
+import { stationLayoutsMenu } from "./stationLayouts";
 
 /** The application's name, which the labels give: the roles' own read `app.name`, `hyperion`. */
 export const APP_NAME = "HYPERION";
@@ -320,13 +321,9 @@ function interfaceScaleEntries(scale: InterfaceScale): readonly MenuEntry[] {
 }
 
 /**
- * View: Instrument Panels ▸ (plan W02, W02.T7.b) and Lock View (plan W04), then the interface
- * scale's items (plan W03), then the full-screen item, labelled by the focused window's state,
- * then Developer ▸.
- *
- * @remarks
- * W06's Station Layouts ▸ goes between Instrument Panels and Lock View, as the brainstorm's menu
- * table orders them.
+ * View: Instrument Panels ▸ (plan W02, W02.T7.b), Station Layouts ▸ (plan W06, W06.T4) and Lock
+ * View (plan W04), as the brainstorm's menu table orders them, then the interface scale's items
+ * (plan W03), then the full-screen item, labelled by the focused window's state, then Developer ▸.
  */
 function viewMenu(state: MenuState): MenuSubmenu {
   const developer: MenuSubmenu = {
@@ -339,6 +336,7 @@ function viewMenu(state: MenuState): MenuSubmenu {
     label: "View",
     entries: [
       instrumentPanelsMenu(state.dock, state.developmentBuild, state.locked),
+      stationLayoutsMenu(state.dock, state.locked),
       lockViewItem(state.locked),
       SEPARATOR,
       ...interfaceScaleEntries(state.interfaceScale),

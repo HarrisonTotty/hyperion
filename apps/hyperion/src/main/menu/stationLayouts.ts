@@ -1,0 +1,58 @@
+/**
+ * View > Station Layouts (plan W06, W06.T4; Design note 9): the presets as radio items, Reset to
+ * Default and Restore Previous Layout, as menu data.
+ *
+ * @remarks
+ * Pure, drawn from the dock's last report main accepted, as Instrument Panels is: the presets come
+ * in the report's order, the built-ins' then the profile's own by name, all adjacent, since
+ * Electron's radio item clears "all adjacent items in the same menu", so they form one group. The
+ * active preset is checked, and none is while the station title reads `CUSTOM`. Before the first
+ * report the submenu is disabled. Under the lock the presets, Reset to Default and Restore Previous
+ * Layout are disabled, and the dock refuses their commands (`lockRefuses`); the submenu itself
+ * stays open, since W06.T5's Save Layout As… and Delete Layout… change no arrangement. W06.T5 adds
+ * those two between the presets and Reset.
+ */
+
+import type { DockReport } from "../../preload/api";
+import type { MenuEntry, MenuSubmenu } from "./template";
+
+/** The submenu's label. */
+export const STATION_LAYOUTS_LABEL = "Station Layouts";
+
+/**
+ * Station Layouts from the dock's last report, or disabled where none has come.
+ *
+ * @param locked - `MenuState.locked` (plan W04): the presets, Reset and Restore are disabled.
+ */
+export function stationLayoutsMenu(dock: DockReport | null, locked: boolean): MenuSubmenu {
+  if (dock === null) {
+    return { kind: "submenu", label: STATION_LAYOUTS_LABEL, enabled: false, entries: [] };
+  }
+  const presets = dock.presets.map(({ name }): MenuEntry => ({
+    kind: "radio",
+    label: name,
+    checked: name === dock.activePreset,
+    enabled: !locked,
+    action: { kind: "command", command: { kind: "apply-preset", name } },
+  }));
+  return {
+    kind: "submenu",
+    label: STATION_LAYOUTS_LABEL,
+    entries: [
+      ...presets,
+      { kind: "separator" },
+      {
+        kind: "action",
+        label: "Reset to Default",
+        action: { kind: "command", command: { kind: "reset-layout" } },
+        enabled: !locked,
+      },
+      {
+        kind: "action",
+        label: "Restore Previous Layout",
+        action: { kind: "command", command: { kind: "restore-previous" } },
+        enabled: !locked && dock.hasPrevious,
+      },
+    ],
+  };
+}

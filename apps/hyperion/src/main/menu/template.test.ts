@@ -180,6 +180,7 @@ describe("the application menu's template", () => {
     ]);
     expect(menu(menuTemplate(PACKAGED, "linux"), "View").entries.map(described)).toEqual([
       "Instrument Panels ▸",
+      "Station Layouts ▸",
       "☐ Lock View [command]",
       "—",
       "Actual Size [command, disabled]",

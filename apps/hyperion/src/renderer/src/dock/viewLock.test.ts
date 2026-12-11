@@ -15,6 +15,16 @@ describe("the lock's classes of command", () => {
     expect(refused.map(lockRefuses)).toEqual([true, true, true]);
   });
 
+  it("classes applying, resetting and restoring as refused", () => {
+    const refused: ReadonlyArray<MenuCommand> = [
+      { kind: "apply-preset", name: "HELM" },
+      { kind: "reset-layout" },
+      { kind: "restore-previous" },
+    ];
+
+    expect(refused.map(lockRefuses)).toEqual([true, true, true]);
+  });
+
   it("classes set-lock, set-interface-scale and focus-panel as allowed", () => {
     const allowed: ReadonlyArray<MenuCommand> = [
       { kind: "set-lock", locked: false },

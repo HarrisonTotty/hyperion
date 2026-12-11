@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import type { LayoutAnswer } from "../../../preload/api";
+import type { DockApi, LayoutAnswer, SavedPreset } from "../../../preload/api";
 
 import { HeaderStrip } from "../components/HeaderStrip";
 import type { StatusAreaState } from "../components/StatusArea";
@@ -20,18 +20,44 @@ import { useSurfaceModuleCheck } from "../wasm/useSurfaceModuleCheck";
 /** The station title before the dock is ready: the preset it loads (plan W02, Design note 7). */
 const LOADING_STATION = fixedValue(DEFAULT_PRESET);
 
-/** Main's answer to `loadLayout`, and the lock made from it (plan W04, Design notes 1 and 8). */
+/**
+ * Main's answer to `loadLayout`, the lock made from it (plan W04, Design notes 1 and 8), and the
+ * profile's own presets (plan W06, W06.T4).
+ */
 interface Loaded {
   readonly answer: LayoutAnswer;
   readonly lock: ViewLock;
+  /** The presets main gave, or `null` where it gave none, so that no preset is taken as gone. */
+  readonly presets: ReadonlyArray<SavedPreset> | null;
 }
 
 /** The answer, with the lock it starts: the saved layout's, or unlocked for the default. */
-function loaded(answer: LayoutAnswer): Loaded {
+function loaded(answer: LayoutAnswer, presets: ReadonlyArray<SavedPreset> | null): Loaded {
   return {
     answer,
     lock: createViewLock(answer.kind === "saved" && answer.layout.locked),
+    presets,
   };
+}
+
+/** Main's answer to `loadLayout`, or the default where it gave none, with a warning. */
+async function layoutFrom(bridge: DockApi): Promise<LayoutAnswer> {
+  try {
+    return await bridge.loadLayout();
+  } catch (error: unknown) {
+    console.warn("dock: main gave no layout, so the default layout stands", error);
+    return { kind: "default" };
+  }
+}
+
+/** The profile's presets main gave, or `null` where it gave none, with a warning (plan W06). */
+async function presetsFrom(bridge: DockApi): Promise<ReadonlyArray<SavedPreset> | null> {
+  try {
+    return await bridge.loadPresets();
+  } catch (error: unknown) {
+    console.warn("dock: main gave no presets, so Station Layouts lists the built-ins alone", error);
+    return null;
+  }
 }
 
 /**
@@ -39,18 +65,19 @@ function loaded(answer: LayoutAnswer): Loaded {
  * area, which W02's dock fills.
  *
  * @remarks
- * It holds its window's server connection, its socket read on a worker as the development
- * console's is, the link's context, the window's one graphics status store, and the surface
- * module's check, whose `data-surface-module` attribute shows the module's worker compiling under
- * the page's scheme. The work area holds the dock (plan W02, W02.T4.a), mounted once main has
- * answered `loadLayout` with the layout it kept or the default (W02.T8.b), the work area empty
- * meanwhile, with no "Loading…". The strip's station title is the dock's: the active preset's
- * name, or `CUSTOM` once the arrangement changes (W02.T4.b). Lock View (plan W04) is made once
- * main has answered, from the answered layout's `locked`, and given around the header strip and
- * the dock, so that the dock is built locked before its layout loads. There is no navigation bar
- * and there are no display keys: the panels and presets take the place of the station's fixed
- * displays. The strip's status area stands in every popout too, as its status line (plan W03,
- * Design note 17): the dock reads it from `StatusAreaContext`, given the values the strip shows.
+ * It holds its window's server connection, its socket read on a worker as the development console's
+ * is, the link's context, the window's one graphics status store, and the surface module's check,
+ * whose `data-surface-module` attribute shows the module's worker compiling under the page's
+ * scheme. The work area holds the dock (plan W02, W02.T4.a), mounted once main has answered
+ * `loadLayout` with the layout it kept or the default (W02.T8.b), and `loadPresets` with the
+ * profile's presets, so that the dock's first restore knows them (plan W06, W06.T4), the work area
+ * empty meanwhile, with no "Loading…". The strip's station title is the dock's: the active preset's
+ * name, or `CUSTOM` once the arrangement changes (W02.T4.b). Lock View (plan W04) is made once main
+ * has answered, from the answered layout's `locked`, and given around the header strip and the
+ * dock, so that the dock is built locked before its layout loads. There is no navigation bar and
+ * there are no display keys: the panels and presets take the place of the station's fixed displays.
+ * The strip's status area stands in every popout too, as its status line (plan W03, Design note
+ * 17): the dock reads it from `StatusAreaContext`, given the values the strip shows.
  */
 export function MainWindow() {
   const connection = useServerConnection(
@@ -69,7 +96,7 @@ export function MainWindow() {
   // The layout main kept and the lock made from it, `null` while main answers; a window with no
   // bridge opens on the default, unlocked.
   const [layout, setLayout] = useState<Loaded | null>(() =>
-    window.hyperion.dock === undefined ? loaded({ kind: "default" }) : null,
+    window.hyperion.dock === undefined ? loaded({ kind: "default" }, null) : null,
   );
   useEffect(() => {
     const bridge = window.hyperion.dock;
@@ -77,16 +104,11 @@ export function MainWindow() {
       return undefined;
     }
     let ignore = false;
+    // The presets with the layout, so that the dock's first restore knows them (plan W06, W06.T4).
     const load = async (): Promise<void> => {
-      let answer: LayoutAnswer;
-      try {
-        answer = await bridge.loadLayout();
-      } catch (error: unknown) {
-        console.warn("dock: main gave no layout, so the default layout stands", error);
-        answer = { kind: "default" };
-      }
+      const [answer, presets] = await Promise.all([layoutFrom(bridge), presetsFrom(bridge)]);
       if (!ignore) {
-        setLayout(loaded(answer));
+        setLayout(loaded(answer, presets));
       }
     };
     void load().catch((error: unknown) => {
@@ -124,6 +146,7 @@ export function MainWindow() {
                     developmentBuild={window.hyperion.developmentBuild}
                     bridge={window.hyperion.dock}
                     layout={layout.answer.kind === "saved" ? layout.answer.layout : undefined}
+                    presets={layout.presets ?? undefined}
                     onReady={setDock}
                     framePacing={window.hyperion.framePacing}
                   />

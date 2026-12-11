@@ -618,6 +618,18 @@ export interface DockReport {
   readonly popouts: ReadonlyArray<PopoutReport>;
   /** Lock View (plan W04, Design note 1): main's copy, for the menu and the popouts' windows. */
   readonly locked: boolean;
+  /**
+   * The presets Station Layouts lists (plan W06, Design note 9): the built-ins in their order, then
+   * the profile's own by name.
+   */
+  readonly presets: ReadonlyArray<PresetEntry>;
+  /**
+   * The preset Station Layouts checks: the active preset where it is among `presets`, `null` while
+   * the station title reads `CUSTOM`.
+   */
+  readonly activePreset: string | null;
+  /** Whether a previous layout is kept, which Restore Previous Layout loads (plan W06). */
+  readonly hasPrevious: boolean;
 }
 
 /**
@@ -856,6 +868,16 @@ export type MenuCommand =
       /** View's Actual Size, Zoom In or Zoom Out (plan W03, Design note 14), which main saved. */
       readonly kind: "set-interface-scale";
       readonly scale: InterfaceScale;
+    }
+  | {
+      /** A preset's radio item under View > Station Layouts (plan W06, Design note 9). */
+      readonly kind: "apply-preset";
+      /** The preset's name, within the name rule (`presetNames.ts`' `isPresetName`). */
+      readonly name: string;
+    }
+  | {
+      /** Station Layouts' Reset to Default, and its Restore Previous Layout (plan W06). */
+      readonly kind: "reset-layout" | "restore-previous";
     };
 
 /**

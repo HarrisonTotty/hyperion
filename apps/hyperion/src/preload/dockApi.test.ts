@@ -129,6 +129,48 @@ describe("the preload's dock functions", () => {
     ]);
   });
 
+  it("passes apply-preset with a name", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "apply-preset", name: "HELM 2" });
+
+    expect(heard.mock.calls).toEqual([[{ kind: "apply-preset", name: "HELM 2" }]]);
+  });
+
+  it("drops apply-preset without one", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const message of [{ kind: "apply-preset" }, { kind: "apply-preset", name: 2 }]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, message);
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("drops apply-preset whose name breaks the name rule", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const name of ["helm", "", " HELM", "HELM  2", "X".repeat(25), "HELM/2"]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind: "apply-preset", name });
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("passes reset-layout and restore-previous", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const kind of ["reset-layout", "restore-previous"]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind, extra: 1 });
+    }
+
+    expect(heard.mock.calls).toEqual([[{ kind: "reset-layout" }], [{ kind: "restore-previous" }]]);
+  });
+
   it("hands on close-popout with its name", () => {
     const renderer = fakeRenderer();
     const heard = vi.fn<(command: MenuCommand) => void>();
@@ -231,6 +273,9 @@ describe("the preload's dock functions", () => {
       panels: [{ id: "list-test", shown: false, available: true }],
       popouts: [],
       locked: false,
+      presets: [],
+      activePreset: null,
+      hasPrevious: false,
     };
     await dockMember("main", renderer.deps).dock?.reportDock(report);
 
