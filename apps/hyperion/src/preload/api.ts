@@ -575,6 +575,23 @@ export interface DockApi {
    * @throws Error where main refuses the call, which the page takes as 100%.
    */
   interfaceScale(): Promise<InterfaceScale>;
+  /**
+   * The display holding most of `box` (plan W05, Design note 6), a window's box in DIP as a CSS
+   * pixel is one: what a GPU panel's pacing reads; `null` where main's answer is out of shape.
+   *
+   * @throws Error where main refuses the call: from another frame, or a box out of shape.
+   */
+  displayAt(box: ScreenBox): Promise<DisplayReading | null>;
+}
+
+/** A display as main reads it for a GPU panel (plan W05, Design note 6). */
+export interface DisplayReading {
+  /** The OS's name for it (`Display.label`), empty where it gives none. */
+  readonly label: string;
+  /** Its refresh rate, Hz (`Display.displayFrequency`), or `null` where it reports 0 Hz. */
+  readonly refreshHz: number | null;
+  /** Device pixels to the DIP (`Display.scaleFactor`). */
+  readonly scaleFactor: number;
 }
 
 /**

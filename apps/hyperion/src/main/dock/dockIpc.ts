@@ -17,8 +17,13 @@ import type {
   MenuCommand,
   SavedPreset,
 } from "../../preload/api";
-import type { TearOutAnswer, TearOutRequest } from "../../preload/api";
-import type { RestoredBox, ScreenBox } from "../../preload/api";
+import type {
+  DisplayReading,
+  RestoredBox,
+  ScreenBox,
+  TearOutAnswer,
+  TearOutRequest,
+} from "../../preload/api";
 import { parseScreenBox } from "../popouts";
 import { parseTearOutRequest } from "../tearOut";
 import type { LayoutSaveAnswer } from "./layoutStore";
@@ -38,6 +43,7 @@ export const DOCK_CHANNELS = {
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
+  displayAt: "hyperion:dock:display-at",
 } as const;
 
 /**
@@ -111,6 +117,11 @@ export interface DockHandlerDeps<E> {
   readonly restoredBox: (box: ScreenBox) => RestoredBox;
   /** The interface scale main read and saves (plan W03, Design note 14). */
   readonly interfaceScale: () => InterfaceScale;
+  /**
+   * The display holding most of a box main has read (plan W05, Design note 6):
+   * `displayReadingOf(screen.getDisplayMatching(rectangleOf(box)))`.
+   */
+  readonly displayAt: (box: ScreenBox) => DisplayReading;
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
@@ -183,6 +194,15 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
   });
   guarded(DOCK_CHANNELS.loadPresets, () => deps.presets.load());
   guarded(DOCK_CHANNELS.interfaceScale, () => deps.interfaceScale());
+  // A window's display (plan W05, Design note 6), by a box W03's parser takes.
+  guarded(DOCK_CHANNELS.displayAt, ([box]) => {
+    const read = parseScreenBox(box);
+    if (read === null) {
+      deps.log(`dock: ${DOCK_CHANNELS.displayAt} refused: the box is out of shape`);
+      throw new DockCallRefused(`${DOCK_CHANNELS.displayAt} refused: the box is out of shape`);
+    }
+    return deps.displayAt(read);
+  });
   guarded(DOCK_CHANNELS.writePresets, ([presets]) => {
     // The store logs why it refused one; a write that failed is answered, for the layout bar.
     const answer = deps.presets.write(presets);

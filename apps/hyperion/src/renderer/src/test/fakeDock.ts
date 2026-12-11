@@ -7,6 +7,7 @@
 
 import type {
   DockApi,
+  DisplayReading,
   DockReport,
   InterfaceScale,
   LayoutAnswer,
@@ -66,6 +67,8 @@ export interface FakeDockOptions {
   readonly restoredBox?: RestoredBox | "refused";
   /** `interfaceScale`'s answer (plan W03): 100% unless given. */
   readonly interfaceScale?: InterfaceScale;
+  /** `displayAt`'s answer (plan W05): a 60 Hz display at a ratio of 1 unless given. */
+  readonly display?: DisplayReading | null;
 }
 
 /** The fake dock functions. */
@@ -135,6 +138,12 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
           : Promise.resolve(answer);
       },
       interfaceScale: () => Promise.resolve(interfaceScale),
+      displayAt: () =>
+        Promise.resolve(
+          options.display === undefined
+            ? { label: "", refreshHz: 60, scaleFactor: 1 }
+            : options.display,
+        ),
     },
     reports,
     saved,

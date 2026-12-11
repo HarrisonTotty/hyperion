@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { DockReport, SavedPreset } from "../../preload/api";
-import type { TearOutRequest } from "../../preload/api";
-import type { ScreenBox } from "../../preload/api";
+import type { ScreenBox, TearOutRequest } from "../../preload/api";
 import { DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
 import {
@@ -44,6 +43,8 @@ function registered(
   readonly tearOuts: TearOutRequest[];
   /** Each closed popout's box the handlers passed on, as main read it (plan W03, W03.T8). */
   readonly restoredBoxes: ScreenBox[];
+  /** Each box the display handler passed on, as main read it (plan W05). */
+  readonly displayBoxes: ScreenBox[];
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
@@ -52,6 +53,7 @@ function registered(
   const popouts: string[] = [];
   const tearOuts: TearOutRequest[] = [];
   const restoredBoxes: ScreenBox[] = [];
+  const displayBoxes: ScreenBox[] = [];
   registerDockHandlers<FakeEvent>({
     handle: (channel, listener) => {
       handlers.set(channel, listener);
@@ -87,6 +89,10 @@ function registered(
       return { kind: "connected", box };
     },
     interfaceScale: () => 1.25,
+    displayAt: (box) => {
+      displayBoxes.push(box);
+      return { label: "DELL U2723QE", refreshHz: 59.95, scaleFactor: 1.5 };
+    },
     log: (line) => {
       logged.push(line);
     },
@@ -105,6 +111,7 @@ function registered(
     popouts,
     tearOuts,
     restoredBoxes,
+    displayBoxes,
   };
 }
 
@@ -330,6 +337,40 @@ describe("the dock's channels in main", () => {
       Array.from({ length: 4 }, () => "DockCallRefused"),
       ["accepted"],
       [`close ${POPOUT}`],
+    ]);
+  });
+
+  it("refuses a display request from any frame but the main window's", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const box = { left: 100, top: 80, width: 640, height: 480 };
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.displayAt, OTHER_FRAMES, box),
+      dock.call(DOCK_CHANNELS.displayAt, { senderFrame: main }, box),
+      dock.displayBoxes,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      { label: "DELL U2723QE", refreshHz: 59.95, scaleFactor: 1.5 },
+      [box],
+    ]);
+  });
+
+  it("refuses a box W03's parser refuses", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const refused = [
+      null,
+      "100,80,640,480",
+      { left: 100, top: 80, width: 0, height: 480 },
+      { left: 100, top: 80, width: 640, height: Number.NaN },
+      { left: 100, top: 80, width: 640 },
+    ].flatMap((box) => outcomes(dock, DOCK_CHANNELS.displayAt, [{ senderFrame: main }], box));
+
+    expect([refused, dock.displayBoxes, dock.logged.length]).toEqual([
+      Array.from({ length: 5 }, () => "DockCallRefused"),
+      [],
+      5,
     ]);
   });
 

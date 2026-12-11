@@ -13,6 +13,7 @@ import { isInterfaceScale } from "../main/interfaceScale";
 import { isPanelId, parseInstanceId } from "../renderer/src/dock/catalogue";
 import { isPresetName } from "../renderer/src/dock/presetNames";
 import type {
+  DisplayReading,
   DockApi,
   InterfaceScale,
   LayoutAnswer,
@@ -38,6 +39,7 @@ export const DOCK_CHANNEL_NAMES = {
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
+  displayAt: "hyperion:dock:display-at",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -181,6 +183,30 @@ export function readRestoredBox(value: unknown): RestoredBox {
     : { kind: "gone" };
 }
 
+/**
+ * Reads main's answer to `displayAt` (plan W05, Design note 6): a string label, a rate that is a
+ * positive finite number or `null`, and a positive finite scale; else `null`.
+ */
+export function readDisplayReading(value: unknown): DisplayReading | null {
+  if (!isRecord(value) || typeof value["label"] !== "string") {
+    return null;
+  }
+  const refreshHz = value["refreshHz"];
+  const scaleFactor = value["scaleFactor"];
+  const rateRead =
+    refreshHz === null ||
+    (typeof refreshHz === "number" && Number.isFinite(refreshHz) && refreshHz > 0);
+  if (
+    !rateRead ||
+    typeof scaleFactor !== "number" ||
+    !Number.isFinite(scaleFactor) ||
+    scaleFactor <= 0
+  ) {
+    return null;
+  }
+  return { label: value["label"], refreshHz, scaleFactor };
+}
+
 /** Reads main's answer to `interfaceScale`: one of the six, else 100%. */
 export function readInterfaceScale(value: unknown): InterfaceScale {
   return isInterfaceScale(value) ? value : 1;
@@ -233,6 +259,8 @@ export function dockApi(deps: DockApiDeps): DockApi {
       readRestoredBox(await deps.invoke(DOCK_CHANNEL_NAMES.restoredBox, box)),
     interfaceScale: async () =>
       readInterfaceScale(await deps.invoke(DOCK_CHANNEL_NAMES.interfaceScale)),
+    displayAt: async (box) =>
+      readDisplayReading(await deps.invoke(DOCK_CHANNEL_NAMES.displayAt, box)),
   };
 }
 

@@ -349,6 +349,9 @@ src/renderer/src/dock/gpu/panelRenderer.test.ts`; `just ci`.
 
 ### W05.T5 A window's display, from main
 
+**Built** (2026-12-11), its main and preload halves: see "Deviations in W05.T5, as built"
+under [Risks](#risks-and-open-points).
+
 Size S. `src/main/dock/displayAt.ts`; its handler in `registerDockHandlers`, which takes the box as
 `unknown` through W03's box parser (`parseScreenBox`), answers only the main window's main frame
 (`isOwnPage`) and reads `screen.getDisplayMatching`; `displayAt` in `dockApi.ts`, typed in
@@ -492,3 +495,18 @@ None: the plan is client-only and moves no generated output.
   - No controller test tells the registry's renderer from Dockview's default yet: every entry in
     `PANEL_CATALOGUE` draws with the DOM, `onlyWhenVisible` either way. W05.T6's `GPU TEST`
     brings the first case that does.
+- **Deviations in W05.T5, as built (2026-12-11).**
+  - `api.ts`'s `DisplayReading` is `{ label, refreshHz, scaleFactor }`, `refreshHz` `null` at 0 Hz;
+    `DockApi.displayAt(box)` answers it, or `null` where the preload's `readDisplayReading` refuses
+    main's answer. `main/dock/displayAt.ts` gives `DisplayLike`, `displayReadingOf` and
+    `rectangleOf(box)`, Electron's `Rectangle` for `screen.getDisplayMatching`.
+  - `registerDockHandlers` gains the channel `hyperion:dock:display-at` and the dep
+    `displayAt(box)`, which `index.ts` gives as
+    `displayReadingOf(screen.getDisplayMatching(rectangleOf(box)))`; a box `parseScreenBox`
+    refuses is refused and logged. `fakeDock` takes
+    `display` (a 60 Hz display at a ratio of 1 by default).
+  - Left for whichever of W05.T2 (lane w05-t1, beside this one) and T5 lands second:
+    `DockGpu.displayAt`, `DockGpuProvider` handing panels `HyperionApi.dock`'s `displayAt`
+    (Design note 1).
+  - Tests beyond the list: `displayAt.test.ts` "matches a box as Electron's rectangle";
+    `dockApi.test.ts` "reads main's display, and anything out of shape as none".

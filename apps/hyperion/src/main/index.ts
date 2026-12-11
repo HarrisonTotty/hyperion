@@ -35,6 +35,7 @@ import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
+import { displayReadingOf, rectangleOf } from "./dock/displayAt";
 import { dispatchMenuCommand, LockCopy, registerDockHandlers } from "./dock/dockIpc";
 import { freezeAtQuit, layoutAnswerOf, LayoutStore } from "./dock/layoutStore";
 import { PresetStore } from "./dock/presets";
@@ -1211,6 +1212,8 @@ async function main(): Promise<void> {
         screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
       ),
     interfaceScale: () => settings.interfaceScale,
+    // A window's display, for a GPU panel's pacing (plan W05, Design note 6).
+    displayAt: (box) => displayReadingOf(screen.getDisplayMatching(rectangleOf(box))),
     log: (line) => {
       console.warn(line);
     },

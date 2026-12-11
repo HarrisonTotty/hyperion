@@ -6,6 +6,7 @@ import {
   DOCK_CHANNEL_NAMES,
   type DockApiDeps,
   dockMember,
+  readDisplayReading,
   readInterfaceScale,
   readLayoutAnswer,
   readPresetsAnswer,
@@ -177,6 +178,28 @@ describe("the preload's dock functions", () => {
     }
 
     expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("calls main's display channel", async () => {
+    const reading = { label: "DELL U2723QE", refreshHz: 59.95, scaleFactor: 1.5 };
+    const renderer = fakeRenderer(() => Promise.resolve(reading));
+    const box = { left: 100, top: 80, width: 640, height: 480 };
+
+    const read = await dockMember("main", renderer.deps).dock?.displayAt(box);
+
+    expect([read, renderer.invoked]).toEqual([reading, [[DOCK_CHANNEL_NAMES.displayAt, box]]]);
+  });
+
+  it("reads main's display, and anything out of shape as none", () => {
+    expect(
+      [
+        { label: "", refreshHz: null, scaleFactor: 1 },
+        { label: "", refreshHz: 0, scaleFactor: 1 },
+        { label: "", refreshHz: 60, scaleFactor: 0 },
+        { label: 7, refreshHz: 60, scaleFactor: 1 },
+        null,
+      ].map(readDisplayReading),
+    ).toEqual([{ label: "", refreshHz: null, scaleFactor: 1 }, null, null, null, null]);
   });
 
   it("asks main for the interface scale on its channel", async () => {
