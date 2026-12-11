@@ -36,6 +36,8 @@ export interface FakeDock {
   readonly tearOuts: ReadonlyArray<TearOutRequest>;
   /** Every closed popout's box the renderer asked main about, oldest first (plan W03, W03.T8). */
   readonly restoredBoxes: ReadonlyArray<ScreenBox>;
+  /** Every box the renderer asked main the display of, oldest first (plan W05). */
+  readonly displayBoxes: ReadonlyArray<ScreenBox>;
   /** How many listeners `onMenuCommand` holds now. */
   readonly listeners: () => number;
   /** Sends `command` to every listener, as main's menu does on a click. */
@@ -87,6 +89,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const raised: string[] = [];
   const tearOuts: TearOutRequest[] = [];
   const restoredBoxes: ScreenBox[] = [];
+  const displayBoxes: ScreenBox[] = [];
   const listeners = new Set<(command: MenuCommand) => void>();
   return {
     api: {
@@ -138,12 +141,14 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
           : Promise.resolve(answer);
       },
       interfaceScale: () => Promise.resolve(interfaceScale),
-      displayAt: () =>
-        Promise.resolve(
+      displayAt: (box) => {
+        displayBoxes.push(box);
+        return Promise.resolve(
           options.display === undefined
             ? { label: "", refreshHz: 60, scaleFactor: 1 }
             : options.display,
-        ),
+        );
+      },
     },
     reports,
     saved,
@@ -152,6 +157,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
     raised,
     tearOuts,
     restoredBoxes,
+    displayBoxes,
     listeners: () => listeners.size,
     send: (command) => {
       for (const listener of listeners) {

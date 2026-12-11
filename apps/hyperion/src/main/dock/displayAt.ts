@@ -35,7 +35,28 @@ export function displayReadingOf(display: DisplayLike): DisplayReading {
   };
 }
 
-/** `box` as Electron's `Rectangle`, for `screen.getDisplayMatching`. */
+/**
+ * The farthest a matched box's corner stands from the desktop's origin, DIP: 2^30, past any desktop
+ * and short of the 32-bit integers Electron's `Rectangle` holds, which a box such as `left: -3e9`
+ * overflowed, wrapping to the far side and matching the far display rather than the nearest.
+ */
+export const MAX_MATCHED_COORD_DIP = 2 ** 30;
+
+/** `value` held within `low` and `high`. */
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), high);
+}
+
+/**
+ * `box` as Electron's `Rectangle`, for `screen.getDisplayMatching`: in whole DIP, as
+ * `windowBounds.ts` rounds a box, its corner held within {@link MAX_MATCHED_COORD_DIP} of the origin
+ * and its size at least 1 DIP.
+ */
 export function rectangleOf(box: ScreenBox): BoxRectangle {
-  return { x: box.left, y: box.top, width: box.width, height: box.height };
+  return {
+    x: clamp(Math.round(box.left), -MAX_MATCHED_COORD_DIP, MAX_MATCHED_COORD_DIP),
+    y: clamp(Math.round(box.top), -MAX_MATCHED_COORD_DIP, MAX_MATCHED_COORD_DIP),
+    width: Math.max(1, Math.round(box.width)),
+    height: Math.max(1, Math.round(box.height)),
+  };
 }
