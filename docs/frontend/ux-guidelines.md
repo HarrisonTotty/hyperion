@@ -400,6 +400,13 @@ order.
   - A splitter between two groups lies along the separator. Under the pointer it shows a `4px`
     `--line-strong` band, and while it is dragged an `--accent` one. Its hit area is `2rem` across,
     taken from the groups' content, never from a tab strip.
+  - While Lock View holds (a draft), the dock offers nothing that changes its layout: a tab shows
+    its title alone, with no `HIDE`; Delete and Backspace on the focused tab hide nothing; the
+    tab's menu does not open, and one open as the lock comes does nothing; a group's header carries
+    neither `POP OUT` nor `DOCK BACK`, though a `PENDING` one stays, held back, while a popout from
+    the group opens, and a popout's corner group keeps its status line (see "A popout's status
+    line"); no tab, group header or splitter drags. A focused control the lock takes away gives the
+    focus to its group's shown tab. Tabs still switch, by a click, Enter, Space, Ctrl+] and Ctrl+[.
   - The dock's live region says a panel's title and `HIDDEN` as it is hidden, and its title and
     `SHOWN` as it is shown; it says nothing of any other change, and nothing as a layout loads.
   - Its state changes (the splitter's band, the drop's outline, a tab shifting during a drag, the
@@ -417,17 +424,17 @@ order.
     main grid is empty though its panels are shown, so it says
     `PANELS IN POPOUTS: choose DOCK BACK in one to bring its panels here`.
 - **A popout's status line** (a draft). A popout window has no header strip, since its groups fill
-  the window, and the operator at another monitor may not see the main window. So the group
-  header that holds the popout's top-right corner carries the header strip's status area, before
-  its `DOCK BACK`: the same parts with the same values, the mode banner, the graphics mode banner,
-  the labelled `UTC` time and the link status, and the alert counts as they come. While Lock View
-  holds, it starts with `VIEW LOCKED`, as the header strip carries it after its title. It stands
-  on the tab strip's `--surface-0`, its parts `1rem` apart, centred on the tab strip's `2rem`
+  the window, and the operator at another monitor may not see the main window. So the group header
+  that holds the popout's top-right corner carries the header strip's status area, before its
+  `DOCK BACK`, where one stands: the same parts with the same values, the mode banner, the graphics
+  mode banner, the labelled `UTC` time and the link status, and the alert counts as they come. While
+  Lock View holds, it starts with `VIEW LOCKED`, as the header strip carries it after its title. It
+  stands on the tab strip's `--surface-0`, its parts `1rem` apart, centred on the tab strip's `2rem`
   height, and it never wraps. It is a region of its own, with the accessible name "Status area",
-  apart from its group's region, which the panel's title names. A popout's other groups carry
-  only their `DOCK BACK`, which keeps its place at the right of every group. In the main window
-  no group carries the line. As a popout's groups change, the line moves to the group that comes
-  to hold the corner.
+  apart from its group's region, which the panel's title names. A popout's other groups carry only
+  their `DOCK BACK`, which keeps its place at the right of every group, and nothing while Lock View
+  holds. In the main window no group carries the line. As a popout's groups change, the line moves
+  to the group that comes to hold the corner.
   - Where its group's header cannot hold its tabs, the line and its controls whole, the line gives
     way first. Each part goes at once and as a cut, with no note in its place, since a note would
     take the room it frees. Each is reckoned at its widest, so that none comes and goes with its

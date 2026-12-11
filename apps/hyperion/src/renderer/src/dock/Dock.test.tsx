@@ -312,6 +312,24 @@ describe("the dock under Lock View (plan W04)", () => {
     expect(screen.queryByRole("menuitem", { name: "HIDE" })).toBeNull();
   });
 
+  it("hides nothing from a tab's menu opened before the lock came", async () => {
+    const user = userEvent.setup();
+    const lock = createViewLock(false);
+    await dockUnder(lock);
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    // Dockview leaves its menu open as the lock comes: no key, pointer or resize dismisses it.
+    act(() => {
+      lock.set(true);
+    });
+
+    await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
+
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toBeInTheDocument();
+  });
+
   it("gives each panel's host the lock", async () => {
     const lock = createViewLock(false);
     const { ready } = await dockUnder(lock);

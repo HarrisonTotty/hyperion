@@ -570,3 +570,23 @@ None: the plan is client-only and moves no generated output.
     proportions and `DEFAULT`. Started from a `"locked": true` layout, the same, Lock View checked.
     Not run: real drags of a tab or a header, a drag out of every window, a click and Ctrl+] in
     the popout.
+- **W04.T2, the validation's fixes (2026-12-11, val-w01-t2).**
+  - A tab's menu opened before the lock still hid, popped out and docked back under it, in the
+    built client: Dockview dismisses its menu only on a key, a pointer down outside it or a resize.
+    `tabMenuItems(params, lock)` now takes the lock (`Pick<HostValue<boolean>, "get">`, as
+    `watchTearOut` does), offers nothing while it holds as the menu opens, and each item reads it
+    again as it is chosen, doing nothing under it. Tests: "does nothing from a menu opened before
+    the lock came" (`dock/tabMenu.test.tsx`, for `HIDE`, `POP OUT` and `DOCK BACK`), and "hides
+    nothing from a tab's menu opened before the lock came" (`dock/Dock.test.tsx`, a real menu).
+  - **For W07.T4:** its own menu must close, or do nothing, as the lock comes.
+  - **Ruled (val-w01-t2, as the decision agent): the lock doesn't stop a popout already opening.**
+    The lock refuses what begins after it; what has already asked for its window completes and
+    comes up locked, since aborting it would itself change the layout and Dockview's
+    `addPopoutGroup` has no cancel. What still waits on main, with no window asked for, is dropped
+    at main's answer: the tear-out, as built, and `DockController.#showInPopout`, which now reads
+    the lock beside a load since the ask. Test: "shows nothing at main's answer where the lock came
+    while main answered" (`dock/dockController.test.tsx`).
+  - **Ruled (val-w01-t2): the guide's lock bullet goes in now,** a draft under "The dock's look"
+    after the splitter's bullet, with "A popout's status line"'s two amendments. The second keeps
+    the clause on `DOCK BACK` beside it: "carry only their `DOCK BACK`, which keeps its place at
+    the right of every group, and nothing while Lock View holds".

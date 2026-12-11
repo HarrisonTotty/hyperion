@@ -8,8 +8,10 @@ import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { fixedValue } from "./panelHost";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { createViewLock } from "./viewLock";
 
 /** The labels of `panel`'s tab's menu, in order, the view locked where `locked` says so. */
 function labelsOf(
@@ -24,7 +26,7 @@ function labelsOf(
       group: panel.group,
       event: new MouseEvent("contextmenu"),
     },
-    locked,
+    fixedValue(locked),
   ).map((item) => ("label" in item ? item.label : ""));
 }
 
@@ -112,4 +114,45 @@ describe("a tab's menu", () => {
 
     expect([labelsOf(api, main, true), labelsOf(api, popped, true)]).toEqual([[], []]);
   });
+
+  it.each(["HIDE", "POP OUT", "DOCK BACK"])(
+    "does nothing from a menu opened before the lock came: %s",
+    async (label) => {
+      const { opened } = popoutWindows();
+      const { api } = dockFixture();
+      const main = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+      api.addPanel({
+        id: "test-pattern:2",
+        component: "test-pattern",
+        position: { direction: "right" },
+      });
+      const popped = api.addPanel({
+        id: "list-test",
+        component: "list-test",
+        position: { referencePanel: "test-pattern:2" },
+      });
+      await poppedOut(api, popped, opened);
+      const where = (): ReadonlyArray<string> =>
+        api.panels.map((panel) => `${panel.id} ${panel.group.api.location.type}`);
+      const before = where();
+      const panel = label === "DOCK BACK" ? popped : main;
+      const lock = createViewLock(false);
+      // The menu as Dockview opens it, unlocked; the lock comes; then its item is chosen.
+      const item = tabMenuItems(
+        { api, panel, group: panel.group, event: new MouseEvent("contextmenu") },
+        lock,
+      ).find((each) => "label" in each && each.label === label);
+      const action = item?.action;
+      if (action === undefined) {
+        throw new Error(`the menu offers ${label}`);
+      }
+      lock.set(true);
+      act(() => {
+        action();
+      });
+      await Promise.resolve();
+
+      expect([where(), opened.length]).toEqual([before, 1]);
+    },
+  );
 });

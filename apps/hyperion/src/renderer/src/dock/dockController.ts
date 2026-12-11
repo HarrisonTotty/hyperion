@@ -1024,7 +1024,8 @@ export class DockController {
    *
    * @remarks
    * A show of the panel while main is asked does nothing more, and one that the dock has shown
-   * meanwhile, a load since (`restore`), or a controller disposed, adds nothing. The dock may change
+   * meanwhile, a load since (`restore`), a controller disposed, or a lock that came while main
+   * answered (plan W04, the ruling val-w01-t2), adds nothing. The dock may change
    * while main answers, so the place is read again then. Where the popout can't open, Dockview leaves the panel where it
    * was added and the dock's watch logs why.
    */
@@ -1043,8 +1044,14 @@ export class DockController {
     }
     this.#restoring.add(panel);
     const show = (answer: RestoredBox): void => {
-      // A load since the ask (`restore`) forgot it; W04's lock check goes beside these.
-      if (!this.#restoring.delete(panel) || this.#disposed || this.isShown(panel)) {
+      // A load since the ask (`restore`) forgot it. A lock that came while main answered drops it
+      // (plan W04, the ruling val-w01-t2): no window was asked for yet.
+      if (
+        !this.#restoring.delete(panel) ||
+        this.#disposed ||
+        this.isShown(panel) ||
+        this.#lock.get()
+      ) {
         return;
       }
       const shape = dockShapeOf(this.#kept());

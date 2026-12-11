@@ -5,6 +5,7 @@
 
 import type { GetTabContextMenuItemsParams, ReactContextMenuItemConfig } from "dockview-react";
 
+import type { HostValue } from "./panelHost";
 import { canPopOut, dockBack, inPopout, isPopoutOpening, popOut } from "./popouts";
 
 /**
@@ -15,42 +16,53 @@ import { canPopOut, dockBack, inPopout, isPopoutOpening, popOut } from "./popout
  * @remarks
  * Dockview 8.11.1's menu takes no key, so it is the pointer's: the keyboard pops out and docks back
  * from the group header's actions (`DockHeaderActions`). While the view is locked (plan W04, Design
- * note 4) it offers nothing, which Dockview shows as no menu.
+ * note 4) it offers nothing, which Dockview shows as no menu. A menu opened before the lock stays
+ * open as it comes, since Dockview dismisses it only on a key, a pointer down outside it or a
+ * resize, so each item reads the lock again as it is chosen, and does nothing under it (Design
+ * note 5, "Refused as well as disabled").
  *
- * @param locked - Whether the view is locked: the dock's lock as the menu opens.
+ * @param lock - The dock's lock, read as the menu opens and as an item is chosen.
  */
 export function tabMenuItems(
   params: GetTabContextMenuItemsParams,
-  locked: boolean,
+  lock: Pick<HostValue<boolean>, "get">,
 ): ReactContextMenuItemConfig[] {
-  if (locked) {
+  if (lock.get()) {
     return [];
   }
+  /** `act`, unless the lock has come since the menu opened. */
+  const unlessLocked =
+    (act: () => void): (() => void) =>
+    () => {
+      if (!lock.get()) {
+        act();
+      }
+    };
   const items: ReactContextMenuItemConfig[] = [];
   if (canPopOut(params.api, params.panel)) {
     items.push({
       label: "POP OUT",
-      action: () => {
+      action: unlessLocked(() => {
         void popOut(params.api, params.panel).catch((error: unknown) => {
           console.error("dock: the tab could not be popped out", error);
         });
-      },
+      }),
     });
   }
   // Not while a tab of the group pops out, the header's `DOCK BACK` then reading `PENDING`.
   if (inPopout(params.panel) && !isPopoutOpening(params.panel)) {
     items.push({
       label: "DOCK BACK",
-      action: () => {
+      action: unlessLocked(() => {
         dockBack(params.api, params.panel);
-      },
+      }),
     });
   }
   items.push({
     label: "HIDE",
-    action: () => {
+    action: unlessLocked(() => {
       params.panel.api.close();
-    },
+    }),
   });
   return items;
 }

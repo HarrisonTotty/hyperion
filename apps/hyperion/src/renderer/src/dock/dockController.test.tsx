@@ -816,6 +816,22 @@ describe("showing a panel whose popout has closed (plan W03, W03.T8)", () => {
     ]);
   });
 
+  it("shows nothing at main's answer where the lock came while main answered", async () => {
+    const dock = fakeDock();
+    const { api, controller, opened } = await hiddenFromClosedPopout(dock);
+    controller.toggle("test-pattern");
+    // Main's answer comes a microtask later: the lock comes first (plan W04, the ruling
+    // val-w01-t2).
+    controller.run({ kind: "set-lock", locked: true });
+    await settled();
+
+    expect([dock.restoredBoxes, opened.length, api.getPanel("test-pattern")]).toEqual([
+      [BOX],
+      1,
+      undefined,
+    ]);
+  });
+
   it("shows it in the main window when its display is gone", async () => {
     const dock = fakeDock({ restoredBox: { kind: "gone" } });
     const { api, controller, opened } = await hiddenFromClosedPopout(dock);

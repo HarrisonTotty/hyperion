@@ -112,10 +112,10 @@ export function Dock({
   }));
   // The GPU panels' views by window, which a popout's close reaches too (plan W05, Design note 2).
   const [views] = useState(() => new DockViews());
-  // Made once, reading the lock as each menu opens: a new function at each render would have
-  // Dockview take its options again, and lay the dock out again.
+  // Made once, the lock read as each menu opens and as each item is chosen: a new function at each
+  // render would have Dockview take its options again, and lay the dock out again.
   const [menuItems] = useState(
-    () => (params: GetTabContextMenuItemsParams) => tabMenuItems(params, lock.get()),
+    () => (params: GetTabContextMenuItemsParams) => tabMenuItems(params, lock),
   );
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
