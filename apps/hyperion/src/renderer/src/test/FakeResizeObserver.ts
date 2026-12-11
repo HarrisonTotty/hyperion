@@ -24,6 +24,18 @@ export class FakeResizeObserver {
     }
   }
 
+  /**
+   * Reports a resize of every element each observer watches, an entry for each, as the browser
+   * does after layout: for an observer that reads its entries' targets.
+   */
+  static resizeObserved(): void {
+    for (const observer of FakeResizeObserver.instances) {
+      if (observer.observed.size > 0) {
+        observer.callback([...observer.observed].map(entryOf), observer);
+      }
+    }
+  }
+
   observe(target: Element): void {
     this.observed.add(target);
   }
@@ -35,4 +47,15 @@ export class FakeResizeObserver {
   disconnect(): void {
     this.observed.clear();
   }
+}
+
+/** An entry for `target`'s resize, its boxes empty, as jsdom lays nothing out. */
+function entryOf(target: Element): ResizeObserverEntry {
+  return {
+    target,
+    contentRect: new DOMRect(),
+    borderBoxSize: [],
+    contentBoxSize: [],
+    devicePixelContentBoxSize: [],
+  };
 }

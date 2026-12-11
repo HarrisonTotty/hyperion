@@ -2,6 +2,7 @@ import type { IDockviewHeaderActionsProps } from "dockview-react";
 import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { focusTab } from "./dockKeys";
+import { DockTabsControl } from "./DockTabsControl";
 import { PopoutStatusLine } from "./PopoutStatusLine";
 import { holdsPopoutCorner } from "./popoutCorner";
 import { dockBack, isPopoutOpening, onPopoutOpening, popOut } from "./popouts";
@@ -131,18 +132,21 @@ function useFocusOutAsLocked(
  *
  * The popout group that holds its window's top-right corner carries the popout's status line
  * before its `DOCK BACK` (Design note 17), so that the control keeps its place at the right of
- * every group.
+ * every group. While the group's tab strip is wider than its room, `<n> TABS` stands first, by the
+ * strip, and lists its tabs (plan W07, Design note 9).
  *
  * Under the lock (plan W04, Design note 4) neither `POP OUT` nor `DOCK BACK` is offered, and the
- * popout's status line stays. A `PENDING` action stays, held back as ever, so that a window on its
- * way is still shown to be; and a focused action the lock takes away, as it comes or as a pending
- * popout ends under it, gives the focus to its group's shown tab first.
+ * popout's status line and `<n> TABS`, which switches tabs alone, stay. A `PENDING` action stays,
+ * held back as ever, so that a window on its way is still shown to be; and a focused action the
+ * lock takes away, as it comes or as a pending popout ends under it, gives the focus to its
+ * group's shown tab first.
  */
 export function DockHeaderActions({
   api,
   containerApi,
   group,
   panels,
+  activePanel,
 }: IDockviewHeaderActionsProps) {
   const location = useLocationType(api);
   const visible = useVisible(api);
@@ -176,29 +180,27 @@ export function DockHeaderActions({
       action = null;
       break;
   }
-  if (panels.length === 0 || !visible || action === null) {
+  if (panels.length === 0 || !visible) {
     return null;
   }
   // Under the lock neither action is offered, though a pending one still shows its window on the
-  // way; the popout's status line, in the same slot, stands.
-  const offered = !locked || pending;
-  if (!offered && !holdsCorner) {
-    return null;
-  }
+  // way; the popout's status line, in the same slot, and `<n> TABS` (plan W07) stand.
+  const shown = action !== null && (!locked || pending) ? action : null;
   return (
     <div className="dock-actions">
+      <DockTabsControl group={group.id} panels={panels} activePanel={activePanel} />
       {holdsCorner ? <PopoutStatusLine /> : null}
-      {offered ? (
+      {shown === null ? null : (
         <button
           ref={control}
           type="button"
           className="control"
           aria-disabled={pending ? "true" : undefined}
-          onClick={action.act}
+          onClick={shown.act}
         >
-          {action.label}
+          {shown.label}
         </button>
-      ) : null}
+      )}
     </div>
   );
 }

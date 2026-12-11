@@ -30,10 +30,16 @@ const GRAPHICS_FORMS: ReadonlyArray<string> = [
 const UTC_FORM = "00:00:00";
 
 /**
- * Dockview's overflow dropdown, a chevron and a count, rem, until one has been measured wider:
- * 2.5rem with one digit, the pod's 40 px at a 16 px rem, and room for a second.
+ * `<n> TABS` at its least, rem, until its form has been measured wider: `99 TABS` in a control's
+ * type, with its padding, stands near 5.5rem (plan W07, W07.T3).
  */
-const DROPDOWN_REM = 3;
+const TABS_CONTROL_REM = 5;
+
+/** `<n> TABS`' widest count, its form measured by the line's sizer. */
+const TABS_COUNT_FORM = "99";
+
+/** `<n> TABS` standing in a header's actions, beside the line. */
+const TABS_CONTROL = ":scope > .dock-tabs";
 
 /** The widest of the elements `selector` finds in `root`, CSS px, 0 for none. */
 function widestPx(root: ParentNode, selector: string): number {
@@ -49,10 +55,10 @@ function pxOf(value: string): number {
   return Number.isFinite(px) ? px : 0;
 }
 
-/** What a fit keeps from one reading to the next: the widest the padding and the dropdown have been. */
+/** What a fit keeps from one reading to the next: the widest the padding and `<n> TABS` have been. */
 interface Kept {
   paddingPx: number;
-  dropdownPx: number;
+  tabsControlPx: number;
 }
 
 /**
@@ -73,21 +79,27 @@ function roomOf(
   }
   const style = view.getComputedStyle(line);
   const remPx = pxOf(view.getComputedStyle(line.ownerDocument.documentElement).fontSize);
-  // An empty line has no padding, and the dropdown stands only while the tabs clip: each counts
-  // at the widest it has been, so that neither its going nor its coming moves the fit.
+  // An empty line has no padding, and `<n> TABS` stands only while the tabs clip: each counts at
+  // the widest it has been, the control at its widest form, so that neither its going nor its
+  // coming moves the fit.
   kept.paddingPx = Math.max(kept.paddingPx, pxOf(style.paddingLeft));
-  kept.dropdownPx = Math.max(
-    kept.dropdownPx,
-    DROPDOWN_REM * remPx,
-    widestPx(header, ".dv-tabs-overflow-dropdown-root"),
+  kept.tabsControlPx = Math.max(
+    kept.tabsControlPx,
+    TABS_CONTROL_REM * remPx,
+    widestPx(line, ".popout-status__sizer .dock-tabs"),
   );
+  // The controls beside the line, `<n> TABS` left out where it stands: it is counted apart.
+  const shownTabsControlPx = widestPx(actions, TABS_CONTROL);
   const sizer = (part: StatusLinePart): number =>
     present[part] ? widestPx(line, `.popout-status__sizer [data-part="${part}"]`) : 0;
   return {
     headerPx: header.clientWidth,
-    controlsPx: actions.getBoundingClientRect().width - line.getBoundingClientRect().width,
+    controlsPx:
+      actions.getBoundingClientRect().width -
+      line.getBoundingClientRect().width -
+      shownTabsControlPx,
     tabsPx: header.querySelector(".dv-tabs-container")?.scrollWidth ?? 0,
-    dropdownPx: kept.dropdownPx,
+    tabsControlPx: kept.tabsControlPx,
     partPx: {
       lock: sizer("lock"),
       mode: present.mode ? widestPx(line, ':scope > [aria-label="Mode"]') : 0,
@@ -120,7 +132,9 @@ function roomOf(
  * ruling val-w03-t10, {@link partsGivingWay}): the time, then the graphics mode banner, then the
  * tab strip's room, then the link status, never the mode banner or the lock's mark, which the fit
  * counts all the same, so that neither pushes a control in the header out (the UX ruling
- * val-w04-t5). Each part counts at the widest
+ * val-w04-t5). Once the tabs clip, `<n> TABS` (plan W07, W07.T3) is counted at its widest form
+ * beside the controls, whether it stands yet or not, and never among them, so that neither its
+ * coming nor its going moves the fit. Each part counts at the widest
  * form it can take, measured in the line's own styles from a hidden sizer of every form, so that
  * none comes and goes with its readings; the link status stands in `StatusArea`'s slot, as wide
  * as its widest label, as in the header strip (the UX ruling val-w03-t10). It measures at each
@@ -133,7 +147,7 @@ export function PopoutStatusLine() {
   const graphicsShown = graphicsModeAnnunciation(useGraphicsStatus()) !== null;
   const locked = useViewLocked();
   const lineRef = useRef<HTMLElement>(null);
-  const kept = useRef<Kept>({ paddingPx: 0, dropdownPx: 0 });
+  const kept = useRef<Kept>({ paddingPx: 0, tabsControlPx: 0 });
   const fitRef = useRef<() => void>(() => undefined);
   const [cutCount, setCutCount] = useState(0);
   const cut: ReadonlySet<StatusAreaPart> = new Set(GIVE_WAY_ORDER.slice(0, cutCount));
@@ -211,6 +225,9 @@ export function PopoutStatusLine() {
             {form}
           </span>
         ))}
+        <span className="control dock-tabs">
+          <span className="dock-tabs__count">{TABS_COUNT_FORM}</span> TABS
+        </span>
       </div>
     </section>
   );

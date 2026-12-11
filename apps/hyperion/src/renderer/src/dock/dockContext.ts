@@ -5,8 +5,9 @@
 
 import { createContext, useContext } from "react";
 
-import type { HostFeeds } from "./panelHost";
+import { fixedValue, type HostFeeds, useHostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
+import type { TabStrips } from "./tabStrip";
 
 /** The dock's part in what Dockview renders: each panel's store and host feeds, and the watermark's word. */
 export interface DockFrameContext {
@@ -30,4 +31,23 @@ export function useDockContext(): DockFrameContext {
     throw new Error("a dock's part is rendered inside the dock, which provides its context");
   }
   return context;
+}
+
+/**
+ * The dock's tab strips (plan W07, Design note 7), which `Dock` provides for the parts Dockview
+ * renders, `<n> TABS` among them: W07.T2.b's hand-off, which forwards to the watcher of the moment,
+ * each group's overflow a value that follows it. No context, `null`, is no dock.
+ */
+export const TabStripsContext = createContext<TabStrips | null>(null);
+
+/** A strip no watcher reads, as outside a dock: never overflowing. */
+const NOT_READ = fixedValue(false);
+
+/**
+ * Whether `group`'s tab strip is wider than its room, re-rendering as that changes and as the dock's
+ * watcher is made again, as StrictMode's second effect makes it: the one place a part Dockview
+ * renders reads the strips.
+ */
+export function useStripOverflowing(group: string): boolean {
+  return useHostValue(useContext(TabStripsContext)?.overflowing(group) ?? NOT_READ);
 }

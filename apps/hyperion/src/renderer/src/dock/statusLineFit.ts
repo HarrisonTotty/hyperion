@@ -31,10 +31,10 @@ export interface StatusLineRoom {
   /** The tab strip's whole width, its tabs unclipped. */
   readonly tabsPx: number;
   /**
-   * Dockview's overflow dropdown, its chevron and count, at its widest: it stands beside the
-   * controls once the tabs clip.
+   * `<n> TABS` (plan W07, W07.T3), at its widest: it stands beside the controls once the tabs clip,
+   * and is counted whether it stands yet or not, so that its coming and going moves no fit.
    */
-  readonly dropdownPx: number;
+  readonly tabsControlPx: number;
   /** Each part at its widest; 0 for a part that stands nowhere, such as no mode banner. */
   readonly partPx: Readonly<Record<StatusLinePart, number>>;
   /** The gap between two parts. */
@@ -66,14 +66,13 @@ function lineWidthPx(room: StatusLineRoom, cut: number): number {
 /**
  * Whether the line stands with the first `cut` parts given way and `sparePx` left over: while the
  * time or the graphics mode banner stands, beside the whole tab strip; once both have gone, the tab
- * strip giving up its room, beside the controls and, where the tabs then clip, Dockview's overflow
- * dropdown.
+ * strip giving up its room, beside the controls and, where the tabs then clip, `<n> TABS`.
  */
 function stands(room: StatusLineRoom, cut: number, sparePx: number): boolean {
   const freePx = room.headerPx - room.controlsPx - sparePx;
   const linePx = lineWidthPx(room, cut);
   const tabsWhole = linePx + room.tabsPx <= freePx;
-  return cut < TABS_GIVE_WAY_AT ? tabsWhole : tabsWhole || linePx + room.dropdownPx <= freePx;
+  return cut < TABS_GIVE_WAY_AT ? tabsWhole : tabsWhole || linePx + room.tabsControlPx <= freePx;
 }
 
 /**

@@ -649,6 +649,110 @@ body {
   background: var(--surface-0);
 }
 
+/*
+ * A tab strip that clips (plan W07, Design note 9): it never scrolls by the operator's hand, so the
+ * browser's own scroll and scrollbar are off, in the main window and in every popout, whose
+ * container is named beside `.dock-theme` as the note has it, though each popout's body carries
+ * `dock-theme` too (W03.T2); the strip's watcher scrolls it to keep the focused tab, or else the
+ * shown one, in view.
+ */
+.dock-theme .dv-tabs-container {
+  overflow: hidden;
+}
+
+.dv-popout-window .dv-tabs-container {
+  overflow: hidden;
+}
+
+/*
+ * The dock's menu (plan W07, Design note 10, a draft): the tab's menu and the list `<n> TABS`
+ * opens, portalled into its anchor's document. It stands on --surface-1 within a 1px --line-strong
+ * edge, which sets it apart from the group under it. Its items are 2rem high in the tab's type and
+ * --accent, under the pointer on --surface-2 and pressed on --surface-0, as the tab's menu has
+ * been, the focus ring inside them; an item's keys stand at its right in --text-muted, in a control
+ * key's B612 Mono (.control__key), and a listed tab's mark at its left.
+ */
+.dock-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  max-width: 100vw;
+  max-height: 100vh;
+  padding: 0.25rem 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-1);
+  font-family: var(--font-sans);
+}
+
+/* The items, which scroll where they can't all stand in the menu's window. */
+.dock-menu__items {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dock-menu__position {
+  padding: 0 0.75rem;
+}
+
+.dock-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dock-menu__item:hover {
+  background: var(--surface-2);
+}
+
+.dock-menu__item:active {
+  background: var(--surface-0);
+}
+
+.dock-menu__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The mark's column, held empty for a tab not shown, so that every title starts in one line. */
+.dock-menu__mark {
+  min-width: 1em;
+}
+
+.dock-menu__label {
+  flex: 1;
+}
+
+.dock-menu__keys {
+  color: var(--text-muted);
+}
+
+/* `<n> TABS`' count, a number, in B612 Mono with tabular figures. */
+.dock-tabs__count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The empty dock's statement, at its ground's top left, as every empty panel's stands. */
 .dock-watermark {
   height: 100%;

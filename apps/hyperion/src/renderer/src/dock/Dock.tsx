@@ -12,7 +12,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { rootRemPx } from "../lib/useElementSize";
 import { createDockAnnouncer } from "./announcer";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
-import { DockContext } from "./dockContext";
+import { DockContext, TabStripsContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
 import { guardLockedTabKeys } from "./lockedTabKeys";
 import type { DockFrameContext } from "./dockContext";
@@ -30,6 +30,7 @@ import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { guardStripWheel } from "./stripWheel";
 import { domStripMeasure, stripsHandOff, watchTabStrips } from "./tabStrip";
 import { watchTearOut } from "./tearOut";
 import { HYPERION_DOCK_THEME } from "./theme";
@@ -157,7 +158,8 @@ export function Dock({
   useEffect(() => standing?.watchPage(window), [standing]);
   // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,
   // Design note 7): one watcher for the dock's life, which sets nothing on Dockview. The controller
-  // reads it through the hand-off, and a full strip refuses a drop into it (W07.T2.b).
+  // reads it through the hand-off, a full strip refuses a drop into it (W07.T2.b), and the
+  // header's `<n> TABS` reads its overflow through the same hand-off (W07.T3).
   useEffect(() => {
     if (api === null) {
       return undefined;
@@ -172,6 +174,8 @@ export function Dock({
       strips.dispose();
     };
   }, [api, handOff, announcer]);
+  // No tab strip takes the wheel, in any dock document (plan W07, Design note 9).
+  useEffect(() => addDockDocumentSetup(guardStripWheel), []);
   const ready = (event: DockviewReadyEvent): void => {
     const controller = new DockController(event.api, {
       developmentBuild,
@@ -194,20 +198,22 @@ export function Dock({
       {/* The lock the dock holds, given or its own, for the chrome under it (plan W04). */}
       <ViewLockContext value={lock}>
         <DockGpuProvider views={views} framePacing={framePacing} bridge={bridge}>
-          <DockviewReact
-            className="dock"
-            theme={HYPERION_DOCK_THEME}
-            components={COMPONENTS}
-            defaultTabComponent={DockTab}
-            watermarkComponent={DockWatermark}
-            getTabContextMenuItems={menuItems}
-            rightHeaderActionsComponent={DockHeaderActions}
-            onReady={ready}
-            announcer={announcer.announcer}
-            getAnnouncement={announcer.getAnnouncement}
-            {...DOCK_OPTIONS}
-            {...lockOptions(locked)}
-          />
+          <TabStripsContext value={handOff.strips}>
+            <DockviewReact
+              className="dock"
+              theme={HYPERION_DOCK_THEME}
+              components={COMPONENTS}
+              defaultTabComponent={DockTab}
+              watermarkComponent={DockWatermark}
+              getTabContextMenuItems={menuItems}
+              rightHeaderActionsComponent={DockHeaderActions}
+              onReady={ready}
+              announcer={announcer.announcer}
+              getAnnouncement={announcer.getAnnouncement}
+              {...DOCK_OPTIONS}
+              {...lockOptions(locked)}
+            />
+          </TabStripsContext>
         </DockGpuProvider>
       </ViewLockContext>
     </DockContext>

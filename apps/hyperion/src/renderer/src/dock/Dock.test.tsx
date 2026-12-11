@@ -1,17 +1,23 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { helmPreset } from "../test/presetFixtures";
+import { nthPopout, popoutWindows } from "../test/popoutWindows";
+import { openerWindow, type TestWindow } from "../test/secondWindow";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
+import { stylesheetRule } from "../test/stylesheet";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import type { SavedLayout } from "../../../preload/api";
 import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import { defaultLayout } from "./defaultLayout";
 import { openDockDocument } from "./dockDocuments";
+import { popOut } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { keptLayout } from "./savedDockview";
 import { createViewLock, type ViewLock, ViewLockContext } from "./viewLock";
@@ -378,5 +384,174 @@ describe("the dock's presets (plan W06, W06.T4)", () => {
       { name: DEFAULT_PRESET, builtIn: true },
       { name: "HELM", builtIn: false },
     ]);
+  });
+});
+
+/**
+ * A development build's dock under StrictMode, as `main.tsx` renders it, its effects run twice, and
+ * under the status area a popout's status line reads (W03.T10), once Dockview is ready.
+ */
+async function strictDock(lock: ViewLock = createViewLock(false)): Promise<DockReady> {
+  const onReady = vi.fn<(dock: DockReady) => void>();
+  render(
+    <StrictMode>
+      <StatusAreaHarness>
+        <ViewLockContext value={lock}>
+          <Dock developmentBuild onReady={onReady} />
+        </ViewLockContext>
+      </StatusAreaHarness>
+    </StrictMode>,
+  );
+  await act(async () => undefined);
+  const ready = onReady.mock.calls.at(-1)?.[0];
+  if (ready === undefined) {
+    throw new Error("the dock is ready once it has rendered");
+  }
+  return ready;
+}
+
+/** Each tab strip in `document`, Dockview's `.dv-tabs-container`. */
+function stripsIn(document: Document): ReadonlyArray<HTMLElement> {
+  return [...document.querySelectorAll<HTMLElement>(".dv-tabs-container")];
+}
+
+/**
+ * Lays `strip` out `contentPx` wide in `roomPx` of room, its scroll a value of its own that Dockview
+ * and the watcher may set, as jsdom lays nothing out.
+ */
+function layOut(strip: HTMLElement, contentPx: number, roomPx: number): void {
+  let scrollPx = 0;
+  Object.defineProperty(strip, "scrollWidth", { configurable: true, get: () => contentPx });
+  Object.defineProperty(strip, "clientWidth", { configurable: true, get: () => roomPx });
+  Object.defineProperty(strip, "scrollLeft", {
+    configurable: true,
+    get: () => scrollPx,
+    set: (value: number) => {
+      scrollPx = value;
+    },
+  });
+}
+
+/**
+ * Tells every observer of the strips' sizes, then runs the test window's frames twice, the strip
+ * measure's among the first, and what those ask among the second.
+ */
+function resized(frames: TestWindow): void {
+  act(() => {
+    FakeResizeObserver.resizeObserved();
+    frames.runFrames(16);
+    frames.runFrames(32);
+  });
+}
+
+describe("the clipped tab strip (plan W07, Design note 9)", () => {
+  it("builds the dock with no overflow list", async () => {
+    const frames = openerWindow();
+    await strictDock();
+    for (const strip of stripsIn(document)) {
+      layOut(strip, 900, 300);
+      // Its tab past the strip's edge, which Dockview's dropdown would list.
+      vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 32 }),
+      );
+      for (const tab of strip.querySelectorAll(".dv-tab")) {
+        vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(
+          DOMRect.fromRect({ x: 250, y: 0, width: 200, height: 32 }),
+        );
+      }
+    }
+    resized(frames);
+
+    expect(document.querySelectorAll(".dv-tabs-overflow-dropdown-root")).toHaveLength(0);
+  });
+
+  it("shows <n> TABS while a strip clips and takes it away after, its watcher made twice", async () => {
+    const frames = openerWindow();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    await strictDock();
+    const [strip] = stripsIn(document);
+    if (strip === undefined) {
+      throw new Error("the default layout has a group");
+    }
+    layOut(strip, 900, 300);
+    resized(frames);
+    const clipped = screen.queryAllByRole("button", { name: "1 TAB" }).length;
+    layOut(strip, 200, 300);
+    resized(frames);
+
+    expect([clipped, screen.queryAllByRole("button", { name: "1 TAB" }).length]).toEqual([1, 0]);
+  });
+
+  it("builds the dock so a strip takes no wheel and shows no scrollbar, in the main document and a second window's", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    const { opened } = popoutWindows();
+    const dock = await strictDock();
+    const listTest = dock.api.getPanel("list-test");
+    if (listTest === undefined) {
+      throw new Error("the default layout shows LIST TEST");
+    }
+    let done: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      done = popOut(dock.api, listTest.group);
+    });
+    const popout = nthPopout(opened, 0);
+    vi.spyOn(popout.second.window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("load"));
+      await done;
+    });
+    const wheeled = [document, popout.second.document].map((each) => {
+      const [strip] = stripsIn(each);
+      const tab = strip?.querySelector(".dv-tab");
+      const view = each.defaultView;
+      if (strip === undefined || tab === null || tab === undefined || view === null) {
+        throw new Error("each window's group has a strip with a tab");
+      }
+      layOut(strip, 900, 300);
+      tab.dispatchEvent(
+        new view.WheelEvent("wheel", { deltaX: 40, bubbles: true, cancelable: true }),
+      );
+      return [strip.scrollLeft, each.querySelectorAll(".dv-scrollbar").length];
+    });
+
+    expect([
+      wheeled,
+      stylesheetRule(".dock-theme .dv-tabs-container"),
+      stylesheetRule(".dv-popout-window .dv-tabs-container"),
+    ]).toEqual([
+      [
+        [0, 0],
+        [0, 0],
+      ],
+      expect.stringContaining("overflow: hidden;"),
+      expect.stringContaining("overflow: hidden;"),
+    ]);
+  });
+
+  it("shows a clipped tab from <n> TABS while locked", async () => {
+    const user = userEvent.setup();
+    const frames = openerWindow();
+    const dock = await strictDock(createViewLock(true));
+    const listTest = dock.api.getPanel("list-test");
+    const testPattern = dock.api.getPanel("test-pattern");
+    if (listTest === undefined || testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN and LIST TEST");
+    }
+    act(() => {
+      testPattern.api.moveTo({ group: listTest.group });
+      listTest.api.setActive();
+    });
+    const strip = stripsIn(document).find((each) => listTest.group.element.contains(each));
+    if (strip === undefined) {
+      throw new Error("LIST TEST's group has a strip");
+    }
+    layOut(strip, 900, 300);
+    resized(frames);
+    await user.click(screen.getByRole("button", { name: "2 TABS" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "TEST PATTERN" }));
+
+    expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
   });
 });

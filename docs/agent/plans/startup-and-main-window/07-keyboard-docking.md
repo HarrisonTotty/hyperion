@@ -451,6 +451,9 @@ installed by `Dock` (Design note 8).
 
 ### W07.T3 The dock's menu and the TABS control
 
+**Built** (2026-12-11): see "Deviations in W07.T3, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/DockMenu.tsx`; `dock/DockTabsControl.tsx` in `DockHeaderActions`; with them, the
 clipped strip's rules: `disableTabsOverflowList`, `scrollbars: "native"`, the strip's
 `overflow: hidden` under `.dock-theme` and `.dv-popout-window`, and the passive wheel guard, a dock
@@ -781,3 +784,19 @@ None: the plan is client-only and moves no generated output.
     covers the content; over the strip, the tabs and the header's empty space, past neither the
     header actions nor a popout's status line, from the row's top down as its words wrap. W07.T5.b's
     preview label, unbuilt, sets the label style the note names; one should follow the other.
+- **Deviations in W07.T3, as built (2026-12-11).**
+  - **The strips reach `<n> TABS` through `TabStripsContext`** (`dockContext.ts`): `Dock` provides
+    W07.T2.b's hand-off strips, read in one hook, `useStripOverflowing(group)`, which hears each
+    watcher the hand-off is handed, StrictMode's second among them.
+  - **W03.T10's popout status line counts `<n> TABS` where it counted Dockview's dropdown:** at its
+    widest form (the line's sizer, `99 TABS`, from a 5rem floor), and never among the controls, so
+    that its coming and going moves no fit; `StatusLineRoom.dropdownPx` is now `tabsControlPx`.
+  - **A pointer down outside `DockMenu`** closes it with the focus where the pointer puts it, not on
+    the anchor (lean, 2026-12-11): the press moves the focus itself, and a tab anchor focused first
+    (W07.T4) would have the strip's watcher scroll toward it. Escape, Tab and the blur give it back.
+  - **The menu** stands above its anchor where it can't fit below, never runs past its window, and
+    scrolls there, showing `1-8 of 11` (`.list-position`). An item's keys are its description, in
+    `.control__key`'s B612 Mono. `DockHeaderActions` renders `<n> TABS` where W03 offers no action,
+    and under the lock, where W04.T2 offers none.
+  - **The strip's `overflow: hidden` is two rules**, one per selector, for `stylesheetRule`.
+    `FakeResizeObserver.resizeObserved()`, new, tells observers that read their entries.
