@@ -61,6 +61,7 @@ class FakeContents implements MainContents {
   /** Each window-open handler set, the latest last: Electron answers by the latest. */
   readonly openHandlers: Array<(details: OpenDetails) => OpenAnswer> = [];
   #created: CreatedListener | null = null;
+  #navigated: (() => void) | null = null;
 
   constructor(readonly done: string[]) {}
 
@@ -71,11 +72,14 @@ class FakeContents implements MainContents {
 
   on(event: "will-navigate", listener: NavigateListener): this;
   on(event: "did-create-window", listener: CreatedListener): this;
+  on(event: "did-navigate", listener: () => void): this;
   on(
-    event: "will-navigate" | "did-create-window",
-    listener: NavigateListener & CreatedListener,
+    event: "will-navigate" | "did-create-window" | "did-navigate",
+    listener: NavigateListener & CreatedListener & (() => void),
   ): this {
-    if (event === "did-create-window") {
+    if (event === "did-navigate") {
+      this.#navigated = listener;
+    } else if (event === "did-create-window") {
       this.#created = listener;
       this.done.push("tracks its page's windows");
     } else {
@@ -88,8 +92,13 @@ class FakeContents implements MainContents {
     return "app://hyperion/index.html";
   }
 
-  setZoomMode(mode: "disabled"): void {
+  setZoomMode(mode: "default" | "disabled"): void {
     this.done.push(`zoom ${mode}`);
+  }
+
+  /** Emits `did-navigate` as Electron does at each load of the main frame, a reload among them. */
+  navigated(): void {
+    this.#navigated?.();
   }
 
   /** Emits `did-create-window` as Electron would for a window the page opened under `name`. */
@@ -347,6 +356,14 @@ describe("the main window", () => {
 
   it("holds the main window's zoom", () => {
     expect(opened().done).toContain("zoom disabled");
+  });
+
+  it("holds its zoom again after each load of its page, a reload among them", () => {
+    const window = opened();
+
+    window.webContents.navigated();
+
+    expect(window.done.slice(-2)).toEqual(["zoom default", "zoom disabled"]);
   });
 
   it("does not throttle the main window in the background", () => {

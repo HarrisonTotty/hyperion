@@ -268,7 +268,7 @@ export function openAnswer(
 
 /** The part of a window's `webContents` that zoom is held on. */
 export interface ZoomedContents {
-  setZoomMode(mode: "disabled"): void;
+  setZoomMode(mode: "default" | "disabled"): void;
 }
 
 /**
@@ -276,6 +276,16 @@ export interface ZoomedContents {
  * another same-origin window's zoom, the development console's, can't reach it.
  */
 export function holdZoom(contents: ZoomedContents): void {
+  contents.setZoomMode("disabled");
+}
+
+/**
+ * Takes the hold again after a load of the page (plan W03, W03.T4's validation): a reload drops it
+ * (View > Developer > Reload, the dev server's full reloads), and `disabled` again changes nothing,
+ * since the mode reads unchanged, so it goes through `default`.
+ */
+export function holdZoomAgain(contents: ZoomedContents): void {
+  contents.setZoomMode("default");
   contents.setZoomMode("disabled");
 }
 

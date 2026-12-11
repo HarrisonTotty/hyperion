@@ -6,6 +6,7 @@ import {
   DOCK_CHANNEL_NAMES,
   type DockApiDeps,
   dockMember,
+  readInterfaceScale,
   readLayoutAnswer,
   readPresetsAnswer,
   readPresetsWrite,
@@ -178,16 +179,16 @@ describe("the preload's dock functions", () => {
     expect(heard).not.toHaveBeenCalled();
   });
 
-  it("asks main for the interface scale on its channel, reading anything else as 100%", async () => {
-    const answers: unknown[] = [1.25, 1.3, "1.5", null];
-    const renderer = fakeRenderer(() => Promise.resolve(answers.shift()));
-    const dock = dockMember("main", renderer.deps).dock;
-    const read = await Promise.all([0, 1, 2, 3].map(async () => dock?.interfaceScale()));
+  it("asks main for the interface scale on its channel", async () => {
+    const renderer = fakeRenderer(() => Promise.resolve(1.25));
 
-    expect([read, renderer.invoked]).toEqual([
-      [1.25, 1, 1, 1],
-      Array.from({ length: 4 }, () => [DOCK_CHANNEL_NAMES.interfaceScale]),
-    ]);
+    const read = await dockMember("main", renderer.deps).dock?.interfaceScale();
+
+    expect([read, renderer.invoked]).toEqual([1.25, [[DOCK_CHANNEL_NAMES.interfaceScale]]]);
+  });
+
+  it("reads main's scale answer, and anything else, as 100%", () => {
+    expect([1.25, 1.3, "1.5", null, undefined].map(readInterfaceScale)).toEqual([1.25, 1, 1, 1, 1]);
   });
 
   it("gives the development console no dock", () => {

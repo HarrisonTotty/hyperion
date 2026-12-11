@@ -1173,15 +1173,22 @@ group)`: of the groups whose right edges meet the rightmost, within 1 px, the to
   - On W04.T1: `lockRefuses` allows `set-interface-scale` (Lock View allows the scale), in its
     allowed group and in its test's list.
   - Tests beyond the list: `dock/interfaceScale.test.tsx` "gives 16 px times the scale", "passes
-    main's scale on", "takes 100% where there is no bridge, or main gives no scale" and "ends the
-    scale it set, each root losing its font size"; `dockApi.test.ts` "asks main for the interface
-    scale on its channel, reading anything else as 100%"; `main/interfaceScale.test.ts` "gives the
+    main's scale on", "takes 100% where there is no bridge", "takes 100% and logs where main
+    refuses the scale" and "ends the scale it set, each root losing its font size";
+    `dockApi.test.ts` "asks main for the interface scale on its channel" and "reads main's scale
+    answer, and anything else, as 100%"; `main/interfaceScale.test.ts` "gives the
     floor at each scale in whole DIP, its frame added"; `settings.test.ts`' store: "reads the saved
     scale", "logs a file it can't read and stands at 100%", "saves a new scale to settings.json,
     then tells its watches"; `mainWindow.test.ts` "caps its floor at its display's work area as
     it shows", "sets its floor again at a new scale", "sets its floor again as it moves onto
     another display", "stops watching the scale and the displays as it closes". The template's
     View list in "offers Developer's three items…" holds the three items.
+  - From the validation (val-w03-t3-t4): `interfaceScale.test.tsx`'s reset is an `afterEach`, which
+    runs before the documents close (vitest runs `onTestFinished` last registered first), and
+    throws where the shared document keeps a font size; two tests with two reasons are split. A
+    reload of the main window dropped W03.T1's zoom hold: `popouts.ts`' `holdZoomAgain` takes it
+    again through `"default"` at each main-frame `did-navigate` (`MainContents` hears it), and
+    `mainWindow.test.ts` "holds its zoom again after each load of its page, a reload among them".
   - With W03.T6 under it: "reports each popout's minimum at the new scale" holds a rescale's
     report, T6's `popoutReports` at the main document's new rem, from which main sets each popout's
     minimum size.

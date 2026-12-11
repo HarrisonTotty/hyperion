@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
@@ -20,12 +20,15 @@ function opened(document: Document): void {
   onTestFinished(openDockDocument(document));
 }
 
-/** Ends whichever scale is set, the controller's among them, when the test ends. */
-function resetsTheScale(): void {
-  onTestFinished(() => {
-    setInterfaceScale(1)();
-  });
-}
+// Each test's scale, the controller's among them, ends before its documents close: `afterEach`
+// runs before every `onTestFinished` hook, which vitest runs last registered first. So no font
+// size outlives its test on the shared document.
+afterEach(() => {
+  setInterfaceScale(1)();
+  if (document.documentElement.style.fontSize !== "") {
+    throw new Error("a test's interface scale outlived it on the shared document");
+  }
+});
 
 /** The root font size `document`'s root carries inline. */
 function rootFontSize(document: Document): string {
@@ -34,7 +37,6 @@ function rootFontSize(document: Document): string {
 
 describe("the interface scale in the renderer (plan W03, Design note 14)", () => {
   it("sets 16 px times the scale on each dock document's root", () => {
-    resetsTheScale();
     const popout = secondWindow();
     opened(document);
     opened(popout.document);
@@ -54,7 +56,6 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
     onTestFinished(watchPopouts(api, null));
-    resetsTheScale();
     setInterfaceScale(1.5);
 
     const popout = await poppedOut(api, panel.group, windows);
@@ -63,7 +64,6 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
   });
 
   it("resets the panels' minimums", async () => {
-    resetsTheScale();
     opened(document);
     const { api } = dockFixture();
     const controller = new DockController(api, {
@@ -96,7 +96,6 @@ describe("the interface scale in the renderer (plan W03, Design note 14)", () =>
 
 describe("the interface scale and the popouts (plan W03, W03.T6)", () => {
   it("reports each popout's minimum at the new scale", async () => {
-    resetsTheScale();
     opened(document);
     const { opened: windows } = popoutWindows();
     const { api } = dockFixture();
@@ -140,14 +139,18 @@ describe("rootFontSizePx and savedInterfaceScale", () => {
     expect(await savedInterfaceScale({ interfaceScale: () => Promise.resolve(1.25) })).toBe(1.25);
   });
 
-  it("takes 100% where there is no bridge, or main gives no scale", async () => {
-    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const scales = await Promise.all([
-      savedInterfaceScale(undefined),
-      savedInterfaceScale({ interfaceScale: () => Promise.reject(new Error("refused")) }),
-    ]);
+  it("takes 100% where there is no bridge", async () => {
+    expect(await savedInterfaceScale(undefined)).toBe(1);
+  });
 
-    expect([scales, warned.mock.calls.length]).toEqual([[1, 1], 1]);
+  it("takes 100% and logs where main refuses the scale", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const scale = await savedInterfaceScale({
+      interfaceScale: () => Promise.reject(new Error("refused")),
+    });
+
+    expect([scale, warned.mock.calls.length]).toEqual([1, 1]);
   });
 
   it("ends the scale it set, each root losing its font size", () => {

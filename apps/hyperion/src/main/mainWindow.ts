@@ -25,6 +25,7 @@ import { scaledFloorDip } from "./interfaceScale";
 import { type GuardedContents, guardWindow } from "./navigation";
 import {
   holdZoom,
+  holdZoomAgain,
   type OpenAnswer,
   openAnswer,
   type OpenDetails,
@@ -153,6 +154,8 @@ export interface MainContents extends GuardedContents, ZoomedContents {
     event: "did-create-window",
     listener: (window: TrackedWindow, details: { readonly frameName: string }) => void,
   ): unknown;
+  /** Each navigation of its main frame, the page's first load and each reload among them. */
+  on(event: "did-navigate", listener: () => void): unknown;
 }
 
 /** The part of a `BrowserWindow` that {@link openMainWindow} reaches. */
@@ -330,6 +333,10 @@ export function openMainWindow<W extends MainBrowserWindow>(opening: MainWindowO
     opening.popouts.track(child, details.frameName);
   });
   holdZoom(window.webContents);
+  // A reload of the page drops the hold: each main-frame navigation takes it again.
+  window.webContents.on("did-navigate", () => {
+    holdZoomAgain(window.webContents);
+  });
   holdTitle(window, profileTitle(MAIN_WINDOW_TITLE, opening.profile));
   recordWindowBounds(window, opening.bounds);
   window.once("closed", () => {
