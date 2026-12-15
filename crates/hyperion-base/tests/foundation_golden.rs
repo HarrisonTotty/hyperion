@@ -691,8 +691,11 @@ fn surface_streams_are_pinned() {
 }
 
 /// Eight words of the session streams of twelve keys, under a session tag minted for the test
-/// (plan G03, T1): the session's own key and three entities', each at three moments, so that the
-/// two-step keying of `Stream::open_session` is pinned on every target.
+/// (plan G03, T1): the session's own key and three entities', each at three moments, the last
+/// `u64::MAX`, lattice index −1's bits, so that the two-step keying of `Stream::open_session` is
+/// pinned on every target. The keying is play's, not the generator's: a change that moves it bumps
+/// `PLAY_VERSION` (the sim-determinism skill's "Play state"), though the file carries the generator
+/// header alone, base lying beneath the game.
 #[test]
 fn session_streams_are_pinned() {
     const SESSION_TAG: DomainTag = DomainTag::registered("selftest.session", TagScope::Session);

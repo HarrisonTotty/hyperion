@@ -29,7 +29,9 @@ use super::{DomainTag, Seed, Stream, TagScope};
 ///
 /// `entity` is the raw value of the entity's ID, or 0 for the session itself, which no entity's ID
 /// is; `moment` is the moment the tag's registry entry states: a command's sequence number, an
-/// event's sequence number or a lattice index at a named level, never a tick.
+/// event's sequence number or a lattice index at a named level, never a tick. A lattice index is
+/// an `i64`, negative before the epoch, and enters as its two's-complement bits,
+/// `index.cast_unsigned()`, which loses nothing: index −1 is moment `u64::MAX`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionKey {
     entity: u64,
