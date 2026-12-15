@@ -106,6 +106,13 @@ impl KindId {
     pub(crate) const fn new(n: u16) -> Self {
         KindId(n)
     }
+
+    /// The kind's number, for the hash.
+    #[inline]
+    #[must_use]
+    pub(crate) const fn get(self) -> u16 {
+        self.0
+    }
 }
 
 /// A kind of entity: `world!` implements it for the game's marker types, with the number each is

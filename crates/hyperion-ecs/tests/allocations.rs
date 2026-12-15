@@ -20,6 +20,8 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heat(pub i64);
 
+hyperion_ecs::canonical! { Heat(mk) }
+
 hyperion_ecs::columns! {
     /// The churn's one group.
     pub struct Hulls {

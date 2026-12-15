@@ -14,6 +14,8 @@ use crate::world::__private::ColumnSet;
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Armour(pub u32);
 ///
+/// hyperion_ecs::canonical! { Armour(mm) }
+///
 /// hyperion_ecs::columns! {
 ///     pub struct Hulls {
 ///         batch HullsBatch;
@@ -45,6 +47,8 @@ use crate::world::__private::ColumnSet;
 /// ```compile_fail
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Armour(pub u32);
+///
+/// hyperion_ecs::canonical! { Armour(mm) }
 ///
 /// hyperion_ecs::columns! {
 ///     pub struct Hulls {

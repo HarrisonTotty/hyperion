@@ -30,8 +30,8 @@ pub trait Init<C> {
 pub mod __private {
     pub use super::attach::take_spawned;
     use crate::{
-        Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, KindId,
-        RestoreError, Scratch, StructuralBatch, SyncStats, Tick,
+        Canonical, Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId,
+        Id, KindId, RestoreError, Scratch, StateHash, StructuralBatch, SyncStats, Tick,
     };
 
     /// A group of columns, as `columns!` implements it: its part of every step of the world.
@@ -87,6 +87,9 @@ pub mod __private {
 
         /// The bytes the group's batch reserves.
         fn batch_bytes(batch: &Self::Batch) -> u64;
+
+        /// Each column's subhash and name, in declaration order.
+        fn column_hashes(&self) -> impl Iterator<Item = (&'static str, StateHash)>;
     }
 
     /// The handle to `raw`, unchecked: `Commands::spawn`'s, which allocated it (R2.10).
@@ -132,6 +135,18 @@ pub mod __private {
         } else {
             Column::new()
         }
+    }
+
+    /// A column's subhash: its row count, then each row's ID and value.
+    #[must_use]
+    pub fn column_hash<T: Canonical>(column: &Column<T>) -> StateHash {
+        crate::canon::column_hash(column)
+    }
+
+    /// The live table's subhash.
+    #[must_use]
+    pub fn entities_hash(entities: &Entities) -> StateHash {
+        crate::canon::column_hash(&entities.rows)
     }
 
     /// The bytes a group's scratch reserves.
@@ -321,6 +336,8 @@ pub mod __private {
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Heat(pub f64);
 ///
+/// hyperion_ecs::canonical! { Heat(kelvin) }
+///
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
 ///         batch ThermalBatch;
@@ -376,6 +393,8 @@ pub mod __private {
 /// ```compile_fail
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Heat(pub f64);
+///
+/// hyperion_ecs::canonical! { Heat(kelvin) }
 ///
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
@@ -633,6 +652,16 @@ macro_rules! world {
                     $( + <$group as $crate::__private::ColumnSet>::batch_bytes(&self.commands.$field) )*
             }
 
+            /// Each column's subhash with its name, the live table's first (as "entities"), then
+            /// each group's in declaration order: the column a failing replay diverges in.
+            pub fn column_hashes(
+                &self,
+            ) -> impl ::std::iter::Iterator<Item = (&'static str, $crate::StateHash)> + '_ {
+                let hashes = ::std::iter::once(("entities", $crate::__private::entities_hash(&self.entities)));
+                $( let hashes = hashes.chain($crate::__private::ColumnSet::column_hashes(&self.$field)); )*
+                hashes
+            }
+
             /// Checks every invariant restore checks (G02 Design note 4).
             ///
             /// # Errors
@@ -642,6 +671,23 @@ macro_rules! world {
                 $crate::__private::check_entities(&self.entities, &self.commands.allocator, Self::KINDS)?;
                 $( $crate::__private::ColumnSet::check(&self.$field, &self.entities)?; )*
                 ::std::result::Result::Ok(())
+            }
+        }
+
+        /// The world's walk (G02 Design note 16): the live table's subhash, the counter, then
+        /// every column's subhash in declaration order; stamps, logs and scratch stay out. It is
+        /// taken between ticks, as a snapshot is: it panics while commands are pending, since a
+        /// spawn moves the counter before the sync and the batches stay out.
+        impl $crate::Canonical for $world {
+            fn canon(&self, c: &mut $crate::Canonicaliser) {
+                ::std::assert!(!self.commands.touched, "a hash with commands pending: take it between ticks");
+                c.word($crate::__private::entities_hash(&self.entities).get());
+                c.word(self.commands.allocator.next().get());
+                $(
+                    for (_, hash) in $crate::__private::ColumnSet::column_hashes(&self.$field) {
+                        c.word(hash.get());
+                    }
+                )*
             }
         }
 

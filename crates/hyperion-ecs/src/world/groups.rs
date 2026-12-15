@@ -13,11 +13,14 @@
 /// [`Scratch`](crate::Scratch) temporaries, which sync, snapshot, restore, `check` and the hash
 /// skip (G02 Design notes 10 and 14). It writes the group (`Debug`, `Default`), the batch
 /// (`Debug`, `Default`) and the snapshot (`Debug`, `Clone`, `PartialEq`, and the caller's
-/// attributes), so every column's type is `Debug`, `Clone` and `PartialEq`.
+/// attributes), so every column's type is `Debug`, `Clone`, `PartialEq` and
+/// [`Canonical`](crate::Canonical).
 ///
 /// ```
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Heat(pub f64);
+///
+/// hyperion_ecs::canonical! { Heat(kelvin) }
 ///
 /// hyperion_ecs::columns! {
 ///     /// The thermal columns.
@@ -164,6 +167,16 @@ macro_rules! columns {
 
             fn batch_bytes(batch: &$batch) -> u64 {
                 0 $($( + $crate::__private::batch_bytes(&batch.$col) )*)?
+            }
+
+            fn column_hashes(&self) -> impl ::std::iter::Iterator<Item = (&'static str, $crate::StateHash)> {
+                [$($(
+                    (
+                        ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col)),
+                        $crate::__private::column_hash(&self.$col),
+                    ),
+                )*)?]
+                .into_iter()
             }
         }
     };

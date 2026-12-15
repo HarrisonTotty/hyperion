@@ -9,6 +9,7 @@
 //! `u64` it saves is 16 lowercase hex digits.
 
 mod batch;
+mod canon;
 mod column;
 mod entity;
 mod error;
@@ -17,6 +18,7 @@ mod tick;
 mod world;
 
 pub use batch::{StructuralBatch, SyncStats};
+pub use canon::{Canonical, Canonicaliser, StateHash};
 pub use column::{Column, ColumnSnapshot, Mut};
 pub use entity::{Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, Kind, KindId};
 pub use error::{Invariant, RestoreError};

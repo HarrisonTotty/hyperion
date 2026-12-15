@@ -43,6 +43,14 @@ pub struct Tier(pub u8);
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Log(pub u32);
 
+crate::canonical! { Heat(mk) }
+crate::canonical! { Armour(mm) }
+crate::canonical! { Flagship }
+crate::canonical! { Power(watts) }
+crate::canonical! { Escort(ship) }
+crate::canonical! { Tier(tier) }
+crate::canonical! { Log(line) }
+
 crate::columns! {
     /// The hulls' columns.
     pub struct Hulls {
@@ -987,4 +995,68 @@ fn a_scratch_only_group_compiles() {
     let _: &mut TempsBatch = world.commands.temps();
     world.sync();
     assert_eq!(world.check(), Ok(()));
+}
+
+fn state_hash(world: &World) -> crate::StateHash {
+    let mut c = crate::Canonicaliser::new();
+    crate::Canonical::canon(world, &mut c);
+    c.finish()
+}
+
+#[test]
+fn the_hash_survives_snapshot_and_restore() {
+    let (world, _) = fleet();
+    let restored = World::restore(world.snapshot(), Tick::new(7)).unwrap();
+    assert_eq!(state_hash(&restored), state_hash(&world));
+    let hashes = |world: &World| world.column_hashes().collect::<Vec<_>>();
+    assert_eq!(hashes(&restored), hashes(&world));
+}
+
+#[test]
+#[should_panic(expected = "a hash with commands pending")]
+fn a_hash_with_pending_commands_panics() {
+    let (mut world, _) = fleet();
+    world.commands.spawn(DroneInit { heat: 1 });
+    let _ = state_hash(&world);
+}
+
+#[test]
+fn the_hash_ignores_stamps_logs_and_scratch() {
+    let (mut world, ship) = fleet();
+    let before = state_hash(&world);
+    world.begin_tick(Tick::new(5));
+    world.systems.draws.cleared().extend([1, 2]);
+    if let Some(mut heat) = world.hulls.heat.get_mut(ship.raw()) {
+        heat.0 += 0;
+    }
+    world.commands.hulls().flagship.remove(ship);
+    world.sync();
+    world.commands.hulls().flagship.insert(ship, Flagship);
+    world.sync();
+    assert_eq!(
+        world.hulls.flagship.removed_since(Tick::new(4)),
+        [ship.raw()]
+    );
+    assert_eq!(
+        state_hash(&world),
+        before,
+        "a stamp, a logged removal and scratch move nothing"
+    );
+}
+
+#[test]
+fn column_hashes_name_the_column_that_differs() {
+    let (world, ship) = fleet();
+    let (mut other, _) = fleet();
+    *other.hulls.heat.get_mut(ship.raw()).unwrap() = Heat(301);
+    let differ: Vec<&str> = world
+        .column_hashes()
+        .zip(other.column_hashes())
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a.0)
+        .collect();
+    assert_eq!(differ, ["Hulls.heat"]);
+    assert_ne!(state_hash(&world), state_hash(&other));
+    let names: Vec<&str> = world.column_hashes().map(|(name, _)| name).collect();
+    assert_eq!(&names[..3], ["entities", "Hulls.heat", "Hulls.armour"]);
 }

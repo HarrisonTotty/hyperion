@@ -750,7 +750,7 @@ and `src/canon/serde.rs` (`StateHash`'s serde, R4.13); `world!`'s walk, `Canonic
   `column_hashes_name_the_column_that_differs`; doctest: `canonical_without_a_field_fails`
   (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes, its wasip1 run of the known answers included.
+  `just smart-ci` passes, its wasip1 run of the known answers included. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T6 The event queue
 
@@ -948,3 +948,6 @@ G05 pins.
   `&[KindId]`. A touched sync refuses a `keep` column still holding values, naming it; an untouched
   one stays note 9's branch, so an untaken value is refused at the next touched sync or at
   `snapshot` (decide-4).
+- **T5 as built** (L1.1): `ColumnSet`'s hash step is `column_hashes`, each column's name and
+  subhash, read by the walk and `World::column_hashes`, in place of Provides' `canon`; the world's
+  hash panics while commands are pending, as `snapshot` does (`a_hash_with_pending_commands_panics`).
