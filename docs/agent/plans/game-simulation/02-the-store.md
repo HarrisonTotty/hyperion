@@ -937,4 +937,7 @@ G05 pins.
   `tests/allocations.rs` and the dhat dev-dependency (`=0.3.3`) are native alone (the probes lane's
   lean; its gate's ruling pending); it asserts no block over 640 churn ticks, and T6 adds the
   queue's nodes under a bound. The store counts 2,670 lines; T4.c's port (G01.T3.f, some 440 more)
-  would pass 2,700, so the held lane stops before it for the owner's budget (L3.1).
+  would pass 2,700, so the held lane stops before it for the owner's budget (L3.1). `snapshot`
+  panics on a touched `Commands`, so a batch accessor taken since the last sync counts as pending
+  (note 9's "empty", read strictly); the plain snapshot types also derive `Eq` and `Hash`, which
+  are not the state hash.
