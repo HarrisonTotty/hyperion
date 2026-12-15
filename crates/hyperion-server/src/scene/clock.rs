@@ -7,7 +7,7 @@
 //! which the clock reads it, for a deadline. The clock stops at the clock window's end,
 //! [`ClockWindow::END`], in state [`ClockState::WindowLimit`], and holds there. Rates are the
 //! single-player brainstorm's (The clock): pause as a rate of zero, then 1× to 100,000× in powers
-//! of ten.
+//! of ten, as the game's [`TimeRate`], which the scene re-exports (plan G03, T5).
 
 use std::error::Error;
 use std::fmt;
@@ -17,68 +17,11 @@ use hyperion_protocol::{SceneClockDto, SceneClockStateDto};
 use hyperion_sim::time::{ClockWindow, NANOS_PER_SECOND, Span, UniverseTime};
 use tokio::time::Instant;
 
-use super::Clock;
+use super::{Clock, TimeRate};
 
 /// Nanoseconds in a second, as the wide integer the clock's arithmetic is done in. The `as` widens
 /// a `u32` to a `u128`, which is lossless; `From` is not usable in a constant.
 const NANOS: u128 = NANOS_PER_SECOND as u128;
-
-/// The fastest rate: 100,000 scene seconds a real second (the single-player brainstorm's The
-/// clock).
-pub(crate) const MAX_TIME_RATE: u32 = 100_000;
-
-/// Scene seconds per real second: 0 (paused) or a power of ten from 1 to [`MAX_TIME_RATE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct TimeRate(u32);
-
-impl TimeRate {
-    /// The paused clock's rate.
-    pub(crate) const PAUSED: Self = Self(0);
-
-    /// The rate `rate`.
-    ///
-    /// # Errors
-    ///
-    /// [`BuildTimeRateError`] unless `rate` is 0 or a power of ten from 1 to [`MAX_TIME_RATE`].
-    pub(crate) fn new(rate: u32) -> Result<Self, BuildTimeRateError> {
-        let mut allowed = 1;
-        while allowed <= MAX_TIME_RATE {
-            if rate == allowed {
-                return Ok(Self(rate));
-            }
-            allowed *= 10;
-        }
-        if rate == 0 {
-            Ok(Self::PAUSED)
-        } else {
-            Err(BuildTimeRateError { rate })
-        }
-    }
-
-    /// Scene seconds per real second.
-    #[must_use]
-    pub(crate) const fn get(self) -> u32 {
-        self.0
-    }
-}
-
-/// A rate that is neither 0 nor a power of ten from 1 to [`MAX_TIME_RATE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct BuildTimeRateError {
-    rate: u32,
-}
-
-impl fmt::Display for BuildTimeRateError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "a time rate of {} is not 0 or a power of ten from 1 to {MAX_TIME_RATE}",
-            self.rate
-        )
-    }
-}
-
-impl Error for BuildTimeRateError {}
 
 /// Whether a scene clock runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -278,16 +221,6 @@ mod tests {
 
     fn time(seconds: i64, nanos: u32) -> UniverseTime {
         UniverseTime::new(seconds, nanos).unwrap()
-    }
-
-    #[test]
-    fn rates_are_zero_or_powers_of_ten_to_a_hundred_thousand() {
-        for good in [0, 1, 10, 100, 1_000, 10_000, 100_000] {
-            assert_eq!(TimeRate::new(good).map(TimeRate::get), Ok(good));
-        }
-        for bad in [2, 5, 11, 99, 1_000_000, 200_000, u32::MAX] {
-            assert_eq!(TimeRate::new(bad), Err(BuildTimeRateError { rate: bad }));
-        }
     }
 
     #[test]

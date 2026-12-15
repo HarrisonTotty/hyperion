@@ -412,7 +412,7 @@ drops its `TimeRate` and its test, and `scene/mod.rs:27` re-exports the game's.
   `level_nine_is_the_finest_whole_step`, `a_tick_at_100000x_holds_1562_or_1563_points`,
   `points_in_is_half_open`.
 - Accept: `cargo test -p hyperion-game tick` and `cargo test -p hyperion-game lattice` pass; the
-  server's `scene` tests pass unchanged; `just ci` passes.
+  server's `scene` tests pass unchanged; `just ci` passes. _Built 2026-12-15._
 
 ### G03.T6 The world, the ship and its motion
 
@@ -595,3 +595,7 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's.
 - **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
   `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden.
+- **T5 as built:** `tick` and `lattice` are private modules whose names the crate root
+  re-exports (`hyperion_game::TimeRate`); `LatticeLevel::new(k)` returns
+  `Result<_, BuildLatticeLevelError>`; `Lattice::points_in` gives the points' indices as a
+  `RangeInclusive<i64>`, each time by `Lattice::point`; `TimeRate::tick_span` is not `const`.

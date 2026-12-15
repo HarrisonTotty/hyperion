@@ -747,6 +747,7 @@ dependencies = [
  "futures-util",
  "gdt-cpus",
  "getrandom 0.4.3",
+ "hyperion-game",
  "hyperion-protocol",
  "hyperion-sim",
  "hyperion-surface",

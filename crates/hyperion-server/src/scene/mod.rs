@@ -18,13 +18,15 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Mutex, PoisonError};
 
+// The rate a scene clock runs at is the game's, which moved there from the clock (plan G03, T5).
+pub(crate) use hyperion_game::TimeRate;
 use hyperion_protocol::{FramePositionDto, KinematicsDto};
 use hyperion_sim::coords::GalacticPosition;
 use hyperion_sim::time::UniverseTime;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-pub(crate) use self::clock::{ClockReading, SceneClock, TimeRate};
+pub(crate) use self::clock::{ClockReading, SceneClock};
 pub(crate) use self::core::is_large_notification;
 pub use self::sensing::{CraftSource, CraftState, GrantAsked, NoCraft, SceneKnowledge};
 pub(crate) use self::ship::{ShipPosition, ShipStandIn};
