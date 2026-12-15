@@ -332,7 +332,7 @@ Size S. `TagScope::Session`, `SessionKey` and `Stream::open_session` (note 11), 
 - Accept: `cargo test -p hyperion-base rng` and `cargo test -p hyperion-base --test panics` pass;
   `cargo test -p hyperion-sim binary_events` passes unchanged; `python3 -I
 .claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` lists one new
-  golden and no moved value; `just ci` passes, both wasm targets.
+  golden and no moved value; `just ci` passes, both wasm targets. _Built 2026-12-15._
 
 ### G03.T2 The crate and the signed-zero pair
 

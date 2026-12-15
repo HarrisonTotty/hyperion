@@ -226,7 +226,8 @@ mod tests {
                 | TagScope::Feature
                 | TagScope::System
                 | TagScope::Body
-                | TagScope::Event => panic!("{} has no surface scope", tag.name()),
+                | TagScope::Event
+                | TagScope::Session => panic!("{} has no surface scope", tag.name()),
             }
         }
     }

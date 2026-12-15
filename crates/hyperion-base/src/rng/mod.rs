@@ -35,6 +35,13 @@
 //! or an item of that body's surface ([`ObjectKey::surface_cell`], [`ObjectKey::surface_item`];
 //! plan R09, Design note 2).
 //!
+//! A session tag, of scope [`TagScope::Session`], keys the game's play rather than the generator:
+//! it is opened by [`Stream::open_session`]`(`[`Seed`]`, `[`DomainTag`]`, `[`SessionKey`]`)` and
+//! never by [`Stream::open`], in two steps as an event key is (plan G03, Design note 11). Step 1 is
+//! one block under key `(session seed, tag's hash)` and counter `(entity, moment)`, and its two
+//! words key the stream, whose counter is `(0, block)`. The block function is a bijection on the
+//! counter, so no two session keys share a stream, and [`ObjectKey`] is untouched.
+//!
 //! # Samplers
 //!
 //! The samplers are hand-written, because a dependency's distributions may change their output in
@@ -72,6 +79,7 @@ mod domain_tag;
 mod key;
 mod raw_event;
 mod sample;
+mod session;
 mod stream;
 mod surface;
 pub mod tags;
@@ -88,6 +96,7 @@ pub use sample::{
     BuildPiecewiseError, BuildPowerLawError, POISSON_MAX_MEAN, POISSON_PTRS_MIN_MEAN,
     PiecewiseLinear, PiecewisePowerLaw, PowerLaw,
 };
+pub use session::SessionKey;
 pub use stream::Stream;
 pub use surface::{DetailSeed, SurfaceSeed};
 pub use threefry::threefry2x64_20;

@@ -10,7 +10,9 @@
 /// The two surface scopes are different: their tags are opened from a body's surface or detail
 /// seed, never from the universe seed, so [`Stream::open`](super::Stream::open) refuses them, and
 /// only [`SurfaceSeed::stream`](super::SurfaceSeed::stream) and
-/// [`DetailSeed::stream`](super::DetailSeed::stream) open them (plan R09, Design note 2).
+/// [`DetailSeed::stream`](super::DetailSeed::stream) open them (plan R09, Design note 2). So is
+/// the session scope: its tags key play's streams by a [`SessionKey`](super::SessionKey), and only
+/// [`Stream::open_session`](super::Stream::open_session) opens them (plan G03, Design note 11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TagScope {
     /// The galaxy as a whole, or a numbered item of a galaxy-wide list.
@@ -33,6 +35,9 @@ pub enum TagScope {
     /// The local surface synthesis, which clients run too: opened only from a body's
     /// [`DetailSeed`](super::DetailSeed), on a cube-sphere cell or a numbered item.
     SurfaceDetail,
+    /// A session's play, which the game alone opens: opened only by
+    /// [`Stream::open_session`](super::Stream::open_session), on an entity and a moment.
+    Session,
 }
 
 /// A domain tag: a registered name, its 64-bit hash, and the scope of the objects it keys.
