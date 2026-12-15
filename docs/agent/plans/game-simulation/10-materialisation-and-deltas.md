@@ -258,7 +258,7 @@ generation: u32, lines: u64 }` and a `Tree` visitor over columns and patches ali
     `PersistedKnowledge` stays unchanged. G06's `craft_contact` takes a `DurableRef`, so a contact
     of content is found again when it returns; the sensors plan keys one by `GenKey`.
 11. **The band** (R3.28; spec:518-519, `scene/core.rs:59`). The check is a `GameEvent::
-    ContentCheck`, owned by none, at each multiple of `CONTENT_CHECK` from the epoch, scheduled
+ContentCheck`, owned by none, at each multiple of `CONTENT_CHECK` from the epoch, scheduled
     after a sync when none is and an `Anchor` or materialised content exists, its handle in
     `ContentState`; its handler runs the band and schedules the next while either exists. A
     placement's clock forward re-anchors it, a cadence, at the next multiple (R6.4). For each anchor
@@ -335,7 +335,7 @@ Size S. `content/{mod,key,durable}.rs` and `lib.rs`'s `pub mod content`: `Conten
     `a_band_with_enter_not_below_leave_is_refused`, `with_test_content_answers_the_inner_reads`;
     in the server, `cached_generation_has_no_content`.
   - Accept: `cargo test -p hyperion-game content`, wasip1 and `cargo test -p hyperion-server
-    session::generated` pass; `just ci` passes.
+session::generated` pass; `just ci` passes.
 
 ### G10.T3 Materialisation, the index and resolution
 
@@ -444,7 +444,7 @@ in its system at 100,000× beside G08's case (note 11).
     `a_reopened_session_gives_back_a_demoted_beacons_tally`; G05's
     `session_file_wire_form_is_pinned`, re-pinned with the mark.
   - Accept: `cargo test -p hyperion-server --test session_deltas` and `cargo test -p
-    hyperion-server session::deltas` pass; `just ci` passes.
+hyperion-server session::deltas` pass; `just ci` passes.
 - **G10.T7.b Generations, migration and compaction.** Size M. The `Tree` visitor over columns and
   patches; the fold into the tree before the chain; a migrated open's new generation; compaction
   at a save; a generation's removal once no kept keyframe names it; the log golden
@@ -454,7 +454,7 @@ in its system at 100,000× beside G08's case (note 11).
     `a_save_compacts_once_dead_lines_outnumber_live_keys`,
     `a_generation_named_by_a_kept_keyframe_stays`, `every_kept_deltas_format_opens`.
   - Accept: `cargo test -p hyperion-server session::deltas` and `cargo test -p hyperion-game
-    migrate` pass; `just ci` passes.
+migrate` pass; `just ci` passes.
 
 ### G10.T8 Proper time and history across Seed
 

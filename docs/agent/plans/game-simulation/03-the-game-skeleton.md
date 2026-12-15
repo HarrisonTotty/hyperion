@@ -306,7 +306,7 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     640 ticks and its worst (a point of G and a hash) are recorded with the pod's CPU model and
     load, against 4 ms (R1.10).
 18. **Systems take the groups they touch** (R4.10): `fn heat(ship: &mut ShipSystems, core: &Core,
-    commands: &mut Commands, cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
+commands: &mut Commands, cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
     `|w, cx| heat(&mut w.ship, &w.core, &mut w.commands, cx)`, that coerces to `SystemFn`, in the
     spec's order (spec:496-499). A system's temporaries live in its group's `scratch { }` section
     (`ship.flows.cleared()`, a `Scratch<HeatFlow>`), cleared at each use, so nothing persists
@@ -331,7 +331,7 @@ Size S. `TagScope::Session`, `SessionKey` and `Stream::open_session` (note 11), 
   `open_session_refuses_a_body_tag`.
 - Accept: `cargo test -p hyperion-base rng` and `cargo test -p hyperion-base --test panics` pass;
   `cargo test -p hyperion-sim binary_events` passes unchanged; `python3 -I
-  .claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` lists one new
+.claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` lists one new
   golden and no moved value; `just ci` passes, both wasm targets.
 
 ### G03.T2 The crate and the signed-zero pair
@@ -381,7 +381,7 @@ test fails"; the auditor's steps 2 and 4 (`determinism-auditor.md:43-45`) gain "
 - Tests: `golden.rs`: `play_header_writes_both_versions`, `a_play_mismatch_names_play_version`,
   `a_golden_without_a_play_line_refuses_play_text`.
 - Accept: `cargo test -p hyperion-testkit golden` passes; `python3 -I
-  .claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` exits 0;
+.claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` exits 0;
   `just ci` passes.
 
 ### G03.T4 The tag registry
@@ -524,7 +524,7 @@ dev-dependency `hyperion-game = { workspace = true, features = ["testing"] }`.
   its line by a draw keyed by its lattice index; world, queue and session hashes equal at
   1,000 s), `a_handler_reads_the_generator_through_the_context`.
 - Accept: `cargo test -p hyperion-game replay` and `just _wasip1 nextest run --target
-  wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes.
+wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes.
 
 ### G03.T12 The tick bench
 
@@ -580,7 +580,7 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   auditor's "Play state" rule is the check (R3.34).
 - **The bench.** Pod figures are provisional; a miss is a finding, not a failed task (R1.10).
 - **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
-  &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
+&TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
   store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`, spawns through the spawn path.
 - **Brainstorm correction: "Entities and the generator's IDs", Randomness** (spec:427). "Keyed by
   entity, tick and purpose" makes a handler's or a stepped system's draws move with the rate. Fix:

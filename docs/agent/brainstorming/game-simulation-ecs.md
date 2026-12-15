@@ -598,7 +598,7 @@ The session thread's inbox carries three classes of message:
 ### Saves and replays
 
 - **`session.json`** holds an envelope `{format, generator_version, play_version, tick, now, rate,
-  session_seed}`, the world (every column in ID order, the next `EntityId`, the event queue with its
+session_seed}`, the world (every column in ID order, the next `EntityId`, the event queue with its
   `seq` counter, the materialisation index, the ship's Knowledge at the snapshot's tick) and, beside
   it, the server's presentation state. `knowledge/` is written from the snapshot, so the two never
   disagree about the tick. The session thread takes the snapshot between ticks, and a tokio task

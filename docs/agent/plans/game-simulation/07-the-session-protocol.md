@@ -91,7 +91,7 @@ pub struct SessionSavedDto { #[ts(type = "number")] tick: u64 }
   `open(state, universe, role, pusher, token)`, holding the client's `SessionClient`;
   `requests::Requests::command`, routing a `command` to its session subscription;
   `subscriptions::{PendingPush::Session(SessionPush), SubscriptionCommand::Command,
-  Subscriptions::input}`; `requests::Handshake::Done(hyperion_game::ClientRole)` (R3.36);
+Subscriptions::input}`; `requests::Handshake::Done(hyperion_game::ClientRole)` (R3.36);
   `ws.rs`'s pending channel (Design note 3); `convert/session.rs`'s conversions, every
   `Rejection` among them (R4.26); `limits::{SESSION_HEARTBEAT, INPUT_EXPIRY}`.
 - **Client:** `packages/protocol/src/input.ts`'s `InputSender`, which sends a station's demand on
@@ -107,11 +107,11 @@ pub struct SessionSavedDto { #[ts(type = "number")] tick: u64 }
 - **G04:** `ClientRole`, `Station` with `is_exclusive`, `SeatId { ship, station }`,
   `Origin::Seat { seat, client }`, `TakeSeat` and `ReleaseSeat` under `Server`, and the rejections
   it adds (`seat.rs`, `command.rs`); `SessionHandle::{join, submit, present, crew, scene, status,
-  ship}`, `SessionClient::{id, submit}` (its drop departs), `Pending { tick, seq }` and its
+ship}`, `SessionClient::{id, submit}` (its drop departs), `Pending { tick, seq }` and its
   `outcome`, `CrewView`; `PresentationInput::Controls(ControlFrame)` and `PresentationStep::input`'s
   outcome; `SubmitCommandError::{Ended, Faulted}`, `JoinSessionError`; `SceneClockDto`'s `tick`
   and `effective_rate`; the test overrides `ServerConfigBuilder::session_presentation(impl Fn() ->
-  Box<dyn PresentationStep> + Send + Sync)` and `session_pacing(Pacing)` (R4.24, R6.7);
+Box<dyn PresentationStep> + Send + Sync)` and `session_pacing(Pacing)` (R4.24, R6.7);
   `tests/common/session.rs`'s `TestStep` with its shared `counts()` handle (R6.7).
 - **G05** (T7 only): `SessionHandle::save(&self) -> Result<SavedSession, SaveSessionError>`
   (G05.T10, R4.15).
@@ -323,7 +323,7 @@ the two docs of Design note 11; bindings and re-exports.
   `envelope.rs`: "a_pending_partial_response_wire_form", the walks and the pinned kinds as
   extended.
 - Accept: `cargo test -p hyperion-protocol command`, `cargo test -p hyperion-protocol
-  request_kinds`, `just gen-protocol-check`, `just ci`.
+request_kinds`, `just gen-protocol-check`, `just ci`.
 
 ### G07.T5 Commands, closed-loop
 
@@ -344,7 +344,7 @@ the two docs of Design note 11; bindings and re-exports.
     "cancelling_ends_the_wait_and_the_command_still_applies". `convert/session.rs`:
     "every_rejection_converts" (every `Rejection`, `SubmitCommandError` and `JoinSessionError`).
   - Accept: `cargo test -p hyperion-server --test session_protocol`, `cargo test -p
-    hyperion-server every_rejection_converts`, `just ci`.
+hyperion-server every_rejection_converts`, `just ci`.
 - **G07.T5.b `pending` within 100 ms.** Size S. The connection's pending channel (Design note 3) in
   `ws.rs` and `requests/mod.rs`; the bound test.
   - Tests: `ws.rs`: "a_command_s_pending_overtakes_a_bulk_answer_streaming" (a scripted `sky` in
@@ -371,7 +371,7 @@ the two docs of Design note 11; bindings and re-exports.
     "input_from_a_main_screen_is_dropped", "input_on_no_session_subscription_is_dropped_and_
     answers_nothing".
   - Accept: `cargo test -p hyperion-protocol input`, `cargo test -p hyperion-server --test
-    session_protocol input`, `just gen-protocol-check`, `just ci`.
+session_protocol input`, `just gen-protocol-check`, `just ci`.
 - **G07.T6.b The sender.** Size S. `packages/protocol/src/input.ts`: `InputSender` over a send
   callback and a timer, which clamps each demand to [−1, 1], sends a frame when the demand changes
   and every 15.625 ms while it is not zero, sends zero once on `stop`, and numbers its frames.
@@ -393,7 +393,7 @@ Size S, after G05.T10. `SaveSessionRequest` and `SessionSavedDto`, `save_session
   "save_logs_nothing". `convert/session.rs`: "every_save_error_converts" (each of `Write`,
   `ReadBack`, `Faulted` and `Stopped` to its code and message).
 - Accept: `cargo test -p hyperion-protocol save_session`, `cargo test -p hyperion-server --test
-  session_protocol save_`, `cargo test -p hyperion-server every_save_error_converts`, `just ci`.
+session_protocol save_`, `cargo test -p hyperion-server every_save_error_converts`, `just ci`.
 
 ## Verification
 

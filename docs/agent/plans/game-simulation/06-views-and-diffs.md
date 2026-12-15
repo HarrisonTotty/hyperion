@@ -302,7 +302,7 @@ hull and attitude, and the segment's `valid_until`.
     `tests/scene.rs` does (R4.24).
 14. **The bench** (spec:664-665). G03's `benches/tick.rs` gains the rebuild after the tick at both
     loads, in both modes, with `testing::EveryCraftContact`, run by `cargo bench -p hyperion-game
-    --features testing --bench tick -- view_` (R4.11). Pod figures are provisional and a miss is a
+--features testing --bench tick -- view_` (R4.11). Pod figures are provisional and a miss is a
     finding (R1.10). How `changed_since` scans its stamps (one summary a column or per block, the
     spike's S4) is G02's; the bench records what the rebuild costs on it.
 

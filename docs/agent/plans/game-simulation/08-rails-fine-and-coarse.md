@@ -133,10 +133,10 @@ three angles, time of pericentre, μ); `SceneStateDto` and `SceneNotificationDto
   `spawn_ship` and `despawn(commands, id)` (R3.34, R6.7); `Motion`, `Segment::Linear`, `State`,
   `FramePosition`; `TimeRate`, `TICK_SLOT`, `GRID_G`, `LatticeLevel`, `Lattice` and the walk (its
   notes 4 and 5), which G08 extends (R4.22); `EventTime`; `TickContext::{schedule, cancel,
-  drop_rate, session}`; `SessionState` (R4.14); `SetRate`, `Rejection`, a command's effect at a cut
+drop_rate, session}`; `SessionState` (R4.14); `SetRate`, `Rejection`, a command's effect at a cut
   (its note 7); `Command::Test`, `GameEvent::Test` (R3.23); `GameEvent::SegmentEnd`;
   `GeneratedData`, `DirectGeneration`; `PLAY_VERSION`; `testing::{Scenario, scenarios,
-  assert_runs_agree}`, the replay goldens; `benches/tick.rs`.
+assert_runs_agree}`, the replay goldens; `benches/tick.rs`.
 - **G04:** `Crew::is_crewed` in `SessionState`; `Origin::Server`, `NotFromServer`; `Place` and its
   clock (R3.10); `GeneratedData::planetary_system`, `CachedGeneration`; `SessionShip`.
 - **G05:** `SNAPSHOT_FORMAT`, `Migrations::CURRENT` and a step per schema change, a step reading
@@ -242,6 +242,7 @@ three angles, time of pericentre, μ); `SceneStateDto` and `SceneNotificationDto
     and AI plans. A coasting craft in the band stays on Rails: under the test field its two-body
     coast is exact, and whether it steps there is the flight model's and the combat plans' (Risks).
     G08-M1 has no Coarse row: every craft manoeuvring without a plan is Fine.
+
 11. **One path for `Motion`, and events with owners** (R2.7). Every write of a craft's `Motion` (a
     segment, a tier, a frame, G04's `Place` from T2.a, R4.21) goes through `set_motion`, which
     cancels by handle the events its old segment scheduled, schedules the new one's with the craft
@@ -299,7 +300,7 @@ three angles, time of pericentre, μ); `SceneStateDto` and `SceneNotificationDto
     (T4.b) is a plan's chain from its current segment's start, so it changes only with `Motion`: at
     most 256 exact poses, each segment's ends among them, the last coast to one period or a day.
 15. **Test inputs** (R3.23). `TestCommand::{Thrust, Plan, Drain}` and `TestEvent::{ThrustStart,
-    ThrustEnd}` sit in G03's homes, `Server` only, logged and replayed with no wire form; their
+ThrustEnd}` sit in G03's homes, `Server` only, logged and replayed with no wire form; their
     columns are real, off or empty in live sessions, so a test build's world and hash equal the
     server's. `Place` (R3.10, R4.21) writes through `set_motion`, turns the thrust off and empties
     the plan, keeping its linear segment so R03's scene tests stand; with a clock it is refused
@@ -355,7 +356,7 @@ schema step (G05).
   (each midpoint of the flyby, within 1 mm), "a Kepler craft's view velocity is the orbit's at the
   frame's time".
 - Accept: `motion::kepler` passes natively and on wasip1; `cargo test -p hyperion-protocol
-  craft_segment` and the client check pass; `just gen-protocol-check` passes; `just ci` passes.
+craft_segment` and the client check pass; `just gen-protocol-check` passes; `just ci` passes.
 
 #### G08.T2.a The motion path and Fine sub-steps
 
@@ -398,7 +399,7 @@ G07's `above_rate_ceiling` (note 9); `Place` turning the thrust off and `ClockWh
   `a_clock_placement_is_refused_while_a_craft_is_stepped`; protocol:
   `above_rate_ceiling_s_wire_form_is_pinned`; server: G07's `every_rejection_converts`.
 - Accept: `motion::tier` passes natively and on wasip1; `cargo test -p hyperion-protocol
-  above_rate_ceiling` and `cargo test -p hyperion-server every_rejection_converts` pass;
+above_rate_ceiling` and `cargo test -p hyperion-server every_rejection_converts` pass;
   `just gen-protocol-check` passes; `just ci` passes.
 
 #### G08.T3 Demotion, the ship's segment, and step 7's acceptance
@@ -449,7 +450,7 @@ Size S. `Segment::Integrated` (R4.19): `CraftSegmentDto::Integrated`, `scene_cra
   `an_integrated_craft_segment_is_pinned`. `craft.test.ts`: "draws an integrated segment as the
   server does".
 - Accept: `motion::integrated` passes natively and on wasip1; `cargo test -p hyperion-protocol
-  craft_segment` and the client check pass; `just gen-protocol-check` passes; `just ci` passes.
+craft_segment` and the client check pass; `just gen-protocol-check` passes; `just ci` passes.
 
 #### G08.T4.b The plan on Rails
 
@@ -468,7 +469,7 @@ mid-burn; a stepped craft given a plan put on Rails at once, its thrust off (not
   `planned_path_samples_the_chain_at_exact_states`, `a_craft_without_a_plan_has_no_planned_path`;
   server: `every_rejection_converts`.
 - Accept: `motion::tests::plans` passes natively and on wasip1; `cargo test -p hyperion-server
-  every_rejection_converts` passes; `just ci` passes.
+every_rejection_converts` passes; `just ci` passes.
 
 #### G08.T5 Frame crossings within a system
 
@@ -495,7 +496,7 @@ commands through the universe's `SessionHandle`, in G06's `session/views.rs`.
 - Tests: `a_subscriber_sees_a_plan_s_planned_path`, `a_subscriber_sees_a_fine_craft_each_tick`;
   game: `view::craft`'s `a_fine_craft_s_record_changes_every_tick`.
 - Accept: `cargo test -p hyperion-server session::views` and `cargo test -p hyperion-game
-  view::craft` pass; `just ci` passes.
+view::craft` pass; `just ci` passes.
 
 #### G08.T7 Time compression: held systems and the 100,000× case
 
@@ -511,7 +512,7 @@ craft at level 3, 800 sub-steps a tick).
   `a_clock_placement_keeps_a_held_drain_s_value`,
   `at_100000x_with_everything_held_no_lattice_point_is_visited`.
 - Accept: `held` passes natively and on wasip1; `cargo bench -p hyperion-game --features testing
-  --bench tick -- compression_100000x` and `-- fine_10x` run on a pod, their figures recorded
+--bench tick -- compression_100000x` and `-- fine_10x` run on a pod, their figures recorded
   under Risks with the pod's CPU model and load (R1.10); `just ci` passes.
 
 ### G08-M2: Coarse
@@ -532,7 +533,7 @@ lattice so steps split, and again from 2,900.3 s to 3,100.9 s.
   `coarse_steps_land_on_g_and_split_at_events`, `a_coarse_craft_at_100000x_drops_the_rate_to_1000x`,
   `a_promotion_from_rails_to_coarse_is_exact`, `load_identity_holds_across_rails_coarse_and_fine`.
 - Accept: `motion::tests::coarse` and `replay` pass natively and on wasip1; `just
-  gen-protocol-check` passes; `just ci` passes.
+gen-protocol-check` passes; `just ci` passes.
 
 #### G08.T8.b The close-action band
 

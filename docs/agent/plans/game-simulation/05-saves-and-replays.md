@@ -166,7 +166,7 @@ integration tests reach them. A universe's directory, with this plan's names:
   `EventTime`; `Tick`, `TimeRate`, `PLAY_VERSION`, `Seed` as `session_seed`, `serde_forms.rs`;
   `Stamped`, `Stamper::resume_at`, `CommandSeq`, `Applied`, `CommandOutcome`; `TickRecord`,
   `HASH_INTERVAL`; `GameEvent`; `GeneratedData`, `DirectGeneration`; `testing::{Scenario,
-  scenarios}` and `Scenario::schedule`, `testing` in the server's dev-dependencies (G03.T11);
+scenarios}` and `Scenario::schedule`, `testing` in the server's dev-dependencies (G03.T11);
   `GoldenWriter::play_header`; `serde_forms.rs`'s adapter for a saved map whose key is no string.
 - **G04:** `SessionStart`, `spawn_session`, `run_session_thread`, `SessionHandle`, `Sessions`;
   `SessionConfig`; `Control` and its `Shutdown`; `Crew`, `Readiness` with its ready and pending
@@ -217,15 +217,15 @@ integration tests reach them. A universe's directory, with this plan's names:
    later request that needs the session, `unsupported_save_format`; one that does not parse or
    restore answers `internal`, logged with its cause.
 
-   | Saved in `session.json`                | Outcome                                              |
-   | -------------------------------------- | ---------------------------------------------------- |
-   | another `generator_version`            | refused; nor is the universe opened (`mod.rs:77`)    |
-   | `format` 0, or above `SNAPSHOT_FORMAT` | refused, as a later save format is (`store.rs:222`)  |
-   | `play_version` above `PLAY_VERSION`    | refused: its rules are newer than the build's        |
-   | `format` below `SNAPSHOT_FORMAT`       | migrated; opens in a new segment                     |
-   | `play_version` below `PLAY_VERSION`    | opens in a new segment                               |
-   | current versions, hash not as saved    | opens in a new segment, with a `warn` (R3.15)        |
-   | current versions, hash as saved        | continues its segment                                |
+   | Saved in `session.json`                | Outcome                                             |
+   | -------------------------------------- | --------------------------------------------------- |
+   | another `generator_version`            | refused; nor is the universe opened (`mod.rs:77`)   |
+   | `format` 0, or above `SNAPSHOT_FORMAT` | refused, as a later save format is (`store.rs:222`) |
+   | `play_version` above `PLAY_VERSION`    | refused: its rules are newer than the build's       |
+   | `format` below `SNAPSHOT_FORMAT`       | migrated; opens in a new segment                    |
+   | `play_version` below `PLAY_VERSION`    | opens in a new segment                              |
+   | current versions, hash not as saved    | opens in a new segment, with a `warn` (R3.15)       |
+   | current versions, hash as saved        | continues its segment                               |
 
 5. **The snapshot: its moment and its whole.** The thread takes it after `finish_tick`, the
    post-tick call with G06's `ViewPublisher::rebuild`, the second probe and `publish` (R4.23), and
@@ -376,7 +376,7 @@ them (note 17).
   `load_identity_names_a_column_left_out_of_the_snapshot` (a test world whose restore drops one),
   `load_identity_catches_a_saved_part_the_hash_leaves_out`.
 - Accept: `cargo test -p hyperion-game snapshot::load_identity` passes; `just _wasip1 nextest run
-  --target wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::load_identity/)'` passes; `just ci`
+--target wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::load_identity/)'` passes; `just ci`
   passes.
 
 ### G05.T3 The wire form and the open rules
@@ -391,7 +391,7 @@ the pretty JSON of a fixed scenario's snapshot at tick 64 with a crew holding a 
   `format_zero_is_refused`, `a_later_format_is_refused`, `a_later_play_version_is_refused`,
   `an_earlier_play_version_begins_a_segment`, `the_current_versions_continue_the_segment`.
 - Accept: `cargo test -p hyperion-game snapshot::` passes; `just _wasip1 nextest run --target
-  wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
+wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
 
 ### G05.T4 Migrations before the typed parse
 
@@ -405,7 +405,7 @@ Size M. `snapshot/tree.rs` (`Tree`, its serde and path edits) and `snapshot/migr
   `migrating_from_the_current_format_does_nothing`, `a_failing_step_names_its_format_and_path`,
   `every_kept_format_opens`.
 - Accept: `cargo test -p hyperion-game snapshot::` passes; `just _wasip1 nextest run --target
-  wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
+wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
 
 ### G05.T5 The durable replace and the reserved names
 

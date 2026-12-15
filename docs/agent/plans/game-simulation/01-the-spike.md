@@ -242,7 +242,6 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    | S8  | figure | always                               | allocations a tick after warm-up (note 9)    | never; finding       |
    | S9  | micro  | always                               | `binary_search`, `changed_since` vs tuples   | never: recorded      |
    | S10 | figure | always                               | the store's lines, itemised (note 12)        | never                |
-
    - **Rule a** (S1, sparse): k ∈ {10, 10², 10³, 10⁴}, galloping and linear seeks; if galloping
      takes over 1.1 times linear's time at k = 10⁴, linear seeks below the measured crossover ratio
      of term lengths, else galloping alone.
@@ -602,7 +601,7 @@ conditions and readings, note 12's counts, note 6's triggers and rules, from `fi
   unmet goes to the ruling agent", "S2 is built only above 0.4 ms on the battle case", "a
   variant within 10% of the primary is not taken".
 - Accept: `cargo run --release -p spike-harness --bin spike-run -- --variant ours --load churn
-  --ticks 64` writes a JSON line; `python3 -B tools/ecs-spike/test_verdict.py` passes;
+--ticks 64` writes a JSON line; `python3 -B tools/ecs-spike/test_verdict.py` passes;
   `bash tools/ecs-spike/measure.sh --dry-run` lists every step; `just ci` passes.
 
 #### G01.T10.b The micro-benchmarks

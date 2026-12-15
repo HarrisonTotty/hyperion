@@ -347,6 +347,7 @@ impl<R: Relation> RelationColumn<R> {
    worst case, the oldest entity of a 10⁴-row column despawned, moves its 400 KB once, in place.
    Tombstones are G01's S2 (note 21), measured on a battle case of four old-row despawns at four
    syncs a tick (R4.6).
+
 9. **Sync points** (R2.8). `World::sync` applies `commands`: G03 calls it after step 1's commands,
    after each event handler, after each lattice point at which something is stepped and once in step
    4, so a spawn at t is visible to every event and point after t at any rate. An empty sync costs
@@ -495,18 +496,18 @@ impl<R: Relation> RelationColumn<R> {
 18. **Allocations in steady state** (R4.5, R4.8). Target: none a tick beyond amortised growth, and
     B-tree nodes.
 
-    | Buffer                                         | Grows when                    | Released   |
-    | ---------------------------------------------- | ----------------------------- | ---------- |
-    | A column's `ids`, `stamps`, `values`           | its rows pass capacity        | never      |
-    | A column's `values` tail                       | only after a middle insert    | never      |
-    | A column's removal log; a `keep` column's kept | a tick's or sync's pass it    | never      |
-    | A `StructuralBatch`'s ops                      | a span's ops pass it          | never      |
-    | `Commands`' spawns, despawns; the last sync's  | a sync's pass them            | never      |
-    | A relation's index                             | its rows pass it              | never      |
-    | A group's `Scratch`                            | a system's use passes it      | never      |
-    | The event queue's B-tree nodes                 | a node splits                 | on merges  |
-    | A snapshot                                     | every save: one copy of rows  | at drop    |
-    | The canonicaliser                              | never: four lanes             | not at all |
+    | Buffer                                         | Grows when                   | Released   |
+    | ---------------------------------------------- | ---------------------------- | ---------- |
+    | A column's `ids`, `stamps`, `values`           | its rows pass capacity       | never      |
+    | A column's `values` tail                       | only after a middle insert   | never      |
+    | A column's removal log; a `keep` column's kept | a tick's or sync's pass it   | never      |
+    | A `StructuralBatch`'s ops                      | a span's ops pass it         | never      |
+    | `Commands`' spawns, despawns; the last sync's  | a sync's pass them           | never      |
+    | A relation's index                             | its rows pass it             | never      |
+    | A group's `Scratch`                            | a system's use passes it     | never      |
+    | The event queue's B-tree nodes                 | a node splits                | on merges  |
+    | A snapshot                                     | every save: one copy of rows | at drop    |
+    | The canonicaliser                              | never: four lanes            | not at all |
 
     Removals and the `Copy` arrays' middle inserts move in place, so no batch takes scratch but
     `values`' tail (note 8). `buffer_bytes` sums every buffer's reserved bytes (a zero-sized type's
@@ -518,6 +519,7 @@ impl<R: Relation> RelationColumn<R> {
     the dev-dependency and the test under `cfg(not(target_family = "wasm"))` unless K5's wasip1
     build passed (R6.7); if not, this blind spot stands, and G01's S8 (DHAT on a pod) is its
     check.
+
 19. **The line budget** (R2.1, R3.38, R4.4, R5.2; Decision 8, O2). The store with its tests and
     bench stays within 2,700 lines, counted by the one rule `count.py` and `tests/budget.rs` share:
     after `cargo fmt --all`, a line of `crates/hyperion-ecs/src/`, `tests/` or `benches/` counts
@@ -572,6 +574,7 @@ impl<R: Relation> RelationColumn<R> {
     the caller holds, if `spike-alt` shows it saving over 0.2 ms on S3's phases, R6.7). A triggered
     variant is taken only if lower by more than 10% and within note 19's budget
     (R3.3); it replaces the primary in its note, and a finding goes to the Risks.
+
 22. **Adopt verdicts taken in another form, or left.** The tuple `Join` up to arity six becomes
     `join2` to `join4` (the README's names; R3.6): no plan of G03 to G10 joins five terms, and a
     further arity is one line of the same macro, added with its consumer. The forward-seek `Cursor`

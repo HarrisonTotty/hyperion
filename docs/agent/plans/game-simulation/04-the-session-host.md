@@ -210,13 +210,13 @@ pub(crate) fn fresh_game(universe: &Universe) -> Game;       // the start state 
 - **Elsewhere in the server:** `AppState::sessions`; `ShutDownServerError::Sessions`;
   `limits::{SESSION_INBOX, MAX_SESSION_CLIENTS, MAX_SESSION_SOURCES, MAX_SESSION_ASKS}`;
   `ServerConfigBuilder::session_presentation(impl Fn() -> Box<dyn PresentationStep> + Send +
-  Sync)` and `session_pacing(Pacing)`, test overrides, `None` by default (R4.24, R6.7);
+Sync)` and `session_pacing(Pacing)`, test overrides, `None` by default (R4.24, R6.7);
   `testing::place(state, universe, pose, rate)` for unit tests; `requests::scene::place` in place
   of `ship`; `ClockReading` gains its tick and effective rate;
   `SceneService` keeps its knowledge and craft until G06; `SceneClock`, `ShipStandIn`, the
   settings map and the scene's own `SceneSetting` and `unset` go.
 - **Protocol:** `session.rs` (new) holds `PlaceShipRequest { universe, ship: KinematicsDto,
-  time_rate: u32 }` and `ShipPlaced { clock: SceneClockDto }`; `RequestBody::PlaceShip`,
+time_rate: u32 }` and `ShipPlaced { clock: SceneClockDto }`; `RequestBody::PlaceShip`,
   `ResponseBody::PlaceShip` and `place_ship` in `REQUEST_KINDS` replace `SceneShip`;
   `SceneClockDto` gains `#[ts(type = "number")] tick: u64` and `effective_rate: f64`;
   `PROTOCOL_VERSION` becomes 4 (R3.11).
@@ -498,7 +498,7 @@ between the calls, probes and publishes (Design notes 2, 4).
     `the_law_is_exact_at_every_release_on_time`, `instant_of_inverts_reading_at`,
     `the_law_holds_at_the_window_s_end`, `the_law_moves_only_on_a_change_or_a_drift`.
   - Accept: `cargo test -p hyperion-server session::task` and `cargo test -p hyperion-server
-    session::seams` pass; `just ci` passes.
+session::seams` pass; `just ci` passes.
 - **G04.T5.b The task and its handle.** Size M. `SessionTask`: the releases, the blocking wait, the
   re-anchoring, `status` and `crew`; `spawn_session` over a plain `GeneratedData` until T7.b;
   `join`, its count and the departures (Design note 9); `MAX_SESSION_CLIENTS` and its pin;
@@ -533,7 +533,7 @@ and the survey and surface handlers (`requests/mod.rs:288-291`); `Server::shutdo
   the new counts. `tests/stop.rs`: `closing_stdin_stops_a_server_with_a_session_cleanly` (its
   `session stopped` line before `server shut down`).
 - Accept: `cargo test -p hyperion-server session::registry`, `cargo test -p hyperion-server
-  default_workers` and `cargo test -p hyperion-server --test stop` pass; `just ci` passes.
+default_workers` and `cargo test -p hyperion-server --test stop` pass; `just ci` passes.
 
 ### G04.T7 Content's readiness
 
@@ -558,7 +558,7 @@ and the survey and surface handlers (`requests/mod.rs:288-291`); `Server::shutdo
     `a_wanted_system_is_fetched_and_made_ready_by_a_logged_command`,
     `a_replay_of_the_log_is_ready_at_the_same_tick_without_a_fetch`.
   - Accept: `cargo test -p hyperion-server session::generated` and `cargo test -p hyperion-server
-    --test session` pass; `just ci` passes.
+--test session` pass; `just ci` passes.
 
 ### G04.T8 Outside sources and their timeouts
 
@@ -598,7 +598,7 @@ and the survey and surface handlers (`requests/mod.rs:288-291`); `Server::shutdo
     `the_ship_seam_evaluates_the_game_s_segment`.
   - Accept: `cargo test -p hyperion-game place`, `cargo test -p hyperion-game replay`,
     `wasip1 place|replay`, `cargo test -p hyperion-server session::seams` and `cargo test -p
-    hyperion-server scene::core` pass; `just bless`; `just ci` passes.
+hyperion-server scene::core` pass; `just bless`; `just ci` passes.
 - **G04.T9.b The scene on the session.** Size M. `SceneSetting` from the session; the scene topic
   and `build` on `SessionHandle::scene`, the frame line found on a change of frame (Design note 8);
   `scene_ship`'s handler submitting `Place` and waiting for its tick's status (note 14);
@@ -609,7 +609,7 @@ and the survey and surface handlers (`requests/mod.rs:288-291`); `Server::shutdo
     `a_repeated_placement_while_paused_is_answered`.
   - Accept: `cargo test -p hyperion-server scene`, `cargo test -p hyperion-server bulk` and
     `cargo test -p hyperion-server --test scene --test scene_agree --test scene_knowledge --test
-    surface_knowledge --test system_origins` pass, with `scene_ship` still on the wire; `just ci`.
+surface_knowledge --test system_origins` pass, with `scene_ship` still on the wire; `just ci`.
 - **G04.T9.c `place_ship` on the wire.** Size M. Protocol: `session.rs`, the envelope's arms,
   kinds and walks (`envelope.rs:1413`), `SceneClockDto`'s two fields with `Eq` and `Hash` dropped
   there and on `ShipPlaced` (`scene.rs:78`, `:137`, its literal `:369`), `ClockReading`'s tick and

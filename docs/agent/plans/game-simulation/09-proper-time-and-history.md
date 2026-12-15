@@ -126,14 +126,14 @@ pub struct Pending { emitted: UniverseTime, handle: EventHandle<EventTime>, solv
   `CachedGeneration`: `galactic_potential(&GalacticPosition) -> Potential`, from
   `Galaxy::potential().potential(R, z)` (`crates/hyperion-sim/src/galaxy/potential/tables.rs:567`,
   (km/s)², zero at infinity, negated and × 10⁶); `frame_velocity(Frame, UniverseTime) ->
-  GalacticVelocity`, the barycentre's drift (`Drift::velocity_at`, `observe/retarded.rs:449`) plus
+GalacticVelocity`, the barycentre's drift (`Drift::velocity_at`, `observe/retarded.rs:449`) plus
   a body frame's `body_state` velocity, zero for the galactic frame; and
   `sphere_of_influence(SystemId, UniverseTime) -> Option<(GalacticPosition, Metres)>`, the
   barycentre and tidal radius (`galaxy/frame.rs:464`, `candidate_at`). The first two need the
   galaxy's (R, |z|) grid and panic naming it without one (R4.16); the server's galaxies have it
   (`crates/hyperion-server/src/compute/galaxies.rs:454`). Provided, over G04's `planetary_system`
   and G08's `frame_gm` and `body_state`: `system_potential(Frame, &SystemPosition, UniverseTime)
-  -> Potential`, every star and body of the frame's system summed in index order, zero in the
+-> Potential`, every star and body of the frame's system summed in index order, zero in the
   galactic frame. `system_potential` and `frame_velocity` are infallible: a craft's frame is the
   galactic frame or a system `planetary_system` resolves, live and in replay, since G04's `Place`
   is refused `FrameUnavailable` otherwise (R7.2), so each `expect`s G08's reads with "a craft's
@@ -152,13 +152,13 @@ pub struct Pending { emitted: UniverseTime, handle: EventHandle<EventTime>, solv
   `cancel(handle) -> bool`, `cancel_owned(owner)` (R2.7); `EventHandle<K>`'s serde and
   `Canonical` (R4.13); the syncs (R2.8).
 - **G03:** `Game`, `World`, `EventTime` (`event.rs`), `TickContext::{schedule, cancel, session,
-  session_mut}` and `SessionState` (R4.14); `GameEvent` and its handlers; `Rejection`;
+session_mut}` and `SessionState` (R4.14); `GameEvent` and its handlers; `Rejection`;
   `spawn.rs`'s `spawn_ship` and `despawn(commands, id)` (R3.34, R6.7) and the sync wrapper, which
   calls, after each `World::sync`, `cancel_owned` over `despawned()`, then G10's content step,
   then `after_sync` (R7.4); `sets { craft: [Ship] }` (R7.3); `serde_forms::map_as_pairs`
   (R6.3); `GeneratedData`, `DirectGeneration::new` over a galaxy with its full grid,
   `NoGeneration` (R4.16); `Frame`; `PLAY_VERSION`; `testing::{Scenario, scenarios,
-  assert_runs_agree}`, the replay goldens of `src/testing/replays.rs`; the tick bench.
+assert_runs_agree}`, the replay goldens of `src/testing/replays.rs`; the tick bench.
 - **G04:** `CachedGeneration`, which implements the three required reads; `planetary_system`;
   `Place` with its clock and `ClockPastEvent` (R3.10, R6.4), answered by `place_ship`.
 - **G07:** `convert/session.rs`, which gains an arm for each rejection added here (R4.26, R6.7).
@@ -389,7 +389,7 @@ numbered from the next `EventSeq`.
   `format_n_migrates_to_a_proper_time_per_craft`; the `proper_time` scenario in load identity, a
   fold between k and N.
 - Accept: `cargo test -p hyperion-game proper_time` and `cargo test -p hyperion-game
-  load_identity` pass natively and on wasip1; `cargo test -p hyperion-server generated` passes;
+load_identity` pass natively and on wasip1; `cargo test -p hyperion-server generated` passes;
   `just ci` passes.
 
 ### G09.T3 τ on a coasting conic
