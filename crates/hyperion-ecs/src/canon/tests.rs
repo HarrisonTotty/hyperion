@@ -9,7 +9,8 @@ fn hash(words: &[u64]) -> u64 {
 }
 
 /// The mix's known answers, pinned natively and on wasip1 (G02 Design note 16): G01's slice
-/// `digest`'s, computed by G01's `known_answers.py`, since the spike's variants share one mix.
+/// `digest`'s, computed by `tools/ecs-spike/known_answers.py` on the spike's branch, since the
+/// spike's variants share one mix.
 #[test]
 fn known_answers() {
     assert_eq!(hash(&[]), 0xaa80_f746_6ca3_941f);
