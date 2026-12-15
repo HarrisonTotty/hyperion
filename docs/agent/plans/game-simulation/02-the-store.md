@@ -931,6 +931,8 @@ G05 pins.
   the root's re-exports; `begin_tick`'s tick check is the live table's (`World` keeps no tick);
   `KindId` has no public constructor or getter (`__private::kind`), and `Commands` no `is_empty`.
   T9's three readers come with T4.a (L3.1's lean); their tests and `Mut::set` stay T9's.
+  `columns!` lives in `src/world/groups.rs`; `RestoreError::column` names a group's type and
+  column (`Hulls.heat`), since `columns!` cannot see the world's field name.
 - **T4.b as built** (L1.1): K5 built and linted dhat on both targets but it panics on wasip1, so
   `tests/allocations.rs` and the dhat dev-dependency (`=0.3.3`) are native alone (the probes lane's
   lean; its gate's ruling pending); it asserts no block over 640 churn ticks, and T6 adds the
