@@ -459,6 +459,8 @@ pattern and message (1262-1264) and the argument's help (1291);
   ten subtasks and T10's two. `pnpm exec prettier --check docs/agent/plans/game-simulation/`
   passes.
 
+_Built 2026-12-15._
+
 ### G01.T2 The lane's frame: the shared slice and the scripts
 
 Size M. Design notes 1 to 4 and 8. `spike-slice` whole (the components and their derives, kernels
@@ -688,3 +690,6 @@ plan reserves only its own names: the `spike-*` crates on its lane and
   hold.
 - **Decision 6:** no task here pays a cost for exact replay alone; bevy's sorts before its
   reductions are part of what the spike measures.
+- **G01.T1, as built (2026-12-15).** `test_plan_split.py` stays red on R09–R11's record files
+  alone, as before T1 at `469e0e4b8` (one subtest per plan: record files without the header, and
+  R10.T16.h and .i without a link line).
