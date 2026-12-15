@@ -148,6 +148,54 @@ specific to code that runs on more than one target:
   material the server also computes is `f64` end to end; an `f32` rounding in the middle differs
   from the GPU's and from nothing the server knows.
 
+## Play state
+
+`hyperion-game` plays a session: its state is the world, the event queue, the clock, the rate and
+the session's own state, saved, hashed every 64 ticks and replayed bit for bit, natively and on
+`wasm32-wasip1` (the game simulation brainstorm, "Crates and boundaries"; plan G03). Everything
+above binds it, with these differences and additions:
+
+- **A play change bumps `PLAY_VERSION`**, in `crates/hyperion-game/src/version.rs`, once per task,
+  never `GENERATOR_VERSION`: a change to a replay's hashes, a command's effect or a snapshot's
+  contents. Generated output never moves with it.
+- **Order independence binds the game's reads of the generator only.** Play's own state is
+  history by design; its counters (`EntityId`, `seq`, `Tick`) are saved, so they are state, not
+  hidden caches.
+- **Streams by entity, moment and purpose.** Play draws only from
+  `Stream::open_session(session_seed, TAG, SessionKey::new(entity, moment))` under a tag of scope
+  `Session` in the game's registry (`crates/hyperion-game/src/tags.rs`), whose entry states its
+  moment: a command's `seq`, a handler's `EventSeq`, or a lattice index at a named level. Never the
+  tick in a handler or a stepped system: tick boundaries move with the rate. Entity 0 is the
+  session. No stream state is saved.
+- **Nothing inside `begin_tick` or `finish_tick` reads a stamp, a summary or a removal log**
+  (ruling R2.4): not systems, handlers, threshold checks, validation, promotion, demotion or
+  materialisation. Only the views' rebuild does. A change play must remember is saved state.
+- **The lints.** The game's `clippy.toml` bans float bits with no exception (the store's
+  `Canonicaliser::f64` alone hashes a float), `f64::min` and `f64::max` (use
+  `hyperion_base::math::{min, max}`, exact at a signed zero; R4.29), `Vec::capacity`, and from the
+  store's tasks `Column::buffer_bytes`, `World::buffer_bytes` and the stamp readers
+  (`changed_since`, `removed_since`, `untouched_since`; R4.28). Beyond the lint: play never reads a
+  capacity, a `Scratch`'s included, since a reload resets it.
+- **One spawn path and one despawn path** (R3.34): play spawns through `spawn.rs`'s `spawn_ship`
+  and `spawn_module` and despawns through its `despawn(commands, id)`; `Commands::spawn` and
+  `despawn` are called nowhere else, banned in the `clippy.toml` where Clippy can name them and by
+  this rule where it cannot.
+- **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
+  starting components come from the groups attached to it on their `world!` lines, never an `Init`
+  or the spawn path; a system's temporaries live in its group's `scratch { }` section, cleared at
+  each use, never in a `static` or a value kept elsewhere.
+- **No `cfg`'d saved state** (R3.23, G03 note 16): no kind, group, column, relation, field or
+  variant of a saved, hashed or logged type sits behind `cfg` or a feature. Test fixtures are
+  always compiled, inert in play and `Server`-only (`Command::Test`, `GameEvent::Test`, test kinds
+  from `KindId` `0xF000`); the `testing` feature gates harness code alone.
+- **Play goldens.** The game's goldens (`crates/hyperion-game/tests/golden/`) begin with
+  `GoldenWriter::play_header(GENERATOR_VERSION.get(), PLAY_VERSION.get())`, two lines, and
+  `golden!` compares both versions. A moved play golden needs a `PLAY_VERSION` bump, or a
+  generator bump that explains it, and the task re-blesses the game's goldens by test name
+  (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`) in the same commit. `golden_diff.py`
+  requires both current versions on every play golden and reports a moved one with neither bump
+  as a problem.
+
 ## When a golden test fails
 
 Goldens (`crates/*/tests/golden/**/*.golden`) pin output as float bits, so a failure means output
@@ -161,7 +209,10 @@ moved.
    `assert_eq!(GENERATOR_VERSION.get(), N)` test in the same file. So that you don't bump twice,
    check whether the task already bumped, including in its earlier checkpoint commits:
    `golden_diff.py --base <commit before the task's first commit>` shows the rise. The task isn't
-   done until its bump and regenerated goldens are in.
+   done until its bump and regenerated goldens are in. A play golden, under
+   `crates/hyperion-game/tests/golden/`, that moved with no generator change takes a
+   `PLAY_VERSION` bump in `crates/hyperion-game/src/version.rs` instead, with its
+   `play_version_is_…` test, and is re-blessed by test name ("Play state").
 3. Run `just bless`. It refuses to run under `CI`.
 4. Account for every golden that moved (run from the repository root):
 

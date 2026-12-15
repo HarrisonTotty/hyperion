@@ -1,12 +1,14 @@
 //! Golden files: exact expected output, checked in beside the tests.
 //!
 //! A golden file lives at `crates/<crate>/tests/golden/<name>.golden`. Its first line is
-//! `# generator_version = <n>`, written by [`GoldenWriter::header`]. A test builds the text it
-//! expects with a [`GoldenWriter`] and hands it to [`golden!`](crate::golden!), which compares it
-//! with the file byte for byte.
+//! `# generator_version = <n>`, written by [`GoldenWriter::header`]; a play golden, the game's,
+//! has `# play_version = <p>` as its second line, both written by [`GoldenWriter::play_header`]. A
+//! test builds the text it expects with a [`GoldenWriter`] and hands it to
+//! [`golden!`](crate::golden!), which compares it with the file byte for byte, each version first.
 //!
 //! When generated output changes on purpose, `GENERATOR_VERSION` is bumped and `just bless`
-//! rewrites the files in the same commit. `just bless` sets `HYPERION_BLESS=1`. CI sets `CI`, and
+//! rewrites the files in the same commit; when play output does, `PLAY_VERSION` is (plan G03,
+//! Design note 15). `just bless` sets `HYPERION_BLESS=1`. CI sets `CI`, and
 //! blessing under `CI` panics, so CI can never paper over a change.
 //!
 //! On `wasm32-unknown-unknown`, the client's target, a test cannot read files, so
@@ -27,6 +29,11 @@ pub const CI_VAR: &str = "CI";
 const HEADER_PREFIX: &str = "# generator_version = ";
 
 const BLESS_HINT: &str = "if this change is intended, bump GENERATOR_VERSION and run `just bless`";
+
+const PLAY_PREFIX: &str = "# play_version = ";
+
+const PLAY_BLESS_HINT: &str =
+    "if this change to play is intended, bump PLAY_VERSION and run `just bless`";
 
 /// What [`check_in_mode`] does with the text it is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,7 +96,8 @@ pub fn check(manifest_dir: &str, name: &str, actual: &str) {
 ///   fail to match.
 /// - In [`Mode::Compare`]: if the file cannot be read; if the file's header names a different
 ///   generator version from `actual`'s, which is what forces goldens to be regenerated in the
-///   commit that bumps the version; or if the two differ anywhere, naming the path, the first
+///   commit that bumps the version; if the two carry different play versions, or only one of them
+///   a play line, naming `PLAY_VERSION`; or if the two differ anywhere, naming the path, the first
 ///   differing line number and both lines.
 /// - In [`Mode::Bless`]: if the file cannot be written.
 /// - In [`Mode::BlessForbidden`]: always.
@@ -144,8 +152,9 @@ pub fn check_embedded(name: &str, expected: &str, actual: &str) {
 /// - If `actual` does not begin with a header line, has a line with trailing whitespace, or does
 ///   not end in exactly one line break, as [`check_in_mode`].
 /// - If `mode` is not [`Mode::Compare`]: golden files are blessed natively.
-/// - If `expected`'s header names a different generator version from `actual`'s, or the two
-///   differ anywhere, naming the file, the first differing line number and both lines.
+/// - If `expected`'s header names a different generator version from `actual`'s, if their play
+///   versions differ, naming `PLAY_VERSION`, or if the two differ anywhere, naming the file, the
+///   first differing line number and both lines.
 pub fn check_embedded_in_mode(mode: Mode, name: &str, expected: &str, actual: &str) {
     let shown = format!("{name}.golden (embedded)");
     let actual_version = checked_actual_version(&shown, actual);
@@ -170,7 +179,8 @@ fn checked_actual_version(shown: &str, actual: &str) -> u32 {
 }
 
 /// Panics unless `expected`, the golden file shown as `shown`, carries `actual_version` in its
-/// header and equals `actual`, naming the first differing line.
+/// header and `actual`'s play version, if any, and equals `actual`, naming the first differing
+/// line.
 fn compare(shown: &str, expected: &str, actual_version: u32, actual: &str) {
     match header_version(expected) {
         Some(v) if v == actual_version => {}
@@ -179,6 +189,9 @@ fn compare(shown: &str, expected: &str, actual_version: u32, actual: &str) {
              but the test expects generator_version = {actual_version}; {BLESS_HINT}"
         ),
         None => panic!("golden file {shown} has no `{HEADER_PREFIX}<n>` header; {BLESS_HINT}"),
+    }
+    if let Err(problem) = play_versions_agree(shown, expected, actual) {
+        panic!("{problem}");
     }
 
     if expected == actual {
@@ -225,6 +238,36 @@ fn golden_path(manifest_dir: &Path, name: &str) -> PathBuf {
 fn header_version(text: &str) -> Option<u32> {
     let first = text.split('\n').next()?;
     first.strip_prefix(HEADER_PREFIX)?.parse().ok()
+}
+
+/// The play version on `text`'s second line, `# play_version = <p>`, if it has one.
+fn play_version(text: &str) -> Option<u32> {
+    let second = text.split('\n').nth(1)?;
+    second.strip_prefix(PLAY_PREFIX)?.parse().ok()
+}
+
+/// Whether `expected`, the golden file shown as `shown`, and `actual` carry the same play version,
+/// or neither a play line; otherwise the failure, which names `PLAY_VERSION`. A golden written
+/// without a play line refuses play text, and a play golden refuses text without one, so that a
+/// generator golden and a play golden never stand in for each other.
+fn play_versions_agree(shown: &str, expected: &str, actual: &str) -> Result<(), String> {
+    match (play_version(expected), play_version(actual)) {
+        (None, None) => Ok(()),
+        (Some(golden), Some(test)) if golden == test => Ok(()),
+        (Some(golden), Some(test)) => Err(format!(
+            "golden file {shown} has header play_version = {golden}, \
+             but the test expects play_version = {test}; {PLAY_BLESS_HINT}"
+        )),
+        (None, Some(test)) => Err(format!(
+            "golden file {shown} has no `{PLAY_PREFIX}<n>` line, \
+             but the test writes play text at play_version = {test}; {PLAY_BLESS_HINT}"
+        )),
+        (Some(golden), None) => Err(format!(
+            "golden file {shown} has header play_version = {golden}, \
+             but the test writes no play line; a play golden's text begins with \
+             GoldenWriter::play_header and PLAY_VERSION"
+        )),
+    }
 }
 
 /// Checks `actual` against the calling crate's golden file `name`.
@@ -296,6 +339,21 @@ impl GoldenWriter {
             "the header must be the first line of a golden file"
         );
         self.push(format_args!("{HEADER_PREFIX}{version}"));
+    }
+
+    /// Writes the header of a play golden, two lines: `# generator_version = <generator>`, then
+    /// `# play_version = <play>`. They must be the first lines.
+    ///
+    /// The game's goldens pin play, which moves with either version: a change to the generator
+    /// moves what play reads, and a change to the rules moves what it does. [`check`] compares
+    /// both, naming `PLAY_VERSION` for the second (plan G03, Design note 15).
+    ///
+    /// # Panics
+    ///
+    /// If anything has been written already.
+    pub fn play_header(&mut self, generator: u32, play: u32) {
+        self.header(generator);
+        self.push(format_args!("{PLAY_PREFIX}{play}"));
     }
 
     /// Writes `line` verbatim.
@@ -513,6 +571,75 @@ mod tests {
         assert_eq!(
             Mode::from_vars(one, Some(OsStr::new(""))),
             Mode::BlessForbidden
+        );
+    }
+
+    #[test]
+    fn play_header_writes_both_versions() {
+        let mut w = GoldenWriter::new();
+        w.play_header(36, 1);
+        w.u64_hex("word", 7);
+        let text = w.finish();
+        assert_eq!(
+            text,
+            "# generator_version = 36\n# play_version = 1\nword = 0x0000000000000007\n"
+        );
+        assert_eq!(header_version(&text), Some(36));
+        assert_eq!(play_version(&text), Some(1));
+        check_embedded_in_mode(Mode::Compare, "play", &text, &text);
+    }
+
+    /// The text of a play golden at `play`, or of a generator golden when `play` is `None`.
+    fn play_text(play: Option<u32>) -> String {
+        let mut w = GoldenWriter::new();
+        match play {
+            Some(play) => w.play_header(36, play),
+            None => w.header(36),
+        }
+        w.line("a = 1");
+        w.finish()
+    }
+
+    #[test]
+    fn a_play_mismatch_names_play_version() {
+        let problem = play_versions_agree("p.golden", &play_text(Some(1)), &play_text(Some(2)))
+            .expect_err("play versions 1 and 2 disagree");
+        assert_eq!(
+            problem,
+            "golden file p.golden has header play_version = 1, but the test expects \
+             play_version = 2; if this change to play is intended, bump PLAY_VERSION and run \
+             `just bless`"
+        );
+        assert_eq!(
+            play_versions_agree("p.golden", &play_text(Some(2)), &play_text(Some(2))),
+            Ok(())
+        );
+        assert_eq!(
+            play_versions_agree("g.golden", &play_text(None), &play_text(None)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_golden_without_a_play_line_refuses_play_text() {
+        let problem = play_versions_agree("g.golden", &play_text(None), &play_text(Some(1)))
+            .expect_err("a generator golden refuses play text");
+        assert!(
+            problem.starts_with(
+                "golden file g.golden has no `# play_version = <n>` line, but the test writes \
+                 play text at play_version = 1"
+            ),
+            "{problem}"
+        );
+        assert!(problem.contains("PLAY_VERSION"), "{problem}");
+        let problem = play_versions_agree("p.golden", &play_text(Some(1)), &play_text(None))
+            .expect_err("a play golden refuses text without a play line");
+        assert!(problem.contains("PLAY_VERSION"), "{problem}");
+        // The generator's line alone is read as no play line.
+        assert_eq!(play_version("# generator_version = 36\n"), None);
+        assert_eq!(
+            play_version("# generator_version = 36\n# play_version = x\n"),
+            None
         );
     }
 

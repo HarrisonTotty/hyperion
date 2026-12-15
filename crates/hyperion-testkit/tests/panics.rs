@@ -98,6 +98,20 @@ fn embedded_header_version_mismatch_is_its_own_failure() {
 }
 
 #[test]
+#[should_panic(
+    expected = "has header play_version = 1, but the test expects play_version = 2; if this change to play is intended, bump PLAY_VERSION"
+)]
+fn embedded_play_version_mismatch_names_play_version() {
+    let play = |version| {
+        let mut w = GoldenWriter::new();
+        w.play_header(1, version);
+        w.line("a = 1");
+        w.finish()
+    };
+    check_embedded_in_mode(Mode::Compare, "p", &play(1), &play(2));
+}
+
+#[test]
 #[should_panic(expected = "golden files are blessed natively")]
 fn embedded_check_refuses_to_bless() {
     let same = text(1, &["a = 1"]);

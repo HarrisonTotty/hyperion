@@ -18,6 +18,12 @@ states whether the pair is consistent:
 - version bumped, goldens not blessed  -> run `just bless`
 - version rose by more than one        -> fine only if the range spans that many tasks
 
+The game's goldens, under crates/hyperion-game/tests/golden/, pin play and carry a second header
+line, `# play_version = P` (plan G03, Design note 15). The report strips it as it strips the first,
+reads PLAY_VERSION from crates/hyperion-game/src/version.rs, and requires both current versions on
+every play golden at HEAD. A moved play golden needs a PLAY_VERSION bump, or a GENERATOR_VERSION
+one; PLAY_VERSION rising by more than one, or with no play golden changed, is a check to make.
+
 Exit status: 0 when nothing is inconsistent (checks to make by hand may remain), 1 when the verdict
 lists a problem, 2 on bad arguments.
 """
@@ -34,6 +40,12 @@ sys.dont_write_bytecode = True
 
 HEADER_RE = re.compile(r"^#\s*generator_version\s*=\s*(\d+)\s*$")
 VERSION_RE = re.compile(r"GeneratorVersion::new\((\d+)\)")
+# The game's goldens pin play: their second header line is `# play_version = P`, and PLAY_VERSION
+# lives in the game's `version.rs` (plan G03, Design note 15).
+PLAY_HEADER_RE = re.compile(r"^#\s*play_version\s*=\s*(\d+)\s*$")
+PLAY_VERSION_RE = re.compile(r"PlayVersion::new\((\d+)\)")
+PLAY_VERSION_FILE = "crates/hyperion-game/src/version.rs"
+PLAY_PREFIX = "crates/hyperion-game/tests/golden/"
 # Where GENERATOR_VERSION lives, newest first: base's since the crate split (plan R04, T4.a), the
 # sim's before it. Each ref is read at the first path it has.
 VERSION_FILES = ("crates/hyperion-base/src/version.rs", "crates/hyperion-sim/src/version.rs")
@@ -48,6 +60,10 @@ GOLDEN_PATH_RE = re.compile(r"^crates/[^/]+/tests/golden/.+\.golden$")
 TEST_PLANET_PREFIX = "crates/hyperion-surface/tests/golden/"
 TEST_PLANET_FILE = "crates/hyperion-surface/src/lib.rs"
 TEST_PLANET_RE = re.compile(r"pub const TEST_PLANET_VERSION: u32 = (\d+);")
+
+
+def is_play(path: str) -> bool:
+    return path.startswith(PLAY_PREFIX)
 
 
 def is_test_planet(path: str) -> bool:
@@ -92,22 +108,33 @@ def at_ref(root: Path, ref: str, path: str) -> str | None:
     return out if code == 0 else None
 
 
-def version_in(text: str | None) -> int | None:
+def version_in(text: str | None, pattern: re.Pattern[str] = VERSION_RE) -> int | None:
     if text is None:
         return None
-    m = VERSION_RE.search(text)
+    m = pattern.search(text)
     return int(m.group(1)) if m else None
 
 
-def split_header(text: str) -> tuple[int | None, list[str]]:
+def split_headers(text: str) -> tuple[int | None, int | None, list[str]]:
+    """The generator version, the play version and the body: the first `generator_version` line
+    and the first `play_version` line are taken out, wherever they stand."""
     version = None
+    play = None
     body = []
     for line in text.splitlines():
         m = HEADER_RE.match(line)
+        p = PLAY_HEADER_RE.match(line)
         if m and version is None:
             version = int(m.group(1))
+        elif p and play is None:
+            play = int(p.group(1))
         else:
             body.append(line)
+    return version, play, body
+
+
+def split_header(text: str) -> tuple[int | None, list[str]]:
+    version, _, body = split_headers(text)
     return version, body
 
 
@@ -180,6 +207,10 @@ def main() -> int:
     new_planet = test_planet_version_in(read_head(TEST_PLANET_FILE))
     if old_planet is not None or new_planet is not None:
         print(f"TEST_PLANET_VERSION: {old_planet} at {args.base} -> {new_planet} in {head_name}")
+    old_play = version_in(at_ref(root, args.base, PLAY_VERSION_FILE), PLAY_VERSION_RE)
+    new_play = version_in(read_head(PLAY_VERSION_FILE), PLAY_VERSION_RE)
+    if old_play is not None or new_play is not None:
+        print(f"PLAY_VERSION: {old_play} at {args.base} -> {new_play} in {head_name}")
 
     entries: list[tuple[str, str]] = []
     if args.head:
@@ -235,16 +266,20 @@ def main() -> int:
             added.remove(targets[0])
 
     stale_header = []
+    stale_play = []
     for path in sorted(every_golden):
-        expected = new_planet if is_test_planet(path) else new_version
-        if expected is None:
-            continue
         text = read_head(path)
-        header = split_header(text)[0] if text is not None else None
-        if header != expected:
+        header, play, _ = split_headers(text) if text is not None else (None, None, [])
+        expected = new_planet if is_test_planet(path) else new_version
+        if expected is not None and header != expected:
             stale_header.append((path, header))
+        if is_play(path) and new_play is not None and play != new_play:
+            stale_play.append((path, play))
     planet_moved = [e for e in moved if is_test_planet(e[0])]
-    moved_universe = [e for e in moved if not is_test_planet(e[0])]
+    play_moved = [e for e in moved if is_play(e[0])]
+    moved_universe = [e for e in moved if not is_test_planet(e[0]) and not is_play(e[0])]
+    play_touched = play_moved or any(is_play(e[0]) for e in extended) or any(
+        is_play(path) for path in added + deleted + [new for _, new in renamed])
 
     if not (header_only or moved or extended or added or deleted or renamed):
         print("No golden files changed.")
@@ -291,6 +326,26 @@ def main() -> int:
         problems.append("Test-planet goldens moved but TEST_PLANET_VERSION was not bumped: bump it in "
                         f"{TEST_PLANET_FILE} and run `just bless`,\n"
                         "    or, if the change was not meant to move them, find what moved them.")
+    play_readable = old_play is not None and new_play is not None
+    play_rise = new_play - old_play if play_readable else 0
+    if new_play is None and any(is_play(path) for path in every_golden):
+        problems.append(f"Could not read PLAY_VERSION from {PLAY_VERSION_FILE} in {head_name}, "
+                        "but play goldens exist; compare by hand.")
+    if play_rise < 0:
+        problems.append(f"PLAY_VERSION went down by {-play_rise}. A version number is never reused.")
+    if play_moved and play_readable and play_rise == 0 and rise == 0:
+        problems.append("Play goldens moved but neither PLAY_VERSION nor GENERATOR_VERSION was bumped: bump\n"
+                        f"    PLAY_VERSION in {PLAY_VERSION_FILE} and run `just bless`, or, if the change was not\n"
+                        "    meant to move play, find what moved it.")
+    if stale_play:
+        shown = "\n".join(f"      {path}: play_version {v}" for path, v in stale_play)
+        problems.append(f"Play goldens whose play line is not PLAY_VERSION {new_play} (run `just bless`):\n{shown}")
+    if play_rise > 1:
+        checks.append(f"PLAY_VERSION rose by {play_rise}. That is right only if the range spans {play_rise} tasks that\n"
+                      "    each changed play; one task bumps once.")
+    if play_rise > 0 and not play_touched:
+        checks.append("PLAY_VERSION bumped but no play golden's value moved. Check that the bump was needed: a\n"
+                      "    change to play may move what no golden pins, such as a snapshot's contents.")
     if rise > 1:
         checks.append(f"GENERATOR_VERSION rose by {rise}. That is right only if the range spans {rise} tasks that\n"
                       "    each moved output; one task bumps once.")

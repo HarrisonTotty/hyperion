@@ -382,7 +382,7 @@ test fails"; the auditor's steps 2 and 4 (`determinism-auditor.md:43-45`) gain "
   `a_golden_without_a_play_line_refuses_play_text`.
 - Accept: `cargo test -p hyperion-testkit golden` passes; `python3 -I
 .claude/skills/sim-determinism/scripts/golden_diff.py --base HEAD^ --head HEAD` exits 0;
-  `just ci` passes.
+  `just ci` passes. _Built 2026-12-15._
 
 ### G03.T4 The tag registry
 
