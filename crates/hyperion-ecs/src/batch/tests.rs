@@ -49,7 +49,7 @@ impl Store {
         self.entities.apply(&spawns, &despawned);
         let mut stats = SyncStats::default();
         self.column
-            .apply(batch, &despawned, &self.entities, &mut stats);
+            .apply(batch, &despawned, &self.entities, &mut stats, "c");
         assert_eq!(batch.len(), 0, "a sync empties its batch");
         assert_eq!(self.column.check("c", Some(&self.entities)), Ok(()));
         stats

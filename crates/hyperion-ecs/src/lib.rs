@@ -12,6 +12,7 @@ mod batch;
 mod column;
 mod entity;
 mod error;
+mod scratch;
 mod tick;
 mod world;
 
@@ -19,7 +20,8 @@ pub use batch::{StructuralBatch, SyncStats};
 pub use column::{Column, ColumnSnapshot, Mut};
 pub use entity::{Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, Kind, KindId};
 pub use error::{Invariant, RestoreError};
+pub use scratch::Scratch;
 pub use tick::Tick;
 #[doc(hidden)]
 pub use world::__private;
-pub use world::Init;
+pub use world::{Attach, Init};

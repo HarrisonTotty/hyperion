@@ -1,5 +1,7 @@
 //! The column: one component's rows in `EntityId` order, as split arrays (G02 Design notes 4 to 6).
 
+mod keep;
+
 use std::ops::{Deref, DerefMut};
 
 use crate::batch::{Op, StructuralBatch, SyncStats};
@@ -24,6 +26,8 @@ pub struct Column<T> {
     pub(crate) removed: Vec<EntityId>,
     /// `values`' tail during a middle insert, drained once; empty between syncs (note 8).
     pub(crate) tail: Vec<T>,
+    /// A `keep` column's despawned values, which `take_despawned` drains; `None` for another.
+    pub(crate) kept: Option<Vec<(EntityId, T)>>,
 }
 
 /// A column's rows as plain data, for a snapshot: `ids` and `values`, no stamps, log or summary.
@@ -61,6 +65,7 @@ impl<T> Column<T> {
             now: Tick::ZERO,
             removed: Vec::new(),
             tail: Vec::new(),
+            kept: None,
         }
     }
 
@@ -83,6 +88,7 @@ impl<T> Column<T> {
             now,
             removed: Vec::new(),
             tail: Vec::new(),
+            kept: None,
         }
     }
 
@@ -204,6 +210,7 @@ impl<T> Column<T> {
             + bytes(&self.values)
             + bytes(&self.removed)
             + bytes(&self.tail)
+            + self.kept.as_ref().map_or(0, bytes)
     }
 
     /// The rows stamped after `since`, in ID order.
@@ -265,15 +272,17 @@ impl<T> Column<T> {
     ///
     /// # Panics
     ///
-    /// If `despawned` is not sorted.
+    /// If `despawned` is not sorted, or a `keep` column still holds a value (G02 Design note 10).
     pub(crate) fn apply(
         &mut self,
         batch: &mut StructuralBatch<T>,
         despawned: &[EntityId],
         live: &Entities,
         stats: &mut SyncStats,
+        name: &str,
     ) {
         assert!(despawned.is_sorted(), "a sync's despawn set is sorted");
+        self.assert_taken(name);
         if batch.is_empty() && despawned.is_empty() {
             return;
         }
@@ -308,19 +317,23 @@ impl<T> Column<T> {
             .iter()
             .filter(|op| matches!(op.2, Op::Remove))
             .map(|op| op.0);
-        stats.removed += self.remove_rows(Merged::new(removals, despawned.iter().copied()));
+        let candidates = Merged::new(removals, despawned.iter().copied());
+        stats.removed += self.remove_rows(candidates, despawned);
         batch.ops.retain(|op| matches!(op.2, Op::Insert(_)));
         stats.inserted += count(batch.ops.len());
         self.insert_rows(&mut batch.ops);
     }
 
     /// Removes the rows of the `candidates` that have one (sorted IDs, others skipped), logging
-    /// their IDs in order: each run by one `drain` of the three arrays for up to four runs, beyond
-    /// that one `extract_if` an array from the first, keyed by a cursor over the candidates. No
-    /// scratch (R4.5). Returns the rows removed.
+    /// their IDs in order and moving a `keep` column's despawned values into its buffer.
+    ///
+    /// Each run goes by one `drain` of the three arrays for up to four runs, beyond that by one
+    /// `extract_if` an array from the first, keyed by a cursor over the candidates. No scratch
+    /// (R4.5). Returns the rows removed.
     pub(crate) fn remove_rows(
         &mut self,
         candidates: impl Iterator<Item = EntityId> + Clone,
+        despawned: &[EntityId],
     ) -> u64 {
         let mut runs = [(0, 0); MAX_RUNS];
         let (mut count, mut used, mut many, mut from) = (0_u64, 0, false, 0);
@@ -346,9 +359,17 @@ impl<T> Column<T> {
             let first = runs[0].0;
             let ids = &self.ids;
             let mut hits = Cursor::new(candidates.clone(), first);
-            self.values
-                .extract_if(first.., |_| hits.next_row(ids))
-                .for_each(drop);
+            let values = self.values.extract_if(first.., |_| hits.next_row(ids));
+            if self.kept.is_some() {
+                let present = candidates
+                    .clone()
+                    .filter(|id| ids.binary_search(id).is_ok());
+                for (value, id) in values.zip(present) {
+                    keep::keep_or_drop(&mut self.kept, despawned, id, value);
+                }
+            } else {
+                values.for_each(drop);
+            }
             let mut hits = Cursor::new(candidates.clone(), first);
             self.stamps
                 .extract_if(first.., |_| hits.next_row(ids))
@@ -357,13 +378,19 @@ impl<T> Column<T> {
             let removed = self.ids.extract_if(first.., |id| hits.hit(*id));
             self.removed.extend(removed);
         } else {
+            let mut gone = 0;
             for &(start, end) in &runs[..used] {
+                let (start, end) = (start - gone, end - gone);
                 self.removed.extend_from_slice(&self.ids[start..end]);
-            }
-            for &(start, end) in runs[..used].iter().rev() {
-                self.ids.drain(start..end);
+                for (id, value) in self.ids[start..end]
+                    .iter()
+                    .zip(self.values.drain(start..end))
+                {
+                    keep::keep_or_drop(&mut self.kept, despawned, *id, value);
+                }
                 self.stamps.drain(start..end);
-                self.values.drain(start..end).for_each(drop);
+                self.ids.drain(start..end);
+                gone += end - start;
             }
         }
         count

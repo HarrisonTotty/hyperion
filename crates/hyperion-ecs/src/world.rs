@@ -5,7 +5,10 @@
 //! (R2.8): `World::sync` closes the despawn set, applies it and the spawns to the live table, then
 //! each group's batches, in declaration order. A sync with nothing queued costs one branch.
 
+mod attach;
 mod groups;
+
+pub use attach::Attach;
 
 use crate::entity::{Id, Kind};
 
@@ -25,9 +28,10 @@ pub trait Init<C> {
 /// What the macros' expansions call, and nothing else may (G02 Provides).
 #[doc(hidden)]
 pub mod __private {
+    pub use super::attach::take_spawned;
     use crate::{
         Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, KindId,
-        RestoreError, StructuralBatch, SyncStats, Tick,
+        RestoreError, Scratch, StructuralBatch, SyncStats, Tick,
     };
 
     /// A group of columns, as `columns!` implements it: its part of every step of the world.
@@ -41,6 +45,10 @@ pub mod __private {
         fn begin_tick(&mut self, now: Tick);
 
         /// Applies the group's batch and the closed despawn set at a sync.
+        ///
+        /// # Panics
+        ///
+        /// If a `keep` column still holds a value.
         fn apply(
             &mut self,
             batch: &mut Self::Batch,
@@ -57,6 +65,10 @@ pub mod __private {
         fn check(&self, live: &Entities) -> Result<(), RestoreError>;
 
         /// The group's rows, copied.
+        ///
+        /// # Panics
+        ///
+        /// If a `keep` column still holds a value.
         fn snapshot(&self) -> Self::Snapshot;
 
         /// The group a snapshot saved, checked against the restored live table, stamped `now`.
@@ -112,6 +124,22 @@ pub mod __private {
         Entities::new()
     }
 
+    /// An empty column, marked `=> keep` if `keep`.
+    #[must_use]
+    pub fn column<T>(keep: bool) -> Column<T> {
+        if keep {
+            Column::keeping()
+        } else {
+            Column::new()
+        }
+    }
+
+    /// The bytes a group's scratch reserves.
+    #[must_use]
+    pub fn scratch_bytes<T>(scratch: &Scratch<T>) -> u64 {
+        scratch.buffer_bytes()
+    }
+
     /// A column's start of a tick.
     pub fn begin_tick<T>(column: &mut Column<T>, now: Tick) {
         column.begin_tick(now);
@@ -133,14 +161,19 @@ pub mod __private {
 
     /// A column's part of a sync: its batch and the closed despawn set, against the live table
     /// after the sync.
+    ///
+    /// # Panics
+    ///
+    /// If the column, `name`, is marked `=> keep` and still holds a value.
     pub fn apply<T>(
         column: &mut Column<T>,
         batch: &mut StructuralBatch<T>,
         despawned: &[EntityId],
         live: &Entities,
         stats: &mut SyncStats,
+        name: &str,
     ) {
-        column.apply(batch, despawned, live, stats);
+        column.apply(batch, despawned, live, stats, name);
     }
 
     /// A column's I1 to I4, named `column`.
@@ -158,10 +191,11 @@ pub mod __private {
 
     /// The live table's part of a sync (G02 Design notes 9 and 10): the queued despawns sorted,
     /// deduplicated and closed, their dead IDs (neither live nor spawned in this span) dropped and
-    /// counted, into `despawned`; then the spawns appended and the despawned removed.
+    /// counted, into `despawned`; then the spawns appended and the despawned removed. The spawns
+    /// stay queued for `take_spawned`.
     pub fn sync_entities(
         entities: &mut Entities,
-        spawns: &mut Vec<(EntityId, KindId)>,
+        spawns: &[(EntityId, KindId)],
         despawns: &mut Vec<EntityId>,
         despawned: &mut Vec<EntityId>,
         stats: &mut SyncStats,
@@ -178,7 +212,6 @@ pub mod __private {
         stats.spawned += crate::column::count(spawns.len());
         stats.despawned += crate::column::count(despawned.len());
         entities.apply(spawns, despawned);
-        spawns.clear();
     }
 
     /// The live table's checks: I1, I2, I4, I6 and I7 (G02 Design note 4).
@@ -195,8 +228,13 @@ pub mod __private {
     }
 
     /// A column's rows as plain data.
+    ///
+    /// # Panics
+    ///
+    /// If the column, `name`, is marked `=> keep` and still holds a value.
     #[must_use]
-    pub fn snapshot<T: Clone>(column: &Column<T>) -> ColumnSnapshot<T> {
+    pub fn snapshot<T: Clone>(column: &Column<T>, name: &str) -> ColumnSnapshot<T> {
+        column.assert_taken(name);
         column.snapshot()
     }
 
@@ -210,8 +248,13 @@ pub mod __private {
         now: Tick,
         name: &'static str,
         live: &Entities,
+        keep: bool,
     ) -> Result<Column<T>, RestoreError> {
-        Column::restore(snapshot, now, name, Some(live))
+        let mut column = Column::restore(snapshot, now, name, Some(live))?;
+        if keep {
+            column.kept = Some(Vec::new());
+        }
+        Ok(column)
     }
 
     /// The live table and counter as plain data.
@@ -257,11 +300,22 @@ pub mod __private {
 /// the numbers given, asserted distinct, and the world's steps, each over the groups in
 /// declaration order, which is output (G02 Design note 14).
 ///
-/// A group's line names its field and its `columns!` type; `Commands` hands each group's batch out
-/// through an accessor of the field's name, which marks the commands touched. It writes `World`
-/// (`Debug`, `Default`), `Commands` (`Debug`) and the snapshot (`Debug`, `Clone`, `PartialEq`, and
-/// the caller's attributes); it reserves the fields and methods `commands`, `entities`, `spawn`,
-/// `despawn` and `allocator`, and the kinds' marker types must be in scope by their names.
+/// A group's line names its field and its `columns!` type, a bare identifier in scope (a `ty` or
+/// `path` fragment cannot be followed by `for` in `macro_rules!`), and optionally the kinds it
+/// attaches to (G02 Design note 10): `for [Ship, …]`, or `for craft`, a kind set from the
+/// optional `sets { craft: [Ship, …] }` section, which needs a blanket `impl<K: Kind> Attach<K>`.
+/// `Commands::spawn` queues each attached group's starting values, in declaration order, before
+/// the spawner's; a group without `for` attaches to no kind. A set is a constant list of kinds,
+/// `World::craft`.
+///
+/// `Commands` hands each group's batch out through an accessor of the field's name, which marks
+/// the commands touched. It writes `World` (`Debug`, `Default`), `Commands` (`Debug`) and the
+/// snapshot (`Debug`, `Clone`, `PartialEq`, and the caller's attributes). The kinds' marker types
+/// and the groups' types must be in scope by their names. A group may not be named `commands`,
+/// `entities`, `despawned` or `spawned` (`World`'s fields), nor `touched`, `spawns`, `despawns`,
+/// `allocator`, `resumed`, `spawn` or `despawn` (`Commands`' fields and methods); a set may not
+/// be named `KINDS` or as one of `World`'s methods (`new`, `begin_tick`, `sync`, `despawned`,
+/// `spawned`, `snapshot`, `restore`, `buffer_bytes`, `column_hashes`, `check`).
 ///
 /// ```
 /// #[derive(Clone, Copy, Debug, PartialEq)]
@@ -271,19 +325,28 @@ pub mod __private {
 ///     pub struct Thermal {
 ///         batch ThermalBatch;
 ///         snapshot ThermalSnapshot;
-///         heat: Heat,
+///         columns { heat: Heat }
 ///     }
 /// }
 ///
 /// /// The kinds, marker types of the game's.
 /// pub enum Ship {}
+/// pub enum Drone {}
+///
+/// /// Every craft starts at 290 K, whatever its kind.
+/// impl<K: hyperion_ecs::Kind> hyperion_ecs::Attach<K> for Thermal {
+///     fn attach(batch: &mut ThermalBatch, id: hyperion_ecs::Id<K>) {
+///         batch.heat.insert(id, Heat(290.0));
+///     }
+/// }
 ///
 /// hyperion_ecs::world! {
 ///     pub struct World;
 ///     commands Commands;
 ///     snapshot WorldSnapshot;
-///     kinds { Ship = 1 }
-///     groups { thermal: Thermal }
+///     kinds { Ship = 1, Drone = 2 }
+///     sets { craft: [Ship, Drone] }
+///     groups { thermal: Thermal for craft }
 /// }
 ///
 /// struct ShipInit {
@@ -300,10 +363,11 @@ pub mod __private {
 ///
 /// let mut world = World::new();
 /// world.begin_tick(hyperion_ecs::Tick::new(1));
-/// let ship = world.commands.spawn(ShipInit { heat: 290.0 });
+/// let ship = world.commands.spawn(ShipInit { heat: 300.0 });
 /// assert!(world.thermal.heat.get(ship.raw()).is_none(), "visible from the next sync");
 /// world.sync();
-/// assert_eq!(world.thermal.heat.get(ship.raw()), Some(&Heat(290.0)));
+/// assert_eq!(world.thermal.heat.get(ship.raw()), Some(&Heat(300.0)), "the spawner's insert wins");
+/// assert_eq!(World::craft.len(), 2);
 /// ```
 ///
 /// Two kinds may not share a number (`kinds_sharing_a_number_fail_to_compile`): the example above
@@ -317,7 +381,7 @@ pub mod __private {
 ///     pub struct Thermal {
 ///         batch ThermalBatch;
 ///         snapshot ThermalSnapshot;
-///         heat: Heat,
+///         columns { heat: Heat }
 ///     }
 /// }
 ///
@@ -342,7 +406,8 @@ macro_rules! world {
         $(#[$smeta:meta])*
         snapshot $snapshot:ident;
         kinds { $( $kind:ident = $num:literal ),+ $(,)? }
-        groups { $( $(#[$gmeta:meta])* $field:ident : $group:ty ),* $(,)? }
+        $( sets { $( $set:ident : [ $( $skind:ident ),* $(,)? ] ),* $(,)? } )?
+        groups { $( $(#[$gmeta:meta])* $field:ident : $group:ident $( for $attach:tt )? ),* $(,)? }
     ) => {
         $(
             impl $crate::Kind for $kind {
@@ -362,6 +427,7 @@ macro_rules! world {
             /// The live entities and their kinds.
             pub entities: $crate::Entities,
             despawned: ::std::vec::Vec<$crate::EntityId>,
+            spawned: ::std::vec::Vec<($crate::EntityId, $crate::KindId)>,
         }
 
         $(#[$cmeta])*
@@ -406,12 +472,14 @@ macro_rules! world {
                 }
             )*
 
-            /// Spawns an entity of `I`'s kind: allocates its ID, records its kind and queues its
-            /// values; it is visible from the next sync.
+            /// Spawns an entity of `I`'s kind: allocates its ID, records its kind, queues each
+            /// attached group's starting values in declaration order, then `I`'s; it is visible from
+            /// the next sync.
             pub fn spawn<I: $crate::Init<Self>>(&mut self, init: I) -> $crate::Id<I::Kind> {
                 let raw = self.allocator.allocate();
                 self.spawns.push((raw, <I::Kind as $crate::Kind>::ID));
                 self.touched = true;
+                $( $crate::__attach!($group, &mut self.$field, raw, I::Kind, $world, $($attach)?); )*
                 let id = $crate::__private::mint(raw);
                 init.queue(id, self);
                 id
@@ -435,6 +503,12 @@ macro_rules! world {
             /// The kinds declared, by number.
             const KINDS: &'static [$crate::KindId] = &[$( $crate::__private::kind($num) ),+];
 
+            $($(
+                #[doc = ::std::concat!("The kind set `", ::std::stringify!($set), "`, which a group's line names with `for`.")]
+                #[allow(non_upper_case_globals, reason = "a kind set keeps the name world! gives it")]
+                pub const $set: &'static [$crate::KindId] = &[$( <$skind as $crate::Kind>::ID ),*];
+            )*)?
+
             /// An empty world at tick 0.
             #[must_use]
             pub fn new() -> Self {
@@ -443,11 +517,12 @@ macro_rules! world {
                     commands: $commands::resumed($crate::EntityAllocator::new()),
                     entities: $crate::__private::entities(),
                     despawned: ::std::vec::Vec::new(),
+                    spawned: ::std::vec::Vec::new(),
                 }
             }
 
             /// Starts tick `now`: every column's stamps from now on, its removal log emptied, and
-            /// the last sync's despawned set (R1.4, R2.3).
+            /// the last sync's despawned and spawned sets (R1.4, R2.3).
             ///
             /// # Panics
             ///
@@ -456,6 +531,7 @@ macro_rules! world {
                 $crate::__private::begin_tick_entities(&mut self.entities, now);
                 $( $crate::__private::ColumnSet::begin_tick(&mut self.$field, now); )*
                 self.despawned.clear();
+                self.spawned.clear();
             }
 
             /// Applies the queued changes at one of R2.8's syncs.
@@ -465,16 +541,18 @@ macro_rules! world {
             pub fn sync(&mut self) -> $crate::SyncStats {
                 if !self.commands.touched {
                     self.despawned.clear();
+                    self.spawned.clear();
                     return $crate::SyncStats::default();
                 }
                 let mut stats = $crate::SyncStats::default();
                 $crate::__private::sync_entities(
                     &mut self.entities,
-                    &mut self.commands.spawns,
+                    &self.commands.spawns,
                     &mut self.commands.despawns,
                     &mut self.despawned,
                     &mut stats,
                 );
+                $crate::__private::take_spawned(&mut self.spawned, &mut self.commands.spawns);
                 $(
                     $crate::__private::ColumnSet::apply(
                         &mut self.$field,
@@ -495,13 +573,20 @@ macro_rules! world {
                 &self.despawned
             }
 
+            /// The last sync's spawns with their kinds, in ID order; emptied by every sync and by
+            /// `begin_tick`.
+            #[must_use]
+            pub fn spawned(&self) -> &[($crate::EntityId, $crate::KindId)] {
+                &self.spawned
+            }
+
             /// The world's state, between ticks: each column's `ids` and `values`, the live table and
             /// the counter; no stamps, logs or indexes (G02 Design note 15).
             ///
             /// # Panics
             ///
             /// If commands are pending (a batch taken, a spawn or a despawn since the last sync): a
-            /// snapshot is taken between ticks.
+            /// snapshot is taken between ticks; or if a `keep` column still holds a value.
             #[must_use]
             pub fn snapshot(&self) -> $snapshot {
                 ::std::assert!(!self.commands.touched, "a snapshot with commands pending: take it between ticks");
@@ -532,6 +617,7 @@ macro_rules! world {
                     commands: $commands::resumed(allocator),
                     entities,
                     despawned: ::std::vec::Vec::new(),
+                    spawned: ::std::vec::Vec::new(),
                 })
             }
 
@@ -540,6 +626,7 @@ macro_rules! world {
             pub fn buffer_bytes(&self) -> u64 {
                 $crate::__private::entities_bytes(&self.entities)
                     + $crate::__private::vec_bytes(&self.despawned)
+                    + $crate::__private::vec_bytes(&self.spawned)
                     + $crate::__private::vec_bytes(&self.commands.spawns)
                     + $crate::__private::vec_bytes(&self.commands.despawns)
                     $( + $crate::__private::ColumnSet::buffer_bytes(&self.$field) )*

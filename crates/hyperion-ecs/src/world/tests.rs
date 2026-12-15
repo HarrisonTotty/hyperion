@@ -1,5 +1,6 @@
-//! The fixture world (G02.T4.a): three kinds, two groups, a tag and a system over the groups it
-//! touches, expanded here, where the macros are local and linted (G01 Design note 10, K4).
+//! The fixture world (G02.T4.a, T4.c): three kinds and a set, groups attached to kinds, to a set
+//! and to none, a tag, a kept column, scratch, and a system over the groups it touches, expanded
+//! here, where the macros are local and linted (G01 Design note 10, K4).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,26 +33,93 @@ pub struct Power(pub i64);
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Escort(pub Id<Ship>);
 
+/// A craft's tier, which every craft starts at 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Tier(pub u8);
+
+/// A line of an entity's log, handed over at its despawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Log(pub u32);
+
 crate::columns! {
     /// The hulls' columns.
     pub struct Hulls {
         batch HullsBatch;
         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
         snapshot HullsSnapshot;
-        heat: Heat,
-        armour: Armour,
-        flagship: Flagship,
+        columns {
+            heat: Heat,
+            armour: Armour,
+            flagship: Flagship,
+        }
+    }
+}
+
+/// Every ship starts with 40 mm of armour.
+impl crate::Attach<Ship> for Hulls {
+    fn attach(batch: &mut HullsBatch, id: Id<Ship>) {
+        batch.armour.insert(id, Armour(40));
     }
 }
 
 crate::columns! {
-    /// The systems' columns.
+    /// The systems' columns, attached to no kind, and their scratch.
     pub struct Systems {
         batch SystemsBatch;
         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
         snapshot SystemsSnapshot;
-        power: Power,
-        escort: Escort,
+        columns {
+            power: Power,
+            escort: Escort,
+        }
+        scratch {
+            draws: crate::Scratch<i64>,
+        }
+    }
+}
+
+crate::columns! {
+    /// The craft's tiers, attached to the set `craft`.
+    pub struct Tiers {
+        batch TiersBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot TiersSnapshot;
+        columns {
+            tier: Tier,
+        }
+    }
+}
+
+/// Every craft starts at tier 0, whatever its kind.
+impl<K: Kind> crate::Attach<K> for Tiers {
+    fn attach(batch: &mut TiersBatch, id: Id<K>) {
+        batch.tier.insert(id, Tier(0));
+    }
+}
+
+crate::columns! {
+    /// The logs, kept at a despawn.
+    pub struct Records {
+        batch RecordsBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot RecordsSnapshot;
+        columns {
+            log: Log => keep,
+        }
+    }
+}
+
+crate::columns! {
+    /// A group of scratch alone.
+    pub struct Temps {
+        batch TempsBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot TempsSnapshot;
+        scratch {
+            sums: crate::Scratch<i64>,
+        }
     }
 }
 
@@ -71,9 +139,13 @@ crate::world! {
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
     snapshot WorldSnapshot;
     kinds { Ship = 1, Module = 2, Drone = 3 }
+    sets { craft: [Ship, Drone] }
     groups {
-        hulls: Hulls,
+        hulls: Hulls for [Ship],
         systems: Systems,
+        tiers: Tiers for craft,
+        records: Records,
+        temps: Temps,
     }
 }
 
@@ -89,7 +161,6 @@ impl Init<Commands> for ShipInit {
         let ShipInit { heat, flagship } = self;
         let hulls = commands.hulls();
         hulls.heat.insert(id, Heat(heat));
-        hulls.armour.insert(id, Armour(40));
         if flagship {
             hulls.flagship.insert(id, Flagship);
         }
@@ -156,7 +227,11 @@ fn a_spawn_mints_its_kinds_handle_and_shows_at_the_next_sync() {
     assert!(!world.entities.is_live(ship.raw()), "queued, not yet live");
     assert!(world.hulls.heat.is_empty());
     let stats = world.sync();
-    assert_eq!((stats.spawned, stats.inserted), (2, 4));
+    assert_eq!(
+        (stats.spawned, stats.inserted),
+        (2, 5),
+        "four rows and the attached tier"
+    );
     assert_eq!(world.entities.kind_of(ship.raw()), Some(Ship::ID));
     assert_eq!(Id::<Ship>::check(ship.raw(), &world.entities), Some(ship));
     assert_eq!(Id::<Ship>::check(module.raw(), &world.entities), None);
@@ -179,7 +254,11 @@ fn a_despawn_leaves_no_row_in_any_column() {
     world.sync();
     world.commands.despawn(drone);
     let stats = world.sync();
-    assert_eq!((stats.despawned, stats.removed), (1, 2));
+    assert_eq!(
+        (stats.despawned, stats.removed),
+        (1, 3),
+        "heat, power and tier"
+    );
     assert!(!world.entities.is_live(drone.raw()));
     assert_eq!(rows(&world.hulls.heat), [(2, Heat(1))]);
     assert_eq!(rows(&world.systems.power), []);
@@ -659,4 +738,253 @@ fn a_world_snapshot_round_trips_through_json() {
         json.contains(r#""entities":{"next":"0000000000000005""#),
         "{json}"
     );
+}
+
+#[test]
+fn an_attached_group_fills_every_spawn_and_an_insert_overrides_it() {
+    let mut world = started();
+    let plain = world.commands.spawn(ShipInit {
+        heat: 1,
+        flagship: false,
+    });
+    let heavy = world.commands.spawn(ShipInit {
+        heat: 2,
+        flagship: false,
+    });
+    world.commands.hulls().armour.insert(heavy, Armour(55));
+    world.sync();
+    assert_eq!(
+        rows(&world.hulls.armour),
+        [
+            (plain.raw().get(), Armour(40)),
+            (heavy.raw().get(), Armour(55))
+        ]
+    );
+}
+
+#[test]
+fn a_group_without_a_for_list_attaches_to_no_kind() {
+    let mut world = started();
+    world.commands.spawn(ShipInit {
+        heat: 1,
+        flagship: false,
+    });
+    world.sync();
+    assert_eq!(world.systems.power.len(), 0);
+    assert_eq!(world.records.log.len(), 0);
+}
+
+#[test]
+fn a_group_attached_to_a_set_fills_every_kind_in_it() {
+    let mut world = started();
+    let ship = world.commands.spawn(ShipInit {
+        heat: 1,
+        flagship: false,
+    });
+    let module = world.commands.spawn(ModuleInit { power: 2 });
+    let drone = world.commands.spawn(DroneInit { heat: 3 });
+    world.commands.tiers().tier.insert(drone, Tier(2));
+    world.sync();
+    assert_eq!(World::craft, [Ship::ID, Drone::ID]);
+    assert_eq!(
+        rows(&world.tiers.tier),
+        [(ship.raw().get(), Tier(0)), (drone.raw().get(), Tier(2))]
+    );
+    assert!(!world.tiers.tier.contains(module.raw()));
+    assert_eq!(
+        rows(&world.hulls.armour),
+        [(ship.raw().get(), Armour(40))],
+        "a ship's alone"
+    );
+}
+
+#[test]
+fn spawned_holds_this_syncs_spawns_with_their_kinds() {
+    let mut world = started();
+    let ship = world.commands.spawn(ShipInit {
+        heat: 1,
+        flagship: false,
+    });
+    let module = world.commands.spawn(ModuleInit { power: 2 });
+    world.sync();
+    assert_eq!(
+        world.spawned(),
+        [(ship.raw(), Ship::ID), (module.raw(), Module::ID)]
+    );
+    let drone = world.commands.spawn(DroneInit { heat: 3 });
+    world.sync();
+    assert_eq!(
+        world.spawned(),
+        [(drone.raw(), Drone::ID)],
+        "this sync's alone"
+    );
+}
+
+#[test]
+fn an_untouched_sync_empties_spawned_and_despawned() {
+    let (mut world, ship) = fleet();
+    world.commands.despawn(ship);
+    world.commands.spawn(DroneInit { heat: 3 });
+    world.sync();
+    assert_eq!((world.spawned().len(), world.despawned().len()), (1, 1));
+    world.sync();
+    assert_eq!((world.spawned().len(), world.despawned().len()), (0, 0));
+}
+
+#[test]
+fn begin_tick_empties_spawned_and_despawned() {
+    let (mut world, ship) = fleet();
+    world.commands.despawn(ship);
+    world.commands.spawn(DroneInit { heat: 3 });
+    world.sync();
+    world.begin_tick(Tick::new(2));
+    assert_eq!((world.spawned().len(), world.despawned().len()), (0, 0));
+}
+
+/// A fleet whose three first entities have a log line each, ten times their ID.
+fn logged() -> World {
+    let (mut world, _) = fleet();
+    for raw in 1..=3 {
+        let id = EntityId::new(raw).unwrap();
+        world
+            .commands
+            .records()
+            .log
+            .insert(id, Log(u32::try_from(raw * 10).unwrap()));
+    }
+    world.sync();
+    world
+}
+
+fn taken(world: &mut World) -> Vec<(u64, Log)> {
+    world
+        .records
+        .log
+        .take_despawned()
+        .map(|(id, log)| (id.get(), log))
+        .collect()
+}
+
+#[test]
+fn a_kept_column_hands_over_its_despawned_values() {
+    let mut world = logged();
+    world.commands.despawn(EntityId::new(3).unwrap());
+    world.commands.despawn(EntityId::new(1).unwrap());
+    world.sync();
+    assert_eq!(
+        taken(&mut world),
+        [(1, Log(10)), (3, Log(30))],
+        "in ID order"
+    );
+    assert_eq!(rows(&world.records.log), [(2, Log(20))]);
+    world.commands.despawn(EntityId::new(2).unwrap());
+    world.sync();
+    assert_eq!(taken(&mut world), [(2, Log(20))]);
+    // Five runs, past the drains: six scattered despawns and a plain removal, through one
+    // `extract_if` an array.
+    let mut world = started();
+    for heat in 1..=12 {
+        let drone = world.commands.spawn(DroneInit { heat });
+        let line = Log(u32::try_from(heat * 10).unwrap());
+        world.commands.records().log.insert(drone, line);
+    }
+    world.sync();
+    for raw in [11, 1, 7, 3, 9, 5] {
+        world.commands.despawn(EntityId::new(raw).unwrap());
+    }
+    world
+        .commands
+        .records()
+        .log
+        .remove(EntityId::new(4).unwrap());
+    world.sync();
+    let odd = [1, 3, 5, 7, 9, 11].map(|raw| (raw, Log(u32::try_from(raw * 10).unwrap())));
+    assert_eq!(taken(&mut world), odd, "the despawned alone, in ID order");
+    let even = [2, 6, 8, 10, 12].map(|raw| (raw, Log(u32::try_from(raw * 10).unwrap())));
+    assert_eq!(rows(&world.records.log), even);
+}
+
+#[test]
+fn an_explicit_remove_is_not_kept() {
+    let mut world = logged();
+    world
+        .commands
+        .records()
+        .log
+        .remove(EntityId::new(2).unwrap());
+    world.sync();
+    assert_eq!(taken(&mut world), []);
+    assert_eq!(world.records.log.len(), 2);
+}
+
+#[test]
+fn a_row_removed_and_despawned_in_one_span_is_kept() {
+    let mut world = logged();
+    let id = EntityId::new(2).unwrap();
+    world.commands.records().log.insert(id, Log(99));
+    world.commands.records().log.remove(id);
+    world.commands.despawn(id);
+    let stats = world.sync();
+    assert_eq!(
+        taken(&mut world),
+        [(2, Log(20))],
+        "its value as the sync found it"
+    );
+    assert_eq!(stats.dropped, 2, "the span's other ops on the dead ID");
+}
+
+#[test]
+#[should_panic(expected = "Records.log: a kept value is untaken")]
+fn an_untaken_kept_value_panics_at_the_next_sync() {
+    let mut world = logged();
+    world.commands.despawn(EntityId::new(1).unwrap());
+    world.sync();
+    world.commands.spawn(DroneInit { heat: 1 });
+    world.sync();
+}
+
+#[test]
+#[should_panic(expected = "Records.log: a kept value is untaken")]
+fn a_snapshot_with_kept_values_panics() {
+    let mut world = logged();
+    world.commands.despawn(EntityId::new(1).unwrap());
+    world.sync();
+    let _ = world.snapshot();
+}
+
+#[test]
+#[should_panic(expected = "take_despawned on a column not marked keep")]
+fn take_despawned_panics_on_a_column_not_kept() {
+    let (mut world, _) = fleet();
+    let _ = world.hulls.heat.take_despawned();
+}
+
+#[test]
+fn scratch_is_cleared_at_each_use_and_skipped_by_snapshot() {
+    let (mut world, _) = fleet();
+    let before = world.snapshot();
+    world.systems.draws.cleared().extend([1, 2, 3]);
+    let capacity = world.systems.draws.cleared().capacity();
+    assert!(capacity >= 3, "cleared, its capacity kept");
+    assert_eq!(world.systems.draws.cleared().len(), 0);
+    world.systems.draws.cleared().push(9);
+    assert_eq!(world.snapshot(), before, "scratch is not state");
+    let mut restored = World::restore(before, Tick::new(2)).unwrap();
+    assert_eq!(
+        restored.systems.draws.cleared().capacity(),
+        0,
+        "restore takes none"
+    );
+    assert_eq!(restored.check(), Ok(()));
+}
+
+#[test]
+fn a_scratch_only_group_compiles() {
+    let (mut world, _) = fleet();
+    let sums = world.temps.sums.cleared();
+    sums.push(4);
+    assert_eq!(sums.len(), 1);
+    let _: &mut TempsBatch = world.commands.temps();
+    world.sync();
+    assert_eq!(world.check(), Ok(()));
 }

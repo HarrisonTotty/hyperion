@@ -293,7 +293,7 @@ impl Entities {
     /// sorted, through the columns' merge (G02 Design note 3).
     pub(crate) fn apply(&mut self, spawns: &[(EntityId, KindId)], despawned: &[EntityId]) {
         self.rows.append(spawns.iter().copied());
-        self.rows.remove_rows(despawned.iter().copied());
+        self.rows.remove_rows(despawned.iter().copied(), &[]);
     }
 
     /// The live entities.

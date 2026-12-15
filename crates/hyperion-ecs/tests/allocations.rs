@@ -25,7 +25,7 @@ hyperion_ecs::columns! {
     pub struct Hulls {
         batch HullsBatch;
         snapshot HullsSnapshot;
-        heat: Heat,
+        columns { heat: Heat }
     }
 }
 

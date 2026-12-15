@@ -1,14 +1,15 @@
-//! The store's line budget (G02 Design note 19; Decision 8, O2).
+//! The store's line budget (G02 Design note 19; Decision 9).
 //!
 //! The one rule G01's `count.py` and this test share (R3.38): after `cargo fmt --all`, a line
 //! counts unless, trimmed, it is empty or starts with `//`; a block comment's lines count. The
-//! store's count, `src/`, `tests/` and `benches/`, stays within 2,700 lines, so the budget binds
-//! every later extension (R1.1).
+//! store's count, `src/`, `tests/` and `benches/`, stays within the limit G01's report sets, so the
+//! budget binds every later extension (R1.1).
 
 use std::path::{Path, PathBuf};
 
-/// The budget, lines with tests and bench (Decision 8, O2).
-const BUDGET: usize = 2_700;
+/// The budget, lines with tests and bench (Decision 9: G01's report sets the limit; 6,100
+/// provisional until then, decide-4).
+const BUDGET: usize = 6_100;
 
 /// Whether a line counts: trimmed, it is neither empty nor starts with `//`.
 fn counts(line: &str) -> bool {
@@ -62,8 +63,8 @@ fn the_store_stays_within_its_budget() {
     assert!(lines > 0, "the store's sources are found");
     assert!(
         lines <= BUDGET,
-        "the store counts {lines} lines, over its budget of {BUDGET} (Decision 8, O2): a task that \
-         would pass it comes to a ruling before it lands (R4.4)"
+        "the store counts {lines} lines, over its budget of {BUDGET} (Decision 9): a task that \
+         would pass it comes to a ruling before it lands"
     );
 }
 

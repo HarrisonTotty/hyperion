@@ -733,7 +733,8 @@ despawned values. `src/scratch.rs`: `Scratch` and `columns!`' `scratch { }` sect
   `take_despawned_panics_on_a_column_not_kept`,
   `scratch_is_cleared_at_each_use_and_skipped_by_snapshot`, `a_scratch_only_group_compiles`;
   doctest: `a_group_attached_to_a_kind_without_attach_fails` (`compile_fail`).
-- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes.
+- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes. _Built 2026-12-15 on the
+  held branch (L1.1)._
 
 ### G02.T5 The canonicaliser and the state hash
 
@@ -933,11 +934,17 @@ G05 pins.
   T9's three readers come with T4.a (L3.1's lean); their tests and `Mut::set` stay T9's.
   `columns!` lives in `src/world/groups.rs`; `RestoreError::column` names a group's type and
   column (`Hulls.heat`), since `columns!` cannot see the world's field name.
-- **T4.b as built** (L1.1): K5 built and linted dhat on both targets but it panics on wasip1, so
-  `tests/allocations.rs` and the dhat dev-dependency (`=0.3.3`) are native alone (the probes lane's
-  lean; its gate's ruling pending); it asserts no block over 640 churn ticks, and T6 adds the
-  queue's nodes under a bound. The store counts 2,670 lines; T4.c's port (G01.T3.f, some 440 more)
-  would pass 2,700, so the held lane stops before it for the owner's budget (L3.1). `snapshot`
+- **T4.b as built** (L1.1): K5 built and linted dhat on both targets but it panics on wasm, so
+  `tests/allocations.rs` and the dhat dev-dependency (`=0.3.3`) are native alone (L4.5); it
+  asserts no block over 640 churn ticks, and T6 adds the queue's nodes under a bound. `snapshot`
   panics on a touched `Commands`, so a batch accessor taken since the last sync counts as pending
   (note 9's "empty", read strictly); the plain snapshot types also derive `Eq` and `Hash`, which
   are not the state hash.
+- **The budget on the held branch** (L4.7): `tests/budget.rs`'s `BUDGET` is 6,100 (Decision 9:
+  G01's report sets the limit; 6,100 provisional until then, decide-4).
+- **T4.c as built** (L1.1, L4.8): forced by `macro_rules!`, `columns!` takes its columns in a
+  `columns { col: T => keep, … }` section before `scratch { }`, and a `world!` group names its type
+  as an identifier (`field: G for [K, …]` or `for set`); a kind set is `World::<set>`, a
+  `&[KindId]`. A touched sync refuses a `keep` column still holding values, naming it; an untouched
+  one stays note 9's branch, so an untaken value is refused at the next touched sync or at
+  `snapshot` (decide-4).
