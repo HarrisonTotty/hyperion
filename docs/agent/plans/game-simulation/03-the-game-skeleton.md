@@ -67,7 +67,8 @@ pub const TICK_SLOT: Span;                    // 15,625,000 ns
 pub struct TickSpan(u64);                     // a tick's dt, whole ns; nanos(), span()
 pub const GRID_G: Span;                       // 1 s
 pub struct LatticeLevel(u8);                  // G = 0, MAX = 9; step() = 1 s ÷ 2^k
-pub struct Lattice;   // index_at_or_before, point, next_after, points_in(level, after, through)
+pub struct Lattice;   // index_at_or_before, point, next_after, points_in(level, after, through),
+                      // moment (T11)
 // kinds.rs, components.rs, relations.rs, world.rs, motion/{mod,segment}.rs (T6, T10)
 pub enum Ship {}  pub enum Module {}          // KindId 1 and 2; 0xF000.. reserved for test kinds
 world! { /* World, Commands, WorldSnapshot, Row, RowPatch; kinds { Ship = 1, Module = 2 }
@@ -521,8 +522,8 @@ dev-dependency `hyperion-game = { workspace = true, features = ["testing"] }`.
   `replay_hashes_are_pinned_for_every_scenario` (one golden a scenario, a line a K: the state hash
   and a digest of the window's records), `stepping_is_the_same_at_1x_and_1000x` (a craft spawned
   at 15.625 s and one by `TestEvent::Spawn` at 100.3 s, stepped by a test system at G that drifts
-  its line by a draw keyed by its lattice index; world, queue and session hashes equal at
-  1,000 s), `a_handler_reads_the_generator_through_the_context`.
+  its line by a draw keyed by `Lattice::moment` of its lattice index; world, queue and session
+  hashes equal at 1,000 s), `a_handler_reads_the_generator_through_the_context`.
 - Accept: `cargo test -p hyperion-game replay` and `just _wasip1 nextest run --target
 wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes.
 
@@ -562,7 +563,8 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
 - **`PLAY_VERSION`:** 1 from T2.a. Every G03 golden is created at 1 by the task that writes it, and
   the replay goldens come last (T11), after all the play code, so no G03 task bumps. From then a
   task that changes a replay's hashes, a command's effect or a snapshot's contents bumps it once
-  and re-blesses with `just bless` (README, Conventions).
+  and re-blesses with `just bless` (README, Conventions); base's `rng/session_streams` is play's
+  too (L3.5).
 - **Reserved:** the tag `play.selftest`; kinds `Ship = 1` and `Module = 2`, and `KindId` `0xF000`
   and above for test kinds; the events `SegmentEnd` and `Test`; the commands `SetRate` and `Test`;
   the rejections `NotPermitted`, `AtWindowEnd` and `RateChanged`; the group `Core`; goldens
@@ -601,11 +603,14 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   rules), which "Play state", `check`'s hint and `golden_diff.py` say; `check` also refuses play
   golden text without a play line; `golden_diff.py` holds the generator's goldens to the
   generator's rules alone and makes play goldens moved under a generator bump alone a check.
+  Base's `rng/session_streams` is play's: `golden_diff.py` holds it to the play rule under the
+  generator header alone, with no play line (L3.5).
 - **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
   `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden, and the game
   destructures it, so a registry added beneath the game must join its assertion. The Accept's
-  re-bless ran by test name. (lean, 2026-12-15) A lattice index enters a `SessionKey`'s moment as
-  its two's-complement bits, `i64::cast_unsigned`, index −1 being `u64::MAX`.
+  re-bless ran by test name. A lattice index enters a `SessionKey`'s moment through
+  `Lattice::moment`, its two's-complement bits (`i64::cast_unsigned`), index −1 being `u64::MAX`;
+  a lattice-keyed tag names one level (L3.3).
 - **T5 as built:** `tick` and `lattice` are private modules whose names the crate root
   re-exports (`hyperion_game::TimeRate`); `LatticeLevel::new(k)` returns
   `Result<_, BuildLatticeLevelError>`; `Lattice::points_in` gives the points' indices as a

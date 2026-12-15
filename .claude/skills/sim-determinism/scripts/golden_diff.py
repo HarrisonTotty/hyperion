@@ -23,7 +23,9 @@ line, `# play_version = P` (plan G03, Design note 15). The report strips it as i
 reads PLAY_VERSION from crates/hyperion-game/src/version.rs, and requires both current versions on
 every play golden at HEAD. A moved play golden needs a PLAY_VERSION bump, or a GENERATOR_VERSION
 one, which the report leaves to a check; PLAY_VERSION rising by more than one, or with no play
-golden moved, is a check too. The generator's checks look at the other goldens alone.
+golden moved, is a check too. The generator's checks look at the other goldens alone. Base's
+crates/hyperion-base/tests/golden/rng/session_streams.golden, which pins the session keying under
+the generator header alone, is play's too: the report holds it to the play rule (ruling L3.5).
 
 Exit status: 0 when nothing is inconsistent (checks to make by hand may remain), 1 when the verdict
 lists a problem, 2 on bad arguments.
@@ -47,6 +49,9 @@ PLAY_HEADER_RE = re.compile(r"^#\s*play_version\s*=\s*(\d+)\s*$")
 PLAY_VERSION_RE = re.compile(r"PlayVersion::new\((\d+)\)")
 PLAY_VERSION_FILE = "crates/hyperion-game/src/version.rs"
 PLAY_PREFIX = "crates/hyperion-game/tests/golden/"
+# Play's goldens outside the game, which carry the generator header alone: base's pin of the session
+# keying, which moves only with play (ruling L3.5).
+PLAY_PINS = ("crates/hyperion-base/tests/golden/rng/session_streams.golden",)
 # Where GENERATOR_VERSION lives, newest first: base's since the crate split (plan R04, T4.a), the
 # sim's before it. Each ref is read at the first path it has.
 VERSION_FILES = ("crates/hyperion-base/src/version.rs", "crates/hyperion-sim/src/version.rs")
@@ -64,7 +69,13 @@ TEST_PLANET_RE = re.compile(r"pub const TEST_PLANET_VERSION: u32 = (\d+);")
 
 
 def is_play(path: str) -> bool:
+    """A golden of the game's, which carries the play line."""
     return path.startswith(PLAY_PREFIX)
+
+
+def governed_by_play(path: str) -> bool:
+    """A golden that the play rule governs: the game's, and play's pins outside it."""
+    return is_play(path) or path in PLAY_PINS
 
 
 def is_test_planet(path: str) -> bool:
@@ -277,14 +288,15 @@ def main() -> int:
         if is_play(path) and new_play is not None and play != new_play:
             stale_play.append((path, play))
     planet_moved = [e for e in moved if is_test_planet(e[0])]
-    play_moved = [e for e in moved if is_play(e[0])]
-    moved_universe = [e for e in moved if not is_test_planet(e[0]) and not is_play(e[0])]
+    play_moved = [e for e in moved if governed_by_play(e[0])]
+    moved_universe = [e for e in moved if not is_test_planet(e[0]) and not governed_by_play(e[0])]
     # The generator's checks look at the generator's goldens alone, and the play checks at the
     # game's, so that a bump of one version never answers for goldens that only the other moves.
-    generator_touched = [e for e in moved + extended if not is_play(e[0])] + [
-        path for path in added + deleted if not is_play(path)]
-    generator_new = [e for e in extended if not is_play(e[0])] + [path for path in added if not is_play(path)]
-    play_new = [e for e in extended if is_play(e[0])] + [path for path in added if is_play(path)]
+    generator_touched = [e for e in moved + extended if not governed_by_play(e[0])] + [
+        path for path in added + deleted if not governed_by_play(path)]
+    generator_new = [e for e in extended if not governed_by_play(e[0])] + [
+        path for path in added if not governed_by_play(path)]
+    play_new = [e for e in extended if governed_by_play(e[0])] + [path for path in added if governed_by_play(path)]
 
     if not (header_only or moved or extended or added or deleted or renamed):
         print("No golden files changed.")
@@ -333,7 +345,7 @@ def main() -> int:
                         "    or, if the change was not meant to move them, find what moved them.")
     play_readable = old_play is not None and new_play is not None
     play_rise = new_play - old_play if play_readable else 0
-    if new_play is None and any(is_play(path) for path in every_golden):
+    if new_play is None and any(governed_by_play(path) for path in every_golden):
         problems.append(f"Could not read PLAY_VERSION from {PLAY_VERSION_FILE} in {head_name}, "
                         "but play goldens exist; compare by hand.")
     if play_rise < 0:
