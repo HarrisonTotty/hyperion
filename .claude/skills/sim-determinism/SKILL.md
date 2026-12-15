@@ -196,8 +196,12 @@ above binds it, with these differences and additions:
   `golden!` compares both versions. A moved play golden needs a `PLAY_VERSION` bump, or a
   generator bump that explains it, and the task re-blesses the game's goldens by test name
   (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`) in the same commit. `golden_diff.py`
-  requires both current versions on every play golden and reports a moved one with neither bump
-  as a problem.
+  requires both current versions on every play golden, reports a moved one with neither bump as a
+  problem and one under a generator bump alone as a check, and holds the generator's goldens to
+  the generator's rules alone. Base's `rng/session_streams` pins the session keying under the
+  generator header alone, base lying beneath the game: a change to that keying is play's, bumps
+  `PLAY_VERSION`, and the script's "not bumped" problem for that golden is then expected and named
+  in the commit.
 
 ## When a golden test fails
 

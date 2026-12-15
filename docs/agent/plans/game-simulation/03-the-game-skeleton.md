@@ -596,6 +596,11 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   base's relaxed-SIMD list and the other capacity readers (`Vec::spare_capacity_mut`, `VecDeque`'s,
   `BinaryHeap`'s and `String`'s `capacity`); `clippy_bans.rs`'s `GAME_BANS` holds it to them, and
   T6's bans join that list.
+- **T3 as built:** play goldens are re-blessed by test name
+  (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`), never a bare `just bless` (the lane
+  rules), which "Play state", `check`'s hint and `golden_diff.py` say; `check` also refuses play
+  golden text without a play line; `golden_diff.py` holds the generator's goldens to the
+  generator's rules alone and makes play goldens moved under a generator bump alone a check.
 - **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
   `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden.
 - **T5 as built:** `tick` and `lattice` are private modules whose names the crate root

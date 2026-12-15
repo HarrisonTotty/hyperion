@@ -22,7 +22,8 @@ The game's goldens, under crates/hyperion-game/tests/golden/, pin play and carry
 line, `# play_version = P` (plan G03, Design note 15). The report strips it as it strips the first,
 reads PLAY_VERSION from crates/hyperion-game/src/version.rs, and requires both current versions on
 every play golden at HEAD. A moved play golden needs a PLAY_VERSION bump, or a GENERATOR_VERSION
-one; PLAY_VERSION rising by more than one, or with no play golden changed, is a check to make.
+one, which the report leaves to a check; PLAY_VERSION rising by more than one, or with no play
+golden moved, is a check too. The generator's checks look at the other goldens alone.
 
 Exit status: 0 when nothing is inconsistent (checks to make by hand may remain), 1 when the verdict
 lists a problem, 2 on bad arguments.
@@ -278,8 +279,12 @@ def main() -> int:
     planet_moved = [e for e in moved if is_test_planet(e[0])]
     play_moved = [e for e in moved if is_play(e[0])]
     moved_universe = [e for e in moved if not is_test_planet(e[0]) and not is_play(e[0])]
-    play_touched = play_moved or any(is_play(e[0]) for e in extended) or any(
-        is_play(path) for path in added + deleted + [new for _, new in renamed])
+    # The generator's checks look at the generator's goldens alone, and the play checks at the
+    # game's, so that a bump of one version never answers for goldens that only the other moves.
+    generator_touched = [e for e in moved + extended if not is_play(e[0])] + [
+        path for path in added + deleted if not is_play(path)]
+    generator_new = [e for e in extended if not is_play(e[0])] + [path for path in added if not is_play(path)]
+    play_new = [e for e in extended if is_play(e[0])] + [path for path in added if is_play(path)]
 
     if not (header_only or moved or extended or added or deleted or renamed):
         print("No golden files changed.")
@@ -335,30 +340,39 @@ def main() -> int:
         problems.append(f"PLAY_VERSION went down by {-play_rise}. A version number is never reused.")
     if play_moved and play_readable and play_rise == 0 and rise == 0:
         problems.append("Play goldens moved but neither PLAY_VERSION nor GENERATOR_VERSION was bumped: bump\n"
-                        f"    PLAY_VERSION in {PLAY_VERSION_FILE} and run `just bless`, or, if the change was not\n"
-                        "    meant to move play, find what moved it.")
+                        f"    PLAY_VERSION in {PLAY_VERSION_FILE} and re-bless the game's goldens by test name\n"
+                        "    (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`), or, if the change was not meant\n"
+                        "    to move play, find what moved it.")
     if stale_play:
         shown = "\n".join(f"      {path}: play_version {v}" for path, v in stale_play)
-        problems.append(f"Play goldens whose play line is not PLAY_VERSION {new_play} (run `just bless`):\n{shown}")
+        problems.append(f"Play goldens whose play line is not PLAY_VERSION {new_play} (re-bless them by test name):\n"
+                        f"{shown}")
     if play_rise > 1:
         checks.append(f"PLAY_VERSION rose by {play_rise}. That is right only if the range spans {play_rise} tasks that\n"
                       "    each changed play; one task bumps once.")
-    if play_rise > 0 and not play_touched:
+    if play_rise > 0 and not play_moved:
         checks.append("PLAY_VERSION bumped but no play golden's value moved. Check that the bump was needed: a\n"
                       "    change to play may move what no golden pins, such as a snapshot's contents.")
+    if play_moved and rise > 0 and play_rise == 0:
+        checks.append("Play goldens moved under a GENERATOR_VERSION bump alone. That is right only if the generator\n"
+                      "    change explains each moved play value; a change to play itself bumps PLAY_VERSION.")
+    if play_new and play_readable and play_rise == 0 and rise == 0:
+        checks.append("New play labels were pinned with neither version bumped. For each, check whether play already\n"
+                      "    produced its value at the base; if its computation changed since, it is moved play and\n"
+                      "    needs the PLAY_VERSION bump.")
     if rise > 1:
         checks.append(f"GENERATOR_VERSION rose by {rise}. That is right only if the range spans {rise} tasks that\n"
                       "    each moved output; one task bumps once.")
-    if (extended or added) and readable and rise == 0:
+    if generator_new and readable and rise == 0:
         checks.append("Only new labels were pinned, and no previously pinned value changed. That does not prove\n"
                       "    output held: a new label may pin a value the base already generated without pinning it.\n"
                       "    For each new label, check whether its value existed at the base; if its computation changed\n"
                       "    since, it is moved output and needs the bump. Only a value that did not exist at all is new.")
     if deleted:
         checks.append("Goldens were deleted. A golden goes only with the test that wrote it; confirm that test went too.")
-    if rise > 0 and not (moved or extended or added or deleted):
-        checks.append("Version bumped but no pinned value moved. Check that the bump was needed: a change that moves\n"
-                      "    no pinned value may still move unpinned ones.")
+    if rise > 0 and not generator_touched:
+        checks.append("GENERATOR_VERSION bumped but no generator golden's value moved. Check that the bump was\n"
+                      "    needed: a change that moves no pinned value may still move unpinned ones.")
 
     print("\nVerdict:")
     for item in problems:

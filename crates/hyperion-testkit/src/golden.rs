@@ -32,8 +32,8 @@ const BLESS_HINT: &str = "if this change is intended, bump GENERATOR_VERSION and
 
 const PLAY_PREFIX: &str = "# play_version = ";
 
-const PLAY_BLESS_HINT: &str =
-    "if this change to play is intended, bump PLAY_VERSION and run `just bless`";
+const PLAY_BLESS_HINT: &str = "if this change to play is intended, bump PLAY_VERSION and re-bless \
+     the game's goldens by test name (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`)";
 
 /// What [`check_in_mode`] does with the text it is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -190,8 +190,8 @@ fn compare(shown: &str, expected: &str, actual_version: u32, actual: &str) {
         ),
         None => panic!("golden file {shown} has no `{HEADER_PREFIX}<n>` header; {BLESS_HINT}"),
     }
-    if let Err(problem) = play_versions_agree(shown, expected, actual) {
-        panic!("{problem}");
+    if let Some(mismatch) = play_mismatch(expected, actual) {
+        panic!("{}", mismatch.message(shown));
     }
 
     if expected == actual {
@@ -246,27 +246,50 @@ fn play_version(text: &str) -> Option<u32> {
     second.strip_prefix(PLAY_PREFIX)?.parse().ok()
 }
 
-/// Whether `expected`, the golden file shown as `shown`, and `actual` carry the same play version,
-/// or neither a play line; otherwise the failure, which names `PLAY_VERSION`. A golden written
-/// without a play line refuses play text, and a play golden refuses text without one, so that a
-/// generator golden and a play golden never stand in for each other.
-fn play_versions_agree(shown: &str, expected: &str, actual: &str) -> Result<(), String> {
+/// How a golden file's play version and the text's disagree, which [`compare`] refuses, naming
+/// `PLAY_VERSION`. A golden written without a play line refuses play text, and a play golden
+/// refuses text without one, so that a generator golden and a play golden never stand in for each
+/// other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum PlayMismatch {
+    /// Both carry a play line, with different versions.
+    Differ { golden: u32, test: u32 },
+    /// The golden has no play line, and the text has one.
+    NotInGolden { test: u32 },
+    /// The golden has a play line, and the text has none.
+    NotInText { golden: u32 },
+}
+
+impl PlayMismatch {
+    /// The failure for the golden file shown as `shown`.
+    fn message(self, shown: &str) -> String {
+        match self {
+            Self::Differ { golden, test } => format!(
+                "golden file {shown} has header play_version = {golden}, \
+                 but the test expects play_version = {test}; {PLAY_BLESS_HINT}"
+            ),
+            Self::NotInGolden { test } => format!(
+                "golden file {shown} has no `{PLAY_PREFIX}<n>` line, \
+                 but the test writes play text at play_version = {test}; {PLAY_BLESS_HINT}"
+            ),
+            Self::NotInText { golden } => format!(
+                "golden file {shown} has header play_version = {golden}, \
+                 but the test writes no play line; a play golden's text begins with \
+                 GoldenWriter::play_header and PLAY_VERSION"
+            ),
+        }
+    }
+}
+
+/// How `expected`, a golden file's text, and `actual` disagree on the play version, or `None`
+/// when they carry the same one or neither a play line.
+fn play_mismatch(expected: &str, actual: &str) -> Option<PlayMismatch> {
     match (play_version(expected), play_version(actual)) {
-        (None, None) => Ok(()),
-        (Some(golden), Some(test)) if golden == test => Ok(()),
-        (Some(golden), Some(test)) => Err(format!(
-            "golden file {shown} has header play_version = {golden}, \
-             but the test expects play_version = {test}; {PLAY_BLESS_HINT}"
-        )),
-        (None, Some(test)) => Err(format!(
-            "golden file {shown} has no `{PLAY_PREFIX}<n>` line, \
-             but the test writes play text at play_version = {test}; {PLAY_BLESS_HINT}"
-        )),
-        (Some(golden), None) => Err(format!(
-            "golden file {shown} has header play_version = {golden}, \
-             but the test writes no play line; a play golden's text begins with \
-             GoldenWriter::play_header and PLAY_VERSION"
-        )),
+        (None, None) => None,
+        (Some(golden), Some(test)) if golden == test => None,
+        (Some(golden), Some(test)) => Some(PlayMismatch::Differ { golden, test }),
+        (None, Some(test)) => Some(PlayMismatch::NotInGolden { test }),
+        (Some(golden), None) => Some(PlayMismatch::NotInText { golden }),
     }
 }
 
@@ -602,40 +625,47 @@ mod tests {
 
     #[test]
     fn a_play_mismatch_names_play_version() {
-        let problem = play_versions_agree("p.golden", &play_text(Some(1)), &play_text(Some(2)))
-            .expect_err("play versions 1 and 2 disagree");
+        let mismatch = play_mismatch(&play_text(Some(1)), &play_text(Some(2)));
+        assert_eq!(mismatch, Some(PlayMismatch::Differ { golden: 1, test: 2 }));
         assert_eq!(
-            problem,
-            "golden file p.golden has header play_version = 1, but the test expects \
-             play_version = 2; if this change to play is intended, bump PLAY_VERSION and run \
-             `just bless`"
+            mismatch.map(|m| m.message("p.golden")),
+            Some(
+                "golden file p.golden has header play_version = 1, but the test expects \
+                 play_version = 2; if this change to play is intended, bump PLAY_VERSION and \
+                 re-bless the game's goldens by test name \
+                 (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`)"
+                    .to_owned()
+            )
         );
         assert_eq!(
-            play_versions_agree("p.golden", &play_text(Some(2)), &play_text(Some(2))),
-            Ok(())
+            play_mismatch(&play_text(Some(2)), &play_text(Some(2))),
+            None
         );
-        assert_eq!(
-            play_versions_agree("g.golden", &play_text(None), &play_text(None)),
-            Ok(())
-        );
+        assert_eq!(play_mismatch(&play_text(None), &play_text(None)), None);
     }
 
     #[test]
     fn a_golden_without_a_play_line_refuses_play_text() {
-        let problem = play_versions_agree("g.golden", &play_text(None), &play_text(Some(1)))
-            .expect_err("a generator golden refuses play text");
+        let mismatch = play_mismatch(&play_text(None), &play_text(Some(1)));
+        assert_eq!(mismatch, Some(PlayMismatch::NotInGolden { test: 1 }));
+        let message = PlayMismatch::NotInGolden { test: 1 }.message("g.golden");
         assert!(
-            problem.starts_with(
+            message.starts_with(
                 "golden file g.golden has no `# play_version = <n>` line, but the test writes \
                  play text at play_version = 1"
             ),
-            "{problem}"
+            "{message}"
         );
-        assert!(problem.contains("PLAY_VERSION"), "{problem}");
-        let problem = play_versions_agree("p.golden", &play_text(Some(1)), &play_text(None))
-            .expect_err("a play golden refuses text without a play line");
-        assert!(problem.contains("PLAY_VERSION"), "{problem}");
-        // The generator's line alone is read as no play line.
+        assert!(message.contains("PLAY_VERSION"), "{message}");
+        // And the other way: a play golden refuses text without a play line.
+        let mismatch = play_mismatch(&play_text(Some(1)), &play_text(None));
+        assert_eq!(mismatch, Some(PlayMismatch::NotInText { golden: 1 }));
+        assert!(
+            PlayMismatch::NotInText { golden: 1 }
+                .message("p.golden")
+                .contains("PLAY_VERSION")
+        );
+        // The generator's line alone, or a malformed play line, is read as no play line.
         assert_eq!(play_version("# generator_version = 36\n"), None);
         assert_eq!(
             play_version("# generator_version = 36\n# play_version = x\n"),
