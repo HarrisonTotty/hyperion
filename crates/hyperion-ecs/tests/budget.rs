@@ -2,8 +2,9 @@
 //!
 //! The one rule G01's `count.py` and this test share (R3.38): after `cargo fmt --all`, a line
 //! counts unless, trimmed, it is empty or starts with `//`; a block comment's lines count. The
-//! store's count, `src/`, `tests/` and `benches/`, stays within the limit G01's report sets, so the
-//! budget binds every later extension (R1.1).
+//! store's count, `src/`, `tests/` and `benches/`, stays within the limit G01's report sets
+//! (Decision 9), 6,100 provisional until then (L4.7), so the budget binds every later extension
+//! (R1.1).
 
 use std::path::{Path, PathBuf};
 
