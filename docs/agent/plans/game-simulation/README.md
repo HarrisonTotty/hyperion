@@ -29,7 +29,7 @@ The server works at the end of every plan. No plan leaves `just ci` failing.
 | Plan                                    | Title                                  | Depends on                                                                                      |
 | --------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                               |
-| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5); R4.4's budget check                                                  |
+| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5); the limit it sets (Decision 9)                                       |
 | [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing of G02 for T1–T5 and T13 (L1.1); G02's M1 for T6 on; G02.T8 before T9.b, T10 before T10 |
 | [G04](04-the-session-host.md)           | The session host                       | G03                                                                                             |
 | [G05](05-saves-and-replays.md)          | Saves and replays                      | G03, G04                                                                                        |
@@ -45,14 +45,14 @@ one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's
 (T1.a–T7) and M2 (T8.a–T9) (R1.2). Written from 2026-12-11 against `0271f7e57`; fixed 2026-12-14.
 
 G01.T1, the `G` prefix, lands with the plans or just before them (R1.3); the rest of G01 runs on a
-pod and lands its report alone. G02 lands on the report and R4.4's budget check (Awaiting the
-owner); its T1.a to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its ECS
-design review on T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03,
-each task before its consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02
-(L1.1). G04 follows G03. G05, G06 and G07 can run side by side once G04 has
-landed, G07.T7 after G05.T10. G08 follows G05 and G06, and G07 for T2.b's rejection code. G09 and
-G10 can run side by side after G08, G10.T8 after G09; the later to land renumbers its
-`SNAPSHOT_FORMAT` steps and kept formats onto the earlier's (R4.31).
+pod and lands its report alone. G02 lands on the report and the limit it sets (Decision 9; Awaiting
+the owner); its T1.a to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its
+ECS design review on T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03, each
+task before its consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02 (L1.1).
+G04 follows G03. G05, G06 and G07 can run side by side once G04 has landed, G07.T7 after G05.T10.
+G08 follows G05 and G06, and G07 for T2.b's rejection code. G09 and G10 can run side by side after
+G08, G10.T8 after G09; the later to land renumbers its `SNAPSHOT_FORMAT` steps and kept formats onto
+the earlier's (R4.31).
 
 ### The rendering plans' asks this set meets
 
@@ -316,10 +316,10 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   system takes the groups it touches (R4.10) and keeps its temporaries in their `Scratch`; a value
   needed after its entity's despawn is a `keep` column's. A column rebuilt or carried apart at a
   return (handles, histories, lags) goes in its group's `out_of_rows { }`, declared by the task that
-  adds it (R6.2). The budget, with tests and bench, is the figure G01's report sets by Decision 9
-  (2,700 lines until then; O2, Decision 8), counted after `cargo fmt` by the one rule `count.py`
-  and `tests/budget.rs` share: a line counts unless, trimmed, it is empty or starts with `//`
-  (R3.38); `just ci` gates it.
+  adds it (R6.2). The budget, with tests and bench, is the limit G01's report sets, the store's
+  budget count plus 10% rounded up to the next 100 (Decision 9), counted after `cargo fmt` by the
+  one rule `count.py` and `tests/budget.rs` share: a line counts unless, trimmed, it is empty or
+  starts with `//` (R3.38); `just ci` gates it.
 - **Determinism in the two crates.** Neither does I/O, reads a clock, spawns a thread or has async
   code. The canonicaliser alone reads float bits. The game follows the sim-determinism skill's
   "Streams and draws", "Arithmetic whose form is output" and "Hazards across targets"; its streams
@@ -382,14 +382,14 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
 
 Nothing awaits the owner now. These are the owner's, and no plan rules on them:
 
-- **G01's report** (Decision 5) goes to the owner if a reopening condition is met, C3 now at 2,700
-  lines (Decision 8), or if a verdict differs under the reading a ruling records beside it: C1 at
-  L1 / L2 and at L6, C2 on p99, C4 unprojected (R3.1, R3.2, R3.4, R4.1); G02 waits on the owner's
-  decision. The budget count is G02 note 19's sum (some 2,570, or 2,665 with every conditional
-  piece, R7.3); a count over 2,700 with C3 unmet goes to the ruling agent before G02.T1.a (R4.4).
-  C3 was met at G01.T3.e (2,689 lines, projected some 3,600 against 2,700; L3.1), and the owner
-  kept the choice and raised the limit to the store's count measured in G01's report plus about
-  10% headroom, rounded up to the next 100 (Decision 9), the report setting the figure.
+- **G01's report** (Decision 5) leads with "To the owner", giving the measured P. The owner is
+  asked again only if C1, C2 or C4 is met, or a verdict differs under the reading a ruling records
+  beside it: C1 at L1 / L2 and at L6, C2 on p99, C4 unprojected (R3.1, R3.2, R3.4, R4.1; L3.1);
+  G02 then waits on the owner's decision. C3 was met in effect at G01.T3.e (2,689 lines, projected
+  some 3,600 against 2,700; L3.1) and answered 2026-12-15, the owner keeping the choice: C3 is
+  answered by Decision 9, and the report sets the store's limit, its budget count plus 10% rounded
+  up to the next 100, which G02's `tests/budget.rs` takes (L4.7). R4.4's containment route no
+  longer applies (L3.1, L4.7).
 - **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
 
 ## Brainstorm corrections

@@ -6,8 +6,8 @@
   before G03's first system and G08, T9 before G06, T10 before G03's `PartOf`, T11 before G08
   (R6.2), T10 and T11 before G10).
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5): at once if it meets no reopening
-  condition, otherwise once the owner has decided; and R4.4's budget check (note 19). Nothing else
-  in this set.
+  condition, otherwise once the owner has decided; and the limit the report sets (Decision 9, note
+  19). Nothing else in this set.
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "The store" but
   its schedule (G03's); "Entities and the generator's IDs", its first two bullets; "Crates and
@@ -32,7 +32,7 @@ its kinds' starting values through `Attach`, its despawned values through `keep`
 systems' temporaries in `Scratch`; snapshot and checked restore; each entity's row and the exact
 patch between two rows; and the canonicaliser, a four-lane 64-bit state hash with per-column
 subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`; a churn-load
-bench records its costs; and a test holds it to 2,700 lines (Decision 8).
+bench records its costs; and a test holds it to the limit G01's report sets (Decision 9).
 
 ## Scope and non-goals
 
@@ -521,10 +521,11 @@ impl<R: Relation> RelationColumn<R> {
     check.
 
 19. **The line budget** (R2.1, R3.38, R4.4, R5.2; Decision 8, O2). The store with its tests and
-    bench stays within 2,700 lines, counted by the one rule `count.py` and `tests/budget.rs` share:
+    bench stays within the limit G01's report sets, its budget count plus 10% rounded up to the
+    next 100 (Decision 9; decide-4), counted by the one rule `count.py` and `tests/budget.rs` share:
     after `cargo fmt --all`, a line of `crates/hyperion-ecs/src/`, `tests/` or `benches/` counts
     unless, trimmed, it is empty or starts with `//`; a block comment's lines count. The test fails
-    above 2,700, so the budget binds G03's and every later extension (R1.1). Estimates, code then
+    above it, so the budget binds G03's and every later extension (R1.1). Estimates, code then
     tests: `entity.rs` 165 + 60, `tick.rs` 20 + 10, `column.rs` 205 + 80, `batch.rs` 150 + 75,
     `world.rs` 310 + 220, `canon.rs` 130 + 55, `event.rs` 100 + 70, `join.rs` 165 + 65,
     `relation.rs` 140 + 70, `error.rs` 40, `lib.rs` 15, `tests/budget.rs` 30, `benches/store.rs` 90,
@@ -532,10 +533,11 @@ impl<R: Relation> RelationColumn<R> {
     `event/serde.rs` 15 + 10: some 2,455. The owner's remedies in G01's files (R7.3) add some 115:
     `world/attach.rs` 60 (`Attach`, `spawned`, the kind sets), `column/keep.rs` 35 and `scratch.rs`
     20, to some 2,570; the conditional pieces, R4.8's dhat test 40, rule c's equal-ids path 40 and
-    S3's `position_from` 15, to some 2,665, the one figure for the budget (R7.3). G01's report gives
-    this budget count beside C3's P, which leaves out `benches/`, the rows and the two serde files
-    (R4.4, R5.2) but counts the three remedies (Decision 8, spec:719-723; G01 note 12); a count over
-    2,700 with C3 unmet comes to the ruling agent before T1.a, as containment and not a reopening.
+    S3's `position_from` 15, to some 2,665, the one figure for the budget (R7.3); the cut measured
+    5,166 at G01.T3.j, some twice these estimates (L3.1). G01's report gives this budget count
+    beside C3's P, which leaves out `benches/`, the rows and the two serde files (R4.4, R5.2) but
+    counts the three remedies (Decision 8, spec:719-723; G01 note 12); a later task or extension
+    that would pass the limit is raised for a ruling before it lands (Risks).
     T7 records the count at M1, each later task its own.
 20. **Errors and panics.** `RestoreError`, the name G05 consumes, is the crate's one error: restore
     of the world and of the queue, and `World::check`. It names the column (or "entities",
@@ -631,8 +633,9 @@ the store's (`:24-26`); `.claude/skills/review-changes/SKILL.md`'s routing (`:53
 ### G02.T1.b The `serde` feature and the line budget
 
 Size S. The `serde` feature (`dep:serde`, off by default; `serde_json` a dev-dependency) and the
-hand-written hex forms of `EntityId` and `Tick`; `tests/budget.rs` (note 19, at 2,700), which
-lists its directory in the function that names `rs`, as smart-ci's source walkers need.
+hand-written hex forms of `EntityId` and `Tick`; `tests/budget.rs` (note 19, at the limit the
+report sets; 6,100 provisional on the held branch until then, decide-4), which lists its directory
+in the function that names `rs`, as smart-ci's source walkers need.
 
 - Tests: `entity.rs` and `tick.rs` (feature `serde`):
   `an_id_serialises_as_sixteen_lowercase_hex_digits`, `zero_and_malformed_ids_are_refused`,
@@ -840,8 +843,8 @@ an old ship, which times the index's middle insert (note 11).
 Size M. For G10's demotion deltas (R3.5). `columns!`' `out_of_rows` section and its row and patch
 structs; `world!`'s `Row`, `RowPatch`, `World::row`, `World::links_outside`, `Row::patch_from`,
 `Commands::apply_patch`; `__private`'s `Canonicaliser::recording` and `into_words` (note 23,
-R6.7). If the budget test would pass 2,700, the task comes to the ruling agent before it lands
-(R3.5, O2).
+R6.7). If the budget test would pass its limit, the task comes to the ruling agent before it
+lands (R3.5, O2).
 
 - Tests: `world.rs`: `a_row_holds_every_rowed_column_of_its_entity`,
   `an_out_of_rows_column_is_in_no_row`, `scratch_is_in_no_row`,
@@ -881,11 +884,10 @@ G05 pins.
   decides first. After M1 the choice is not reopened for size (spec:353-354).
 - **Decision 6.** No task pays a cost for exact replay alone. Ordered storage is the spec's own
   price; stamps outside the state (R2.3) lower one.
-- **The budget** (R4.4, R7.3; Decision 8, O2). Note 19 estimates some 2,570 of 2,700 lines with
-  every ruled extension and the owner's three remedies, some 2,665 if the dhat test, rule c's path
-  and rule f's `position_from` all land. G01's budget count decides before T1.a; afterwards a
-  task, or a later extension, that would pass 2,700 is raised here for a ruling before it lands,
-  never landed over the budget.
+- **The budget** (R4.4, R7.3; Decisions 8 and 9, O2). Note 19's estimates proved some half the
+  measured size (L3.1); Decision 9 sets the limit from G01's report. G01's budget count decides
+  before T1.a; afterwards a task, or a later extension, that would pass it is raised here for a
+  ruling before it lands, never landed over the budget.
 - **The remedies are static.** `Attach`, `keep` and `Scratch` are code the macros write and data a
   group holds, not hooks or observers (spec:459-460): `Attach` runs inside `spawn`, `keep` inside
   the sync's removal, and `Scratch` holds nothing between uses.
