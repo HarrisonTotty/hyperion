@@ -544,7 +544,7 @@ its three tests (`:166-186`, `:198-206`); `the_generator_version_is_the_sims` (`
 in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
 
 - Accept: `git grep -n "Simulation::" crates` finds nothing; `just ci` passes. No test is added;
-  the sim's determinism tests stand (`rust-dev.md:183-184`).
+  the sim's determinism tests stand (`rust-dev.md:183-184`). _Built 2026-12-15._
 
 ## Verification
 
@@ -610,3 +610,6 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   re-exports (`hyperion_game::TimeRate`); `LatticeLevel::new(k)` returns
   `Result<_, BuildLatticeLevelError>`; `Lattice::points_in` gives the points' indices as a
   `RangeInclusive<i64>`, each time by `Lattice::point`; `TimeRate::tick_span` is not `const`.
+- **G03.T13, as built (2026-12-15).** `rust-dev.md`'s example link names
+  ``[`Game::begin_tick`]``, whose target arrives with T9.a; the rules file is prose, so no check
+  reads the link.

@@ -162,7 +162,7 @@ argue with its output.
   scaffolding with `#` lines and ending with `# Ok::<(), ErrorType>(())`.
 - Use `no_run` for examples needing a network or a long runtime, and `should_panic` or
   `compile_fail` when that is the point. Do not use `ignore`; mark non-Rust blocks as `text`.
-- Link related items with intra-doc links (``[`Simulation::step`]``) instead of bare names.
+- Link related items with intra-doc links (``[`Game::begin_tick`]``) instead of bare names.
 - State the unit, valid range and reference frame of every physical quantity, and cite the source
   of physical constants and astrophysical models.
 - Ordinary `//` comments explain why, never what. Do not leave commented-out code or a `TODO`
