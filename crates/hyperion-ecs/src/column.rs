@@ -2,6 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
+use crate::batch::{Op, StructuralBatch, SyncStats};
 use crate::entity::{Entities, EntityId};
 use crate::error::{Invariant, RestoreError};
 use crate::tick::Tick;
@@ -10,8 +11,8 @@ use crate::tick::Tick;
 ///
 /// `ids` alone serve searches and joins, `stamps` alone change checks, and `values` stay apart, so
 /// a join walks the IDs while it hands out values (G02 Design note 4). A zero-sized tag's values
-/// allocate nothing. Stamps and the summary are outside the snapshot and the hash (R2.3). Never
-/// `Clone`, never serde (R2.2): its rows leave through a snapshot.
+/// allocate nothing. Stamps, the summary and the removal log are outside the snapshot and the hash
+/// (R2.3). Never `Clone`, never serde (R2.2): its rows leave through a snapshot.
 #[derive(Debug)]
 pub struct Column<T> {
     pub(crate) ids: Vec<EntityId>,
@@ -19,7 +20,14 @@ pub struct Column<T> {
     pub(crate) values: Vec<T>,
     pub(crate) summary: Tick,
     pub(crate) now: Tick,
+    /// The IDs this tick's syncs removed, in removal order; cleared by `begin_tick` (note 7).
+    pub(crate) removed: Vec<EntityId>,
+    /// `values`' tail during a middle insert, drained once; empty between syncs (note 8).
+    pub(crate) tail: Vec<T>,
 }
+
+/// The removal runs drained one by one; more go by one `extract_if` an array (G02 note 8, R4.5).
+const MAX_RUNS: usize = 4;
 
 impl<T> Default for Column<T> {
     fn default() -> Self {
@@ -37,6 +45,8 @@ impl<T> Column<T> {
             values: Vec::new(),
             summary: Tick::ZERO,
             now: Tick::ZERO,
+            removed: Vec::new(),
+            tail: Vec::new(),
         }
     }
 
@@ -58,6 +68,8 @@ impl<T> Column<T> {
             values,
             summary: now,
             now,
+            removed: Vec::new(),
+            tail: Vec::new(),
         }
     }
 
@@ -104,8 +116,9 @@ impl<T> Column<T> {
         Some(&self.values[i])
     }
 
-    /// The row of `id`, to write: [`Mut`] stamps it on `deref_mut`. A hit marks the column's
-    /// summary, conservatively (G02 Design note 6).
+    /// The row of `id`, to write: [`Mut`] stamps it on `deref_mut`.
+    ///
+    /// A hit marks the column's summary, conservatively (G02 Design note 6).
     #[must_use]
     pub fn get_mut(&mut self, id: EntityId) -> Option<Mut<'_, T>> {
         let i = self.ids.binary_search(&id).ok()?;
@@ -133,11 +146,211 @@ impl<T> Column<T> {
             .map(move |(id, (stamp, value))| (id, Mut { value, stamp, now }))
     }
 
-    /// The bytes the column's buffers reserve, for tests; banned in the game (R4.28). A zero-sized
-    /// type's reserve none.
+    /// The bytes the column's buffers reserve, for tests; banned in the game (R4.28).
+    ///
+    /// A zero-sized type's reserve none.
     #[must_use]
     pub fn buffer_bytes(&self) -> u64 {
-        bytes(&self.ids) + bytes(&self.stamps) + bytes(&self.values)
+        bytes(&self.ids)
+            + bytes(&self.stamps)
+            + bytes(&self.values)
+            + bytes(&self.removed)
+            + bytes(&self.tail)
+    }
+
+    /// Starts a tick: the column's stamps from now on are `now`, and the removal log empties.
+    pub(crate) fn begin_tick(&mut self, now: Tick) {
+        self.now = now;
+        self.removed.clear();
+    }
+
+    /// Applies one sync's batch and despawns (G02 Design note 8): the batch reduced to each ID's
+    /// last op with the dead IDs' dropped, replacements written in place, removals (the batch's and
+    /// the despawns' rows) by drained runs, then new rows appended or merged in place from the back.
+    ///
+    /// # Panics
+    ///
+    /// If `despawned` is not sorted.
+    pub(crate) fn apply(
+        &mut self,
+        batch: &mut StructuralBatch<T>,
+        despawned: &[EntityId],
+        live: &Entities,
+        stats: &mut SyncStats,
+    ) {
+        assert!(despawned.is_sorted(), "a sync's despawn set is sorted");
+        if batch.is_empty() && despawned.is_empty() {
+            return;
+        }
+        batch.reduce(live, stats);
+        let now = self.now;
+        let mut from = 0;
+        for (id, _, op) in &mut batch.ops {
+            let found = self.ids[from..]
+                .binary_search(id)
+                .map(|i| i + from)
+                .map_err(|i| i + from);
+            from = match found {
+                Ok(i) | Err(i) => i,
+            };
+            let insert = matches!(op, Op::Insert(_));
+            match found {
+                Ok(i) if insert => {
+                    let Op::Insert(value) = std::mem::replace(op, Op::Done) else {
+                        unreachable!("matched as an insert")
+                    };
+                    self.values[i] = value;
+                    self.stamps[i] = now;
+                    self.summary = now;
+                    stats.inserted += 1;
+                }
+                Err(_) if !insert => *op = Op::Done,
+                Ok(_) | Err(_) => {}
+            }
+        }
+        let removals = batch
+            .ops
+            .iter()
+            .filter(|op| matches!(op.2, Op::Remove))
+            .map(|op| op.0);
+        stats.removed += self.remove_rows(Merged::new(removals, despawned.iter().copied()));
+        batch.ops.retain(|op| matches!(op.2, Op::Insert(_)));
+        stats.inserted += count(batch.ops.len());
+        self.insert_rows(&mut batch.ops);
+    }
+
+    /// Removes the rows of the `candidates` that have one (sorted IDs, others skipped), logging
+    /// their IDs in order: each run by one `drain` of the three arrays for up to four runs, beyond
+    /// that one `extract_if` an array from the first, keyed by a cursor over the candidates. No
+    /// scratch (R4.5). Returns the rows removed.
+    pub(crate) fn remove_rows(
+        &mut self,
+        candidates: impl Iterator<Item = EntityId> + Clone,
+    ) -> u64 {
+        let mut runs = [(0, 0); MAX_RUNS];
+        let (mut count, mut used, mut many, mut from) = (0_u64, 0, false, 0);
+        for id in candidates.clone() {
+            let Ok(i) = self.ids[from..].binary_search(&id).map(|i| i + from) else {
+                continue;
+            };
+            from = i + 1;
+            count += 1;
+            if used > 0 && runs[used - 1].1 == i {
+                runs[used - 1].1 = i + 1;
+            } else if used < MAX_RUNS {
+                runs[used] = (i, i + 1);
+                used += 1;
+            } else {
+                many = true;
+            }
+        }
+        if count == 0 {
+            return 0;
+        }
+        if many {
+            let first = runs[0].0;
+            let ids = &self.ids;
+            let mut hits = Cursor::new(candidates.clone(), first);
+            self.values
+                .extract_if(first.., |_| hits.next_row(ids))
+                .for_each(drop);
+            let mut hits = Cursor::new(candidates.clone(), first);
+            self.stamps
+                .extract_if(first.., |_| hits.next_row(ids))
+                .for_each(drop);
+            let mut hits = Cursor::new(candidates, first);
+            let removed = self.ids.extract_if(first.., |id| hits.hit(*id));
+            self.removed.extend(removed);
+        } else {
+            for &(start, end) in &runs[..used] {
+                self.removed.extend_from_slice(&self.ids[start..end]);
+            }
+            for &(start, end) in runs[..used].iter().rev() {
+                self.ids.drain(start..end);
+                self.stamps.drain(start..end);
+                self.values.drain(start..end).for_each(drop);
+            }
+        }
+        count
+    }
+
+    /// Appends rows above the last ID, each stamped `now`: a spawn's path.
+    ///
+    /// # Panics
+    ///
+    /// If a row's ID is not above the last one's.
+    pub(crate) fn append(&mut self, rows: impl ExactSizeIterator<Item = (EntityId, T)>) {
+        self.reserve(rows.len());
+        for (id, value) in rows {
+            assert!(
+                self.ids.last().is_none_or(|last| *last < id),
+                "an appended row lies above the last"
+            );
+            self.ids.push(id);
+            self.stamps.push(self.now);
+            self.values.push(value);
+            self.summary = self.now;
+        }
+    }
+
+    /// Reserves room for `n` more rows in the three arrays.
+    fn reserve(&mut self, n: usize) {
+        self.ids.reserve(n);
+        self.stamps.reserve(n);
+        self.values.reserve(n);
+    }
+
+    /// Inserts new rows (sorted, absent, each `Op::Insert`), stamped `now`: pushed if all lie above
+    /// the last ID, as spawns' always do; else merged in place, the `Copy` arrays from the back by
+    /// `copy_within` and `values` through its tail, drained once, run by run (G02 Design note 8).
+    pub(crate) fn insert_rows(&mut self, inserts: &mut Vec<(EntityId, u32, Op<T>)>) {
+        let Some(&(first, _, _)) = inserts.first() else {
+            return;
+        };
+        self.summary = self.now;
+        if self.ids.last().is_none_or(|last| *last < first) {
+            self.reserve(inserts.len());
+            for (id, _, op) in inserts.drain(..) {
+                let Op::Insert(value) = op else {
+                    unreachable!("only inserts remain")
+                };
+                self.ids.push(id);
+                self.stamps.push(self.now);
+                self.values.push(value);
+            }
+            return;
+        }
+        let p = self.ids.partition_point(|id| *id < first);
+        let old = self.ids.len();
+        let total = old + inserts.len();
+        self.ids.resize(total, first);
+        self.stamps.resize(total, self.now);
+        let (mut read, mut write) = (old, total);
+        for &(id, _, _) in inserts.iter().rev() {
+            let start = self.ids[p..read].partition_point(|row| *row < id) + p;
+            let run = read - start;
+            self.ids.copy_within(start..read, write - run);
+            self.stamps.copy_within(start..read, write - run);
+            write -= run + 1;
+            read = start;
+            self.ids[write] = id;
+            self.stamps[write] = self.now;
+        }
+        self.tail.extend(self.values.drain(p..));
+        let mut rest = self.tail.drain(..);
+        for (id, _, op) in inserts.drain(..) {
+            let Op::Insert(value) = op else {
+                unreachable!("only inserts remain")
+            };
+            let at = self.ids[p..]
+                .binary_search(&id)
+                .expect("each insert's ID was merged")
+                + p;
+            let run = at - self.values.len();
+            self.values.extend(rest.by_ref().take(run));
+            self.values.push(value);
+        }
+        self.values.extend(rest);
     }
 
     /// Checks I1 (equal lengths), I2 (`ids` strictly increasing), I3 (every ID live in `live`,
@@ -182,7 +395,14 @@ impl<T> Column<T> {
     }
 }
 
+/// A count as a `u64`.
+#[must_use]
+pub(crate) fn count(n: usize) -> u64 {
+    u64::try_from(n).expect("a usize is at most 64 bits on every target")
+}
+
 /// The bytes a vector reserves.
+#[must_use]
 pub(crate) fn bytes<T>(v: &Vec<T>) -> u64 {
     let reserved = v.capacity().saturating_mul(size_of::<T>());
     u64::try_from(reserved).expect("a vector reserves at most isize::MAX bytes")
@@ -211,6 +431,64 @@ impl<T> DerefMut for Mut<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         *self.stamp = self.now;
         self.value
+    }
+}
+
+/// Two sorted ID streams merged into one, ascending (removals and despawns hold no ID in common).
+#[derive(Clone)]
+pub(crate) struct Merged<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> {
+    a: std::iter::Peekable<A>,
+    b: std::iter::Peekable<B>,
+}
+
+impl<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> Merged<A, B> {
+    #[must_use]
+    pub(crate) fn new(a: A, b: B) -> Self {
+        Merged {
+            a: a.peekable(),
+            b: b.peekable(),
+        }
+    }
+}
+
+impl<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> Iterator for Merged<A, B> {
+    type Item = EntityId;
+
+    fn next(&mut self) -> Option<EntityId> {
+        match (self.a.peek(), self.b.peek()) {
+            (Some(a), Some(b)) if b < a => self.b.next(),
+            (Some(_), _) => self.a.next(),
+            (None, _) => self.b.next(),
+        }
+    }
+}
+
+/// A forward cursor over sorted candidate IDs, asked row by row whether a row is one of them.
+struct Cursor<I: Iterator<Item = EntityId>> {
+    candidates: std::iter::Peekable<I>,
+    row: usize,
+}
+
+impl<I: Iterator<Item = EntityId>> Cursor<I> {
+    #[must_use]
+    fn new(candidates: I, row: usize) -> Self {
+        Cursor {
+            candidates: candidates.peekable(),
+            row,
+        }
+    }
+
+    /// Whether `id`, the next row's, is a candidate.
+    fn hit(&mut self, id: EntityId) -> bool {
+        while self.candidates.next_if(|c| *c < id).is_some() {}
+        self.candidates.next_if_eq(&id).is_some()
+    }
+
+    /// Whether the next row of `ids` (counted from the cursor's start) is a candidate.
+    fn next_row(&mut self, ids: &[EntityId]) -> bool {
+        let id = ids[self.row];
+        self.row += 1;
+        self.hit(id)
     }
 }
 

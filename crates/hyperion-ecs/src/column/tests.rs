@@ -28,7 +28,7 @@ fn rows_stay_in_id_order() {
     assert_eq!(column.ids(), ids(&[2, 5, 9, 40]));
     assert_eq!(column.values(), [20, 50, 90, 400]);
     assert_eq!((column.len(), column.is_empty()), (4, false));
-    assert!(Column::<u64>::new().is_empty());
+    assert_eq!(Column::<u64>::new().len(), 0);
     assert_eq!(column.check("c", None), Ok(()));
 }
 

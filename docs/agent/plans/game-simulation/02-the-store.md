@@ -676,7 +676,7 @@ dev-dependency, for `Lcg` (notes 7, 8, 18). The merge needs no buffer from the w
   `middle_inserts_merge_in_place_from_the_back`, `removals_are_logged_in_order`,
   `columns_agree_with_a_btreemap_over_random_batches` (64 seeds of `Lcg`, mixed appends, middle
   inserts, replacements and removals over several syncs, I1 to I4 after each).
-- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes.
+- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T4.a `columns!`, `world!`, spawn, despawn and sync
 
@@ -924,3 +924,5 @@ G05 pins.
   `ci`'s main phase and run by `_ecs-run`, last in its locked phase, so that its nextest runs follow
   those smart-ci's timings record; smart-ci plans both for a change to the store's crate
   (`ECS_CRATE`), and they always take the heavy-test lock.
+- **T3 as built** (L1.1): G01.T3.c's batch half alone; its change detection waits, the three
+  readers for T4.a, whose tests call them (L3.1's lean), and `Mut::set` and T9's six tests for T9.
