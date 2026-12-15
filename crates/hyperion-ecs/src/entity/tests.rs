@@ -64,3 +64,79 @@ fn zero_and_malformed_ids_are_refused() {
     }
     assert!(refused("305441741").contains("expected 16 lowercase hex digits"));
 }
+
+enum Ship {}
+enum Module {}
+
+impl Kind for Ship {
+    const ID: KindId = KindId::new(1);
+    const NAME: &'static str = "Ship";
+}
+
+impl Kind for Module {
+    const ID: KindId = KindId::new(2);
+    const NAME: &'static str = "Module";
+}
+
+fn id(raw: u64) -> EntityId {
+    EntityId::new(raw).unwrap()
+}
+
+#[test]
+fn check_mints_only_the_live_kind() {
+    let entities =
+        Entities::from_sorted(vec![id(1), id(2)], vec![Ship::ID, Module::ID], Tick::ZERO);
+    assert_eq!(
+        Id::<Ship>::check(id(1), &entities).map(Id::raw),
+        Some(id(1))
+    );
+    assert_eq!(Id::<Ship>::check(id(2), &entities), None, "of another kind");
+    assert_eq!(
+        Id::<Module>::check(id(2), &entities).map(EntityId::from),
+        Some(id(2))
+    );
+    assert_eq!(Id::<Ship>::check(id(3), &entities), None, "not live");
+    assert_eq!(entities.kind_of(id(2)), Some(KindId::new(2)));
+    assert_eq!(
+        entities.iter().collect::<Vec<_>>(),
+        [(id(1), Ship::ID), (id(2), Module::ID)]
+    );
+    assert!(entities.is_live(id(1)) && !entities.is_live(id(3)));
+    assert_eq!((entities.len(), entities.is_empty()), (2, false));
+}
+
+#[test]
+fn an_id_is_send_and_sync_for_any_kind() {
+    fn send_and_sync<T: Send + Sync>() {}
+    send_and_sync::<Id<std::rc::Rc<u8>>>();
+    send_and_sync::<Id<std::cell::Cell<u8>>>();
+    send_and_sync::<Id<Ship>>();
+}
+
+#[test]
+fn id_traits_need_no_bound_on_the_kind() {
+    struct NoTraits;
+    fn every_trait<T: Clone + Copy + PartialEq + Eq + PartialOrd + Ord + Hash + fmt::Debug>() {}
+    every_trait::<Id<NoTraits>>();
+    let (a, b) = (Id::<NoTraits>::mint(id(1)), Id::<NoTraits>::mint(id(2)));
+    let copy = a;
+    assert_eq!(a, copy);
+    assert!(a < b);
+    assert_eq!(a.cmp(&b), Ordering::Less);
+    assert_eq!(format!("{b:?}"), "Id(2)");
+    let mut set = std::collections::HashSet::new();
+    assert!(set.insert(a) && !set.insert(copy));
+    assert_eq!(size_of::<Option<Id<NoTraits>>>(), 8);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn an_id_serialises_as_its_entity_id() {
+    let handle = Id::<Ship>::mint(id(0x2a));
+    let json = serde_json::to_string(&handle).unwrap();
+    assert_eq!(json, serde_json::to_string(&id(0x2a)).unwrap());
+    assert_eq!(json, "\"000000000000002a\"");
+    assert_eq!(serde_json::from_str::<Id<Ship>>(&json).unwrap(), handle);
+    assert_eq!(serde_json::to_string(&Ship::ID).unwrap(), "1");
+    assert_eq!(serde_json::from_str::<KindId>("2").unwrap(), Module::ID);
+}

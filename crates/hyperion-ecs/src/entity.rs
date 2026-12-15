@@ -1,6 +1,14 @@
-//! Identity: entity IDs and their allocator (G02 Design note 2; research Change 1).
+//! Identity: entity IDs and their allocator, kinds, typed handles and the live entity table
+//! (G02 Design notes 2 and 3; research Changes 1 and 2).
 
+use std::cmp::Ordering;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 use std::num::NonZeroU64;
+
+use crate::column::Column;
+use crate::tick::Tick;
 
 /// An entity's ID: from 1, never reused, so `Option<EntityId>` takes 8 bytes.
 ///
@@ -82,6 +90,191 @@ impl Default for EntityAllocator {
     }
 }
 
+/// A kind's number, as `world!` gives it (`Ship = 1`); saved, so a kind keeps its number for ever.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct KindId(u16);
+
+impl KindId {
+    /// The kind numbered `n`.
+    #[inline]
+    #[must_use]
+    pub const fn new(n: u16) -> Self {
+        KindId(n)
+    }
+
+    /// The kind's number.
+    #[inline]
+    #[must_use]
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+}
+
+/// A kind of entity: `world!` implements it for the game's marker types, with the number each is
+/// given, asserted distinct at compile time (G02 Design note 3).
+pub trait Kind: 'static {
+    /// The kind's number.
+    const ID: KindId;
+    /// The kind's name, as `world!` was given it.
+    const NAME: &'static str;
+}
+
+/// A typed handle to an entity of kind `K`: an [`EntityId`] that was live and of `K` when minted.
+///
+/// Minted only by `Commands::spawn`, [`Id::check`] and deserialisation (R2.10); a stale handle
+/// finds nothing. `PhantomData<fn() -> K>` keeps it covariant and `Send + Sync` whatever `K` is,
+/// and its traits are written by hand, since derives would bound `K` (G02 Design note 2).
+pub struct Id<K> {
+    raw: EntityId,
+    kind: PhantomData<fn() -> K>,
+}
+
+const _: () = assert!(size_of::<Option<Id<()>>>() == 8);
+
+impl<K> Id<K> {
+    /// The handle with no check: the store's minting alone (`__private::mint`, R2.10).
+    #[inline]
+    #[must_use]
+    pub(crate) const fn mint(raw: EntityId) -> Self {
+        Id {
+            raw,
+            kind: PhantomData,
+        }
+    }
+
+    /// The entity's ID.
+    #[inline]
+    #[must_use]
+    pub const fn raw(self) -> EntityId {
+        self.raw
+    }
+}
+
+impl<K: Kind> Id<K> {
+    /// The handle to `raw` if it is live and of kind `K`, else `None`: a kind-checked downcast.
+    #[must_use]
+    pub fn check(raw: EntityId, entities: &Entities) -> Option<Self> {
+        (entities.kind_of(raw)? == K::ID).then_some(Id::mint(raw))
+    }
+}
+
+impl<K> Clone for Id<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<K> Copy for Id<K> {}
+
+impl<K> PartialEq for Id<K> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+
+impl<K> Eq for Id<K> {}
+
+impl<K> PartialOrd for Id<K> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<K> Ord for Id<K> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.raw.cmp(&other.raw)
+    }
+}
+
+impl<K> Hash for Id<K> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.raw.hash(state);
+    }
+}
+
+impl<K> fmt::Debug for Id<K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Id").field(&self.raw.get()).finish()
+    }
+}
+
+impl<K> From<Id<K>> for EntityId {
+    fn from(id: Id<K>) -> Self {
+        id.raw
+    }
+}
+
+/// The live set: each live entity's ID and kind, in ID order.
+///
+/// A column whose stamps go unread (G02 Design note 3), with no public constructor or mutator: a
+/// sync changes it, and restore builds it.
+#[derive(Debug)]
+pub struct Entities {
+    pub(crate) rows: Column<KindId>,
+}
+
+impl Entities {
+    /// An empty table.
+    #[must_use]
+    #[expect(dead_code, reason = "the world calls it from G02.T4.a")]
+    pub(crate) const fn new() -> Self {
+        Entities {
+            rows: Column::new(),
+        }
+    }
+
+    /// A table of sorted rows, each stamped `now`; [`Column::check`] checks them.
+    #[must_use]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the sync and restore call it from G02.T3 and T4.b"
+        )
+    )]
+    pub(crate) fn from_sorted(ids: Vec<EntityId>, kinds: Vec<KindId>, now: Tick) -> Self {
+        Entities {
+            rows: Column::from_sorted(ids, kinds, now),
+        }
+    }
+
+    /// The live entities.
+    #[inline]
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Whether no entity is live.
+    #[inline]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Whether `id` is live.
+    #[inline]
+    #[must_use]
+    pub fn is_live(&self, id: EntityId) -> bool {
+        self.rows.contains(id)
+    }
+
+    /// The kind of `id`, if it is live.
+    #[inline]
+    #[must_use]
+    pub fn kind_of(&self, id: EntityId) -> Option<KindId> {
+        self.rows.get(id).copied()
+    }
+
+    /// Each live entity and its kind, in ID order.
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = (EntityId, KindId)> + '_ {
+        self.rows.iter().map(|(id, kind)| (id, *kind))
+    }
+}
+
 /// The hand-written hex form every `u64` the store saves takes under `serde`: 16 lowercase hex
 /// digits, as a string (R2.2, R4.13).
 #[cfg(feature = "serde")]
@@ -143,6 +336,21 @@ impl<'de> serde::Deserialize<'de> for EntityId {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = hex::deserialize(deserializer)?;
         EntityId::new(raw).ok_or_else(|| serde::de::Error::custom("an entity ID is never 0"))
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<K> serde::Serialize for Id<K> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.raw.serialize(serializer)
+    }
+}
+
+/// A saved handle is restored as its ID is, and minted (R2.10); a stale one finds nothing.
+#[cfg(feature = "serde")]
+impl<'de, K> serde::Deserialize<'de> for Id<K> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        EntityId::deserialize(deserializer).map(Id::mint)
     }
 }
 

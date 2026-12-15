@@ -660,7 +660,7 @@ hand impls and serde, `Entities`), `src/error.rs` (`RestoreError`, `Invariant`) 
   `check_mints_only_the_live_kind`, `an_id_is_send_and_sync_for_any_kind`,
   `id_traits_need_no_bound_on_the_kind`, `an_id_serialises_as_its_entity_id` (feature).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes.
+  `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T3 Structural batches, applied in place
 
