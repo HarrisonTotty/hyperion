@@ -7,7 +7,7 @@ saves and exact replays, views for the TypeScript client, and the motion tiers, 
 materialisation beneath gameplay. This file is the index: the plans' scope, order, shared names
 and conventions. The brainstorm is the specification: a plan says how to build a part of it, never
 what to build, and where they disagree the brainstorm wins until it is revised. Its
-[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 8) and the rulings
+[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 9) and the rulings
 (`.git/hyperion-records/ecs-plans/rulings.md`, R1.1 to R7.4 and the owner's O1 and O2, cited by
 ID) bind every plan; by Decision 4, nothing here sets gameplay, AI or LLM behaviour.
 
@@ -47,7 +47,7 @@ one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's
 G01.T1, the `G` prefix, lands with the plans or just before them (R1.3); the rest of G01 runs on a
 pod and lands its report alone. G02 lands on the report and R4.4's budget check (Awaiting the
 owner); its T1.a to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its ECS
-design review on T7's figures) is what G03's first tasks consume; its M2 (T8–T11) runs beside G03,
+design review on T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03,
 each task before its consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02
 (L1.1). G04 follows G03. G05, G06 and G07 can run side by side once G04 has
 landed, G07.T7 after G05.T10. G08 follows G05 and G06, and G07 for T2.b's rejection code. G09 and
@@ -99,20 +99,21 @@ exactly one plan; where two touch one thing, the first builds it and the later e
   `wasip1_crates`, `checks.md`, `NO_TARGET_FEATURE_CRATES`, smart-ci's `RUST_READERS`, the dev
   opt-level, `rust-dev.md`'s lists, the skill's `paths:`, the auditor, `review-changes` and
   `validate`'s `DETERMINISM_CRATES`.
-- **G03** (the game's skeleton): session streams in base (T1, R4.30); the crate, `PLAY_VERSION`,
-  `serde` reviewed and G02's plumbing for it, its `clippy.toml`'s bans (R3.34, R4.28, R4.29) and
-  the auditor's routing of `session/` (T2.a); `min` and `max` moved to base (T2.b); goldens with
-  both versions, the `PLAY_VERSION` rule and "Play state" (T3); the tag registry and the sim's
-  `REGISTRIES` (T4); `TimeRate` moved out of the server, the tick's span and the lattice (T5); the
-  world, the ship, `HeldAt`, `Motion::Rails` on a linear segment, kinds' defaults by `Attach` and
-  `serde_forms::map_as_pairs` (T6; O1, R6.3); commands, origins and the log's records, `SetRate`'s
-  checks (T7, R3.7); `GeneratedData` (T8); the tick contract (the two calls, `SessionState`, syncs
-  at points of game time, the rate drop's cut, events by `EventTime`, the schedule, the test
-  fixtures' homes, play's one spawn path and `despawn(commands, id)`, the sync wrapper with its
-  after-sync call: T9.a–T9.c; R2.8, R3.23, R3.31, R3.34, R4.14, R6.7); `Module` and `PartOf`
-  (T10); `scenarios()`, two runs, golden replays and the server's `testing` dev-dependency (T11;
-  R4.12, R6.7); the tick bench (T12); `Simulation` removed (T13). Settles when a command takes
-  effect after a cut tick.
+- **G03** (the game's skeleton): session streams in base (T1, R4.30); the crate with no
+  dependency, `PLAY_VERSION`, the game's plumbing entries (G02.T1.a adds the store's beside them),
+  its `clippy.toml`'s bans (R3.34, R4.28, R4.29) and the auditor's routing of `session/` (T2.a;
+  L1.1); `min` and `max` moved to base (T2.b); goldens with both versions, the `PLAY_VERSION` rule
+  and "Play state" (T3); the tag registry and the sim's `REGISTRIES` (T4); `TimeRate` moved out of
+  the server, the tick's span and the lattice (T5); the world, the ship, `HeldAt`, `Motion::Rails`
+  on a linear segment, kinds' defaults by `Attach`, `serde_forms::map_as_pairs`, and
+  `hyperion-ecs` and `serde` as dependencies (T6; O1, R6.3, L1.1); commands, origins and the log's
+  records, `SetRate`'s checks (T7, R3.7); `GeneratedData` (T8); the tick contract (the two calls,
+  `SessionState`, syncs at points of game time, the rate drop's cut, events by `EventTime`, the
+  schedule, the test fixtures' homes, play's one spawn path and `despawn(commands, id)`, the sync
+  wrapper with its after-sync call: T9.a–T9.c; R2.8, R3.23, R3.31, R3.34, R4.14, R6.7); `Module`
+  and `PartOf` (T10); `scenarios()`, two runs, golden replays and the server's `testing`
+  dev-dependency (T11; R4.12, R6.7); the tick bench (T12); `Simulation` removed (T13). Settles when
+  a command takes effect after a cut tick.
 - **G04** (the session host): a session per universe from its first need to shutdown (R3.9);
   clients, seats and the ship's name (T1); grants, control of entities and the rate's authority
   (T2); the thread and its inbox, probed after the presentation step and the post-tick call (T3);
@@ -315,9 +316,10 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   system takes the groups it touches (R4.10) and keeps its temporaries in their `Scratch`; a value
   needed after its entity's despawn is a `keep` column's. A column rebuilt or carried apart at a
   return (handles, histories, lags) goes in its group's `out_of_rows { }`, declared by the task that
-  adds it (R6.2). The budget is 2,700 lines with tests and bench (O2, Decision 8), counted after
-  `cargo fmt` by the one rule `count.py` and `tests/budget.rs` share: a line counts unless, trimmed,
-  it is empty or starts with `//` (R3.38); `just ci` gates it.
+  adds it (R6.2). The budget, with tests and bench, is the figure G01's report sets by Decision 9
+  (2,700 lines until then; O2, Decision 8), counted after `cargo fmt` by the one rule `count.py`
+  and `tests/budget.rs` share: a line counts unless, trimmed, it is empty or starts with `//`
+  (R3.38); `just ci` gates it.
 - **Determinism in the two crates.** Neither does I/O, reads a clock, spawns a thread or has async
   code. The canonicaliser alone reads float bits. The game follows the sim-determinism skill's
   "Streams and draws", "Arithmetic whose form is output" and "Hazards across targets"; its streams
@@ -385,6 +387,9 @@ Nothing awaits the owner now. These are the owner's, and no plan rules on them:
   L1 / L2 and at L6, C2 on p99, C4 unprojected (R3.1, R3.2, R3.4, R4.1); G02 waits on the owner's
   decision. The budget count is G02 note 19's sum (some 2,570, or 2,665 with every conditional
   piece, R7.3); a count over 2,700 with C3 unmet goes to the ruling agent before G02.T1.a (R4.4).
+  C3 was met at G01.T3.e (2,689 lines, projected some 3,600 against 2,700; L3.1), and the owner
+  kept the choice and raised the limit to the store's count measured in G01's report plus about
+  10% headroom, rounded up to the next 100 (Decision 9), the report setting the figure.
 - **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
 
 ## Brainstorm corrections
