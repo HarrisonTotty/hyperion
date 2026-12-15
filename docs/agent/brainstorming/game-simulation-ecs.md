@@ -342,7 +342,8 @@ these conditions is met, its figures go back to the owner, who decides whether t
 - **To bevy_ecs**, if the slice's code outside the store is at least 1.5 times as long on ours as
   on bevy_ecs; or if ours misses the tick budget (4 ms, [The inbox](#the-inbox)) at the churn load
   where bevy_ecs meets it; or if the store's measured lines, projected over its feature list, pass
-  2,700 (raised from 2,500 by the owner's ruling, [Decisions](#decisions) 8).
+  2,700 (raised from 2,500 by the owner's ruling, [Decisions](#decisions) 8; met in the spike,
+  and the owner kept the choice and raised the limit again, [Decisions](#decisions) 9).
 - **To no ECS**, if adding a fourth kind (a decoy with heat and signature) costs no more lines in
   the no-ECS variant than in ours. That is measured as the change in slice code, with the store and
   the arenas excluded, and projected to the kinds and cross-kind systems the scaffolding names.
@@ -721,6 +722,16 @@ The owner's ruling on the store's budget, 2026-12-14, after the plans' ECS desig
    deferred remedies (per-kind default components, keep columns for despawned values, and
    per-system scratch buffers) and to raise the limit, and with it the reopening condition in
    [The choice](#the-choice), to 2,700 lines.
+
+The owner's ruling on the store's budget, 2026-12-15, when the spike's cut passed it:
+
+9. **The store's line budget is its measured count plus headroom.** Half built, the spike's cut
+   of the store counted 2,689 lines, tests included, against an estimate of some 1,380, which
+   projected the whole store to some 3,600 and met the size condition of
+   [The choice](#the-choice). The overage was estimate error, not added scope. The owner kept the
+   ECS of our own and raised the limit to the store's count measured in the spike's report plus
+   about 10% headroom, rounded up to the next 100; the report sets the figure, and the store's
+   budget test takes it.
 
 ## Open questions
 
