@@ -398,7 +398,7 @@ the four-registry assertion; "Streams and draws" for the game's fourth registry
   `rng/tags` golden is unchanged; `golden_diff.py --base HEAD^ --head HEAD` exits 0 listing
   `crates/hyperion-game/tests/golden/rng/tags.golden` as new, exits 1 naming `PLAY_VERSION` on a
   scratch commit changing one of its values, and 0 again with `PlayVersion::new(2)` and
-  `just bless` (both scratch commits dropped); `just ci` passes.
+  `just bless` (both scratch commits dropped); `just ci` passes. _Built 2026-12-15._
 
 ### G03.T5 The rate, the tick's span and the lattice
 
@@ -593,3 +593,5 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   apply at syncs from step 1 on, not as one batch in step 4 (note 3).
 - **T2.a as built** (L1.1): the auditor lists six `clippy.toml` files and
   `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's.
+- **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
+  `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden.

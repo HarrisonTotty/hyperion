@@ -6,5 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+hyperion-base.workspace = true
+hyperion-sim.workspace = true
+
+[dev-dependencies]
+hyperion-testkit.workspace = true
+
 [lints]
 workspace = true

@@ -35,11 +35,14 @@ change. This skill covers what no lint can see.
   (`Stream::open` panics on an `Event`-scope tag). Each property group gets its own domain tag,
   declared inside `domain_tags!` under the plan's heading, as `NAME: <scope variant> = "a.b.c";`
   (for example `GALAXY_PARAMS_STELLAR_MASS: Galaxy = "galaxy.params.stellar_mass";`), by the task
-  that first opens it, in one of three registries: `crates/hyperion-sim/src/rng/tags.rs` for every
+  that first opens it, in one of four registries: `crates/hyperion-sim/src/rng/tags.rs` for every
   stage of the sim (event tags, `body.surface` and `body.surface.detail` included);
   `crates/hyperion-surface/src/tags.rs` for the `surface.*` tags the surface crate opens, and
   `selftest.surface.*` for its `SelfTest` tags; `crates/hyperion-base/src/rng/tags.rs` only for
-  what base itself opens (`selftest.stream`). The sim asserts the three disjoint at compile time.
+  what base itself opens (`selftest.stream`); and `crates/hyperion-game/src/tags.rs` for play's
+  `play.*` tags, every one of scope `Session`, opened only by `Stream::open_session` and stating its
+  moment ("Play state"). The sim asserts the first three disjoint at compile time, listed in its
+  `REGISTRIES`, and the game asserts all four; each registry's `rng/tags` golden pins it.
   An event tag also takes a number in `crates/hyperion-sim/src/id/event_tags.rs`, backed
   by an `Event`-scope domain tag.
 - A tag is never renamed or removed. Its name is hashed into every key it opens.

@@ -346,9 +346,10 @@ pub const fn assert_registries_disjoint(registries: &[&[DomainTag]]) {
 /// Each entry reads `CONST_NAME: Scope = "tag.name";` and becomes a `pub const` [`DomainTag`].
 /// The macro also emits `ALL`, every tag in registry order, and a `const` assertion that fails
 /// compilation on a malformed name, a duplicate name or a hash collision within it. There are
-/// three registries, one per crate that opens streams: `hyperion_base::rng::tags`,
-/// `hyperion_surface::tags` and the sim's `rng::tags`; the sim asserts them disjoint with
-/// [`assert_registries_disjoint`](crate::rng::assert_registries_disjoint).
+/// four registries, one per crate that opens streams: `hyperion_base::rng::tags`,
+/// `hyperion_surface::tags`, the sim's `rng::tags` and the game's `tags`; the sim asserts the
+/// first three disjoint with [`assert_registries_disjoint`](crate::rng::assert_registries_disjoint),
+/// and the game all four.
 #[macro_export]
 macro_rules! domain_tags {
     ($( $(#[$meta:meta])* $name:ident : $scope:ident = $text:literal ; )*) => {

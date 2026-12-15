@@ -9,10 +9,12 @@
 //! to a `u64` at compile time with [`hash_tag_name`], and it carries a [`TagScope`] fixing what
 //! kind of object its streams name. Every tag is an entry of a registry declared with
 //! [`domain_tags!`](crate::domain_tags), whose `const` assertion rejects a malformed name, a
-//! duplicate or a hash collision at compile time. There are three registries: this crate's
+//! duplicate or a hash collision at compile time. There are four registries: this crate's
 //! [`tags`], for the tags the foundation itself opens; `hyperion_surface::tags`, for the
-//! `surface.*` tags; and the sim's `rng::tags`, for every other stage's. The sim asserts all three
-//! disjoint with [`assert_registries_disjoint`], so no two tags anywhere share a name or a hash.
+//! `surface.*` tags; the sim's `rng::tags`, for every other stage's; and the game's `tags`, for
+//! play's [`TagScope::Session`] tags. The sim asserts the first three disjoint with
+//! [`assert_registries_disjoint`], and the game all four, so no two tags anywhere share a name or a
+//! hash.
 //!
 //! # Keying
 //!

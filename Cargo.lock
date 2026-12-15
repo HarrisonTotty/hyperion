@@ -720,6 +720,11 @@ dependencies = [
 [[package]]
 name = "hyperion-game"
 version = "0.1.0"
+dependencies = [
+ "hyperion-base",
+ "hyperion-sim",
+ "hyperion-testkit",
+]
 
 [[package]]
 name = "hyperion-protocol"

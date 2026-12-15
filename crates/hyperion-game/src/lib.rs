@@ -10,6 +10,7 @@
 //! the generator version. Its `clippy.toml` holds the determinism crates' bans and the game's own
 //! (plan G03, Design note 1).
 
+pub mod tags;
 mod version;
 
 pub use version::{PLAY_VERSION, PlayVersion};
