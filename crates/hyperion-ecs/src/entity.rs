@@ -82,5 +82,69 @@ impl Default for EntityAllocator {
     }
 }
 
+/// The hand-written hex form every `u64` the store saves takes under `serde`: 16 lowercase hex
+/// digits, as a string (R2.2, R4.13).
+#[cfg(feature = "serde")]
+pub(crate) mod hex {
+    use std::fmt;
+
+    /// Writes `value` as 16 lowercase hex digits.
+    pub(crate) fn serialize<S: serde::Serializer>(
+        value: u64,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut text = [0_u8; 16];
+        for (i, digit) in text.iter_mut().enumerate() {
+            let nibble = (value >> (60 - 4 * i)) & 0xf;
+            *digit = DIGITS[usize::try_from(nibble).expect("a nibble fits a usize")];
+        }
+        serializer.serialize_str(std::str::from_utf8(&text).expect("hex digits are ASCII"))
+    }
+
+    /// Reads 16 lowercase hex digits, refusing any other text.
+    pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<u64, D::Error> {
+        deserializer.deserialize_str(Hex)
+    }
+
+    struct Hex;
+
+    impl serde::de::Visitor<'_> for Hex {
+        type Value = u64;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("16 lowercase hex digits")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<u64, E> {
+            let well_formed = text.len() == 16
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if !well_formed {
+                return Err(E::invalid_value(serde::de::Unexpected::Str(text), &self));
+            }
+            u64::from_str_radix(text, 16).map_err(E::custom)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for EntityId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        hex::serialize(self.get(), serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for EntityId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = hex::deserialize(deserializer)?;
+        EntityId::new(raw).ok_or_else(|| serde::de::Error::custom("an entity ID is never 0"))
+    }
+}
+
 #[cfg(test)]
 mod tests;

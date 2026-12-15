@@ -633,7 +633,7 @@ hand-written hex forms of `EntityId` and `Tick`.
   `an_id_serialises_as_sixteen_lowercase_hex_digits`, `zero_and_malformed_ids_are_refused`,
   `a_tick_serialises_as_sixteen_lowercase_hex_digits`.
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes.
+  `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T1.c The suite both ways in `just ci`
 
@@ -918,3 +918,5 @@ G05 pins.
   (their reason naming `Canonicaliser::f64`) and `f64::min` and `max`, not base's relaxed-SIMD list
   (no browser runs the store). Cargo warns of the unused `hyperion-ecs` workspace dependency until
   G03.T6 depends on it.
+- **T1.b as built:** `tests/budget.rs` inlines G01's fixture for the rule as `SAMPLE`, since the
+  spike's `tools/ecs-spike/` is not on this branch; Cargo flags no unused `serde` either way.

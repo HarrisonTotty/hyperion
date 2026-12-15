@@ -42,5 +42,19 @@ impl Tick {
     }
 }
 
+#[cfg(feature = "serde")]
+impl serde::Serialize for Tick {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::entity::hex::serialize(self.0, serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Tick {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::entity::hex::deserialize(deserializer).map(Tick)
+    }
+}
+
 #[cfg(test)]
 mod tests;

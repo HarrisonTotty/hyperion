@@ -29,3 +29,38 @@ fn the_allocator_resumes_at_its_saved_next() {
     assert_eq!(resumed.allocate(), allocator.allocate());
     assert_eq!(resumed.allocate().get(), 7);
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn an_id_serialises_as_sixteen_lowercase_hex_digits() {
+    let id = EntityId::new(0x1234_abcd).unwrap();
+    let json = serde_json::to_string(&id).unwrap();
+    assert_eq!(json, "\"000000001234abcd\"");
+    assert_eq!(serde_json::from_str::<EntityId>(&json).unwrap(), id);
+    let max = EntityId::new(u64::MAX).unwrap();
+    assert_eq!(serde_json::to_string(&max).unwrap(), "\"ffffffffffffffff\"");
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn zero_and_malformed_ids_are_refused() {
+    let refused = |json: &str| {
+        serde_json::from_str::<EntityId>(json)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(refused("\"0000000000000000\"").contains("an entity ID is never 0"));
+    for malformed in [
+        "\"000000001234ABCD\"",
+        "\"1234abcd\"",
+        "\"0000000001234abcd\"",
+        "\"000000001234abcg\"",
+        "\"+00000001234abcd\"",
+    ] {
+        assert!(
+            refused(malformed).contains("expected 16 lowercase hex digits"),
+            "{malformed}"
+        );
+    }
+    assert!(refused("305441741").contains("expected 16 lowercase hex digits"));
+}
