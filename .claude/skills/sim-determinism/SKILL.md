@@ -129,8 +129,10 @@ specific to code that runs on more than one target:
 - **`min` and `max` are not exact at a signed zero.** Rust's documentation says that when the
   inputs compare equal, such as `+0.0` and `-0.0`, "either input may be returned
   non-deterministically" (`f64::max`, rustc 1.98.1); constant folding orders −0 below +0 while the
-  x86-64 instruction returns the second operand. The height path uses its own sign-fixing `min`
-  and `max` until `f64::minimum` and `maximum` are stable (rust-lang/rust issue 91079).
+  x86-64 instruction returns the second operand. Where the sign of a zero can matter, use
+  `hyperion_base::math::{min, max}`, which fix it (the height path names them through
+  `hyperion_surface::num`), until `f64::minimum` and `maximum` are stable (rust-lang/rust issue
+  91079).
 - **A NaN's sign is not portable.** Rust does not guarantee a NaN's bit pattern across arithmetic,
   so `total_cmp`, `is_sign_positive`, `is_sign_negative` and `copysign` can differ between targets
   on a NaN (`f64::is_sign_positive`'s documentation). Assert heights finite before they are sorted,

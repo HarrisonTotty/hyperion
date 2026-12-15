@@ -97,18 +97,6 @@ fn spacing_above_the_maximum_level_is_refused() {
 }
 
 #[test]
-#[should_panic(expected = "min of a NaN")]
-fn min_refuses_a_nan() {
-    let _ = num::min(f64::NAN, 1.0);
-}
-
-#[test]
-#[should_panic(expected = "max of a NaN")]
-fn max_refuses_a_nan() {
-    let _ = num::max(1.0, f64::NAN);
-}
-
-#[test]
 #[should_panic(expected = "a height must be finite")]
 fn assert_finite_refuses_infinity() {
     let _ = num::assert_finite(f64::INFINITY);

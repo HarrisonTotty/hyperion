@@ -365,7 +365,7 @@ re-exports them, so that no caller changes and no output moves (R4.29).
 
 - Accept, with the moved tests in base's `math.rs` on all three targets:
   `cargo test -p hyperion-base math` and `cargo test -p hyperion-surface num` pass; every golden
-  passes unchanged; `just ci` passes, both wasm targets.
+  passes unchanged; `just ci` passes, both wasm targets. _Built 2026-12-15._
 
 ### G03.T3 Goldens with both versions; the play rule
 

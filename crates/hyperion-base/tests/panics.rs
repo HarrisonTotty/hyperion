@@ -11,7 +11,7 @@
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use hyperion_base::Seed;
-use hyperion_base::math::normal_quantile;
+use hyperion_base::math::{self, normal_quantile};
 use hyperion_base::rng::{
     DetailSeed, DomainTag, Mark, ObjectKey, RawEventKey, SessionKey, Stream, SurfaceSeed, TagScope,
     Threshold, Thresholds, assert_registries_disjoint, assert_tag_names, tags,
@@ -40,6 +40,20 @@ fn normal_quantile_rejects_one_in_debug_builds() {
 #[should_panic(expected = "normal_quantile needs 0 < p < 1, got 0")]
 fn normal_quantile_rejects_zero_in_debug_builds() {
     let _ = normal_quantile(0.0);
+}
+
+// `math.rs`'s `min` and `max`, which moved from the surface crate's `num.rs` in plan G03, T2.b.
+
+#[test]
+#[should_panic(expected = "min of a NaN")]
+fn min_refuses_a_nan() {
+    let _ = math::min(f64::NAN, 1.0);
+}
+
+#[test]
+#[should_panic(expected = "max of a NaN")]
+fn max_refuses_a_nan() {
+    let _ = math::max(1.0, f64::NAN);
 }
 
 // `rng/stream.rs`.
