@@ -19,19 +19,18 @@ hyperion_base::domain_tags! {
     // Plan G03, T4: the game's self-test stream.
 
     /// A stream for the game's tests and goldens, never opened by play. Its moment is a lattice
-    /// index at G, level 0 (plan G03, Design note 9), and its entity the stepped entity's raw ID,
-    /// or 0 for the session.
+    /// index at G, level 0 (plan G03, Design note 9), as its two's-complement bits
+    /// (`i64::cast_unsigned`), and its entity the stepped entity's raw ID, or 0 for the session.
     PLAY_SELFTEST: Session = "play.selftest";
 }
 
 /// Fails compilation if a tag's name or hash is in two registries: the three beneath the game, in
-/// [`REGISTRIES`]' order, then this one.
-const _: () = hyperion_base::rng::assert_registries_disjoint(&[
-    REGISTRIES[0],
-    REGISTRIES[1],
-    REGISTRIES[2],
-    ALL,
-]);
+/// [`REGISTRIES`]' order, then this one. `REGISTRIES` is destructured, so a registry added beneath
+/// the game fails to compile here until this list takes it.
+const _: () = {
+    let [base, surface, sim] = REGISTRIES;
+    hyperion_base::rng::assert_registries_disjoint(&[base, surface, sim, ALL]);
+};
 
 #[cfg(test)]
 mod tests {
@@ -46,10 +45,11 @@ mod tests {
     /// The `const` assertion above, again at run time, so that a failure names the registries.
     #[test]
     fn registries_are_disjoint() {
+        let [base, surface, sim] = REGISTRIES;
         let registries = [
-            ("hyperion_base::rng::tags", REGISTRIES[0]),
-            ("hyperion_surface::tags", REGISTRIES[1]),
-            ("hyperion_sim::rng::tags", REGISTRIES[2]),
+            ("hyperion_base::rng::tags", base),
+            ("hyperion_surface::tags", surface),
+            ("hyperion_sim::rng::tags", sim),
             ("hyperion_game::tags", ALL),
         ];
         for (i, (name, registry)) in registries.iter().enumerate() {

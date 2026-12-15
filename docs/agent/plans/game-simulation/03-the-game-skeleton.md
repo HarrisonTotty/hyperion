@@ -602,7 +602,10 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   golden text without a play line; `golden_diff.py` holds the generator's goldens to the
   generator's rules alone and makes play goldens moved under a generator bump alone a check.
 - **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
-  `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden.
+  `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden, and the game
+  destructures it, so a registry added beneath the game must join its assertion. The Accept's
+  re-bless ran by test name. (lean, 2026-12-15) A lattice index enters a `SessionKey`'s moment as
+  its two's-complement bits, `i64::cast_unsigned`, index −1 being `u64::MAX`.
 - **T5 as built:** `tick` and `lattice` are private modules whose names the crate root
   re-exports (`hyperion_game::TimeRate`); `LatticeLevel::new(k)` returns
   `Result<_, BuildLatticeLevelError>`; `Lattice::points_in` gives the points' indices as a
