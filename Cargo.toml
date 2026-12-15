@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 hyperion-base = { path = "crates/hyperion-base" }
+hyperion-game = { path = "crates/hyperion-game" }
 hyperion-protocol = { path = "crates/hyperion-protocol" }
 hyperion-sim = { path = "crates/hyperion-sim" }
 hyperion-surface = { path = "crates/hyperion-surface" }
@@ -154,6 +155,11 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.hyperion-testkit]
+opt-level = 2
+
+# The game's ticks, replays and scenarios will dominate its suite and its consumers', for the same
+# reason, with the same guarantee: play's arithmetic is IEEE at every optimisation level.
+[profile.dev.package.hyperion-game]
 opt-level = 2
 
 # Dependencies, for the same reason and at almost no ongoing cost, since they rarely rebuild. `"*"`

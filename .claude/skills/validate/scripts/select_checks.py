@@ -61,7 +61,8 @@ TWINS_PATHS = re.compile(r"^apps/hyperion/src/renderer/src/view/atmosphere/sourc
 # A test marked slow runs only under `just test-slow`, so a change that touches one runs those slow
 # tests by name beside the gate (never the whole slow suite, which is integration's `just ci-slow`).
 SLOW_MARK = re.compile(r'#\[ignore\s*=\s*"slow')
-DETERMINISM_CRATES = {"hyperion-sim", "hyperion-base", "hyperion-surface", "hyperion-testkit", "hyperion-fit"}
+DETERMINISM_CRATES = {"hyperion-sim", "hyperion-base", "hyperion-surface", "hyperion-testkit", "hyperion-fit",
+                      "hyperion-game"}
 # `cargo test` runs ts-rs's export tests, which rewrite the checked-in bindings through
 # TS_RS_EXPORT_DIR (.cargo/config.toml). An environment value takes precedence over that config,
 # so pointing it at a scratch directory keeps the tree untouched and `gen-protocol-check` honest.

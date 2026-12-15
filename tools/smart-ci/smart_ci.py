@@ -109,12 +109,12 @@ RUST_READERS: List[Tuple[str, str, str, str]] = [
     # the sim's, and the surface crate's since R09.T7.f.
     (r"^crates/hyperion-(sim|surface)/src/tables/", "hyperion-fit", "all", "read by hyperion-fit's tests"),
     # The testkit's `tests/clippy_bans.rs` holds every clippy.toml to one ban list, checks that each
-    # crate has one of its own or the root's, and reads the sources of base, the surface crate and
-    # the sim for the relaxed-SIMD guards and `target_feature` attributes.
+    # crate has one of its own or the root's, and reads the sources of base, the surface crate, the
+    # sim and the game for the relaxed-SIMD guards and `target_feature` attributes.
     (r"^(crates/[^/]+/|tools/meshbuild/)?clippy\.toml$", "hyperion-testkit", "native",
      "read by hyperion-testkit's clippy_bans"),
     (r"^crates/[^/]+/Cargo\.toml$", "hyperion-testkit", "native", "read by hyperion-testkit's clippy_bans"),
-    (r"^crates/hyperion-(base|surface|sim)/.*\.rs$", "hyperion-testkit", "native",
+    (r"^crates/hyperion-(base|surface|sim|game)/.*\.rs$", "hyperion-testkit", "native",
      "read by hyperion-testkit's clippy_bans"),
     # The fitting crate's `liquid_optics` and `condensate_extinction` tasks read rendering plan R08's
     # material files at run time (`hyperion_fit::materials`, galaxy plan 14's P14.T49.h and

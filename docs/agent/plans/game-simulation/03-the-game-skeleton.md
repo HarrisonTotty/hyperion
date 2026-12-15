@@ -4,8 +4,8 @@
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
   whose acceptance is this plan's Verification.
 - **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6 on, G02.T8 (joins) before
-  T9.b and G02.T10 (relations) before T10. T1 to T5 need nothing of the store and may run beside
-  M1, after G02.T1.a's plumbing.
+  T9.b and G02.T10 (relations) before T10. T1 to T5 and T13 need nothing of G02 and land before it
+  (L1.1); T2.a adds only the game's plumbing entries, and G02.T1.a adds the store's beside them.
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "Crates and
   boundaries", `hyperion-game`'s row, its determinism rules, lints and `serde`; "Entities and the
@@ -355,7 +355,7 @@ auditor; `DETERMINISM_CRATES` (`.claude/skills/validate/scripts/select_checks.py
 - Accept: `cargo test -p hyperion-game` and `cargo test -p hyperion-testkit --test clippy_bans`
   pass; `python3 -I .claude/skills/validate/scripts/test_select_checks.py` passes; Clippy fails
   on a scratch `f64::min` and a scratch `Vec::capacity` call (dropped); `just ci` passes, the
-  game's wasip1 suite in it.
+  game's wasip1 suite in it. _Built 2026-12-15._
 
 #### G03.T2.b `min` and `max` move to base
 
@@ -591,3 +591,5 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
   (note 10).
 - **Brainstorm correction: "One tick, in order", step 4** (spec:501; R2.8). Structural changes
   apply at syncs from step 1 on, not as one batch in step 4 (note 3).
+- **T2.a as built** (L1.1): the auditor lists six `clippy.toml` files and
+  `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's.

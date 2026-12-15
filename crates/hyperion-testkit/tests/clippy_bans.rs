@@ -218,7 +218,7 @@ mod native_only {
                 "{name} has a clippy.toml of its own"
             );
         }
-        // A sixth crate added without a file of its own is caught.
+        // A crate added without a file of its own is caught.
         let mut added = crates.clone();
         added.push(("hyperion-new".to_owned(), false));
         assert_eq!(
@@ -247,10 +247,15 @@ mod native_only {
     /// The crates the client ships as WebAssembly, which ban relaxed SIMD (Design note 10).
     const CLIENT_CRATES: [&str; 2] = ["hyperion-base", "hyperion-surface"];
 
-    /// The crates whose sources may carry no `target_feature` attribute: the client's two and the
-    /// sim, which links the surface crate.
-    const NO_TARGET_FEATURE_CRATES: [&str; 3] =
-        ["hyperion-base", "hyperion-surface", "hyperion-sim"];
+    /// The crates whose sources may carry no `target_feature` attribute: the client's two, the
+    /// sim, which links the surface crate, and the game, whose play hashes alike natively and on
+    /// wasip1 (plan G03, T2.a).
+    const NO_TARGET_FEATURE_CRATES: [&str; 4] = [
+        "hyperion-base",
+        "hyperion-surface",
+        "hyperion-sim",
+        "hyperion-game",
+    ];
 
     /// The relaxed-SIMD intrinsics of `core::arch::wasm32` on rustc 1.98.1: safe functions, so
     /// callable without `unsafe`, whose NaN, signed-zero and rounding results the engine decides.

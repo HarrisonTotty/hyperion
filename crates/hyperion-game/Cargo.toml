@@ -1,0 +1,10 @@
+[package]
+name = "hyperion-game"
+description = "HYPERION's play: a session's world over the store, its rules and the tick contract, versioned by PLAY_VERSION."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
