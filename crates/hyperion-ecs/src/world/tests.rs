@@ -5,28 +5,39 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hyperion_testkit::lcg::Lcg;
 
-use crate::{EntityId, Id, Init, Kind, SyncStats, Tick};
+use crate::{EntityId, Id, Init, Invariant, Kind, SyncStats, Tick};
 
 /// A body's heat, mK.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Heat(pub i64);
 
 /// A hull's armour, mm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Armour(pub u32);
 
 /// The tag of a fleet's flagship.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Flagship;
 
 /// A system's power draw, W.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Power(pub i64);
+
+/// The ship a drone escorts: a handle in a value, which may go stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Escort(pub Id<Ship>);
 
 crate::columns! {
     /// The hulls' columns.
     pub struct Hulls {
         batch HullsBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot HullsSnapshot;
         heat: Heat,
         armour: Armour,
         flagship: Flagship,
@@ -37,7 +48,10 @@ crate::columns! {
     /// The systems' columns.
     pub struct Systems {
         batch SystemsBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot SystemsSnapshot;
         power: Power,
+        escort: Escort,
     }
 }
 
@@ -53,6 +67,9 @@ crate::world! {
     pub struct World;
     /// The fixture's commands.
     commands Commands;
+    /// The fixture's snapshot.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    snapshot WorldSnapshot;
     kinds { Ship = 1, Module = 2, Drone = 3 }
     groups {
         hulls: Hulls,
@@ -430,4 +447,216 @@ fn worlds_agree_with_a_reference_over_random_syncs() {
             assert_eq!(despawned, dead, "{context}");
         }
     }
+}
+
+/// A world of a ship and its two escorting drones, synced, at tick 1.
+fn fleet() -> (World, Id<Ship>) {
+    let mut world = started();
+    let ship = world.commands.spawn(ShipInit {
+        heat: 300,
+        flagship: true,
+    });
+    for heat in [20, 30] {
+        let drone = world.commands.spawn(DroneInit { heat });
+        world.commands.systems().escort.insert(drone, Escort(ship));
+    }
+    world.commands.spawn(ModuleInit { power: 4 });
+    world.sync();
+    (world, ship)
+}
+
+#[test]
+fn snapshot_restore_snapshot_is_equal() {
+    let (world, _) = fleet();
+    let snapshot = world.snapshot();
+    let restored = World::restore(snapshot.clone(), Tick::new(9)).unwrap();
+    assert_eq!(restored.snapshot(), snapshot);
+    assert_eq!(restored.check(), Ok(()));
+    assert_eq!(restored.commands.allocator(), world.commands.allocator());
+    assert_eq!(snapshot.entities.ids.len(), 4);
+    assert_eq!(snapshot.systems.escort.values.len(), 2);
+}
+
+#[test]
+fn restore_refuses_each_broken_invariant() {
+    let (world, _) = fleet();
+    let refused = |edit: &dyn Fn(&mut WorldSnapshot)| {
+        let mut snapshot = world.snapshot();
+        edit(&mut snapshot);
+        let error = World::restore(snapshot, Tick::new(2)).unwrap_err();
+        (error.column(), error.invariant())
+    };
+    let id = |raw| EntityId::new(raw).unwrap();
+    assert_eq!(
+        refused(&|s| {
+            s.hulls.heat.values.pop();
+        }),
+        ("Hulls.heat", Invariant::Lengths)
+    );
+    assert_eq!(
+        refused(&|s| {
+            s.entities.kinds.pop();
+        }),
+        ("entities", Invariant::Lengths)
+    );
+    assert_eq!(
+        refused(&|s| s.hulls.heat.ids.swap(0, 1)),
+        ("Hulls.heat", Invariant::Order)
+    );
+    assert_eq!(
+        refused(&|s| s.entities.ids.swap(1, 2)),
+        ("entities", Invariant::Order)
+    );
+    assert_eq!(
+        refused(&|s| {
+            s.entities.ids.remove(2);
+            s.entities.kinds.remove(2);
+        }),
+        ("Hulls.heat", Invariant::Live),
+        "a row of an entity the table no longer holds"
+    );
+    assert_eq!(
+        refused(&|s| s.entities.kinds[0] = crate::KindId::new(7)),
+        ("entities", Invariant::UnknownKind)
+    );
+    let error = World::restore(
+        {
+            let mut s = world.snapshot();
+            s.hulls.armour.ids[0] = id(4);
+            s
+        },
+        Tick::new(2),
+    );
+    assert_eq!(
+        error.map(|_| ()),
+        Ok(()),
+        "a row of a live entity of any kind is accepted"
+    );
+}
+
+#[test]
+fn restore_refuses_an_id_at_or_above_the_counter() {
+    let (world, _) = fleet();
+    let mut snapshot = world.snapshot();
+    snapshot.entities.next = EntityId::new(4).unwrap();
+    let error = World::restore(snapshot, Tick::new(2)).unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant(), error.id()),
+        ("entities", Invariant::Counter, EntityId::new(4))
+    );
+}
+
+#[test]
+fn restore_accepts_a_stale_handle_in_a_value() {
+    let (mut world, ship) = fleet();
+    world.commands.despawn(ship);
+    world.sync();
+    let snapshot = world.snapshot();
+    assert_eq!(snapshot.systems.escort.values, [Escort(ship); 2]);
+    let restored = World::restore(snapshot, Tick::new(2)).unwrap();
+    let escort = restored.systems.escort.values()[0].0;
+    assert_eq!(
+        Id::<Ship>::check(escort.raw(), &restored.entities),
+        None,
+        "stale, finds nothing"
+    );
+}
+
+#[test]
+fn restore_stamps_every_row_with_its_tick() {
+    let (world, _) = fleet();
+    let restored = World::restore(world.snapshot(), Tick::new(40)).unwrap();
+    assert_eq!(restored.hulls.heat.changed_since(Tick::new(39)).count(), 3);
+    assert!(restored.hulls.heat.untouched_since(Tick::new(40)));
+    assert_eq!(restored.hulls.heat.changed_since(Tick::new(40)).count(), 0);
+    assert_eq!(restored.hulls.heat.removed_since(Tick::new(39)).len(), 0);
+    let mut restored = restored;
+    restored.begin_tick(Tick::new(41));
+}
+
+#[test]
+fn restore_reserves_a_quarter_more() {
+    let mut world = started();
+    for heat in 0..40 {
+        world.commands.spawn(DroneInit { heat });
+    }
+    world.sync();
+    let restored = World::restore(world.snapshot(), Tick::new(2)).unwrap();
+    let heat = &restored.hulls.heat;
+    let capacities = [
+        heat.ids.capacity(),
+        heat.stamps.capacity(),
+        heat.values.capacity(),
+        restored.entities.rows.ids.capacity(),
+    ];
+    assert_eq!(capacities, [50; 4], "40 rows and a quarter more");
+}
+
+#[test]
+#[should_panic(expected = "a snapshot with commands pending")]
+fn a_snapshot_with_pending_commands_panics() {
+    let (mut world, _) = fleet();
+    world.commands.spawn(DroneInit { heat: 1 });
+    let _ = world.snapshot();
+}
+
+#[test]
+fn steady_churn_reaches_a_buffer_plateau() {
+    let mut world = started();
+    let ship = world.commands.spawn(ShipInit {
+        heat: 300,
+        flagship: false,
+    });
+    let mut drones = std::collections::VecDeque::new();
+    let mut plateau = None;
+    // 2 s of warm-up, then 10 s at 64 Hz: every path of the merge, in a pattern of 16 ticks.
+    for tick in 2..2 + 128 + 640 {
+        world.begin_tick(Tick::new(tick));
+        for heat in 0..8 {
+            drones.push_back(world.commands.spawn(DroneInit { heat }));
+        }
+        while drones.len() > 256 {
+            world.commands.despawn(drones.pop_front().unwrap());
+        }
+        if tick % 16 == 0 && drones.len() > 200 {
+            // Six drones apart, beside the oldest run: more than four runs, by `extract_if`.
+            for i in [200, 160, 120, 80, 40, 20] {
+                world.commands.despawn(drones.remove(i).unwrap());
+            }
+        }
+        // The ship's heat, the column's first row, out and back in: a middle insert every other
+        // tick, through the tail.
+        if tick % 2 == 0 {
+            world.commands.hulls().heat.remove(ship);
+        } else {
+            world.commands.hulls().heat.insert(ship, Heat(300));
+        }
+        world.sync();
+        if tick == 2 + 128 {
+            plateau = Some(world.buffer_bytes());
+        }
+        if let Some(bytes) = plateau {
+            assert_eq!(world.buffer_bytes(), bytes, "tick {tick}");
+        }
+    }
+    assert!(
+        world.hulls.heat.tail.capacity() >= 250,
+        "the tail took the middle inserts"
+    );
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn a_world_snapshot_round_trips_through_json() {
+    let (world, _) = fleet();
+    let snapshot = world.snapshot();
+    let json = serde_json::to_string(&snapshot).unwrap();
+    let parsed: WorldSnapshot = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed, snapshot);
+    let restored = World::restore(parsed, Tick::new(3)).unwrap();
+    assert_eq!(serde_json::to_string(&restored.snapshot()).unwrap(), json);
+    assert!(
+        json.contains(r#""entities":{"next":"0000000000000005""#),
+        "{json}"
+    );
 }

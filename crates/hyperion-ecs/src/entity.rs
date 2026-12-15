@@ -7,7 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
-use crate::column::Column;
+use crate::column::{Column, ColumnSnapshot};
 use crate::error::{Invariant, RestoreError};
 use crate::tick::Tick;
 
@@ -222,14 +222,40 @@ impl Entities {
 
     /// A table of sorted rows, each stamped `now`; [`Column::check`] checks them.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the tests' alone, test-only from G02.T4.b")
-    )]
+    #[cfg(test)]
     pub(crate) fn from_sorted(ids: Vec<EntityId>, kinds: Vec<KindId>, now: Tick) -> Self {
         Entities {
             rows: Column::from_sorted(ids, kinds, now),
         }
+    }
+
+    /// The table and the counter as plain data, for a snapshot.
+    #[must_use]
+    pub(crate) fn snapshot(&self, counter: &EntityAllocator) -> EntitiesSnapshot {
+        EntitiesSnapshot {
+            next: counter.next(),
+            ids: self.rows.ids.clone(),
+            kinds: self.rows.values.clone(),
+        }
+    }
+
+    /// The table and counter a snapshot saved, its rows stamped `now`: I1, I2, I6 (every ID below
+    /// the counter) and I7 (every kind among `declared`) checked (G02 Design note 15).
+    ///
+    /// # Errors
+    ///
+    /// The first invariant broken, as "entities".
+    pub(crate) fn restore(
+        snapshot: EntitiesSnapshot,
+        now: Tick,
+        declared: &[KindId],
+    ) -> Result<(Self, EntityAllocator), RestoreError> {
+        let EntitiesSnapshot { next, ids, kinds } = snapshot;
+        let rows = Column::restore(ColumnSnapshot { ids, values: kinds }, now, "entities", None)?;
+        let entities = Entities { rows };
+        let counter = EntityAllocator::resume_at(next);
+        entities.check(&counter, declared)?;
+        Ok((entities, counter))
     }
 
     /// The table's checks (G02 Design note 4): I1, I2 and I4 of its rows, I6 (every ID below the
@@ -303,6 +329,22 @@ impl Entities {
     pub fn iter(&self) -> impl Iterator<Item = (EntityId, KindId)> + '_ {
         self.rows.iter().map(|(id, kind)| (id, *kind))
     }
+}
+
+/// The live table and the ID counter as plain data, for a snapshot (G02 Design note 15).
+///
+/// Its `Hash` is not the state hash, which is the canonicaliser's (G02.T5): `Hash` writes `usize`
+/// lengths, 32 bits on wasm.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct EntitiesSnapshot {
+    /// The counter's next ID, above every ID handed out.
+    pub next: EntityId,
+    /// The live IDs, strictly increasing.
+    pub ids: Vec<EntityId>,
+    /// Each live entity's kind, aligned with `ids`.
+    pub kinds: Vec<KindId>,
 }
 
 /// The hand-written hex form every `u64` the store saves takes under `serde`: 16 lowercase hex

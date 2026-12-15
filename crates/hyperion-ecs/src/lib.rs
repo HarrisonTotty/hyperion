@@ -16,8 +16,8 @@ mod tick;
 mod world;
 
 pub use batch::{StructuralBatch, SyncStats};
-pub use column::{Column, Mut};
-pub use entity::{Entities, EntityAllocator, EntityId, Id, Kind, KindId};
+pub use column::{Column, ColumnSnapshot, Mut};
+pub use entity::{Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, Kind, KindId};
 pub use error::{Invariant, RestoreError};
 pub use tick::Tick;
 #[doc(hidden)]

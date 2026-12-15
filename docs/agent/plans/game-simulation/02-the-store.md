@@ -710,7 +710,7 @@ reviewed dev-dependency, in `[workspace.dependencies]` and gated as note 18 says
   `a_world_snapshot_round_trips_through_json` (feature); `tests/allocations.rs` (if K5 builds):
   `steady_churn_allocates_only_queue_nodes`.
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes.
+  `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T4.c Attached groups, kept columns and scratch
 
@@ -930,3 +930,8 @@ G05 pins.
   the root's re-exports; `begin_tick`'s tick check is the live table's (`World` keeps no tick);
   `KindId` has no public constructor or getter (`__private::kind`), and `Commands` no `is_empty`.
   T9's three readers come with T4.a (L3.1's lean); their tests and `Mut::set` stay T9's.
+- **T4.b as built** (L1.1): K5 built and linted dhat on both targets but it panics on wasip1, so
+  `tests/allocations.rs` and the dhat dev-dependency (`=0.3.3`) are native alone (the probes lane's
+  lean; its gate's ruling pending); it asserts no block over 640 churn ticks, and T6 adds the
+  queue's nodes under a bound. The store counts 2,670 lines; T4.c's port (G01.T3.f, some 440 more)
+  would pass 2,700, so the held lane stops before it for the owner's budget (L3.1).

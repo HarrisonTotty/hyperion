@@ -26,14 +26,16 @@ pub trait Init<C> {
 #[doc(hidden)]
 pub mod __private {
     use crate::{
-        Column, Entities, EntityAllocator, EntityId, Id, KindId, RestoreError, StructuralBatch,
-        SyncStats, Tick,
+        Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, KindId,
+        RestoreError, StructuralBatch, SyncStats, Tick,
     };
 
     /// A group of columns, as `columns!` implements it: its part of every step of the world.
     pub trait ColumnSet: Default {
         /// The group's queued changes.
         type Batch: Default + std::fmt::Debug;
+        /// The group's rows as plain data.
+        type Snapshot;
 
         /// Starts a tick in every column.
         fn begin_tick(&mut self, now: Tick);
@@ -53,6 +55,26 @@ pub mod __private {
         ///
         /// The first invariant a column breaks.
         fn check(&self, live: &Entities) -> Result<(), RestoreError>;
+
+        /// The group's rows, copied.
+        fn snapshot(&self) -> Self::Snapshot;
+
+        /// The group a snapshot saved, checked against the restored live table, stamped `now`.
+        ///
+        /// # Errors
+        ///
+        /// The first invariant a column breaks.
+        fn restore(
+            snapshot: Self::Snapshot,
+            now: Tick,
+            live: &Entities,
+        ) -> Result<Self, RestoreError>;
+
+        /// The bytes the group's buffers reserve.
+        fn buffer_bytes(&self) -> u64;
+
+        /// The bytes the group's batch reserves.
+        fn batch_bytes(batch: &Self::Batch) -> u64;
     }
 
     /// The handle to `raw`, unchecked: `Commands::spawn`'s, which allocated it (R2.10).
@@ -171,17 +193,75 @@ pub mod __private {
     ) -> Result<(), RestoreError> {
         entities.check(counter, declared)
     }
+
+    /// A column's rows as plain data.
+    #[must_use]
+    pub fn snapshot<T: Clone>(column: &Column<T>) -> ColumnSnapshot<T> {
+        column.snapshot()
+    }
+
+    /// The column a snapshot saved, checked against the restored live table and stamped `now`.
+    ///
+    /// # Errors
+    ///
+    /// The first invariant the rows break, naming `name`.
+    pub fn restore<T>(
+        snapshot: ColumnSnapshot<T>,
+        now: Tick,
+        name: &'static str,
+        live: &Entities,
+    ) -> Result<Column<T>, RestoreError> {
+        Column::restore(snapshot, now, name, Some(live))
+    }
+
+    /// The live table and counter as plain data.
+    #[must_use]
+    pub fn snapshot_entities(entities: &Entities, counter: &EntityAllocator) -> EntitiesSnapshot {
+        entities.snapshot(counter)
+    }
+
+    /// The live table and counter a snapshot saved.
+    ///
+    /// # Errors
+    ///
+    /// The first invariant broken, as "entities".
+    pub fn restore_entities(
+        snapshot: EntitiesSnapshot,
+        now: Tick,
+        declared: &[KindId],
+    ) -> Result<(Entities, EntityAllocator), RestoreError> {
+        Entities::restore(snapshot, now, declared)
+    }
+
+    /// The bytes a batch reserves.
+    #[must_use]
+    pub fn batch_bytes<T>(batch: &StructuralBatch<T>) -> u64 {
+        crate::column::bytes(&batch.ops)
+    }
+
+    /// The bytes a vector reserves.
+    #[must_use]
+    pub fn vec_bytes<T>(v: &Vec<T>) -> u64 {
+        crate::column::bytes(v)
+    }
+
+    /// The bytes the live table reserves.
+    #[must_use]
+    pub fn entities_bytes(entities: &Entities) -> u64 {
+        entities.rows.buffer_bytes()
+    }
 }
 
-/// Declares the session's world over its kinds and groups: `World` and `Commands`, named in the
-/// call, the [`Kind`] impls with the numbers given, asserted distinct, and the world's steps, each
-/// over the groups in declaration order, which is output (G02 Design note 14).
+/// Declares the session's world over its kinds and groups: `World`, `Commands` and the world's
+/// snapshot, named in the call (the snapshot with the caller's attributes), the [`Kind`] impls with
+/// the numbers given, asserted distinct, and the world's steps, each over the groups in
+/// declaration order, which is output (G02 Design note 14).
 ///
 /// A group's line names its field and its `columns!` type; `Commands` hands each group's batch out
 /// through an accessor of the field's name, which marks the commands touched. It writes `World`
-/// (`Debug`, `Default`) and `Commands` (`Debug`); it reserves the fields and methods `commands`,
-/// `entities`, `spawn`, `despawn` and `allocator`, and the kinds' marker types must be in scope by
-/// their names.
+/// (`Debug`, `Default`), `Commands` (`Debug`) and the snapshot (`Debug`, `Clone`, `PartialEq`, and
+/// the caller's attributes); it reserves the fields and methods `commands`, `entities`, `spawn`,
+/// `despawn` and `allocator`, and the kinds' marker types must be in scope by their names.
 ///
 /// ```
 /// #[derive(Clone, Copy, Debug, PartialEq)]
@@ -190,6 +270,7 @@ pub mod __private {
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
 ///         batch ThermalBatch;
+///         snapshot ThermalSnapshot;
 ///         heat: Heat,
 ///     }
 /// }
@@ -200,6 +281,7 @@ pub mod __private {
 /// hyperion_ecs::world! {
 ///     pub struct World;
 ///     commands Commands;
+///     snapshot WorldSnapshot;
 ///     kinds { Ship = 1 }
 ///     groups { thermal: Thermal }
 /// }
@@ -234,6 +316,7 @@ pub mod __private {
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
 ///         batch ThermalBatch;
+///         snapshot ThermalSnapshot;
 ///         heat: Heat,
 ///     }
 /// }
@@ -244,6 +327,7 @@ pub mod __private {
 /// hyperion_ecs::world! {
 ///     pub struct World;
 ///     commands Commands;
+///     snapshot WorldSnapshot;
 ///     kinds { Ship = 1, Station = 1 }
 ///     groups { thermal: Thermal }
 /// }
@@ -255,6 +339,8 @@ macro_rules! world {
         $vis:vis struct $world:ident;
         $(#[$cmeta:meta])*
         commands $commands:ident;
+        $(#[$smeta:meta])*
+        snapshot $snapshot:ident;
         kinds { $( $kind:ident = $num:literal ),+ $(,)? }
         groups { $( $(#[$gmeta:meta])* $field:ident : $group:ty ),* $(,)? }
     ) => {
@@ -286,6 +372,18 @@ macro_rules! world {
             spawns: ::std::vec::Vec<($crate::EntityId, $crate::KindId)>,
             despawns: ::std::vec::Vec<$crate::EntityId>,
             allocator: $crate::EntityAllocator,
+        }
+
+        #[doc = ::std::concat!("[`", ::std::stringify!($world), "`]'s state as plain data: the live table and counter, then each group's rows.")]
+        $(#[$smeta])*
+        #[derive(Debug, Clone, PartialEq)]
+        $vis struct $snapshot {
+            /// The live table and the ID counter.
+            pub entities: $crate::EntitiesSnapshot,
+            $(
+                #[doc = ::std::concat!("The rows of the `", ::std::stringify!($field), "` group.")]
+                pub $field: <$group as $crate::__private::ColumnSet>::Snapshot,
+            )*
         }
 
         impl $commands {
@@ -395,6 +493,57 @@ macro_rules! world {
             #[must_use]
             pub fn despawned(&self) -> &[$crate::EntityId] {
                 &self.despawned
+            }
+
+            /// The world's state, between ticks: each column's `ids` and `values`, the live table and
+            /// the counter; no stamps, logs or indexes (G02 Design note 15).
+            ///
+            /// # Panics
+            ///
+            /// If commands are pending (a batch taken, a spawn or a despawn since the last sync): a
+            /// snapshot is taken between ticks.
+            #[must_use]
+            pub fn snapshot(&self) -> $snapshot {
+                ::std::assert!(!self.commands.touched, "a snapshot with commands pending: take it between ticks");
+                $snapshot {
+                    entities: $crate::__private::snapshot_entities(&self.entities, &self.commands.allocator),
+                    $( $field: $crate::__private::ColumnSet::snapshot(&self.$field), )*
+                }
+            }
+
+            /// The world a snapshot saved, at tick `now`.
+            ///
+            /// I1 to I7 are checked, every row stamped `now`, a quarter of headroom reserved and
+            /// the counter resumed (G02 Design note 15); a stale handle in a value is accepted
+            /// (R2.10).
+            ///
+            /// # Errors
+            ///
+            /// The first invariant the snapshot breaks, naming its column.
+            pub fn restore(
+                snapshot: $snapshot,
+                now: $crate::Tick,
+            ) -> ::std::result::Result<Self, $crate::RestoreError> {
+                let $snapshot { entities, $( $field, )* } = snapshot;
+                let (entities, allocator) = $crate::__private::restore_entities(entities, now, Self::KINDS)?;
+                $( let $field = <$group as $crate::__private::ColumnSet>::restore($field, now, &entities)?; )*
+                ::std::result::Result::Ok($world {
+                    $( $field, )*
+                    commands: $commands::resumed(allocator),
+                    entities,
+                    despawned: ::std::vec::Vec::new(),
+                })
+            }
+
+            /// The bytes every buffer of the world reserves, for tests; banned in the game (R4.28).
+            #[must_use]
+            pub fn buffer_bytes(&self) -> u64 {
+                $crate::__private::entities_bytes(&self.entities)
+                    + $crate::__private::vec_bytes(&self.despawned)
+                    + $crate::__private::vec_bytes(&self.commands.spawns)
+                    + $crate::__private::vec_bytes(&self.commands.despawns)
+                    $( + $crate::__private::ColumnSet::buffer_bytes(&self.$field) )*
+                    $( + <$group as $crate::__private::ColumnSet>::batch_bytes(&self.commands.$field) )*
             }
 
             /// Checks every invariant restore checks (G02 Design note 4).

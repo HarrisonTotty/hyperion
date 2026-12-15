@@ -24,6 +24,10 @@ axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 criterion = { version = "0.8.2", default-features = false }
+# The store's allocation test alone (plan G02, T4.b; R4.8): dhat's `#[global_allocator]` in
+# `hyperion-ecs`'s `tests/allocations.rs`, a native dev-dependency there and nowhere else. Pinned
+# exactly: G01's K5 outcome is this version's.
+dhat = "=0.3.3"
 futures-util = "0.3.34"
 # The server only (rendering plan R06, R06.T11.k): the CPU pool's bulk work at a lower OS priority
 # without `unsafe`, `set_thread_priority` on Linux, macOS and Windows. Without its default `rtkit`,

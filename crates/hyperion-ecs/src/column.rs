@@ -26,6 +26,20 @@ pub struct Column<T> {
     pub(crate) tail: Vec<T>,
 }
 
+/// A column's rows as plain data, for a snapshot: `ids` and `values`, no stamps, log or summary.
+///
+/// Plain data for G05's writer (G02 Design note 15, R2.2). Its `Hash` is not the state hash, which
+/// is the canonicaliser's (G02.T5): `Hash` writes `usize` lengths, 32 bits on wasm.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ColumnSnapshot<T> {
+    /// The rows' IDs, strictly increasing.
+    pub ids: Vec<EntityId>,
+    /// The rows' values, aligned with `ids`.
+    pub values: Vec<T>,
+}
+
 /// The removal runs drained one by one; more go by one `extract_if` an array (G02 note 8, R4.5).
 const MAX_RUNS: usize = 4;
 
@@ -50,15 +64,17 @@ impl<T> Column<T> {
         }
     }
 
-    /// A column of sorted rows, each stamped `now` (restore's; G02 Design note 15). The rows are
-    /// not checked here: [`Column::check`] is.
+    /// A column of sorted rows, each stamped `now`, with a quarter of headroom, `len + len / 4`.
+    ///
+    /// Restore's constructor (G02 Design note 15); the rows are not checked here: [`Column::check`]
+    /// is.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "restore calls it from G02.T4.b")
-    )]
-    pub(crate) fn from_sorted(ids: Vec<EntityId>, values: Vec<T>, now: Tick) -> Self {
-        let stamps = vec![now; ids.len()];
+    pub(crate) fn from_sorted(mut ids: Vec<EntityId>, mut values: Vec<T>, now: Tick) -> Self {
+        let headroom = ids.len() / 4;
+        ids.reserve_exact(headroom);
+        values.reserve_exact(headroom);
+        let mut stamps = Vec::with_capacity(ids.len() + headroom);
+        stamps.resize(ids.len(), now);
         Column {
             ids,
             stamps,
@@ -68,6 +84,41 @@ impl<T> Column<T> {
             removed: Vec::new(),
             tail: Vec::new(),
         }
+    }
+
+    /// The column's rows, copied (a memcpy for `Copy` values).
+    #[must_use]
+    pub(crate) fn snapshot(&self) -> ColumnSnapshot<T>
+    where
+        T: Clone,
+    {
+        ColumnSnapshot {
+            ids: self.ids.clone(),
+            values: self.values.clone(),
+        }
+    }
+
+    /// The column a snapshot saved, checked and stamped `now`, with a quarter of headroom.
+    ///
+    /// I1 to I3 are checked (I3 against `live` where given) and `len + len / 4` rows reserved (G02
+    /// Design note 15).
+    ///
+    /// # Errors
+    ///
+    /// The first invariant the rows break, naming `name`.
+    pub(crate) fn restore(
+        snapshot: ColumnSnapshot<T>,
+        now: Tick,
+        name: &'static str,
+        live: Option<&Entities>,
+    ) -> Result<Self, RestoreError> {
+        let ColumnSnapshot { ids, values } = snapshot;
+        if values.len() != ids.len() {
+            return Err(RestoreError::new(name, Invariant::Lengths, None));
+        }
+        let column = Column::from_sorted(ids, values, now);
+        column.check(name, live)?;
+        Ok(column)
     }
 
     /// The rows held.

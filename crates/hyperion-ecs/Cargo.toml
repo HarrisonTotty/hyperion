@@ -22,5 +22,10 @@ serde = { workspace = true, optional = true }
 hyperion-testkit.workspace = true
 serde_json.workspace = true
 
+# `tests/allocations.rs` (G02 Design note 18): dhat builds for wasm but panics there at its first
+# profiled allocation (G01's K5), so the test and its allocator are native alone.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+dhat.workspace = true
+
 [lints]
 workspace = true
