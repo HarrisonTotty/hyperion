@@ -592,7 +592,10 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
 - **Brainstorm correction: "One tick, in order", step 4** (spec:501; R2.8). Structural changes
   apply at syncs from step 1 on, not as one batch in step 4 (note 3).
 - **T2.a as built** (L1.1): the auditor lists six `clippy.toml` files and
-  `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's.
+  `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's. The game's `clippy.toml` also bans
+  base's relaxed-SIMD list and the other capacity readers (`Vec::spare_capacity_mut`, `VecDeque`'s,
+  `BinaryHeap`'s and `String`'s `capacity`); `clippy_bans.rs`'s `GAME_BANS` holds it to them, and
+  T6's bans join that list.
 - **T4 as built:** the game's registry is the module `hyperion_game::tags` (`ALL`,
   `PLAY_SELFTEST`); the sim's `REGISTRIES` also orders its own `rng/tags` golden.
 - **T5 as built:** `tick` and `lattice` are private modules whose names the crate root

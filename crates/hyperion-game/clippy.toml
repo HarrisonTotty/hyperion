@@ -20,9 +20,17 @@
 # `f64::min` and `f64::max` may return either input when the two compare equal, as +0.0 and -0.0
 # do (`f64::max`'s documentation, rustc 1.98.1), and the state hash tells the zeros apart, so one
 # tie could hash apart natively and on wasip1; `hyperion_base::math::{min, max}` fix the sign
-# (ruling R4.29). A `Vec`'s capacity is not state: a restored session reserves what play never
-# had, so play that read it would differ after a reload (ruling R4.28). The store's stamp readers
-# and `buffer_bytes` join this list with the first task after the store has them.
+# (ruling R4.29). A collection's capacity is not state: a restored session reserves what play
+# never had, so play that read it would differ after a reload (ruling R4.28); `Vec`'s, its spare
+# capacity, and those of the `VecDeque`, `BinaryHeap` and `String` that play may hold are banned.
+# The store's stamp readers and `buffer_bytes` join this list with the first task after the store
+# has them.
+#
+# WebAssembly's relaxed-SIMD intrinsics are banned as base's file bans them (plan R04, Design
+# note 10), with `allow-invalid = true` because the host's Clippy cannot resolve
+# `core::arch::wasm32`: their NaN, signed-zero and rounding results are the engine's, and play is
+# hashed on wasip1 too. The source test in `crates/hyperion-testkit/tests/clippy_bans.rs` that
+# rejects `target_feature` attributes covers this crate as well.
 disallowed-methods = [
     { path = "f64::sin", reason = "use hyperion_base::math::sin: platform maths is not reproducible" },
     { path = "f64::cos", reason = "use hyperion_base::math::cos: platform maths is not reproducible" },
@@ -99,4 +107,28 @@ disallowed-methods = [
     { path = "f64::min", reason = "use hyperion_base::math::min: f64::min is not exact at a signed zero (R4.29)" },
     { path = "f64::max", reason = "use hyperion_base::math::max: f64::max is not exact at a signed zero (R4.29)" },
     { path = "alloc::vec::Vec::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "alloc::vec::Vec::spare_capacity_mut", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "alloc::collections::vec_deque::VecDeque::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "alloc::collections::binary_heap::BinaryHeap::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "alloc::string::String::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "core::arch::wasm32::i8x16_relaxed_swizzle", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i32x4_relaxed_trunc_f32x4", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::u32x4_relaxed_trunc_f32x4", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i32x4_relaxed_trunc_f64x2_zero", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::u32x4_relaxed_trunc_f64x2_zero", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f32x4_relaxed_madd", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f32x4_relaxed_nmadd", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f64x2_relaxed_madd", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f64x2_relaxed_nmadd", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i8x16_relaxed_laneselect", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i16x8_relaxed_laneselect", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i32x4_relaxed_laneselect", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i64x2_relaxed_laneselect", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f32x4_relaxed_min", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f32x4_relaxed_max", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f64x2_relaxed_min", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::f64x2_relaxed_max", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i16x8_relaxed_q15mulr", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i16x8_relaxed_dot_i8x16_i7x16", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
+    { path = "core::arch::wasm32::i32x4_relaxed_dot_i8x16_i7x16_add", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
 ]

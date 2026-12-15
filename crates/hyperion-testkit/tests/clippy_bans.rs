@@ -247,6 +247,24 @@ mod native_only {
     /// The crates the client ships as WebAssembly, which ban relaxed SIMD (Design note 10).
     const CLIENT_CRATES: [&str; 2] = ["hyperion-base", "hyperion-surface"];
 
+    /// The crates whose `clippy.toml` bans the relaxed-SIMD intrinsics: the client's two and the
+    /// game, whose file holds base's bans (plan G03, Design note 1).
+    const RELAXED_BANNING_CRATES: [&str; 3] =
+        ["hyperion-base", "hyperion-surface", "hyperion-game"];
+
+    /// What the game's `clippy.toml` bans beyond the shared list and float bits (plan G03, Design
+    /// note 1): `min` and `max`, which are not exact at a signed zero (R4.29), and the capacity
+    /// readers, since capacity is not state (R4.28).
+    const GAME_BANS: [&str; 7] = [
+        "f64::min",
+        "f64::max",
+        "alloc::vec::Vec::capacity",
+        "alloc::vec::Vec::spare_capacity_mut",
+        "alloc::collections::vec_deque::VecDeque::capacity",
+        "alloc::collections::binary_heap::BinaryHeap::capacity",
+        "alloc::string::String::capacity",
+    ];
+
     /// The crates whose sources may carry no `target_feature` attribute: the client's two, the
     /// sim, which links the surface crate, and the game, whose play hashes alike natively and on
     /// wasip1 (plan G03, T2.a).
@@ -329,7 +347,7 @@ mod native_only {
     #[test]
     fn relaxed_intrinsics_are_banned() {
         let relaxed = relaxed_list();
-        for name in CLIENT_CRATES {
+        for name in RELAXED_BANNING_CRATES {
             let rel = format!("crates/{name}/clippy.toml");
             let text = read(&rel);
             assert_eq!(
@@ -350,6 +368,19 @@ mod native_only {
             }
             assert_each_deletion_is_caught(&rel, &text, &relaxed);
         }
+    }
+
+    #[test]
+    fn the_game_bans_min_max_and_capacity() {
+        let rel = "crates/hyperion-game/clippy.toml";
+        let text = read(rel);
+        let required: Vec<String> = GAME_BANS.iter().map(|path| (*path).to_owned()).collect();
+        assert_eq!(
+            missing(&text, &required),
+            Vec::<String>::new(),
+            "{rel} bans them"
+        );
+        assert_each_deletion_is_caught(rel, &text, &required);
     }
 
     #[test]
