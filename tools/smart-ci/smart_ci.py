@@ -99,6 +99,10 @@ FIXTURES = "packages/protocol/fixtures/"
 # fingerprint does adds the crate here.
 FIT_CRATE = "hyperion-fit"
 FIT_CHECK_CRATES = (FIT_CRATE, "hyperion-sim")
+# The store, whose suite `ci` also runs alone without its `serde` feature and with it, natively and on
+# wasip1 (`_ecs-build`, `_ecs-run`; plan G02, T1.c): the workspace's runs build it with the features
+# its dependents ask for. A plan runs both steps whenever the store's own code or tests changed.
+ECS_CRATE = "hyperion-ecs"
 
 # Tests that read other crates' files as data: a change to a matching path runs the reader's tests
 # as well, whatever `--dependents` says. `native` readers read files at run time, from a module
@@ -263,6 +267,11 @@ CI_STEPS: Dict[str, Tuple[str, List[Tuple[str, Optional[List[str]]]]]] = {
     "_locked": ("as is", []),
     "_test-run": ("scoped", [("_nextest-run", ["--workspace", ""]), ("_doctest-run", ["--workspace", ""])]),
     "_wasm-fast-run": ("scoped", [("_wasm-run", ["wasip1_crates", "wasip1_filter", "browser_crates"])]),
+    "_ecs-build": ("as is", [("_wasm-preflight", ["wasip1"]), ("_test-build-for", ["ecs_suite"]),
+                             ("_test-build-for", ["ecs_suite_serde"]), ("_wasip1-build", ["ecs_suite", ""]),
+                             ("_wasip1-build", ["ecs_suite_serde", ""])]),
+    "_ecs-run": ("as is", [("_nextest-run", ["ecs_suite", ""]), ("_nextest-run", ["ecs_suite_serde", ""]),
+                           ("_wasip1-nextest", ["ecs_suite", ""]), ("_wasip1-nextest", ["ecs_suite_serde", ""])]),
 }
 # `just ci`'s phases, the `just` arguments of each as its recipe runs them: its dependencies, the side
 # steps (backgrounded, their output held), vitest (backgrounded on its own, its output held: it takes
@@ -275,8 +284,8 @@ CI_PHASES: Dict[str, List[List[str]]] = {
              ["meshbuild-check"], ["cross-clippy"], ["_smart-ci-test"]],
     "unlocked": [["_vitest-all"]],
     "main": [["_clippy"], ["doc-check"], ["_browser-clippy"], ["gen-protocol-check"], ["_test-build"],
-             ["_fit-check-built"], ["_wasm-fast-build"]],
-    "locked": [["_test-run"], ["_wasm-fast-run"]],
+             ["_fit-check-built"], ["_wasm-fast-build"], ["_ecs-build"]],
+    "locked": [["_test-run"], ["_wasm-fast-run"], ["_ecs-run"]],
 }
 # `just test-render`'s steps, its dependencies and then its locked run, which a plan runs in its own
 # phases when a change needs the smoke harness (R01.T9.e): the client's build beside the other steps,
@@ -365,12 +374,13 @@ BUILDS = {
     "_cross-clippy-for", "_clippy", "_clippy-for", "doc-check", "_doc-check-for", "_browser-clippy",
     "_browser-clippy-for", "gen-protocol-check",
     "_gen-protocol-check-for", "fit-check", "_test-build", "_test-build-for", "_wasm-fast-build", "_wasip1-build",
-    "_wasip1-nextest", "_browser",
+    "_wasip1-nextest", "_browser", "_ecs-build",
 }
 NO_BUILDS = {
     "_wasm-preflight", "fmt-check", "_rustfmt-check", "_prettier-check-all", "_prettier-check", "_typecheck-ts",
     "_oxlint", "_smart-ci-test", "_locked", "_test-run", "_nextest-run", "_doctest-run", "_vitest-all",
     "_vitest-run", "_wasm-fast-run", "_wasm-run", "_test-render-build", "_test-render-run", "_fit-check-built",
+    "_ecs-run",
 }
 
 # The recipes smart-ci runs in place of one of `ci`'s for a narrower scope, where the step cannot be
@@ -1961,6 +1971,8 @@ def make_plan(changes: Sequence[Tuple[str, bool]], ws: Workspace, dependents: bo
     # The fitted tables' check, which is no test suite, runs as before the graph: when the sim's or
     # the fitting crate's code or data changed.
     fit_check = sorted((whole | set(needs.native) | set(needs.graph)) & set(FIT_CHECK_CRATES))
+    # The store's suite both ways, as `ci` runs it, when the store's code or tests changed.
+    ecs_suite = ECS_CRATE in (whole | set(needs.native) | set(needs.graph))
     native_causes = causes_of(needs.tests) | causes_of(needs.native) | causes_of(needs.graph, graph_crates & set(needs.graph))
     if chosen is not None:
         native_causes |= chosen.causes(graph_crates) | chosen.causes(source_crates, native=True)
@@ -2116,6 +2128,10 @@ def make_plan(changes: Sequence[Tuple[str, bool]], ws: Workspace, dependents: bo
     if wasip1_tests:
         step("main", "build the wasip1 suites and compile their modules: " + scope(wasip1_tests),
              ["_wasip1-build", wasip1_args, wasip1_filter], wasm_causes)
+    if ecs_suite:
+        step("main", "build the store's suite alone, without its serde feature and with it, natively and on wasip1",
+             ["_ecs-build"], causes_of(needs.tests, [ECS_CRATE]) | causes_of(needs.native, [ECS_CRATE])
+             | causes_of(needs.graph, [ECS_CRATE]))
     if browser_tests:
         # Its native lists from the test build's own selection, so that they build nothing again.
         step("main", "build the browser suites: " + ", ".join(browser_tests),
@@ -2137,6 +2153,10 @@ def make_plan(changes: Sequence[Tuple[str, bool]], ws: Workspace, dependents: bo
         step("locked", "the WebAssembly suites: " + "; ".join(suites),
              ["_wasm-run", wasip1_args if wasip1_tests else "", wasip1_filter if wasip1_tests else "",
               " ".join(browser_tests)], wasm_causes | browser_causes)
+    if ecs_suite:
+        step("locked", "the store's suite alone, without its serde feature and with it, natively and on wasip1",
+             ["_ecs-run"], causes_of(needs.tests, [ECS_CRATE]) | causes_of(needs.native, [ECS_CRATE])
+             | causes_of(needs.graph, [ECS_CRATE]))
     if harness:
         named = " and ".join((["its twins part, both variants"] if needs.twins else [])
                              + (["its ladder part, both settings and variants"] if needs.ladder else []))

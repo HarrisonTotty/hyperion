@@ -646,7 +646,7 @@ justfile both ways; the step in `docs/development/checks.md`.
 - Tests: `test_smart_ci.py`: the store's step planned for a change under `crates/hyperion-ecs/`
   and for none elsewhere; `ci` and smart-ci agreeing on the new step.
 - Accept: `just smart-ci --plan` lists the step for a change to `crates/hyperion-ecs/src/lib.rs`;
-  `just ci` passes.
+  `just ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T2 The column, `Mut`, kinds and handles
 
@@ -920,3 +920,7 @@ G05 pins.
   G03.T6 depends on it.
 - **T1.b as built:** `tests/budget.rs` inlines G01's fixture for the rule as `SAMPLE`, since the
   spike's `tools/ecs-spike/` is not on this branch; Cargo flags no unused `serde` either way.
+- **T1.c as built:** the selection is `ecs_suite` and `ecs_suite_serde`, built by `_ecs-build` in
+  `ci`'s main phase and run by `_ecs-run`, last in its locked phase, so that its nextest runs follow
+  those smart-ci's timings record; smart-ci plans both for a change to the store's crate
+  (`ECS_CRATE`), and they always take the heavy-test lock.

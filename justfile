@@ -996,6 +996,20 @@ _wasm-run wasip1 filter browser:
         exit 1
     fi
 
+# The store's suite alone, without its `serde` feature and with it (`ecs_suite`, `ecs_suite_serde`),
+# natively and on wasip1 (plan G02, T1.c; R2.2): the workspace's runs build the store with the
+# features its dependents ask for, so they check one form of it at most. `ci` builds them in its main
+# phase and runs them in its locked one; smart-ci plans both for a change to the store's crate.
+ecs_suite := "-p hyperion-ecs"
+ecs_suite_serde := ecs_suite + " --features serde"
+
+# Build the store's suite both ways, natively and on wasip1, outside the heavy-test lock.
+_ecs-build: (_wasm-preflight "wasip1") (_test-build-for ecs_suite) (_test-build-for ecs_suite_serde) (_wasip1-build ecs_suite "") (_wasip1-build ecs_suite_serde "")
+
+# Run the store's suite both ways, natively and on wasip1, built already; the caller holds the
+# heavy-test lock.
+_ecs-run: (_nextest-run ecs_suite "") (_nextest-run ecs_suite_serde "") (_wasip1-nextest ecs_suite "") (_wasip1-nextest ecs_suite_serde "")
+
 # Build the wasip1 suites of `packages` (cargo's selection, of `wasip1_crates`) and compile their
 # modules, outside the heavy-test lock. A test binary is a WebAssembly module, which wasmtime compiles
 # to machine code the first time it runs and caches; nextest's listing runs each binary, so the listing
@@ -1436,7 +1450,7 @@ ci: gen-surface (_wasm-preflight "wasip1" "browser")
     just _vitest-all >"$vitest_log" 2>&1 &
     vitest=$!
     status=0
-    just _clippy doc-check _browser-clippy gen-protocol-check _test-build _fit-check-built _wasm-fast-build || status=$?
+    just _clippy doc-check _browser-clippy gen-protocol-check _test-build _fit-check-built _wasm-fast-build _ecs-build || status=$?
     side_status=0
     wait "$side" || side_status=$?
     vitest_status=0
@@ -1446,7 +1460,7 @@ ci: gen-surface (_wasm-preflight "wasip1" "browser")
         echo "error: ci failed before the locked suites (builds, rustdoc and Rust checks: exit $status; formatting, TypeScript, the relaxed-SIMD refusal, gpu-replay, meshbuild, cross-clippy and smart-ci's tests: exit $side_status; vitest: exit $vitest_status)" >&2
         exit 1
     fi
-    just _locked just _test-run _wasm-fast-run
+    just _locked just _test-run _wasm-fast-run _ecs-run
 
 # `just smart-ci [BASE] [--plan] [--dependents] [--all-tests] [--explain]` (`tools/smart-ci/smart_ci.py`;
 # `--help` for the rules). The change is every path that differs between the merge-base of HEAD and

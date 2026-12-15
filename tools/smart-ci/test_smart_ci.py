@@ -96,6 +96,7 @@ SIM = "hyperion-sim"
 PROTOCOL = "hyperion-protocol"
 SERVER = "hyperion-server"
 FIT = "hyperion-fit"
+ECS = "hyperion-ecs"
 
 
 def dep(name: str, kind: Optional[str] = None, features: Sequence[str] = ()) -> Tuple:
@@ -189,6 +190,10 @@ FILES: Dict[str, str] = {
     "crates/hyperion-fit/data/cie_cmf/CIE_xyz_1931_2deg.csv": "",
     "crates/hyperion-fit/data/iprt_phase_a/README.md": "",
     "crates/hyperion-fit/manifests/mge.toml": "",
+    "crates/hyperion-ecs/Cargo.toml": "",
+    "crates/hyperion-ecs/clippy.toml": "",
+    "crates/hyperion-ecs/src/lib.rs": "",
+    "crates/hyperion-ecs/tests/budget.rs": "",
     "packages/protocol/package.json": "",
     "packages/protocol/README.md": "",
     "packages/protocol/src/index.ts": 'export * from "./hex";\nexport type { BodyId } from "./generated/BodyId";',
@@ -243,10 +248,11 @@ def workspace() -> Workspace:
         PROTOCOL: Crate(PROTOCOL, "crates/" + PROTOCOL, []),
         SERVER: Crate(SERVER, "crates/" + SERVER, [dep(PROTOCOL), dep(SIM), dep(SURFACE), dep(TESTKIT, "dev")]),
         FIT: Crate(FIT, "crates/" + FIT, [dep(SIM, None, ["testing"]), dep(TESTKIT, "dev")]),
+        ECS: Crate(ECS, "crates/" + ECS, [], {"serde": []}),
     }
     ws = Workspace(
         crates=crates,
-        wasip1=[BASE, SURFACE, SIM, TESTKIT],
+        wasip1=[BASE, SURFACE, SIM, TESTKIT, ECS],
         browser=[BASE, SURFACE, TESTKIT],
         ts_packages={"apps/hyperion": ("hyperion", None), "packages/protocol": ("@hyperion/protocol", "./src/index.ts")},
         files=sorted(FILES),
@@ -342,6 +348,28 @@ class TheRules(unittest.TestCase):
         self.assertEqual(args(p, "_test-build-for"), ["-p hyperion-server"])
         for recipe in ("_nextest-run", "_doctest-run"):
             self.assertEqual(args(p, recipe), ["-p hyperion-server", ""])
+
+    def test_a_store_change_runs_its_suite_alone_both_ways(self) -> None:
+        # The store's code, tests or manifest: its suite alone, without its `serde` feature and with
+        # it, natively and on wasip1, as `ci` runs it (plan G02, T1.c), built in the main phase and
+        # run under the lock after the plan's own suites, whose nextest runs the timings record.
+        for path in ("crates/hyperion-ecs/src/lib.rs", "crates/hyperion-ecs/tests/budget.rs",
+                     "crates/hyperion-ecs/Cargo.toml"):
+            with self.subTest(path=path):
+                p = plan(path)
+                phases = {step.recipe[0]: step.phase for step in p.steps}
+                self.assertEqual((phases.get("_ecs-build"), phases.get("_ecs-run")), ("main", "locked"), calls(p))
+                locked = [step.recipe for step in p.steps if step.phase == "locked"]
+                self.assertEqual(locked[-1], ["_ecs-run"])
+                self.assertEqual(smart_ci.nextest_kinds(locked), ["native", "wasip1"])
+                self.assertIn("_wasm-run", calls(p), "the plan's own wasip1 run of the store")
+
+    def test_no_change_elsewhere_runs_the_stores_suite(self) -> None:
+        for path in ("crates/hyperion-sim/src/galaxy/disc.rs", "crates/hyperion-base/src/math.rs",
+                     "crates/hyperion-testkit/src/lib.rs", "crates/hyperion-server/src/main.rs",
+                     "crates/hyperion-surface/src/field.rs", "docs/development/checks.md", "README.md"):
+            with self.subTest(path=path):
+                self.assertFalse({"_ecs-build", "_ecs-run"} & set(calls(plan(path))), calls(plan(path)))
 
     def test_a_sim_change_runs_the_sims_checks_wasip1_and_fit_check_but_no_typescript(self) -> None:
         p = plan("crates/hyperion-sim/src/galaxy/disc.rs")
@@ -1342,7 +1370,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(smart_ci.execute(p, ROOT, "just", env=self.SLOT, runner=runner), 0)
         self.assertEqual(runner.handoffs, [{"setup": smart_ci.CI_PHASES["setup"]},
                                            {phase: smart_ci.CI_PHASES[phase] for phase in ("side", "unlocked", "main")}])
-        self.assertEqual(runner.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run"]))
+        self.assertEqual(runner.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run", "_ecs-run"]))
         self.assertIn("[locked] just _test-run _wasm-fast-run", smart_ci.describe(p, [("justfile", False)], "x", False))
 
     def test_full_runs_cis_own_phases_whatever_the_diff(self) -> None:
@@ -1355,7 +1383,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(smart_ci.execute(p, ROOT, "just", env=self.SLOT, runner=runner), 0)
         self.assertEqual(runner.handoffs, [{"setup": smart_ci.CI_PHASES["setup"]},
                                            {phase: smart_ci.CI_PHASES[phase] for phase in ("side", "unlocked", "main")}])
-        self.assertEqual(runner.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run"]))
+        self.assertEqual(runner.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run", "_ecs-run"]))
         # The command line reads no diff for it. (Its environment is this suite's own: no slot held
         # already, as `ci`'s side phase, which runs this suite inside one, would have it.)
         shown = io.StringIO()
@@ -1380,7 +1408,8 @@ class Execution(unittest.TestCase):
         # A full plan's too: `ci`'s phases, with test-render's build beside them and its run last.
         full = FakeRunner()
         self.assertEqual(smart_ci.execute(plan("pnpm-lock.yaml"), ROOT, "just", env={}, runner=full), 0)
-        self.assertEqual(full.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run", "_test-render-run"]))
+        self.assertEqual(full.calls[-1], ("run", ["_locked", "just", "_test-run", "_wasm-fast-run", "_ecs-run",
+                                                "_test-render-run"]))
         self.assertTrue(any(kind == "spawn" and args[-1] == "_test-render-build" for kind, args in full.calls))
         self.assertNotIn(["_test-render-run"], smart_ci.phases_of(smart_ci.full_plan())["locked"])
 
@@ -2136,6 +2165,20 @@ class AgreesWithCi(unittest.TestCase):
                     lines = [line_text(f).strip() for f in self.recipes[step]["body"]]
                     own = [line for line in lines if line and not re.match(r"^just\s", line)]
                     self.assertEqual(own, [], f"`{step}` runs commands of its own besides its scoped recipes")
+
+    def test_ci_runs_the_stores_suite_alone_both_ways(self) -> None:
+        # `ci` builds the store's suite in its main phase and runs it under the lock, without its
+        # feature and with it, natively and on wasip1 (plan G02, T1.c): `ecs_suite` and its serde form.
+        values = {name: a["value"] for name, a in self.dump["assignments"].items()}
+        self.assertEqual(values["ecs_suite"], "-p hyperion-ecs")
+        self.assertEqual(values["ecs_suite_serde"], ["concatenate", ["variable", "ecs_suite"], " --features serde"])
+        self.assertIn(["_ecs-build"], smart_ci.CI_PHASES["main"])
+        self.assertEqual(smart_ci.CI_PHASES["locked"][-1], ["_ecs-run"])
+        runs = step_calls(self.recipes["_ecs-run"], self.recipes)
+        for selection in ("ecs_suite", "ecs_suite_serde"):
+            for recipe in ("_nextest-run", "_wasip1-nextest"):
+                self.assertIn((recipe, [selection, ""]), runs)
+        self.assertIn(smart_ci.ECS_CRATE, values["wasip1_crates"])
 
     def test_the_full_plans_phases_are_cis(self) -> None:
         # `ci`'s dependencies are its setup; its body backgrounds the side steps and then vitest, each

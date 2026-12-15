@@ -68,6 +68,12 @@ it that the change needs (below); integration runs the whole.
   `just ci-slow`, runs `just test-wasm-sky` and their slow tests and doctests there;
   `just test-wasm` runs both. A missing tool fails them with a pointer to `just wasm-tools`; they
   never skip. Nothing checks AArch64.
+- `just ci` also runs the store's suite alone (`-p hyperion-ecs`), without its `serde` feature and
+  with it, natively and on wasip1 (plan G02, T1.c): the workspace's runs build the store with the
+  features its dependents ask for, so they check one form of it at most. It is built in `ci`'s
+  main phase (`_ecs-build`) and run in its locked one, last (`_ecs-run`); `just smart-ci` plans both
+  for a change to the store's code, tests or manifest, and they take the heavy-test lock whatever
+  the plan's size.
 - `just test-wasm-browser` runs the tests of the crates the client ships or tests with
   (`hyperion-base`, `hyperion-surface`, `hyperion-testkit`; not the sim, which no browser loads) as
   `wasm32-unknown-unknown`, the client's target, under `wasm-bindgen-test` on the V8 that Electron
