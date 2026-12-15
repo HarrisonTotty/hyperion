@@ -955,7 +955,7 @@ G05 pins.
 - **T6 as built** (L1.1, L4.9): the queue's restore also refuses entries out of `(at, seq)` order
   or with a repeated `seq` (`Order`) and a `seq` at or above `next_seq` (`Counter`), beside the
   owner's check, with no new variant (decide-4); `EventQueueSnapshot`'s serde is two `cfg_attr`
-  lines in `event.rs`. `tests/allocations.rs` adds the queue: at most one block per 5 of its map
+  lines in `event.rs`, and `cancel_owned` sits in `src/event/owner.rs`, as the cut has it. `tests/allocations.rs` adds the queue: at most one block per 5 of its map
   inserts (B − 1 at B = 6), measured one per 6, its live blocks steady.
 - **Relations' steps** (L4.11, for T10): behind `__private::RelationSteps`, a hidden trait called
   by path, its bounds stated once, as `ColumnSet` (decide-4).

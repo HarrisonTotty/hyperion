@@ -132,22 +132,25 @@ fn steady_churn_allocates_only_queue_nodes() {
     let block: Vec<u64> = std::hint::black_box(Vec::with_capacity(8));
     assert!(dhat::HeapStats::get().total_blocks > after.total_blocks);
     drop(block);
-    // The queue joins, warmed up 2 s: its B-tree nodes, of 5 to 11 entries ("B − 1 to 2B − 1",
-    // `BTreeMap`'s docs, B = 6), allocate at most one block per 5 of its 4 inserts per drone (two
-    // events in two maps), and free as many: it stays at its live size (G02 Design note 13).
+    // The queue joins, warmed up 2 s. A drone makes 4 map inserts, two events each in the entries
+    // and the owner index. A B-tree node holds B − 1 to 2B − 1 entries (`BTreeMap`'s docs; B = 6,
+    // `alloc/src/collections/btree/node.rs`), so a split, its one allocation, comes at most once in
+    // B − 1 = 5 inserts, and merges free what splits take: blocks ≤ inserts / 5, the live blocks
+    // the queue's live size (G02 Design note 13). Both counts fall at one point of the 16-tick
+    // cycle, so the live ones differ by tree shape alone, a node or so a map and level (8).
     queue = Some(EventQueue::new());
     for tick in 770..770 + 128 {
         churn(&mut world, ship, &mut drones, &mut queue, tick);
     }
-    let (before, drones_spawned) = (dhat::HeapStats::get(), 640 * 8);
+    let (before, inserts) = (dhat::HeapStats::get(), 640 * 8 * 4);
     for tick in 898..898 + 640 {
         churn(&mut world, ship, &mut drones, &mut queue, tick);
     }
     let after = dhat::HeapStats::get();
     let blocks = after.total_blocks - before.total_blocks;
     assert!(
-        blocks * 5 <= drones_spawned * 4,
-        "{blocks} blocks for {drones_spawned} drones"
+        blocks * 5 <= inserts,
+        "{blocks} blocks for {inserts} inserts"
     );
     assert!(
         after.curr_blocks <= before.curr_blocks + 8,
