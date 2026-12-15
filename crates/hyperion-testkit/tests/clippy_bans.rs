@@ -265,6 +265,10 @@ mod native_only {
         "alloc::string::String::capacity",
     ];
 
+    /// What the store's `clippy.toml` bans beyond the shared list and float bits (plan G02, Design
+    /// note 17): `min` and `max`, which are not exact at a signed zero (R4.29).
+    const STORE_BANS: [&str; 2] = ["f64::min", "f64::max"];
+
     /// The crates whose sources may carry no `target_feature` attribute: the client's two, the
     /// sim, which links the surface crate, the game, whose play hashes alike natively and on
     /// wasip1 (plan G03, T2.a), and the store, which holds play's state (plan G02, Design note 17).
@@ -376,6 +380,19 @@ mod native_only {
         let rel = "crates/hyperion-game/clippy.toml";
         let text = read(rel);
         let required: Vec<String> = GAME_BANS.iter().map(|path| (*path).to_owned()).collect();
+        assert_eq!(
+            missing(&text, &required),
+            Vec::<String>::new(),
+            "{rel} bans them"
+        );
+        assert_each_deletion_is_caught(rel, &text, &required);
+    }
+
+    #[test]
+    fn the_store_bans_min_and_max() {
+        let rel = "crates/hyperion-ecs/clippy.toml";
+        let text = read(rel);
+        let required: Vec<String> = STORE_BANS.iter().map(|path| (*path).to_owned()).collect();
         assert_eq!(
             missing(&text, &required),
             Vec::<String>::new(),

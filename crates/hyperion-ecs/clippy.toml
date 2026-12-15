@@ -4,11 +4,12 @@
 # to the shared ban list. The store holds play's state, hashed and replayed bit for bit natively and
 # on `wasm32-wasip1` (plan G02, Design notes 16 and 17).
 #
-# Every transcendental function goes through `hyperion_base::math`, which wraps the exactly pinned
-# `libm`: the platform's own versions differ between operating systems and CPU architectures. That
-# includes `mul_add`, which calls the platform's `fma` where the CPU has none. Float bits are read
-# in one place alone, the canonicaliser's `Canonicaliser::f64`, whose `#[expect]` names this ban
-# (plan G02, Design note 16).
+# The store calls no transcendental function, and these bans keep it so: the platform's own versions
+# differ between operating systems and CPU architectures, and the store, which depends on nothing,
+# cannot reach the pinned `libm` behind `hyperion_base::math`, which the reasons name as the other
+# crates' files do. That includes `mul_add`, which calls the platform's `fma` where the CPU has
+# none. Float bits are read in one place alone, the canonicaliser's `Canonicaliser::f64`, whose
+# `#[expect]` names this ban (plan G02, Design note 16).
 #
 # The `algebraic_*` methods (`algebraic_add`, `_sub`, `_mul`, `_div` and `_rem`, on `f64` and `f32`)
 # license the compiler to fuse, reassociate and otherwise rewrite float arithmetic as if it were

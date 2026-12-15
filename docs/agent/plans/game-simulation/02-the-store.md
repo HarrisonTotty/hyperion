@@ -915,8 +915,9 @@ G05 pins.
 - **Brainstorm correction: "Crates and boundaries"** (R2.2). The store "depends on nothing", yet
   its IDs reach serde. Fix: one optional `serde` feature, enabled by `hyperion-game` alone.
 - **T1.a as built** (held branch, L1.1): the store's `clippy.toml` bans the shared list, float bits
-  (their reason naming `Canonicaliser::f64`) and `f64::min` and `max`, not base's relaxed-SIMD list
-  (no browser runs the store). Cargo warns of the unused `hyperion-ecs` workspace dependency until
+  (their reason naming `Canonicaliser::f64`) and `f64::min` and `max`, which `clippy_bans.rs`'
+  `the_store_bans_min_and_max` holds it to, not base's relaxed-SIMD list (no browser runs the
+  store). Cargo warns of the unused `hyperion-ecs` workspace dependency until
   G03.T6 depends on it.
 - **T1.b as built:** `tests/budget.rs` inlines G01's fixture for the rule as `SAMPLE`, since the
   spike's `tools/ecs-spike/` is not on this branch; Cargo flags no unused `serde` either way.
