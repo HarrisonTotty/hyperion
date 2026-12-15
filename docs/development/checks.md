@@ -56,18 +56,18 @@ it that the change needs (below); integration runs the whole.
   stale pin.
 - `just test-wasm-fast`, part of `just ci`, checks generated output bit for bit on WebAssembly as
   well as on native x86-64: it runs the fast tests of `hyperion-base`, `hyperion-surface`,
-  `hyperion-sim`, `hyperion-testkit` and `hyperion-game`, goldens included, as `wasm32-wasip1`
-  under wasmtime, where `usize` is 32 bits, with cargo-nextest (one process per test, since wasip1
-  has no threads); and it checks that a build with relaxed SIMD fails, runs Clippy for the browser
-  target over the crates that run there, and runs `just test-wasm-browser` (below), so that the
-  same goldens are compared natively, on wasip1 and in the browser. Its wasip1 run, and smart-ci's,
-  leave out the sky table modules' tests that compare one wasip1 computation with another (the
-  justfile's `wasm_sky`): `just test-wasm-sky` runs them there, and integration's slow pass runs it
-  every day a commit lands. A test that pins a value on every target stays in `ci`, and smart-ci's
-  tests fail if `wasm_sky` selects one. `just test-wasm-slow`, part of `just ci-slow`, runs
-  `just test-wasm-sky` and their slow tests and doctests there; `just test-wasm` runs both. A
-  missing tool fails them with a pointer to `just wasm-tools`; they never skip. Nothing checks
-  AArch64.
+  `hyperion-sim`, `hyperion-testkit`, `hyperion-game` and `hyperion-ecs`, goldens included, as
+  `wasm32-wasip1` under wasmtime, where `usize` is 32 bits, with cargo-nextest (one process per
+  test, since wasip1 has no threads); and it checks that a build with relaxed SIMD fails, runs
+  Clippy for the browser target over the crates that run there, and runs `just test-wasm-browser`
+  (below), so that the same goldens are compared natively, on wasip1 and in the browser. Its wasip1
+  run, and smart-ci's, leave out the sky table modules' tests that compare one wasip1 computation
+  with another (the justfile's `wasm_sky`): `just test-wasm-sky` runs them there, and integration's
+  slow pass runs it every day a commit lands. A test that pins a value on every target stays in
+  `ci`, and smart-ci's tests fail if `wasm_sky` selects one. `just test-wasm-slow`, part of
+  `just ci-slow`, runs `just test-wasm-sky` and their slow tests and doctests there;
+  `just test-wasm` runs both. A missing tool fails them with a pointer to `just wasm-tools`; they
+  never skip. Nothing checks AArch64.
 - `just test-wasm-browser` runs the tests of the crates the client ships or tests with
   (`hyperion-base`, `hyperion-surface`, `hyperion-testkit`; not the sim, which no browser loads) as
   `wasm32-unknown-unknown`, the client's target, under `wasm-bindgen-test` on the V8 that Electron

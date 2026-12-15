@@ -266,13 +266,14 @@ mod native_only {
     ];
 
     /// The crates whose sources may carry no `target_feature` attribute: the client's two, the
-    /// sim, which links the surface crate, and the game, whose play hashes alike natively and on
-    /// wasip1 (plan G03, T2.a).
-    const NO_TARGET_FEATURE_CRATES: [&str; 4] = [
+    /// sim, which links the surface crate, the game, whose play hashes alike natively and on
+    /// wasip1 (plan G03, T2.a), and the store, which holds play's state (plan G02, Design note 17).
+    const NO_TARGET_FEATURE_CRATES: [&str; 5] = [
         "hyperion-base",
         "hyperion-surface",
         "hyperion-sim",
         "hyperion-game",
+        "hyperion-ecs",
     ];
 
     /// The relaxed-SIMD intrinsics of `core::arch::wasm32` on rustc 1.98.1: safe functions, so

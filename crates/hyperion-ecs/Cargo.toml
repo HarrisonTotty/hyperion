@@ -1,0 +1,14 @@
+[package]
+name = "hyperion-ecs"
+description = "HYPERION's store: the session's world of entities and component columns in EntityId order, for hyperion-game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The library has no benchmarks yet, and libtest's harness rejects Criterion's arguments.
+bench = false
+
+[lints]
+workspace = true

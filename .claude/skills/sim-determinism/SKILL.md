@@ -1,6 +1,6 @@
 ---
 name: sim-determinism
-description: Keeps HYPERION's procedural generation bit-for-bit reproducible across runs, call orders, CPU architectures and WebAssembly. It covers random streams and domain tags, word consumption, iteration and summation order, integer widths, the hazards of code run natively and as WebAssembly (the shared terrain), golden files, GENERATOR_VERSION bumps and statistical-test seeds. Use whenever writing or changing generator code in crates/hyperion-sim, crates/hyperion-base, crates/hyperion-surface or crates/hyperion-testkit, fitted tables in crates/hyperion-fit, or play code in crates/hyperion-game, adding random draws, when a golden test fails, or before bumping the generator or play version.
+description: Keeps HYPERION's procedural generation bit-for-bit reproducible across runs, call orders, CPU architectures and WebAssembly. It covers random streams and domain tags, word consumption, iteration and summation order, integer widths, the hazards of code run natively and as WebAssembly (the shared terrain), golden files, GENERATOR_VERSION bumps and statistical-test seeds. Use whenever writing or changing generator code in crates/hyperion-sim, crates/hyperion-base, crates/hyperion-surface or crates/hyperion-testkit, fitted tables in crates/hyperion-fit, or play code in crates/hyperion-game and the store beneath it in crates/hyperion-ecs, adding random draws, when a golden test fails, or before bumping the generator or play version.
 paths:
   - "crates/hyperion-sim/**"
   - "crates/hyperion-base/**"
@@ -8,6 +8,7 @@ paths:
   - "crates/hyperion-testkit/**"
   - "crates/hyperion-fit/**"
   - "crates/hyperion-game/**"
+  - "crates/hyperion-ecs/**"
 ---
 
 # Simulation determinism
@@ -20,9 +21,10 @@ the surface crate and the testkit (not the sim, which no browser loads) as the c
 `wasm32-unknown-unknown` under `wasm-bindgen-test` on Electron's V8, where `golden!` compares the
 golden files embedded at compile time (they are blessed natively); `just ci-slow` adds
 their slow suites there (`just test-wasm-slow`); a missing tool fails either gate, naming
-`just wasm-tools`; and nothing checks AArch64. The game's suite (`hyperion-game`) runs natively and
-as `wasm32-wasip1` too. Every determinism crate's own `clippy.toml` (the sim's, `hyperion-base`'s,
-`hyperion-surface`'s, `hyperion-fit`'s and `hyperion-game`'s) already bans
+`just wasm-tools`; and nothing checks AArch64. The game's suite (`hyperion-game`) and the store's
+(`hyperion-ecs`) run natively and as `wasm32-wasip1` too. Every determinism crate's own
+`clippy.toml` (the sim's, `hyperion-base`'s, `hyperion-surface`'s, `hyperion-fit`'s,
+`hyperion-game`'s and `hyperion-ecs`'s) already bans
 platform maths (go through `hyperion_base::math`, which the sim re-exports as
 `hyperion_sim::math`), `f64::mul_add`, the `algebraic_*` methods and float `to_bits`. The exact
 `libm` pin in the root `Cargo.toml` is part of the output too: changing it is a generator-version

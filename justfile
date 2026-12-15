@@ -823,7 +823,7 @@ wasmtime_version := "49.0.1"
 wasm_bindgen_version := `sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock | head -n 1`
 
 # The crates whose suites run under wasm32-wasip1.
-wasip1_crates := "-p hyperion-base -p hyperion-surface -p hyperion-sim -p hyperion-testkit -p hyperion-game"
+wasip1_crates := "-p hyperion-base -p hyperion-surface -p hyperion-sim -p hyperion-testkit -p hyperion-game -p hyperion-ecs"
 
 # The sky table modules' tests that `ci` and `just smart-ci` leave out of their wasip1 runs, as
 # nextest's filter expression (`M` in decision-test-coverage.md §3.3, W-R1, and its addendum). The

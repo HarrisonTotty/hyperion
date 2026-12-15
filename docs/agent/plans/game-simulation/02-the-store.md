@@ -6,7 +6,8 @@
   patches, is a later series' (Decision 11, L12.2), so the store that lands is the spike's
   cut and adds nothing to it.
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5): at once if it meets no reopening
-  condition, otherwise once the owner has decided. Nothing else in this set.
+  condition, otherwise once the owner has decided. Nothing else in this set. T1.a to T6 may be
+  built before the report on a held branch, ported from the cut; none lands before it (L1.1).
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "The store" but
   its schedule (G03's); "Entities and the generator's IDs", its first two bullets; "Crates and
@@ -540,7 +541,7 @@ impl<R: Relation> RelationColumn<R> {
 21. **The measured choices** (R2.5, R2.6, R3.3, R4.6, R4.7, R6.7). G01's primary cut (its Design
     note 5) is notes 2 to 20 and 22, each "measure" verdict at its primary side. G02 departs from it
     only by G01's rules (its Design note 6), fixed before G01 measures and applied when this plan is
-    re-validated against the report, before T1.a:
+    re-validated against the report, before T1.a lands:
 
     | Note | Primary              | Alternative             | G01's figure: taken if             |
     | ---- | -------------------- | ----------------------- | ---------------------------------- |
@@ -601,18 +602,19 @@ Size M. `crates/hyperion-ecs/` with `Cargo.toml` (no dependency; `[lints] worksp
 `Canonicaliser::f64`, and `f64::min` and `f64::max` banned, "not exact at a signed zero; use
 `hyperion_base::math::{min, max}`", R4.29), `src/lib.rs`, `src/tick.rs` and `src/entity.rs`
 (`EntityId`, `EntityAllocator`). Plumbing: the root `Cargo.toml`'s `[workspace.dependencies]`
-(`:13`) and `[profile.dev.package.hyperion-ecs] opt-level = 2` beside the sim's (`:139`); the
+(`:15`) and `[profile.dev.package.hyperion-ecs] opt-level = 2` beside the game's (`:168`); the
 `justfile`'s `wasip1_crates` (`:826`); `NO_TARGET_FEATURE_CRATES` in
-`crates/hyperion-testkit/tests/clippy_bans.rs` (`:252`); `RUST_READERS`' sources row in
-`tools/smart-ci/smart_ci.py` (`:117`) gaining `ecs`; `DETERMINISM_CRATES` in
-`.claude/skills/validate/scripts/select_checks.py` (`:63`); `.claude/rules/rust-dev.md`'s crate
-boundaries (`:26-46`), library crates (`:50`) and cross-target list (`:96`);
-`.claude/skills/sim-determinism/SKILL.md`'s description and `paths:` (`:3-9`);
-`.claude/skills/implement-task/SKILL.md`'s "Simulation code" (`:112-114`);
-`.claude/agents/rust-reviewer.md`'s "Crate boundaries" (`:38-41`);
-`.claude/agents/determinism-auditor.md`'s description (`:3`) and its `clippy.toml` files, six with
-the store's (`:24-26`); `.claude/skills/review-changes/SKILL.md`'s routing (`:53-56`);
-`docs/development/checks.md`'s wasip1 crates (`:58`). G03 adds `hyperion-game` to each list.
+`crates/hyperion-testkit/tests/clippy_bans.rs` (`:271`), five with the store; `RUST_READERS`'
+sources row in `tools/smart-ci/smart_ci.py` (`:117`) gaining `ecs`; `DETERMINISM_CRATES` in
+`.claude/skills/validate/scripts/select_checks.py` (`:64-65`); `.claude/rules/rust-dev.md`'s crate
+boundaries (`:45-48`), library crates (`:59`) and cross-target list (`:105-108`);
+`.claude/skills/sim-determinism/SKILL.md`'s description, `paths:` and opening (`:3-11`,
+`:24-27`); `.claude/skills/implement-task/SKILL.md`'s "Simulation code" (`:112-115`);
+`.claude/agents/rust-reviewer.md`'s "Crate boundaries" (`:38-42`);
+`.claude/agents/determinism-auditor.md`'s description (`:3`) and its `clippy.toml` files, seven
+with the store's (`:24-30`); `.claude/skills/review-changes/SKILL.md`'s routing (`:53-58`);
+`docs/development/checks.md`'s wasip1 crates (`:59`). G03.T2.a added `hyperion-game` to each list
+first (L1.1).
 
 - Tests: `tick.rs`: `ticks_count_up_from_zero`, `next_panics_past_the_last_tick`.
   `entity.rs`: `ids_start_at_one_and_never_repeat`, `an_optional_id_takes_eight_bytes`,
@@ -620,6 +622,7 @@ the store's (`:24-26`); `.claude/skills/review-changes/SKILL.md`'s routing (`:53
   `every_determinism_crate_has_its_own_clippy_toml` cover the crate.
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-testkit --test clippy_bans`
   pass; `just smart-ci` passes, its plan running the store's wasip1 suite; `just ci` passes.
+  _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T1.b The `serde` feature
 
@@ -911,3 +914,7 @@ G05 pins.
   miss mixed batches and cascades. Fix: model-based suites against `BTreeMap`s (T3, T4.a, T10).
 - **Brainstorm correction: "Crates and boundaries"** (R2.2). The store "depends on nothing", yet
   its IDs reach serde. Fix: one optional `serde` feature, enabled by `hyperion-game` alone.
+- **T1.a as built** (held branch, L1.1): the store's `clippy.toml` bans the shared list, float bits
+  (their reason naming `Canonicaliser::f64`) and `f64::min` and `max`, not base's relaxed-SIMD list
+  (no browser runs the store). Cargo warns of the unused `hyperion-ecs` workspace dependency until
+  G03.T6 depends on it.

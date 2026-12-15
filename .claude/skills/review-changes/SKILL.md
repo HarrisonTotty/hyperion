@@ -53,6 +53,7 @@ Route to each reviewer whose area the change touches:
 - `determinism-auditor`: anything that could move generated output or play. That is
   `crates/hyperion-sim/`, `crates/hyperion-base/`, `crates/hyperion-surface/`,
   `crates/hyperion-testkit/`, `crates/hyperion-fit/`, `crates/hyperion-game/`,
+  `crates/hyperion-ecs/` (the store, which holds play's state),
   `crates/hyperion-server/src/session/` (the session host, which feeds play its commands), golden
   files, and the root `Cargo.toml` or `Cargo.lock` (the `libm` pin).
 - `typescript-reviewer`: `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `package.json`, `tsconfig*.json`,
