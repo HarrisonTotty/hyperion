@@ -13,6 +13,7 @@ mod canon;
 mod column;
 mod entity;
 mod error;
+mod event;
 mod scratch;
 mod tick;
 mod world;
@@ -22,6 +23,7 @@ pub use canon::{Canonical, Canonicaliser, StateHash};
 pub use column::{Column, ColumnSnapshot, Mut};
 pub use entity::{Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, Kind, KindId};
 pub use error::{Invariant, RestoreError};
+pub use event::{DueEvent, EventHandle, EventQueue, EventQueueSnapshot, EventSeq};
 pub use scratch::Scratch;
 pub use tick::Tick;
 #[doc(hidden)]

@@ -765,7 +765,7 @@ serde, `EventHandle`'s `Canonical` and the snapshot's serde (R4.13) (notes 13 an
   `event/serde.rs`: `a_handle_hashes_its_key_then_its_seq`,
   `a_saved_handle_round_trips_and_a_stale_one_cancels_nothing` (feature).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes.
+  `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T7 The churn-load bench and M1's review
 
@@ -950,4 +950,12 @@ G05 pins.
   `snapshot` (decide-4).
 - **T5 as built** (L1.1): `ColumnSet`'s hash step is `column_hashes`, each column's name and
   subhash, read by the walk and `World::column_hashes`, in place of Provides' `canon`; the world's
-  hash panics while commands are pending, as `snapshot` does (`a_hash_with_pending_commands_panics`).
+  hash panics while commands are pending, as `snapshot` does
+  (`a_hash_with_pending_commands_panics`).
+- **T6 as built** (L1.1, L4.9): the queue's restore also refuses entries out of `(at, seq)` order
+  or with a repeated `seq` (`Order`) and a `seq` at or above `next_seq` (`Counter`), beside the
+  owner's check, with no new variant (decide-4); `EventQueueSnapshot`'s serde is two `cfg_attr`
+  lines in `event.rs`. `tests/allocations.rs` adds the queue: at most one block per 5 of its map
+  inserts (B − 1 at B = 6), measured one per 6, its live blocks steady.
+- **Relations' steps** (L4.11, for T10): behind `__private::RelationSteps`, a hidden trait called
+  by path, its bounds stated once, as `ColumnSet` (decide-4).
