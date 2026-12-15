@@ -53,13 +53,6 @@ pub struct RestoreError {
 impl RestoreError {
     /// The error for `column` breaking `invariant`, at `id` if one is to blame.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the sync and restore call it from G02.T3 and T4.b"
-        )
-    )]
     pub(crate) const fn new(
         column: &'static str,
         invariant: Invariant,

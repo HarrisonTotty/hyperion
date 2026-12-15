@@ -1,0 +1,433 @@
+//! The fixture world (G02.T4.a): three kinds, two groups, a tag and a system over the groups it
+//! touches, expanded here, where the macros are local and linted (G01 Design note 10, K4).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use hyperion_testkit::lcg::Lcg;
+
+use crate::{EntityId, Id, Init, Kind, SyncStats, Tick};
+
+/// A body's heat, mK.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heat(pub i64);
+
+/// A hull's armour, mm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Armour(pub u32);
+
+/// The tag of a fleet's flagship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flagship;
+
+/// A system's power draw, W.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Power(pub i64);
+
+crate::columns! {
+    /// The hulls' columns.
+    pub struct Hulls {
+        batch HullsBatch;
+        heat: Heat,
+        armour: Armour,
+        flagship: Flagship,
+    }
+}
+
+crate::columns! {
+    /// The systems' columns.
+    pub struct Systems {
+        batch SystemsBatch;
+        power: Power,
+    }
+}
+
+/// A ship.
+pub enum Ship {}
+/// A module of a ship.
+pub enum Module {}
+/// A drone.
+pub enum Drone {}
+
+crate::world! {
+    /// The fixture's world.
+    pub struct World;
+    /// The fixture's commands.
+    commands Commands;
+    kinds { Ship = 1, Module = 2, Drone = 3 }
+    groups {
+        hulls: Hulls,
+        systems: Systems,
+    }
+}
+
+struct ShipInit {
+    heat: i64,
+    flagship: bool,
+}
+
+impl Init<Commands> for ShipInit {
+    type Kind = Ship;
+
+    fn queue(self, id: Id<Ship>, commands: &mut Commands) {
+        let ShipInit { heat, flagship } = self;
+        let hulls = commands.hulls();
+        hulls.heat.insert(id, Heat(heat));
+        hulls.armour.insert(id, Armour(40));
+        if flagship {
+            hulls.flagship.insert(id, Flagship);
+        }
+    }
+}
+
+struct ModuleInit {
+    power: i64,
+}
+
+impl Init<Commands> for ModuleInit {
+    type Kind = Module;
+
+    fn queue(self, id: Id<Module>, commands: &mut Commands) {
+        let ModuleInit { power } = self;
+        commands.systems().power.insert(id, Power(power));
+    }
+}
+
+struct DroneInit {
+    heat: i64,
+}
+
+impl Init<Commands> for DroneInit {
+    type Kind = Drone;
+
+    fn queue(self, id: Id<Drone>, commands: &mut Commands) {
+        let DroneInit { heat } = self;
+        commands.hulls().heat.insert(id, Heat(heat));
+        commands.systems().power.insert(id, Power(5));
+    }
+}
+
+/// A system over the groups it touches (R4.10): each hull cools by its power draw, and a body
+/// below zero is despawned.
+fn cool(hulls: &mut Hulls, systems: &Systems, commands: &mut Commands) {
+    for (id, mut heat) in hulls.heat.iter_mut() {
+        heat.0 -= systems.power.get(id).map_or(1, |power| power.0);
+        if heat.0 < 0 {
+            commands.despawn(id);
+        }
+    }
+}
+
+fn started() -> World {
+    let mut world = World::new();
+    world.begin_tick(Tick::new(1));
+    world
+}
+
+fn rows<T: Copy>(column: &crate::Column<T>) -> Vec<(u64, T)> {
+    column.iter().map(|(id, v)| (id.get(), *v)).collect()
+}
+
+#[test]
+fn a_spawn_mints_its_kinds_handle_and_shows_at_the_next_sync() {
+    let mut world = started();
+    let ship = world.commands.spawn(ShipInit {
+        heat: 300,
+        flagship: true,
+    });
+    let module = world.commands.spawn(ModuleInit { power: 2 });
+    assert_eq!((ship.raw().get(), module.raw().get()), (1, 2), "IDs from 1");
+    assert!(!world.entities.is_live(ship.raw()), "queued, not yet live");
+    assert!(world.hulls.heat.is_empty());
+    let stats = world.sync();
+    assert_eq!((stats.spawned, stats.inserted), (2, 4));
+    assert_eq!(world.entities.kind_of(ship.raw()), Some(Ship::ID));
+    assert_eq!(Id::<Ship>::check(ship.raw(), &world.entities), Some(ship));
+    assert_eq!(Id::<Ship>::check(module.raw(), &world.entities), None);
+    assert_eq!(rows(&world.hulls.heat), [(1, Heat(300))]);
+    assert_eq!(rows(&world.hulls.flagship), [(1, Flagship)]);
+    assert_eq!(rows(&world.systems.power), [(2, Power(2))]);
+    assert_eq!(world.commands.allocator().next().get(), 3);
+    assert_eq!(world.check(), Ok(()));
+    assert_eq!((Ship::NAME, Module::ID), ("Ship", crate::KindId::new(2)));
+}
+
+#[test]
+fn a_despawn_leaves_no_row_in_any_column() {
+    let mut world = started();
+    let drone = world.commands.spawn(DroneInit { heat: 9 });
+    let ship = world.commands.spawn(ShipInit {
+        heat: 1,
+        flagship: false,
+    });
+    world.sync();
+    world.commands.despawn(drone);
+    let stats = world.sync();
+    assert_eq!((stats.despawned, stats.removed), (1, 2));
+    assert!(!world.entities.is_live(drone.raw()));
+    assert_eq!(rows(&world.hulls.heat), [(2, Heat(1))]);
+    assert_eq!(rows(&world.systems.power), []);
+    assert_eq!(world.systems.power.removed_since(Tick::ZERO), [drone.raw()]);
+    assert!(world.entities.is_live(ship.raw()));
+    assert_eq!(world.check(), Ok(()));
+}
+
+#[test]
+fn an_untouched_sync_returns_at_once() {
+    let mut world = started();
+    world.commands.spawn(DroneInit { heat: 3 });
+    world.sync();
+    world.commands.despawn(EntityId::new(1).unwrap());
+    world.sync();
+    assert_eq!(world.despawned().len(), 1);
+    assert_eq!(world.sync(), SyncStats::default());
+    assert_eq!(
+        world.despawned().len(),
+        0,
+        "an untouched sync empties the last set"
+    );
+    assert!(!world.commands.touched);
+}
+
+#[test]
+fn begin_tick_clears_the_removal_logs() {
+    let mut world = started();
+    let drone = world.commands.spawn(DroneInit { heat: 3 });
+    world.sync();
+    world.commands.hulls().heat.remove(drone);
+    world.sync();
+    assert_eq!(world.hulls.heat.removed_since(Tick::ZERO), [drone.raw()]);
+    world.begin_tick(Tick::new(2));
+    assert_eq!(world.hulls.heat.removed_since(Tick::new(1)).len(), 0);
+    assert_eq!(world.entities.iter().count(), 1);
+}
+
+#[test]
+#[should_panic(expected = "a tick must follow the last")]
+fn begin_tick_panics_on_an_older_tick() {
+    let mut world = started();
+    world.begin_tick(Tick::new(1));
+}
+
+#[test]
+fn despawned_holds_the_last_syncs_closed_set() {
+    let mut world = started();
+    for heat in 0..6 {
+        world.commands.spawn(DroneInit { heat });
+    }
+    world.sync();
+    let id = |raw| EntityId::new(raw).unwrap();
+    for raw in [5, 3, 3, 99] {
+        world.commands.despawn(id(raw));
+    }
+    let stats = world.sync();
+    assert_eq!(
+        world.despawned(),
+        [id(3), id(5)],
+        "sorted, deduplicated, live alone"
+    );
+    assert_eq!((stats.despawned, stats.dropped), (2, 1));
+    let late = world.commands.spawn(DroneInit { heat: 1 });
+    world.commands.despawn(late);
+    world.sync();
+    assert_eq!(
+        world.despawned(),
+        [late.raw()],
+        "spawned and despawned in one span"
+    );
+    assert!(!world.entities.is_live(late.raw()));
+    assert_eq!(world.check(), Ok(()));
+    world.begin_tick(Tick::new(2));
+    assert_eq!(world.despawned().len(), 0, "begin_tick empties it");
+}
+
+#[test]
+fn a_system_over_its_groups_schedules_as_a_fn() {
+    let schedule: [fn(&mut World); 2] = [
+        |w| cool(&mut w.hulls, &w.systems, &mut w.commands),
+        |w| {
+            w.sync();
+        },
+    ];
+    let mut world = started();
+    world.commands.spawn(DroneInit { heat: 7 });
+    world.commands.spawn(ShipInit {
+        heat: 5,
+        flagship: false,
+    });
+    world.sync();
+    for tick in 2..4 {
+        world.begin_tick(Tick::new(tick));
+        for system in schedule {
+            system(&mut world);
+        }
+    }
+    assert_eq!(
+        rows(&world.hulls.heat),
+        [(2, Heat(3))],
+        "the drone, cooled below zero by its power, went"
+    );
+    assert_eq!(world.hulls.heat.changed_since(Tick::new(2)).count(), 1);
+    assert!(!world.entities.is_live(EntityId::new(1).unwrap()));
+}
+
+/// The reference: the live table and every column as maps, ops applied in queue order.
+#[derive(Default)]
+struct Reference {
+    live: BTreeMap<u64, crate::KindId>,
+    heat: BTreeMap<u64, Heat>,
+    power: BTreeMap<u64, Power>,
+}
+
+/// One queued change to a column, as the reference replays it.
+enum Queued {
+    Heat(u64, Option<Heat>),
+    Power(u64, Option<Power>),
+}
+
+/// What a random span queued into the world, for the reference.
+#[derive(Default)]
+struct Span {
+    spawned: Vec<(u64, crate::KindId)>,
+    despawns: BTreeSet<u64>,
+    queued: Vec<Queued>,
+}
+
+/// Spawns of each kind, despawns and column changes on live, dead and unborn IDs, queued at once
+/// into the world and recorded for the reference.
+fn random_span(lcg: &mut Lcg, world: &mut World) -> Span {
+    let mut span = Span::default();
+    for _ in 0..lcg.next_below(5) {
+        let heat = i64::try_from(lcg.next_below(100)).unwrap();
+        let (raw, kind) = match lcg.next_below(3) {
+            0 => {
+                let id = world.commands.spawn(ShipInit {
+                    heat,
+                    flagship: false,
+                });
+                span.queued
+                    .push(Queued::Heat(id.raw().get(), Some(Heat(heat))));
+                (id.raw(), Ship::ID)
+            }
+            1 => {
+                let id = world.commands.spawn(ModuleInit { power: heat });
+                span.queued
+                    .push(Queued::Power(id.raw().get(), Some(Power(heat))));
+                (id.raw(), Module::ID)
+            }
+            _ => {
+                let id = world.commands.spawn(DroneInit { heat });
+                span.queued
+                    .push(Queued::Heat(id.raw().get(), Some(Heat(heat))));
+                span.queued
+                    .push(Queued::Power(id.raw().get(), Some(Power(5))));
+                (id.raw(), Drone::ID)
+            }
+        };
+        span.spawned.push((raw.get(), kind));
+    }
+    let ceiling = world.commands.allocator().next().get() + 3;
+    for _ in 0..lcg.next_below(12) {
+        let raw = 1 + lcg.next_below(ceiling);
+        let id = EntityId::new(raw).unwrap();
+        let value = i64::try_from(lcg.next_below(1000)).unwrap();
+        let queued = match lcg.next_below(5) {
+            0 => {
+                world.commands.despawn(id);
+                span.despawns.insert(raw);
+                continue;
+            }
+            1 => {
+                world.commands.hulls().heat.remove(id);
+                Queued::Heat(raw, None)
+            }
+            2 => {
+                world.commands.systems().power.remove(id);
+                Queued::Power(raw, None)
+            }
+            3 => {
+                world.commands.hulls().heat.insert(id, Heat(value));
+                Queued::Heat(raw, Some(Heat(value)))
+            }
+            _ => {
+                world.commands.systems().power.insert(id, Power(value));
+                Queued::Power(raw, Some(Power(value)))
+            }
+        };
+        span.queued.push(queued);
+    }
+    span
+}
+
+impl Reference {
+    /// The span's effect: spawns live, live despawns gone with their rows, then each queued change
+    /// on an ID live after the sync, in order. Returns the despawned, sorted.
+    fn sync(&mut self, span: Span) -> Vec<u64> {
+        self.live.extend(span.spawned);
+        let dead: Vec<u64> = span
+            .despawns
+            .into_iter()
+            .filter(|raw| self.live.contains_key(raw))
+            .collect();
+        for raw in &dead {
+            self.live.remove(raw);
+            self.heat.remove(raw);
+            self.power.remove(raw);
+        }
+        for queued in span.queued {
+            match queued {
+                Queued::Heat(raw, value) if self.live.contains_key(&raw) => {
+                    put(&mut self.heat, raw, value);
+                }
+                Queued::Power(raw, value) if self.live.contains_key(&raw) => {
+                    put(&mut self.power, raw, value);
+                }
+                Queued::Heat(..) | Queued::Power(..) => {}
+            }
+        }
+        dead
+    }
+}
+
+fn put<T>(map: &mut BTreeMap<u64, T>, raw: u64, value: Option<T>) {
+    match value {
+        Some(value) => map.insert(raw, value),
+        None => map.remove(&raw),
+    };
+}
+
+fn pairs<T: Copy>(map: &BTreeMap<u64, T>) -> Vec<(u64, T)> {
+    map.iter().map(|(k, v)| (*k, *v)).collect()
+}
+
+#[test]
+fn worlds_agree_with_a_reference_over_random_syncs() {
+    for seed in 0..64 {
+        let mut lcg = Lcg::new(seed);
+        let mut world = started();
+        let mut reference = Reference::default();
+        for round in 0..30_u64 {
+            if round % 4 == 3 {
+                world.begin_tick(Tick::new(round + 2));
+            }
+            let span = random_span(&mut lcg, &mut world);
+            let dead = reference.sync(span);
+            world.sync();
+            let context = format!("seed {seed}, round {round}");
+            assert_eq!(world.check(), Ok(()), "{context}");
+            let live: Vec<(u64, crate::KindId)> = world
+                .entities
+                .iter()
+                .map(|(id, kind)| (id.get(), kind))
+                .collect();
+            assert_eq!(live, pairs(&reference.live), "{context}");
+            assert_eq!(rows(&world.hulls.heat), pairs(&reference.heat), "{context}");
+            assert_eq!(
+                rows(&world.systems.power),
+                pairs(&reference.power),
+                "{context}"
+            );
+            let despawned: Vec<u64> = world.despawned().iter().map(|id| id.get()).collect();
+            assert_eq!(despawned, dead, "{context}");
+        }
+    }
+}

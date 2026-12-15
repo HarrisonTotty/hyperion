@@ -55,10 +55,7 @@ impl<T> Column<T> {
     #[must_use]
     #[cfg_attr(
         not(test),
-        expect(
-            dead_code,
-            reason = "the sync and restore call it from G02.T3 and T4.b"
-        )
+        expect(dead_code, reason = "restore calls it from G02.T4.b")
     )]
     pub(crate) fn from_sorted(ids: Vec<EntityId>, values: Vec<T>, now: Tick) -> Self {
         let stamps = vec![now; ids.len()];
@@ -156,6 +153,53 @@ impl<T> Column<T> {
             + bytes(&self.values)
             + bytes(&self.removed)
             + bytes(&self.tail)
+    }
+
+    /// The rows stamped after `since`, in ID order.
+    ///
+    /// Exact for `since` at or after the restore tick, every row for an older one. One comparison
+    /// when the summary is at or before `since`, else a scan of the stamps (G02 Design note 6). The
+    /// views' rebuild alone reads it (R2.4).
+    pub fn changed_since(&self, since: Tick) -> impl Iterator<Item = (EntityId, &T)> {
+        let rows = if self.summary <= since {
+            0
+        } else {
+            self.ids.len()
+        };
+        self.ids[..rows]
+            .iter()
+            .zip(&self.stamps[..rows])
+            .zip(&self.values[..rows])
+            .filter(move |((_, stamp), _)| **stamp > since)
+            .map(|((id, _), value)| (*id, value))
+    }
+
+    /// The IDs removed since `since`: this tick's removal log for `since` one tick before the
+    /// column's, nothing for `since` at or after it (G02 Design note 7).
+    ///
+    /// # Panics
+    ///
+    /// For an older `since`: the log holds one tick, and the views rebuild whole after a gap.
+    #[must_use]
+    pub fn removed_since(&self, since: Tick) -> &[EntityId] {
+        if since >= self.now {
+            &[]
+        } else if since.next() == self.now {
+            &self.removed
+        } else {
+            panic!(
+                "removed_since({since:?}) at {:?}: the removal log holds one tick",
+                self.now
+            )
+        }
+    }
+
+    /// Whether no row was written or inserted after `since`, in one comparison, conservatively: a
+    /// column taken to write counts as touched (G02 Design note 6).
+    #[inline]
+    #[must_use]
+    pub fn untouched_since(&self, since: Tick) -> bool {
+        self.summary <= since
     }
 
     /// Starts a tick: the column's stamps from now on are `now`, and the removal log empties.
@@ -359,13 +403,6 @@ impl<T> Column<T> {
     /// # Errors
     ///
     /// The first invariant broken, with the ID to blame where there is one.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the sync and restore call it from G02.T3 and T4.b"
-        )
-    )]
     pub(crate) fn check(
         &self,
         column: &'static str,

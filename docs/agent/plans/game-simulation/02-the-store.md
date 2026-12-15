@@ -694,7 +694,7 @@ system over the groups it touches, note 14) (notes 3, 9, 10, 14).
   (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` and
   `cargo clippy -p hyperion-ecs --all-targets -- -D warnings` (the macros linted where local)
-  pass; `just smart-ci` passes.
+  pass; `just smart-ci` passes. _Built 2026-12-15 on the held branch (L1.1)._
 
 ### G02.T4.b Snapshot and restore
 
@@ -926,3 +926,7 @@ G05 pins.
   (`ECS_CRATE`), and they always take the heavy-test lock.
 - **T3 as built** (L1.1): G01.T3.c's batch half alone; its change detection waits, the three
   readers for T4.a, whose tests call them (L3.1's lean), and `Mut::set` and T9's six tests for T9.
+- **T4.a as built** (L1.1): with G01.T3.d's review fixes, the store's modules are private behind
+  the root's re-exports; `begin_tick`'s tick check is the live table's (`World` keeps no tick);
+  `KindId` has no public constructor or getter (`__private::kind`), and `Commands` no `is_empty`.
+  T9's three readers come with T4.a (L3.1's lean); their tests and `Mut::set` stay T9's.

@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use crate::column::Column;
+use crate::error::{Invariant, RestoreError};
 use crate::tick::Tick;
 
 /// An entity's ID: from 1, never reused, so `Option<EntityId>` takes 8 bytes.
@@ -91,6 +92,8 @@ impl Default for EntityAllocator {
 }
 
 /// A kind's number, as `world!` gives it (`Ship = 1`); saved, so a kind keeps its number for ever.
+///
+/// `world!` makes one through `__private::kind`; the store reads none (G02 Provides).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent))]
@@ -100,15 +103,8 @@ impl KindId {
     /// The kind numbered `n`.
     #[inline]
     #[must_use]
-    pub const fn new(n: u16) -> Self {
+    pub(crate) const fn new(n: u16) -> Self {
         KindId(n)
-    }
-
-    /// The kind's number.
-    #[inline]
-    #[must_use]
-    pub const fn get(self) -> u16 {
-        self.0
     }
 }
 
@@ -218,7 +214,6 @@ pub struct Entities {
 impl Entities {
     /// An empty table.
     #[must_use]
-    #[expect(dead_code, reason = "the world calls it from G02.T4.a")]
     pub(crate) const fn new() -> Self {
         Entities {
             rows: Column::new(),
@@ -229,14 +224,42 @@ impl Entities {
     #[must_use]
     #[cfg_attr(
         not(test),
-        expect(
-            dead_code,
-            reason = "the sync and restore call it from G02.T3 and T4.b"
-        )
+        expect(dead_code, reason = "the tests' alone, test-only from G02.T4.b")
     )]
     pub(crate) fn from_sorted(ids: Vec<EntityId>, kinds: Vec<KindId>, now: Tick) -> Self {
         Entities {
             rows: Column::from_sorted(ids, kinds, now),
+        }
+    }
+
+    /// The table's checks (G02 Design note 4): I1, I2 and I4 of its rows, I6 (every ID below the
+    /// counter) and I7 (every kind among `declared`).
+    ///
+    /// # Errors
+    ///
+    /// The first invariant broken, as "entities".
+    pub(crate) fn check(
+        &self,
+        counter: &EntityAllocator,
+        declared: &[KindId],
+    ) -> Result<(), RestoreError> {
+        self.rows.check("entities", None)?;
+        if let Some(&last) = self.rows.ids.last()
+            && last >= counter.next()
+        {
+            return Err(RestoreError::new(
+                "entities",
+                Invariant::Counter,
+                Some(last),
+            ));
+        }
+        match self.iter().find(|(_, kind)| !declared.contains(kind)) {
+            Some((id, _)) => Err(RestoreError::new(
+                "entities",
+                Invariant::UnknownKind,
+                Some(id),
+            )),
+            None => Ok(()),
         }
     }
 
