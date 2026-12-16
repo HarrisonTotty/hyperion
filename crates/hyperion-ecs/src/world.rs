@@ -100,6 +100,7 @@ pub mod __private {
 
     /// The kind numbered `n`, as `world!` declares it.
     #[must_use]
+    #[inline]
     pub const fn kind(n: u16) -> KindId {
         KindId::new(n)
     }
@@ -123,6 +124,7 @@ pub mod __private {
 
     /// An empty live table, for a new world.
     #[must_use]
+    #[inline]
     pub const fn entities() -> Entities {
         Entities::new()
     }
@@ -165,6 +167,7 @@ pub mod __private {
     /// # Panics
     ///
     /// If `now` is not after the table's tick.
+    #[inline]
     pub fn begin_tick_entities(entities: &mut Entities, now: Tick) {
         let last = entities.rows.now;
         assert!(
@@ -234,6 +237,7 @@ pub mod __private {
     /// # Errors
     ///
     /// The first invariant the table breaks, as "entities".
+    #[inline]
     pub fn check_entities(
         entities: &Entities,
         counter: &EntityAllocator,
@@ -333,10 +337,11 @@ pub mod __private {
 /// `spawned`, `snapshot`, `restore`, `buffer_bytes`, `column_hashes`, `check`).
 ///
 /// ```
+/// /// A body's heat, mK.
 /// #[derive(Clone, Copy, Debug, PartialEq)]
-/// pub struct Heat(pub f64);
+/// pub struct Heat(pub i64);
 ///
-/// hyperion_ecs::canonical! { Heat(kelvin) }
+/// hyperion_ecs::canonical! { Heat(mk) }
 ///
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
@@ -353,7 +358,7 @@ pub mod __private {
 /// /// Every craft starts at 290 K, whatever its kind.
 /// impl<K: hyperion_ecs::Kind> hyperion_ecs::Attach<K> for Thermal {
 ///     fn attach(batch: &mut ThermalBatch, id: hyperion_ecs::Id<K>) {
-///         batch.heat.insert(id, Heat(290.0));
+///         batch.heat.insert(id, Heat(290_000));
 ///     }
 /// }
 ///
@@ -367,23 +372,24 @@ pub mod __private {
 /// }
 ///
 /// struct ShipInit {
-///     heat: f64,
+///     /// Its starting heat, mK.
+///     heat_mk: i64,
 /// }
 ///
 /// impl hyperion_ecs::Init<Commands> for ShipInit {
 ///     type Kind = Ship;
 ///     fn queue(self, id: hyperion_ecs::Id<Ship>, commands: &mut Commands) {
-///         let ShipInit { heat } = self;
-///         commands.thermal().heat.insert(id, Heat(heat));
+///         let ShipInit { heat_mk } = self;
+///         commands.thermal().heat.insert(id, Heat(heat_mk));
 ///     }
 /// }
 ///
 /// let mut world = World::new();
 /// world.begin_tick(hyperion_ecs::Tick::new(1));
-/// let ship = world.commands.spawn(ShipInit { heat: 300.0 });
+/// let ship = world.commands.spawn(ShipInit { heat_mk: 300_000 });
 /// assert!(world.thermal.heat.get(ship.raw()).is_none(), "visible from the next sync");
 /// world.sync();
-/// assert_eq!(world.thermal.heat.get(ship.raw()), Some(&Heat(300.0)), "the spawner's insert wins");
+/// assert_eq!(world.thermal.heat.get(ship.raw()), Some(&Heat(300_000)), "the spawner's insert wins");
 /// assert_eq!(World::craft.len(), 2);
 /// ```
 ///
@@ -391,10 +397,11 @@ pub mod __private {
 /// with a second kind numbered 1.
 ///
 /// ```compile_fail
+/// /// A body's heat, mK.
 /// #[derive(Clone, Copy, Debug, PartialEq)]
-/// pub struct Heat(pub f64);
+/// pub struct Heat(pub i64);
 ///
-/// hyperion_ecs::canonical! { Heat(kelvin) }
+/// hyperion_ecs::canonical! { Heat(mk) }
 ///
 /// hyperion_ecs::columns! {
 ///     pub struct Thermal {
@@ -494,6 +501,10 @@ macro_rules! world {
             /// Spawns an entity of `I`'s kind: allocates its ID, records its kind, queues each
             /// attached group's starting values in declaration order, then `I`'s; it is visible from
             /// the next sync.
+            ///
+            /// # Panics
+            ///
+            /// Past `u64::MAX` IDs, 5.8 × 10⁸ years at 10³ spawns a second: unreachable.
             pub fn spawn<I: $crate::Init<Self>>(&mut self, init: I) -> $crate::Id<I::Kind> {
                 let raw = self.allocator.allocate();
                 self.spawns.push((raw, <I::Kind as $crate::Kind>::ID));

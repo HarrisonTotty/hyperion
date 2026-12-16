@@ -17,10 +17,11 @@
 /// [`Canonical`](crate::Canonical).
 ///
 /// ```
+/// /// A body's heat, mK.
 /// #[derive(Clone, Copy, Debug, PartialEq)]
-/// pub struct Heat(pub f64);
+/// pub struct Heat(pub i64);
 ///
-/// hyperion_ecs::canonical! { Heat(kelvin) }
+/// hyperion_ecs::canonical! { Heat(mk) }
 ///
 /// hyperion_ecs::columns! {
 ///     /// The thermal columns.
@@ -28,13 +29,14 @@
 ///         batch ThermalBatch;
 ///         snapshot ThermalSnapshot;
 ///         columns {
-///             /// Each body's heat.
+///             /// Each body's heat, mK.
 ///             heat: Heat,
-///             /// Each body's last heat, handed over at its despawn.
+///             /// Each body's last heat, mK, handed over at its despawn.
 ///             last: Heat => keep,
 ///         }
 ///         scratch {
-///             flows: hyperion_ecs::Scratch<f64>,
+///             /// The heat flows a step computes, mK.
+///             flows: hyperion_ecs::Scratch<i64>,
 ///         }
 ///     }
 /// }
