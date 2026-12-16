@@ -189,6 +189,16 @@ fn restore_refuses_an_owner_at_or_above_the_counter() {
         (Invariant::Order, None),
         "one owner's sequence number at two times"
     );
+    let mut two = EventQueue::new();
+    two.schedule(1, None, "a");
+    two.schedule(2, None, "b");
+    let mut snapshot = two.snapshot();
+    snapshot.entries.reverse();
+    assert_eq!(
+        refused(snapshot),
+        (Invariant::Order, None),
+        "entries out of (time, seq) order, each seq once"
+    );
 }
 
 #[test]

@@ -28,3 +28,14 @@ fn a_saved_handle_round_trips_and_a_stale_one_cancels_nothing() {
     let snapshot = serde_json::to_string(&queue.snapshot()).unwrap();
     assert_eq!(snapshot, r#"{"next_seq":"0000000000000001","entries":[]}"#);
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn an_event_queue_snapshot_refuses_an_unknown_field() {
+    let json = r#"{"next_seq":"0000000000000000","entries":[],"extra":0}"#;
+    let error = serde_json::from_str::<crate::EventQueueSnapshot<u64, u64>>(json).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
+}

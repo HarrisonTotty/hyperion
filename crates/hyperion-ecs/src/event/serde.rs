@@ -4,6 +4,7 @@ use super::{EventHandle, EventSeq};
 use crate::canon::{Canonical, Canonicaliser};
 
 impl Canonical for EventSeq {
+    #[inline]
     fn canon(&self, c: &mut Canonicaliser) {
         c.word(self.0);
     }
