@@ -336,27 +336,27 @@ narrow the margin (the table's unweighted totals are 50 for our own ECS, 48 for 
    ([Entities and the generator's IDs](#entities-and-the-generators-ids)).
 
 **What would reopen it.** The spike ([Suggested order of attack](#suggested-order-of-attack), 1)
-checks the ruling on three variants of one slice. It does not overturn the ruling itself: if one of
-these conditions is met, its figures go back to the owner, who decides whether to reopen the choice.
+checks the ruling on three variants of one slice. It does not overturn the ruling itself: if this
+condition is met, its figures go back to the owner, who decides whether to reopen the choice.
 
-- **To bevy_ecs**, if the slice's code outside the store is at least 1.5 times as long on ours as
-  on bevy_ecs; or if ours misses the tick budget (4 ms, [The inbox](#the-inbox)) at the churn load
-  where bevy_ecs meets it; or if the store's measured lines, projected over its feature list, pass
-  2,700 (raised from 2,500 by the owner's ruling, [Decisions](#decisions) 8; met in the spike,
-  and the owner kept the choice and raised the limit again, [Decisions](#decisions) 9).
-- **To no ECS**, if adding a fourth kind (a decoy with heat and signature) costs no more lines in
-  the no-ECS variant than in ours. That is measured as the change in slice code, with the store and
-  the arenas excluded, and projected to the kinds and cross-kind systems the scaffolding names.
+- **To bevy_ecs**, if ours misses the tick budget (4 ms, [The inbox](#the-inbox)) at the churn
+  load where bevy_ecs meets it.
 
-The owner's ruling that replay is exact ([Decisions](#decisions) 6) closes a third route to
+The spike's three conditions on lines (the slice's code outside the store at least 1.5 times as
+long on ours as on bevy_ecs; the store's lines past its budget; and a fourth kind, a decoy with
+heat and signature, costing no more lines in the no-ECS variant than in ours) were retired by the
+owner's ruling ([Decisions](#decisions) 10). The spike still counts those lines and reports them as
+figures, which decide nothing.
+
+The owner's ruling that replay is exact ([Decisions](#decisions) 6) closes another route to
 bevy_ecs, which would have opened had replay been dropped.
 
-After the store's first milestone the choice is not reopened for size, since systems will have been
-written against it; it is contained by the feature list instead.
+After the store's first milestone the choice is not reopened, since systems will have been written
+against it; it is contained by the feature list instead.
 
 **Containment.** The choice has no dependency to contain. Its risk is scope, held by the store's
-fixed feature list and a line budget the plans state. If the owner reopens it on the spike's
-figures, bevy_ecs comes in under these rules:
+fixed feature list (its line budget was retired, [Decisions](#decisions) 10). If the owner reopens
+it on the spike's figures, bevy_ecs comes in under these rules:
 
 - In the game crate only, `default-features = false` plus `std` (and `debug` in tests): no
   `multi_threaded`, no `bevy_reflect`. `SingleThreadedExecutor`, with ambiguity detection set to
@@ -732,6 +732,17 @@ The owner's ruling on the store's budget, 2026-12-15, when the spike's cut passe
    ECS of our own and raised the limit to the store's count measured in the spike's report plus
    about 10% headroom, rounded up to the next 100; the report sets the figure, and the store's
    budget test takes it.
+
+The owner's ruling on lines of code, 2026-12-16 ("I'm not really concerned about lines of code -
+the project is well over 1 million lines so far anyways"; asked whether the spike's other line
+conditions stay: "Drop all line gates"):
+
+10. **Lines of code gate nothing.** The store has no line budget and no budget test, superseding
+    Decisions 8 and 9 on the limit (the three remedies of Decision 8 stay). The spike's conditions
+    on lines, the slice's length on ours against bevy_ecs, the store's size, and the decoy's cost
+    in the no-ECS variant, no longer reopen the choice ([The choice](#the-choice)), and a layout
+    variant the spike tries is taken on its speed alone. The spike still counts lines and reports
+    them as figures only.
 
 ## Open questions
 
