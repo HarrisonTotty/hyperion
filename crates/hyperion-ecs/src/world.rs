@@ -147,6 +147,7 @@ pub mod __private {
 
     /// The live table's subhash.
     #[must_use]
+    #[inline]
     pub fn entities_hash(entities: &Entities) -> StateHash {
         crate::canon::column_hash(&entities.rows)
     }
@@ -693,10 +694,15 @@ macro_rules! world {
         }
 
         /// The world's walk (G02 Design note 16): the live table's subhash, the counter, then
-        /// every column's subhash in declaration order; stamps, logs and scratch stay out. It is
-        /// taken between ticks, as a snapshot is: it panics while commands are pending, since a
-        /// spawn moves the counter before the sync and the batches stay out.
+        /// every column's subhash in declaration order; stamps, logs and scratch stay out.
         impl $crate::Canonical for $world {
+            /// Feeds the world's walk, taken between ticks, as a snapshot is.
+            ///
+            /// # Panics
+            ///
+            /// While commands are pending (a batch taken, a spawn or a despawn since the last sync):
+            /// a spawn moves the counter before the sync and the batches stay out, so the hash would
+            /// name a state no snapshot holds.
             fn canon(&self, c: &mut $crate::Canonicaliser) {
                 ::std::assert!(!self.commands.touched, "a hash with commands pending: take it between ticks");
                 c.word($crate::__private::entities_hash(&self.entities).get());

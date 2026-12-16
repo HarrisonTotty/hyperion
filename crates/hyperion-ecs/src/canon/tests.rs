@@ -10,7 +10,8 @@ fn hash(words: &[u64]) -> u64 {
 
 /// The mix's known answers, pinned natively and on wasip1 (G02 Design note 16): G01's slice
 /// `digest`'s, computed by `tools/ecs-spike/known_answers.py` on the spike's branch, since the
-/// spike's variants share one mix.
+/// spike's variants share one mix. The three at counts of 3, 6 and 7 words are `known_answers.py`'s
+/// `digest` of those words, which the slice's tests do not pin.
 #[test]
 fn known_answers() {
     assert_eq!(hash(&[]), 0xaa80_f746_6ca3_941f);
@@ -18,6 +19,10 @@ fn known_answers() {
     assert_eq!(hash(&[1, 2, 3, 4, 5]), 0x675c_d225_0022_8b1b);
     assert_eq!(hash(&[u64::MAX; 9]), 0xb951_26e7_22bd_8783);
     assert_eq!(hash(&[2, 1, 3, 4, 5]), 0xdd31_d402_e015_dc9f);
+    // Every count of words mod 4, so `finish` undoes each rotation of the lanes.
+    assert_eq!(hash(&[1, 2, 3]), 0xad8b_d7dc_38ea_e7d9);
+    assert_eq!(hash(&[1, 2, 3, 4, 5, 6]), 0xa1da_98e8_b57f_b986);
+    assert_eq!(hash(&[7; 7]), 0x83b2_10e1_fbd2_6306);
     let mut c = Canonicaliser::new();
     for x in [1.0, -0.0, 0.0, f64::NAN, 2.5e-308] {
         c.f64(x);

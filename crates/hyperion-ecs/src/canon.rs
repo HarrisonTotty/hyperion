@@ -44,7 +44,9 @@ const LANES: [u64; 4] = [
 /// `finish` folds the word count, then each lane in lane order, through `MurmurHash3`'s `fmix64`.
 ///
 /// It takes `u64` words, never `usize`; floats go through [`Canonicaliser::f64`]. Four independent
-/// chains hide the multiply's latency.
+/// chains hide the multiply's latency: the next word's lane is kept first, the others rotating
+/// behind it, so no lane is picked by a run-time index and all four stay in registers (1.04 to
+/// 0.79 ns a word in a release probe, G01's Risks, step 3's validation).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Canonicaliser {
     lanes: [u64; 4],
@@ -52,6 +54,7 @@ pub struct Canonicaliser {
 }
 
 impl Default for Canonicaliser {
+    #[inline]
     fn default() -> Self {
         Canonicaliser::new()
     }
@@ -59,6 +62,7 @@ impl Default for Canonicaliser {
 
 impl Canonicaliser {
     /// An empty stream.
+    #[inline]
     #[must_use]
     pub const fn new() -> Self {
         Canonicaliser {
@@ -70,9 +74,9 @@ impl Canonicaliser {
     /// Feeds one word.
     #[inline]
     pub fn word(&mut self, w: u64) {
-        let lane = &mut self.lanes[usize::from(self.words.to_le_bytes()[0] & 3)];
-        let mixed = (*lane ^ w).wrapping_mul(MULTIPLIER);
-        *lane = mixed ^ (mixed >> 32);
+        let [lane, b, c, d] = self.lanes;
+        let mixed = (lane ^ w).wrapping_mul(MULTIPLIER);
+        self.lanes = [b, c, d, mixed ^ (mixed >> 32)];
         self.words += 1;
     }
 
@@ -93,10 +97,14 @@ impl Canonicaliser {
     }
 
     /// The stream's hash.
+    #[inline]
     #[must_use]
     pub fn finish(&self) -> StateHash {
+        // Back into lane order: lane 0 is the one word `words` would have gone to.
+        let mut lanes = self.lanes;
+        lanes.rotate_right(usize::from(self.words.to_le_bytes()[0] & 3));
         StateHash(
-            self.lanes
+            lanes
                 .iter()
                 .fold(fmix64(self.words), |hash, &lane| fmix64(hash ^ lane)),
         )
@@ -119,12 +127,13 @@ pub trait Canonical {
     fn canon(&self, c: &mut Canonicaliser);
 }
 
-/// Implements [`Canonical`] for a struct: each field in declaration order, or `field => expr` to
-/// map one (G02 Design note 16). Named fields `canonical! { Heat { kelvin => kelvin.value(),
+/// Implements [`Canonical`] for a struct: each field in the order listed, which is output (the
+/// hash's order), or `field => expr` to map one (G02 Design note 16). Named fields `canonical! { Heat { kelvin => kelvin.value(),
 /// capacity } }`, tuple fields `canonical! { Power(watts) }` and a unit struct
 /// `canonical! { Flagship }`; the struct is destructured, so a forgotten field fails to compile.
 ///
 /// ```
+/// /// A temperature, K.
 /// #[derive(Clone, Copy)]
 /// pub struct Kelvin(f64);
 ///
@@ -136,6 +145,7 @@ pub trait Canonical {
 ///
 /// pub struct Heat {
 ///     kelvin: Kelvin,
+///     /// The body's heat capacity, J/K.
 ///     capacity: f64,
 /// }
 ///
@@ -146,6 +156,7 @@ pub trait Canonical {
 /// without `capacity`.
 ///
 /// ```compile_fail
+/// /// A temperature, K.
 /// #[derive(Clone, Copy)]
 /// pub struct Kelvin(f64);
 ///
@@ -157,6 +168,7 @@ pub trait Canonical {
 ///
 /// pub struct Heat {
 ///     kelvin: Kelvin,
+///     /// The body's heat capacity, J/K.
 ///     capacity: f64,
 /// }
 ///
