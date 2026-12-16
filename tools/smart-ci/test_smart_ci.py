@@ -193,7 +193,7 @@ FILES: Dict[str, str] = {
     "crates/hyperion-ecs/Cargo.toml": "",
     "crates/hyperion-ecs/clippy.toml": "",
     "crates/hyperion-ecs/src/lib.rs": "",
-    "crates/hyperion-ecs/tests/budget.rs": "",
+    "crates/hyperion-ecs/tests/allocations.rs": "",
     "packages/protocol/package.json": "",
     "packages/protocol/README.md": "",
     "packages/protocol/src/index.ts": 'export * from "./hex";\nexport type { BodyId } from "./generated/BodyId";',
@@ -353,7 +353,7 @@ class TheRules(unittest.TestCase):
         # The store's code, tests or manifest: its suite alone, without its `serde` feature and with
         # it, natively and on wasip1, as `ci` runs it (plan G02, T1.c), built in the main phase and
         # run under the lock after the plan's own suites, whose nextest runs the timings record.
-        for path in ("crates/hyperion-ecs/src/lib.rs", "crates/hyperion-ecs/tests/budget.rs",
+        for path in ("crates/hyperion-ecs/src/lib.rs", "crates/hyperion-ecs/tests/allocations.rs",
                      "crates/hyperion-ecs/Cargo.toml"):
             with self.subTest(path=path):
                 p = plan(path)

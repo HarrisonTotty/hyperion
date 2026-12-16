@@ -940,8 +940,8 @@ G05 pins.
   panics on a touched `Commands`, so a batch accessor taken since the last sync counts as pending
   (note 9's "empty", read strictly); the plain snapshot types also derive `Eq` and `Hash`, which
   are not the state hash.
-- **The budget on the held branch** (L4.7): `tests/budget.rs`'s `BUDGET` is 6,100 (Decision 9:
-  G01's report sets the limit; 6,100 provisional until then, decide-4).
+- **No line budget** (Decision 10): `tests/budget.rs` and its two tests are gone, and the cut
+  keeps its printing copy, so the port departs from the cut by that file alone (decide-6).
 - **T4.c as built** (L1.1, L4.8): forced by `macro_rules!`, `columns!` takes its columns in a
   `columns { col: T => keep, … }` section before `scratch { }`, and a `world!` group names its type
   as an identifier (`field: G for [K, …]` or `for set`); a kind set is `World::<set>`, a
