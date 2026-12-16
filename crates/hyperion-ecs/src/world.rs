@@ -278,6 +278,7 @@ pub mod __private {
 
     /// The live table and counter as plain data.
     #[must_use]
+    #[inline]
     pub fn snapshot_entities(entities: &Entities, counter: &EntityAllocator) -> EntitiesSnapshot {
         entities.snapshot(counter)
     }
@@ -287,6 +288,7 @@ pub mod __private {
     /// # Errors
     ///
     /// The first invariant broken, as "entities".
+    #[inline]
     pub fn restore_entities(
         snapshot: EntitiesSnapshot,
         now: Tick,
@@ -309,6 +311,7 @@ pub mod __private {
 
     /// The bytes the live table reserves.
     #[must_use]
+    #[inline]
     pub fn entities_bytes(entities: &Entities) -> u64 {
         entities.rows.buffer_bytes()
     }

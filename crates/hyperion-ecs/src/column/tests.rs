@@ -128,3 +128,14 @@ fn check_names_each_broken_invariant() {
     );
     assert_eq!(column(&[2, 5, 9]).check("ship.heat", Some(&live)), Ok(()));
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn a_column_snapshot_refuses_an_unknown_field() {
+    let json = r#"{"ids":["0000000000000001"],"values":[7],"extra":0}"#;
+    let error = serde_json::from_str::<ColumnSnapshot<u64>>(json).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
+}

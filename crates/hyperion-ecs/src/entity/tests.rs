@@ -140,3 +140,14 @@ fn an_id_serialises_as_its_entity_id() {
     assert_eq!(serde_json::to_string(&Ship::ID).unwrap(), "1");
     assert_eq!(serde_json::from_str::<KindId>("2").unwrap(), Module::ID);
 }
+
+#[cfg(feature = "serde")]
+#[test]
+fn an_entities_snapshot_refuses_an_unknown_field() {
+    let json = r#"{"next":"0000000000000002","ids":["0000000000000001"],"kinds":[1],"extra":0}"#;
+    let error = serde_json::from_str::<EntitiesSnapshot>(json).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
+}
