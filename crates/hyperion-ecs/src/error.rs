@@ -67,18 +67,21 @@ impl RestoreError {
 
     /// The column that broke it: the group's type and the column, as `Hulls.heat` (`columns!`
     /// cannot see the world's field name), or "entities" or "events".
+    #[inline]
     #[must_use]
     pub const fn column(&self) -> &'static str {
         self.column
     }
 
     /// The invariant broken.
+    #[inline]
     #[must_use]
     pub const fn invariant(&self) -> Invariant {
         self.invariant
     }
 
     /// The ID to blame, if there is one.
+    #[inline]
     #[must_use]
     pub const fn id(&self) -> Option<EntityId> {
         self.id
@@ -87,7 +90,7 @@ impl RestoreError {
 
 impl fmt::Display for RestoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.column, self.invariant)?;
+        write!(f, "in {}, {}", self.column, self.invariant)?;
         if let Some(id) = self.id {
             write!(f, " (entity {:016x})", id.get())?;
         }

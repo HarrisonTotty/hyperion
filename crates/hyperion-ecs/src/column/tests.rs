@@ -124,7 +124,7 @@ fn check_names_each_broken_invariant() {
     );
     assert_eq!(
         broken.to_string(),
-        "ship.heat: its summary is below a row's stamp (entity 0000000000000009)"
+        "in ship.heat, its summary is below a row's stamp (entity 0000000000000009)"
     );
     assert_eq!(column(&[2, 5, 9]).check("ship.heat", Some(&live)), Ok(()));
 }
