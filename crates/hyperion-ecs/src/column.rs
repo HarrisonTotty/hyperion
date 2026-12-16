@@ -288,6 +288,9 @@ impl<T> Column<T> {
         }
         batch.reduce(live, stats);
         let now = self.now;
+        // The lengths, once, so the replacements' indexes need no check (G02 Design note 17).
+        let n = self.ids.len();
+        assert_eq!((self.stamps.len(), self.values.len()), (n, n));
         let mut from = 0;
         for (id, _, op) in &mut batch.ops {
             let found = self.ids[from..]
@@ -357,6 +360,8 @@ impl<T> Column<T> {
         }
         if many {
             let first = runs[0].0;
+            let n = self.ids.len();
+            assert_eq!((self.stamps.len(), self.values.len()), (n, n));
             let ids = &self.ids;
             let mut hits = Cursor::new(candidates.clone(), first);
             let values = self.values.extract_if(first.., |_| hits.next_row(ids));
@@ -447,6 +452,7 @@ impl<T> Column<T> {
         let total = old + inserts.len();
         self.ids.resize(total, first);
         self.stamps.resize(total, self.now);
+        assert_eq!(self.stamps.len(), self.ids.len());
         let (mut read, mut write) = (old, total);
         for &(id, _, _) in inserts.iter().rev() {
             let start = self.ids[p..read].partition_point(|row| *row < id) + p;
@@ -459,6 +465,7 @@ impl<T> Column<T> {
             self.stamps[write] = self.now;
         }
         self.tail.extend(self.values.drain(p..));
+        assert_eq!(self.values.len() + self.tail.len() + inserts.len(), total);
         let mut rest = self.tail.drain(..);
         for (id, _, op) in inserts.drain(..) {
             let Op::Insert(value) = op else {
