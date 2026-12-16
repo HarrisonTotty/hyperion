@@ -7,7 +7,7 @@ saves and exact replays, views for the TypeScript client, and the motion tiers, 
 materialisation beneath gameplay. This file is the index: the plans' scope, order, shared names
 and conventions. The brainstorm is the specification: a plan says how to build a part of it, never
 what to build, and where they disagree the brainstorm wins until it is revised. Its
-[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 9) and the rulings
+[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 10) and the rulings
 (`.git/hyperion-records/ecs-plans/rulings.md`, R1.1 to R7.4 and the owner's O1 and O2, cited by
 ID) bind every plan; by Decision 4, nothing here sets gameplay, AI or LLM behaviour.
 
@@ -29,7 +29,7 @@ The server works at the end of every plan. No plan leaves `just ci` failing.
 | Plan                                    | Title                                  | Depends on                                                                                      |
 | --------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                               |
-| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5); the limit it sets (Decision 9)                                       |
+| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5)                                                                       |
 | [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing of G02 for T1–T5 and T13 (L1.1); G02's M1 for T6 on; G02.T8 before T9.b, T10 before T10 |
 | [G04](04-the-session-host.md)           | The session host                       | G03                                                                                             |
 | [G05](05-saves-and-replays.md)          | Saves and replays                      | G03, G04                                                                                        |
@@ -45,14 +45,14 @@ one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's
 (T1.a–T7) and M2 (T8.a–T9) (R1.2). Written from 2026-12-11 against `0271f7e57`; fixed 2026-12-14.
 
 G01.T1, the `G` prefix, lands with the plans or just before them (R1.3); the rest of G01 runs on a
-pod and lands its report alone. G02 lands on the report and the limit it sets (Decision 9; Awaiting
-the owner); its T1.a to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its
-ECS design review on T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03, each
-task before its consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02 (L1.1).
-G04 follows G03. G05, G06 and G07 can run side by side once G04 has landed, G07.T7 after G05.T10.
-G08 follows G05 and G06, and G07 for T2.b's rejection code. G09 and G10 can run side by side after
-G08, G10.T8 after G09; the later to land renumbers its `SNAPSHOT_FORMAT` steps and kept formats onto
-the earlier's (R4.31).
+pod and lands its report alone. G02 lands on the report (Decision 5; Awaiting the owner); its T1.a
+to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its ECS design review on
+T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03, each task before its
+consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02 (L1.1). G04 follows G03.
+G05, G06 and G07 can run side by side once G04 has landed, G07.T7 after G05.T10. G08 follows G05 and
+G06, and G07 for T2.b's rejection code. G09 and G10 can run side by side after G08, G10.T8 after
+G09; the later to land renumbers its `SNAPSHOT_FORMAT` steps and kept formats onto the earlier's
+(R4.31).
 
 ### The rendering plans' asks this set meets
 
@@ -86,19 +86,19 @@ exactly one plan; where two touch one thing, the first builds it and the later e
   (T4–T7, R4.2); the event slice (T8); the probes, K5 (dhat under the lints, native and wasip1)
   deciding G02.T4.b's allocation test (T9; R4.8, R6.7); the harness and micro-benchmarks, S1's
   dense case under rule c and S3's rule f (T10; R4.7, R6.7); the frozen run (T11); S2 on its battle
-  case and S6, each built on its trigger and adopted only if clearly lower (T12; R2.5, R3.3, R4.6);
-  the report, every condition on the primary cut, C3 at 2,700 (T13; R2.1, R3.1–R4.4, O2).
-- **G02** (the store): M1 is the crate, `Tick` and `EntityId` (T1.a), the `serde` feature and the
-  line budget (T1.b), the suite both ways in `just ci` (T1.c), the column, `Mut`, kinds and handles
-  (T2), structural batches applied in place at the syncs (T3; R2.8, R4.5), `columns!`, `world!`,
-  spawn, despawn and sync (T4.a), snapshot and restore (T4.b, R2.10), attached groups, kept columns
-  and scratch (T4.c, O1), the canonicaliser (T5), the event queue, cancelling exactly by handle and
-  by owner (T6, R2.7), and the churn-load bench with M1's review (T7). M2 is joins (T8), change
-  detection (T9), relations (T10, R2.9) and rows and patches (T11, R3.5). Its crate's plumbing:
-  `clippy.toml` (float bits, `f64::min` and `max`, the canonicaliser's one `#[expect]`),
-  `wasip1_crates`, `checks.md`, `NO_TARGET_FEATURE_CRATES`, smart-ci's `RUST_READERS`, the dev
-  opt-level, `rust-dev.md`'s lists, the skill's `paths:`, the auditor, `review-changes` and
-  `validate`'s `DETERMINISM_CRATES`.
+  case and S6, each built on its trigger and adopted only if clearly lower, on speed alone (T12;
+  R2.5, R3.3, R4.6; Decision 10); the report, C2 on the primary cut and every line count a figure
+  (T13; R2.1, R3.2; Decision 10).
+- **G02** (the store): M1 is the crate, `Tick` and `EntityId` (T1.a), the `serde` feature (T1.b),
+  the suite both ways in `just ci` (T1.c), the column, `Mut`, kinds and handles (T2), structural
+  batches applied in place at the syncs (T3; R2.8, R4.5), `columns!`, `world!`, spawn, despawn and
+  sync (T4.a), snapshot and restore (T4.b, R2.10), attached groups, kept columns and scratch (T4.c,
+  O1), the canonicaliser (T5), the event queue, cancelling exactly by handle and by owner (T6,
+  R2.7), and the churn-load bench with M1's review (T7). M2 is joins (T8), change detection (T9),
+  relations (T10, R2.9) and rows and patches (T11, R3.5). Its crate's plumbing: `clippy.toml` (float
+  bits, `f64::min` and `max`, the canonicaliser's one `#[expect]`), `wasip1_crates`, `checks.md`,
+  `NO_TARGET_FEATURE_CRATES`, smart-ci's `RUST_READERS`, the dev opt-level, `rust-dev.md`'s lists,
+  the skill's `paths:`, the auditor, `review-changes` and `validate`'s `DETERMINISM_CRATES`.
 - **G03** (the game's skeleton): session streams in base (T1, R4.30); the crate with no
   dependency, `PLAY_VERSION`, the game's plumbing entries (G02.T1.a adds the store's beside them),
   its `clippy.toml`'s bans (R3.34, R4.28, R4.29) and the auditor's routing of `session/` (T2.a;
@@ -306,20 +306,18 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   server on the game from G03.T5. No store type is in the protocol or the server's API, and the
   saves hold only its IDs and snapshot plain data, in the form G05's wire test pins.
 - **The store** (R1.5, R2.3–R2.10). Iteration in `EntityId` order alone; `u64` IDs from 1, never
-  reused, saved; exact `changed_since` and `removed_since`; structural changes applied at syncs,
-  at points of game time from step 1 on (R2.8); safe Rust, no `RefCell`, `Any` or `TypeId`.
-  Stamps, summaries, removal logs and derived indexes stay out of the snapshot and the hash, and
-  nothing inside `begin_tick` or `finish_tick` reads one (R2.4): the game's `clippy.toml` bans the
-  stamp readers and `buffer_bytes` but in `Views::rebuild` (R4.28). A gameplay plan adds its
-  components as a group of its own, one line in `world!` (R2.11), with no `cfg` (R3.23). By O1, a
-  kind's starting components come by `Attach<K>` on its groups' `world!` lines, never an `Init`; a
-  system takes the groups it touches (R4.10) and keeps its temporaries in their `Scratch`; a value
-  needed after its entity's despawn is a `keep` column's. A column rebuilt or carried apart at a
-  return (handles, histories, lags) goes in its group's `out_of_rows { }`, declared by the task that
-  adds it (R6.2). The budget, with tests and bench, is the limit G01's report sets, the store's
-  budget count plus 10% rounded up to the next 100 (Decision 9), counted after `cargo fmt` by the
-  one rule `count.py` and `tests/budget.rs` share: a line counts unless, trimmed, it is empty or
-  starts with `//` (R3.38); `just ci` gates it.
+  reused, saved; exact `changed_since` and `removed_since`; structural changes applied at syncs, at
+  points of game time from step 1 on (R2.8); safe Rust, no `RefCell`, `Any` or `TypeId`. Stamps,
+  summaries, removal logs and derived indexes stay out of the snapshot and the hash, and nothing
+  inside `begin_tick` or `finish_tick` reads one (R2.4): the game's `clippy.toml` bans the stamp
+  readers and `buffer_bytes` but in `Views::rebuild` (R4.28). A gameplay plan adds its components as
+  a group of its own, one line in `world!` (R2.11), with no `cfg` (R3.23). By O1, a kind's starting
+  components come by `Attach<K>` on its groups' `world!` lines, never an `Init`; a system takes the
+  groups it touches (R4.10) and keeps its temporaries in their `Scratch`; a value needed after its
+  entity's despawn is a `keep` column's. A column rebuilt or carried apart at a return (handles,
+  histories, lags) goes in its group's `out_of_rows { }`, declared by the task that adds it (R6.2).
+  Lines of code gate nothing (Decision 10): the store has no line budget, and its scope is its
+  feature list (R1.1).
 - **Determinism in the two crates.** Neither does I/O, reads a clock, spawns a thread or has async
   code. The canonicaliser alone reads float bits. The game follows the sim-determinism skill's
   "Streams and draws", "Arithmetic whose form is output" and "Hazards across targets"; its streams
@@ -382,14 +380,10 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
 
 Nothing awaits the owner now. These are the owner's, and no plan rules on them:
 
-- **G01's report** (Decision 5) leads with "To the owner", giving the measured P. The owner is
-  asked again only if C1, C2 or C4 is met, or a verdict differs under the reading a ruling records
-  beside it: C1 at L1 / L2 and at L6, C2 on p99, C4 unprojected (R3.1, R3.2, R3.4, R4.1; L3.1);
-  G02 then waits on the owner's decision. C3 was met in effect at G01.T3.e (2,689 lines, projected
-  some 3,600 against 2,700; L3.1) and answered 2026-12-15, the owner keeping the choice: C3 is
-  answered by Decision 9, and the report sets the store's limit, its budget count plus 10% rounded
-  up to the next 100, which G02's `tests/budget.rs` takes (L4.7). R4.4's containment route no
-  longer applies (L3.1, L4.7).
+- **G01's report** (Decision 5) leads with "To the owner" if C2 is met or its p99 reading differs
+  (R3.2); G02 then waits on the owner's decision. C1, C3 and C4, the spike's conditions on lines,
+  were retired by the owner on 2026-12-16 (Decision 10), with the store's line budget and Decision
+  9's limit (L4.7, unwound by decide-6): the report gives the line counts as figures only.
 - **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
 
 ## Brainstorm corrections

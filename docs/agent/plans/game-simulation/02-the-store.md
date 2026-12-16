@@ -1,13 +1,12 @@
 # Plan G02: The store, `hyperion-ecs`
 
 - **Milestones:** M1, G02.T1.a to G02.T7: the store G03's first tasks consume, after which the
-  choice is not reopened for size (spec:353-354), with its ECS design review on T7's figures. M2,
+  choice is not reopened (spec:354-355), with its ECS design review on T7's figures. M2,
   G02.T8 to G02.T11, runs beside G03, each task landing before the plan that consumes it (T8
   before G03's first system and G08, T9 before G06, T10 before G03's `PartOf`, T11 before G08
   (R6.2), T10 and T11 before G10).
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5): at once if it meets no reopening
-  condition, otherwise once the owner has decided; and the limit the report sets (Decision 9, note
-  19). Nothing else in this set.
+  condition, otherwise once the owner has decided. Nothing else in this set.
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "The store" but
   its schedule (G03's); "Entities and the generator's IDs", its first two bullets; "Crates and
@@ -15,7 +14,8 @@
   `hyperion-ecs`'s bullet and "The canonical hash"; step 2's plumbing for the store's crate. The
   rulings R1.1, R1.4, R1.5, R1.8, R2.1 to R2.11, R3.3, R3.5, R3.6, R3.31, R3.38, R3.39, R4.4 to
   R4.8, R4.10, R4.13, R4.28, R4.29, R5.2, R6.2, R6.7, R7.3 and R7.4 bind it, with the owner's O1
-  and O2 (Decision 8), which supersede R4.9's deferral.
+  and O2 (Decision 8), which supersede R4.9's deferral; Decision 10 retires the line budget, and
+  with it O2's limit and the budget clauses of R2.1, R3.38, R4.4 and R5.2 (note 19).
 
 ## Goal
 
@@ -31,8 +31,8 @@ and `world!`, so that a gameplay plan adds its group of columns in a file of its
 its kinds' starting values through `Attach`, its despawned values through `keep` columns and its
 systems' temporaries in `Scratch`; snapshot and checked restore; each entity's row and the exact
 patch between two rows; and the canonicaliser, a four-lane 64-bit state hash with per-column
-subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`; a churn-load
-bench records its costs; and a test holds it to the limit G01's report sets (Decision 9).
+subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`, and a churn-load
+bench records its costs.
 
 ## Scope and non-goals
 
@@ -250,8 +250,7 @@ impl<R: Relation> RelationColumn<R> {
 
 - **G01:** its report under `docs/measurements/ecs-spike/`: the figures of its primary cut, which
   is notes 2 to 20 and 22 (its Design note 5, each row citing the note it takes, R2.6, R6.7), its
-  rules fixed
-  before measuring (note 21), and the budget count beside C3 (R4.4, note 19). The cut's code on
+  rules fixed before measuring (note 21). The cut's code on
   its archived lane branch may seed these tasks where it matches the notes, reviewed as new code.
 - **On `main`:** `hyperion_testkit::lcg::Lcg` (`crates/hyperion-testkit/src/lcg.rs:25`) as a
   dev-dependency; `criterion` (`Cargo.toml:24`) and `serde_json` (`:41-44`) as dev-dependencies;
@@ -520,25 +519,12 @@ impl<R: Relation> RelationColumn<R> {
     build passed (R6.7); if not, this blind spot stands, and G01's S8 (DHAT on a pod) is its
     check.
 
-19. **The line budget** (R2.1, R3.38, R4.4, R5.2; Decision 8, O2). The store with its tests and
-    bench stays within the limit G01's report sets, its budget count plus 10% rounded up to the
-    next 100 (Decision 9; decide-4), counted by the one rule `count.py` and `tests/budget.rs` share:
-    after `cargo fmt --all`, a line of `crates/hyperion-ecs/src/`, `tests/` or `benches/` counts
-    unless, trimmed, it is empty or starts with `//`; a block comment's lines count. The test fails
-    above it, so the budget binds G03's and every later extension (R1.1). Estimates, code then
-    tests: `entity.rs` 165 + 60, `tick.rs` 20 + 10, `column.rs` 205 + 80, `batch.rs` 150 + 75,
-    `world.rs` 310 + 220, `canon.rs` 130 + 55, `event.rs` 100 + 70, `join.rs` 165 + 65,
-    `relation.rs` 140 + 70, `error.rs` 40, `lib.rs` 15, `tests/budget.rs` 30, `benches/store.rs` 90,
-    T11's rows 90 + 60, and R4.13's items in files of their own (R5.2), `canon/serde.rs` 10 + 5 and
-    `event/serde.rs` 15 + 10: some 2,455. The owner's remedies in G01's files (R7.3) add some 115:
-    `world/attach.rs` 60 (`Attach`, `spawned`, the kind sets), `column/keep.rs` 35 and `scratch.rs`
-    20, to some 2,570; the conditional pieces, R4.8's dhat test 40, rule c's equal-ids path 40 and
-    S3's `position_from` 15, to some 2,665, the one figure for the budget (R7.3); the cut measured
-    5,166 at G01.T3.j, some twice these estimates (L3.1). G01's report gives this budget count
-    beside C3's P, which leaves out `benches/`, the rows and the two serde files (R4.4, R5.2) but
-    counts the three remedies (Decision 8, spec:719-723; G01 note 12); a later task or extension
-    that would pass the limit is raised for a ruling before it lands (Risks).
-    T7 records the count at M1, each later task its own.
+19. **No line budget** (Decision 10, superseding Decisions 8 and 9 on the limit and O2;
+    decide-6). Lines of code gate nothing: the store has no budget test, and no task records
+    its line count. Its scope is held by the feature list (spec:354-358; R1.1): each later
+    task builds an item of it for a consumer G03 to G10 name, and an addition beyond it, as
+    R3.5's rows and R4.13's serde were, is a ruling's. G01's report gives the cut's lines (its
+    L5) as a figure. Decision 8's remedies stay (O1).
 20. **Errors and panics.** `RestoreError`, the name G05 consumes, is the crate's one error: restore
     of the world and of the queue, and `World::check`. It names the column (or "entities",
     "events"), the `Invariant` and the ID; its `Display` is lowercase with no full stop. Panics are
@@ -553,19 +539,19 @@ impl<R: Relation> RelationColumn<R> {
     only by G01's rules (its Design note 6), fixed before G01 measures and applied when this plan is
     re-validated against the report, before T1.a:
 
-    | Note | Primary              | Alternative             | G01's figure: taken if            |
-    | ---- | -------------------- | ----------------------- | --------------------------------- |
-    | 8    | Drains and run merge | Tombstones              | S2: rule d                        |
-    | 15   | Clone snapshots      | `Arc` copy-on-write     | S6: rule e                        |
-    | 12   | Galloping seeks      | Linear seeks            | S1: rule a                        |
-    | 12   | Leapfrog alone       | The equal-ids path      | S1's dense case: rule c           |
-    | 6    | A summary a column   | 256-row block summaries | S4: scans and saving over 0.2 ms  |
-    | 13   | `BTreeMap` queue     | Heap, skipping keys     | S5: rule b                        |
-    | 16   | Four lanes, uncached | One lane                | S7: never; over 0.5 ms, a finding |
-    | 4    | Split arrays         | Tuples                  | S9: never; recorded               |
-    | 5    | Binary search        | `position_from`         | S3: rule f                        |
-    | 18   | No allocation        | None                    | S8: never; any extra, a finding   |
-    | 19   | The budget           | None                    | S10: never; the condition C3      |
+    | Note | Primary              | Alternative             | G01's figure: taken if             |
+    | ---- | -------------------- | ----------------------- | ---------------------------------- |
+    | 8    | Drains and run merge | Tombstones              | S2: rule d                         |
+    | 15   | Clone snapshots      | `Arc` copy-on-write     | S6: rule e                         |
+    | 12   | Galloping seeks      | Linear seeks            | S1: rule a                         |
+    | 12   | Leapfrog alone       | The equal-ids path      | S1's dense case: rule c            |
+    | 6    | A summary a column   | 256-row block summaries | S4: scans and saving over 0.2 ms   |
+    | 13   | `BTreeMap` queue     | Heap, skipping keys     | S5: rule b                         |
+    | 16   | Four lanes, uncached | One lane                | S7: never; over 0.5 ms, a finding  |
+    | 4    | Split arrays         | Tuples                  | S9: never; recorded                |
+    | 5    | Binary search        | `position_from`         | S3: rule f                         |
+    | 18   | No allocation        | None                    | S8: never; any extra, a finding    |
+    | 19   | No line budget       | None                    | S10: never; a figure (Decision 10) |
 
     The rules are G01's note 6's: a (S1, linear seeks below the crossover if galloping takes
     over 1.1 times linear at k = 10⁴), b (S5, the heap if the map costs over twice it and over
@@ -574,8 +560,10 @@ impl<R: Relation> RelationColumn<R> {
     tombstones compacted in step 4's sync, R4.6), e (S6: the median run's mean snapshot over
     1 ms) and f (S3: over 0.4 ms a tick, `Column::position_from`, the joins' gallop from a position
     the caller holds, if `spike-alt` shows it saving over 0.2 ms on S3's phases, R6.7). A triggered
-    variant is taken only if lower by more than 10% and within note 19's budget
-    (R3.3); it replaces the primary in its note, and a finding goes to the Risks.
+    variant is taken only if lower by more than 10% (R3.3), on its speed alone (Decision 10); it
+    replaces the primary in its note, S2 and S6 both if both are taken, a store file both replace
+    merged at this re-validation and the two timed together by T7's bench; a finding goes to the
+    Risks.
 
 22. **Adopt verdicts taken in another form, or left.** The tuple `Join` up to arity six becomes
     `join2` to `join4` (the README's names; R3.6): no plan of G03 to G10 joins five terms, and a
@@ -630,17 +618,14 @@ the store's (`:24-26`); `.claude/skills/review-changes/SKILL.md`'s routing (`:53
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-testkit --test clippy_bans`
   pass; `just smart-ci` passes, its plan running the store's wasip1 suite; `just ci` passes.
 
-### G02.T1.b The `serde` feature and the line budget
+### G02.T1.b The `serde` feature
 
 Size S. The `serde` feature (`dep:serde`, off by default; `serde_json` a dev-dependency) and the
-hand-written hex forms of `EntityId` and `Tick`; `tests/budget.rs` (note 19, at the limit the
-report sets; 6,100 provisional on the held branch until then, decide-4), which lists its directory
-in the function that names `rs`, as smart-ci's source walkers need.
+hand-written hex forms of `EntityId` and `Tick`.
 
 - Tests: `entity.rs` and `tick.rs` (feature `serde`):
   `an_id_serialises_as_sixteen_lowercase_hex_digits`, `zero_and_malformed_ids_are_refused`,
-  `a_tick_serialises_as_sixteen_lowercase_hex_digits`. `tests/budget.rs`:
-  `the_store_stays_within_its_budget`, `the_count_skips_blank_and_comment_lines`.
+  `a_tick_serialises_as_sixteen_lowercase_hex_digits`.
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
   `just smart-ci` passes.
 
@@ -742,14 +727,13 @@ despawned values. `src/scratch.rs`: `Scratch` and `columns!`' `scratch { }` sect
   `take_despawned_panics_on_a_column_not_kept`,
   `scratch_is_cleared_at_each_use_and_skipped_by_snapshot`, `a_scratch_only_group_compiles`;
   doctest: `a_group_attached_to_a_kind_without_attach_fails` (`compile_fail`).
-- Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --test budget` pass;
-  `just smart-ci` passes.
+- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes.
 
 ### G02.T5 The canonicaliser and the state hash
 
 Size M. `src/canon.rs` (`Canonicaliser`, `StateHash`, `Canonical` and its impls, `canonical!`)
 and `src/canon/serde.rs` (`StateHash`'s serde, R4.13); `world!`'s walk, `Canonical for World` and
-`column_hashes` (notes 16, 19).
+`column_hashes` (note 16; R5.2).
 
 - Tests: `canon.rs`: `known_answers` (fixed word sequences and floats against pinned hashes, which
   `just ci` runs on native and wasip1), `each_word_and_its_position_move_the_hash`,
@@ -764,7 +748,7 @@ and `src/canon/serde.rs` (`StateHash`'s serde, R4.13); `world!`'s walk, `Canonic
 ### G02.T6 The event queue
 
 Size M. `src/event.rs`: the queue, `EventSeq` and `EventHandle`; `src/event/serde.rs`: their
-serde, `EventHandle`'s `Canonical` and the snapshot's serde (R4.13) (notes 13, 19, 20).
+serde, `EventHandle`'s `Canonical` and the snapshot's serde (R4.13) (notes 13 and 20; R5.2).
 
 - Tests: `event.rs`: `events_pop_in_time_then_seq_order`, `pop_due_stops_after_its_bound`,
   `cancel_removes_exactly_and_a_stale_handle_returns_false`,
@@ -779,8 +763,8 @@ serde, `EventHandle`'s `Canonical` and the snapshot's serde (R4.13) (notes 13, 1
 ### G02.T7 The churn-load bench and M1's review
 
 Size S. `crates/hyperion-ecs/benches/store.rs` over a bench world at the churn load (10⁴ entities,
-ten columns), its `[[bench]]` entry, its cases in one Criterion group `store`; the figures and the
-line count in this plan's Risks, as built.
+ten columns), its `[[bench]]` entry, its cases in one Criterion group `store`; its figures in this
+plan's Risks, as built.
 
 - Cases: `store/sync/empty`; `store/sync/churn` (16 spawns and 16 despawns a tick among 1,000 live
   rounds, 10³ a second); `store/sync/oldest` (the oldest of 10⁴ despawned); `store/sync/battle`
@@ -788,7 +772,7 @@ line count in this plan's Risks, as built.
   `store/snapshot/churn`; `store/restore/churn`; `store/queue/replan` (schedule, cancel and pop at
   10⁴ live).
 - Accept: `just bench -- store/` runs every case on a pod, its figures recorded with the pod's CPU
-  model and load (provisional, R1.10); `cargo test -p hyperion-ecs --test budget` passes; the ECS
+  model and load (provisional, R1.10); the ECS
   design review of M1 (README, Conventions) has the figures, and its findings are recorded in
   Risks.
 
@@ -843,8 +827,7 @@ an old ship, which times the index's middle insert (note 11).
 Size M. For G10's demotion deltas (R3.5). `columns!`' `out_of_rows` section and its row and patch
 structs; `world!`'s `Row`, `RowPatch`, `World::row`, `World::links_outside`, `Row::patch_from`,
 `Commands::apply_patch`; `__private`'s `Canonicaliser::recording` and `into_words` (note 23,
-R6.7). If the budget test would pass its limit, the task comes to the ruling agent before it
-lands (R3.5, O2).
+R6.7).
 
 - Tests: `world.rs`: `a_row_holds_every_rowed_column_of_its_entity`,
   `an_out_of_rows_column_is_in_no_row`, `scratch_is_in_no_row`,
@@ -854,16 +837,15 @@ lands (R3.5, O2).
   `links_outside_names_a_relation_out_of_the_set_and_none_within`,
   `a_patch_round_trips_through_json` (feature).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `cargo test -p hyperion-ecs --test budget` passes; `just smart-ci` passes.
+  `just smart-ci` passes.
 
 ## Verification
 
 Every task's acceptance passes, and `just ci` with it. The model-based suites (columns, worlds with
 a cascading relation, the queue), the join references and the known answers pass natively and on
-wasip1, with and without `serde`. T7's figures, and T8's, are recorded with the pod's CPU; a miss
-of a figure note 21 or the research gives is a finding (R1.10), not a failed task. The budget test
-passes at every task, and its count is recorded at M1 and at each later task. The ECS design review
-of M1 runs on T7's figures (README, Conventions), beside the plan review of this plan.
+wasip1, with and without `serde`. T7's figures, and T8's, are recorded with the pod's CPU; a miss of
+a figure note 21 or the research gives is a finding (R1.10), not a failed task. The ECS design
+review of M1 runs on T7's figures (README, Conventions), beside the plan review of this plan.
 
 ## Generator and play versions
 
@@ -881,13 +863,9 @@ G05 pins.
 ## Risks and open points
 
 - **Decision 5.** This plan waits on G01's report; if a reopening condition is met, the owner
-  decides first. After M1 the choice is not reopened for size (spec:353-354).
+  decides first. After M1 the choice is not reopened (spec:354-355).
 - **Decision 6.** No task pays a cost for exact replay alone. Ordered storage is the spec's own
   price; stamps outside the state (R2.3) lower one.
-- **The budget** (R4.4, R7.3; Decisions 8 and 9, O2). Note 19's estimates proved some half the
-  measured size (L3.1); Decision 9 sets the limit from G01's report. G01's budget count decides
-  before T1.a; afterwards a task, or a later extension, that would pass it is raised here for a
-  ruling before it lands, never landed over the budget.
 - **The remedies are static.** `Attach`, `keep` and `Scratch` are code the macros write and data a
   group holds, not hooks or observers (spec:459-460): `Attach` runs inside `spawn`, `keep` inside
   the sync's removal, and `Scratch` holds nothing between uses.

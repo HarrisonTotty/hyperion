@@ -12,8 +12,9 @@
   libraries' derives" and of "Sources"; "The store" and "Entities and the generator's IDs", as the
   primary cut; of "The schedule and the tick", the event slice; Decision 5; step 1. From the
   README: Conventions, "Task IDs" and "The spike's results". Rulings R1.3, R1.5, R1.10, R2.1, R2.5
-  to R2.8, R3.1 to R3.4, R3.31, R3.38, R4.1 to R4.8, R5.2 and R6.7, and the owner's O1 and O2
-  (Decision 8: the store's budget and C3 at 2,700 lines).
+  to R2.8, R3.1 to R3.4, R3.31, R3.38, R4.1 to R4.8, R5.2 and R6.7, and the owner's O1 (Decision
+  8's remedies) and Decision 10 (lines gate nothing: it retires C1, C3 and C4, O2's and Decision
+  9's limit and the rulings' line clauses; decide-6).
 
 ## Goal
 
@@ -21,12 +22,12 @@ When this plan is done the plan tools read G task IDs, and `docs/measurements/ec
 spike's report: one slice (10 ships of 50 modules, drones and missiles, churn, a view, a snapshot,
 then a decoy) built on the primary cut of our store, on bevy_ecs 0.20.1 and on ID-ordered typed
 arenas, the three agreeing on every state digest natively and on wasip1, each with load identity;
-the event slice on our store; every figure step 1 lists, each defined here before it is measured;
-the four reopening conditions of "The choice" computed by a script from those figures, with the
-readings the rulings record beside them; the store's alternatives decided by rules fixed here and
-in G02's Design note 21; and the brainstorm's unverified claims settled, bytemuck's apart. If a
-condition is met, or a verdict turns on its reading, the report says so first, its figures go to
-the owner (Decision 5) and G02 waits.
+the event slice on our store; every figure step 1 lists, each defined here before it is measured,
+the line counts among them as figures only (Decision 10); the reopening condition of "The choice",
+C2, computed by a script from those figures, with its p99 reading beside it; the store's
+alternatives decided by rules fixed here and in G02's Design note 21; and the brainstorm's
+unverified claims settled, bytemuck's apart. If C2 is met, or its p99 reading differs, the report
+says so first, its figures go to the owner (Decision 5) and G02 waits.
 
 ## Scope and non-goals
 
@@ -83,8 +84,8 @@ pub mod testing { /* assert_load_identity::<W>, assert_matches_golden::<W> */ }
 ## Consumes
 
 - **G02:** its Design notes 2 to 20 and 22 as the primary cut (Design note 5) and its Provides on
-  the feature list as the cut's API; note 19's estimates for C3's projections and the budget count
-  (Design note 12); note 21's rules; and the tests its tasks name, which the cut carries (R2.1).
+  the feature list as the cut's API; note 21's rules; and the tests its tasks name, which the cut
+  carries (R2.1).
 - `hyperion_sim::time::{UniverseTime, Span}` (`crates/hyperion-sim/src/time.rs:149`), under the
   event slice's time key.
 - The workspace: `members = ["crates/*"]` (`Cargo.toml:3`), its lints (`Cargo.toml:74-80`) and
@@ -111,17 +112,17 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    ahead of its task is an empty library with no dependency, and each task adds the dependencies
    its code uses, since `unused_dependencies` fails a `--workspace` build on one unused.
 
-   | Crate           | Holds                                                          | Depends on                         |
-   | --------------- | -------------------------------------------------------------- | ---------------------------------- |
-   | `spike-slice`   | components, kernels, loads, churn, `SliceWorld`; harness files | serde; bevy_ecs (`bevy`)           |
-   | `spike-store`   | the primary cut (note 5) and G02's tests for it                | nothing; serde (`serde`)           |
-   | `spike-ours`    | the slice on the store                                         | slice, store                       |
-   | `spike-bevy`    | the slice on bevy_ecs                                          | slice, `bevy_ecs`                  |
-   | `spike-arenas`  | the slice on arenas; the arena type in `src/arena.rs`          | slice                              |
-   | `spike-events`  | the event slice (note 7)                                       | store, hyperion-sim                |
-   | `spike-probe`   | the derive, executor and allocator probes (note 10)            | `bevy_ecs`; dhat (tests)           |
-   | `spike-alt`     | the alternatives and their micro-benchmarks (note 6)           | store, slice, criterion            |
-   | `spike-harness` | `spike-run`, the timing runner (note 9)                        | variants, store, events; alt (T12) |
+   | Crate           | Holds                                                          | Depends on                                                |
+   | --------------- | -------------------------------------------------------------- | --------------------------------------------------------- |
+   | `spike-slice`   | components, kernels, loads, churn, `SliceWorld`; harness files | serde; bevy_ecs (`bevy`)                                  |
+   | `spike-store`   | the primary cut (note 5) and G02's tests for it                | nothing; serde (`serde`)                                  |
+   | `spike-ours`    | the slice on the store                                         | slice, store                                              |
+   | `spike-bevy`    | the slice on bevy_ecs                                          | slice, `bevy_ecs`                                         |
+   | `spike-arenas`  | the slice on arenas; the arena type in `src/arena.rs`          | slice                                                     |
+   | `spike-events`  | the event slice (note 7)                                       | store, hyperion-sim                                       |
+   | `spike-probe`   | the derive, executor and allocator probes (note 10)            | `bevy_ecs`; dhat (tests)                                  |
+   | `spike-alt`     | the alternatives and their micro-benchmarks (note 6)           | store, slice, criterion; events (dev: S5's log, decide-6) |
+   | `spike-harness` | `spike-run`, the timing runner (note 9)                        | variants, store, events; alt (T12)                        |
 
    Scripts go in `tools/ecs-spike/`: `count.py` (note 8), `measure.sh` (notes 9, 10), `verdict.py`
    (note 11). No spike crate joins `wasip1_crates`; wasip1 suites run as
@@ -191,9 +192,9 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    R2.2, R2.3, R2.7, R2.8, R2.10 and R4.5 amend it, each measure verdict at its primary side, and
    G02 note 22's leaving of the `Cursor`. R3.5's rows (G02.T11, with `columns!`' row and patch types
    and `out_of_rows { }`) and R4.7's equal-ids path are not in the cut; R4.13's serde and
-   `Canonical` for `EventHandle`, `EventSeq` and `StateHash` are, in files of their own (R5.2):
-   extensions beyond the feature list, counted in the budget count, not in P (R4.4). Decision 8's
-   remedies, P21 to P23, are in the cut and in P (O1, O2; note 12). A change forced while building
+   `Canonical` for `EventHandle`, `EventSeq` and `StateHash` are, in files of their own (R5.2),
+   extensions beyond the feature list, marked in L5; Decision 8's remedies, P21 to P23, are in the
+   cut, marked too (O1; note 12). A change forced while building
    the cut, never one prompted by a figure, is recorded in the report and in G02's Risks; a
    difference from G02 goes to the ruling agent.
 
@@ -224,11 +225,11 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    | P23 | Scratch   | `Scratch<T>` and `cleared()` in `scratch { }`; sync, snapshot and hash skip it             | 14       |
 
 6. **Alternatives, and the rules fixed before measuring** (R2.5, R2.7, R3.3, R4.6, R4.7; G02
-   Design note 21). Their code is in `spike-alt`, apart from the cut and uncounted for C3 (R2.1);
-   no condition is computed from it. Micro-benchmarks are Criterion runs at the slice's sizes, each
+   Design note 21). Their code is in `spike-alt`, apart from the cut and outside L5 (R2.1); no
+   condition is computed from it. Micro-benchmarks are Criterion runs at the slice's sizes, each
    figure its mean point estimate. A layout variant runs in `spike-run` at both loads, and S2's on
    the battle case too, beside a fresh primary run in the same pod session; T11's primary figures
-   stand for every condition, and the triggers read them at the churn load (S2: the battle case).
+   stand for C2, and the triggers read them at the churn load (S2: the battle case).
 
    | ID  | Kind   | Built when                           | Figure                                       | G02 takes it if      |
    | --- | ------ | ------------------------------------ | -------------------------------------------- | -------------------- |
@@ -241,7 +242,7 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    | S7  | micro  | always                               | ms a hash, four lanes against one            | never; finding       |
    | S8  | figure | always                               | allocations a tick after warm-up (note 9)    | never; finding       |
    | S9  | micro  | always                               | `binary_search`, `changed_since` vs tuples   | never: recorded      |
-   | S10 | figure | always                               | the store's lines, itemised (note 12)        | never                |
+   | S10 | figure | always                               | the store's lines, itemised: L5 (note 12)    | never; a figure      |
    - **Rule a** (S1, sparse): k ∈ {10, 10², 10³, 10⁴}, galloping and linear seeks; if galloping
      takes over 1.1 times linear's time at k = 10⁴, linear seeks below the measured crossover ratio
      of term lengths, else galloping alone.
@@ -251,10 +252,13 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    - **Rule b** (S5): T8's 100,000× log replayed on the map and on a `BinaryHeap` that skips
      cancelled keys internally; the heap if the map costs over twice the heap and over 0.2 ms a
      tick.
-   - **Rules d and e** (S2 and S6; R3.3): the variant, once triggered, is taken only if its figure
-     (d: the battle case's syncs' p99; e: the snapshot plus the next tick) is lower than the fresh
-     primary's by more than 10%, medians of five interleaved rounds, and its lines, counted by
-     note 8's rule, keep G02's budget count within 2,700 (Decision 8). S2's tombstones are
+   - **Rules d and e** (S2 and S6; R3.3, Decision 10): the variant, once triggered, is taken only
+     if its figure (d: the battle case's syncs' p99; e: the snapshot plus the next tick) is lower
+     than the fresh primary's by more than 10%, medians of five interleaved rounds: on its speed
+     alone. Its lines, net of the store files it replaces by path and whole (`verdict.py
+--alt-lines`, note 8's rule), are figures. Each replaces the primary in its own G02 note (8
+     for S2, 15 for S6), so both are taken if both pass. A store file both replace is named for
+     G02's re-validation, and the two together are G02.T7's bench's to time. S2's tombstones are
      compacted in the tick's last sync, so no snapshot, hash or restore holds one (R4.6).
 
    - **Rule f** (S3, R6.7): S3 counts `hull`'s and `guidance`'s gets, timed by those two phases;
@@ -282,11 +286,11 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
    over its three ticks and over 64 (mean, p99) and its queue operations a tick, logged for S5.
    E3's craft are not capped (spec:531): the cap is what the case prices, and G08 settles it.
 
-8. **Lines.** One counter for every line figure (R2.1, R3.38): after `cargo fmt --all`, a line
-   counts unless, trimmed, it is empty or starts with `//`; a block comment's lines count. It is
-   the rule `count.py` and G02's `tests/budget.rs` share. Test code is `tests/`, `benches/` and
-   `src/**/tests.rs` (each module's unit tests in its `#[cfg(test)] mod tests;` file); no other
-   file holds a test.
+8. **Lines**, figures only (Decision 10). One counter for every line figure (R2.1, R3.38): after
+   `cargo fmt --all`, a line counts unless, trimmed, it is empty or starts with `//`; a block
+   comment's lines count. It is `count.py`'s rule, which `spike-store`'s printing `tests/budget.rs`
+   shares; G02 has no budget test. Test code is `tests/`, `benches/` and `src/**/tests.rs` (each
+   module's unit tests in its `#[cfg(test)] mod tests;` file); no other file holds a test.
 
    | ID  | Figure                                                        | Counted over                                                         |
    | --- | ------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -346,54 +350,39 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
     at 1.100 (B3), `missing_debug_implementations` and pedantic Clippy on generated items (K2, K4),
     the executor's order (K3) and a minimal safe ECS's size (L5).
 
-11. **The conditions, computed** (spec:342-348) by `verdict.py` from `figures.json`, each with its
-    inputs and margin in the report. Only the primary cut enters them (R1.5). Beside each
-    condition the report gives the reading a ruling records; if that reading's verdict differs,
-    the report goes to the owner as for a met condition (R3.1, R3.2, R3.4, R4.1).
-    - **C1** (to bevy_ecs; R4.1): met if L1 + S ≥ 1.5 × (L2 + S). Beside it: L1 / L2, and the same
-      at L6.
-    - **C2** (to bevy_ecs; R3.2): met if T(ours, churn) > 4 ms and T(bevy, churn) ≤ 4 ms, on the
-      one pod (R1.10). Beside it: the same on p99; 4 ms − T for every variant at both loads.
-    - **C3** (to bevy_ecs; R4.4, Decision 8): met if P > 2,700 (note 12). Beside it: G02's budget
-      count, and P less the remedies, a figure only (O2 settles the reading).
-    - **C4** (to no ECS; R3.1, R4.2): met if P(arenas) ≤ P(ours), P(v) = F(v) + 6 s(v) (note 13).
-      Beside it: the same on L7 unprojected (two systems).
+11. **The condition, computed** (spec:338-349; Decision 10) by `verdict.py` from
+    `figures.json`, with its inputs and margin in the report. Only the primary cut enters it
+    (R1.5). Beside it the report gives the reading R3.2 records; if that reading's verdict
+    differs, the report goes to the owner as for a met condition.
+    - **C2** (to bevy_ecs; R3.2): met if T(ours, churn) > 4 ms and T(bevy, churn) ≤ 4 ms, on
+      the one pod (R1.10). Beside it: the same on p99; 4 ms − T for every variant at both
+      loads.
 
-    The report also gives the systems' and syncs' time a pass at the churn load times 15.6, the
-    1,000× projection, with its margin to 4 ms (R4.7): a figure, not a condition.
+    C1, C3 and C4, the conditions on lines, are retired (Decision 10; decide-6): their counts
+    are figures (notes 8, 12 and 13), and no ratio, projection or threshold is computed from
+    them. The report also gives the systems' and syncs' time a pass at the churn load times
+    15.6, the 1,000× projection, with its margin to 4 ms (R4.7): a figure, not a condition.
 
-12. **C3's count** (R2.1, R4.4, O2). P is the spec's quantity: the store's feature list
-    (spec:429-460) with its tests and R2.1's research additions, built (L5) or projected. The cut
-    builds every item of G02's Provides on that list, the schedule apart (the game's, G03), with the
-    tests G02's tasks name for them, §2.11's model-based, join-reference and queue-reference suites
-    among them; an item it leaves unbuilt is projected at G02 note 19's estimate for its file. The
-    budget count beside it is G02 note 19's sum (some 2,570, or 2,665 with every conditional piece;
-    R7.3): P, the measured files of R4.13's items (note 5), note 19's estimates for `benches/` and
-    T11's rows, and for R4.7's path, G02.T4.b's dhat test and rule f's `position_from` only if rule
-    c, K5 and rule f take them. A budget count over 2,700 with C3 unmet goes to the ruling agent
-    before G02.T1.a, as containment and not a reopening (spec:353-357). Decision 8's remedies count
-    in P: O2 raised C3 with the budget so that they fit (spec:719-723); in files of their own, they
-    are shown apart too. `spike-store`'s copy of `tests/budget.rs` keeps
-    `the_count_skips_blank_and_comment_lines` and prints its count where G02's asserts it, so the
-    lane's `just ci` stays green whatever the count; C3 is `verdict.py`'s. `spike-store`'s files are
-    G02's (`entity.rs`, `tick.rs`, `column.rs`, `batch.rs`, `world.rs`, `canon.rs`, `event.rs`,
-    `join.rs`, `relation.rs`, `error.rs`), with the research's additions R2.1 names in files of
-    their own (`join/seek.rs` for the galloping seek, `event/owner.rs`, `world/groups.rs` for
-    `columns!`; `relation.rs` whole), Decision 8's in `world/attach.rs`, `column/keep.rs` and
-    `scratch.rs` (which G02 takes, R7.3), and R4.13's in `canon/serde.rs` and `event/serde.rs`, so
-    that L5 is itemised by file with the additions, the remedies and the extensions marked.
+12. **The store's count, S10** (R2.1, R5.2, R7.3; Decision 10). L5, a figure: the cut's lines
+    with and without tests, by file, as `count.py` itemises them. The cut builds every item of
+    G02's Provides on the feature list (spec:429-460), the schedule apart (the game's, G03),
+    with the tests G02's tasks name for them, §2.11's model-based, join-reference and
+    queue-reference suites among them, so nothing is projected; there is no budget count or
+    limit. `spike-store`'s files are G02's (`entity.rs`, `tick.rs`, `column.rs`, `batch.rs`,
+    `world.rs`, `canon.rs`, `event.rs`, `join.rs`, `relation.rs`, `error.rs`), with the
+    research's additions R2.1 names in files of their own (`join/seek.rs` for the galloping
+    seek, `event/owner.rs`, `world/groups.rs` for `columns!`; `relation.rs` whole), Decision
+    8's in `world/attach.rs`, `column/keep.rs` and `scratch.rs` (which G02 takes, R7.3), and
+    R4.13's in `canon/serde.rs` and `event/serde.rs`, so that L5 is itemised by file with the
+    additions, the remedies and the extensions marked. `spike-store`'s copy of
+    `tests/budget.rs` stays as built, printing its count, an item of L5; G02 has none.
 
-13. **C4's projection** (spec:346-348, R3.1, R4.2). The decoy joins `heat` and `signature`. s(v)
-    averages, over those two systems, every `+` line of the variant's T7 commit that exists because
-    the decoy joins that system, wherever it sits: the lines in the system's file, ours' entry on
-    the system's group's `world!` line and its `Attach<Decoy>` impl, and the arenas' list entry or
-    trait impl; `count.py --decoy` attributes a `world!` line's `+` to its group's system, and the
-    report lists the attribution. The rest of L7 is F(v). The projection scales s to the six systems
-    that run over every craft or "anything that has them": heat, signature and damage
-    (spec:333-334), the tiers' stepping (spec:494), proper time and trajectory history
-    (spec:541-543). So P(v) = F(v) + 6 s(v); kinds multiply both sides alike, so no kind count
-    enters. The arena type (L4) and the store are excluded. If T11's review changes a variant, its
-    T7 commit is rebased onto the reviewed tree and L6 and L7 are recounted there.
+13. **The decoy's change** (spec:764-768, R4.2; Decision 10). The decoy joins `heat` and
+    `signature`. L7, a figure, is every `+` line of each variant's T7 commits over its L
+    paths, the net beside; `count.py --decoy` attributes each to `heat`, `signature` or
+    neither (a `world!` line's `+` to its group's system, a `sets` line shared equally,
+    L2.3), and the report gives the attribution (`count.py`'s F, s and P stay in its output,
+    unread). The arena type (L4) and the store are excluded.
 
 14. **Frozen before measuring.** T11 measures one commit, the measured tree, which has passed every
     task's acceptance and the fairness review: an agent that wrote none of the variants reads the
@@ -403,14 +392,18 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
     figures.
 
 15. **The report**, `docs/measurements/ecs-spike/README.md`, in this order: "To the owner (Decision
-    5)" first if a condition is met or a reading's verdict differs (note 11); the verdict (C1 to
-    C4: inputs, formula, value, threshold, met, and the reading beside each); the pod and
-    toolchain; lines (S, L, the store itemised with the research's additions marked, the budget
-    count); times (T, phases, margins to 4 ms, the 1,000× projection); builds and checks (B, K);
-    the unverified claims settled; the primary cut as built with every forced change; S1 to S10 and
-    what G02 takes by note 6; findings for G02. Beside it `figures.json`, which `verdict.py` writes
-    and `pnpm exec prettier --write` formats, and `runs.jsonl`, each under 1 MB. Its commit holds
-    that directory alone.
+    5)" first if C2 is met or its p99 reading differs (note 11); the verdict (C2: inputs, formula,
+    value, threshold, met, and its p99 reading beside it); the pod and toolchain; lines, figures
+    only (Decision 10): S and L1 to L8, each variant's lines without its store and with it (ours
+    with L5, with and without its tests; bevy with bevy_ecs's lines from L8; the arenas with L4),
+    the store itemised with the research's additions, the remedies and the extensions marked, each
+    variant's T7 change with its net and attribution, and beside L2 bevy's per-phase schedules,
+    which the timing needs (28 lines at T5, decide-4's probe); times (T, phases, margins to 4 ms,
+    the 1,000× projection); builds and checks (B, K); the unverified claims settled; the primary cut
+    as built with every forced change; S1 to S10 and what G02 takes by note 6, each layout variant's
+    net and whole lines beside it; findings for G02. Beside it `figures.json`, which `verdict.py`
+    writes and `pnpm exec prettier --write` formats, and `runs.jsonl`, each under 1 MB. Its commit
+    holds that directory alone.
 
 16. **The G prefix** (T1, R1.3), as W01.T1 did for `W` (`e33793d42` on `startup-and-main-window`);
     `brief_issue.py:62-66` reads `ID_RE` and `PREFIX_SETS`, so it needs no change. On `main`,
@@ -558,10 +551,11 @@ a removal log, naming no kind), the `World`, the systems and `src/digest.rs`.
 
 ### G01.T7 The fourth kind, a decoy, in each variant
 
-Size S. Design notes 2, 8 and 13. Four commits: `spike-slice` alone first (the decoy's kind,
-initial values and the new golden), counted for no variant and shown in L8; then one a variant,
-each adding `Decoy` to its loads, `heat` and `signature`, with its `digest.rs` lines. T6's last
-commit is L6's.
+Size S. Design notes 2, 8 and 13. Four commits, by one agent (L1.2, decide-6): `spike-slice`
+alone first (the decoy's kind, initial values and the new golden, L2.4), counted for no variant
+and shown in L8; then one a variant, in its idiom (note 4), each adding `Decoy` to its loads,
+`heat` and `signature`, with its `digest.rs` lines. The decoy is in every load T11 times (note 2).
+T6's last commit is L6's; L7 is a figure (Decision 10).
 
 - Tests: each variant's `tests/slice.rs`, against the new golden.
 - Accept: `cargo test -p spike-ours -p spike-bevy -p spike-arenas` and their wasip1 runs pass (bevy
@@ -592,16 +586,17 @@ log, and `tests/alloc.rs`.
 
 #### G01.T10.a The runner and the measuring script
 
-Size M. Design notes 9 to 13. `spike-harness`'s `spike-run`; `tools/ecs-spike/measure.sh` (pod
-facts, B1 to B4, K1 to K5, the rotated rounds, the battle case, DHAT) and `verdict.py` (note 11's
-conditions and readings, note 12's counts, note 6's triggers and rules, from `figures.json`).
+Size M. Design notes 6 and 9 to 11. `spike-harness`'s `spike-run`; `tools/ecs-spike/measure.sh`
+(pod facts, B1 to B4, K1 to K5, the rotated rounds, the battle case, DHAT) and `verdict.py` (note
+11's condition and its reading, note 6's triggers and rules, from `figures.json`, with the line
+figures as `count.py` writes them).
 
-- Tests: `tools/ecs-spike/test_verdict.py`: "C1 counts the shared slice on both sides", "C1 at
-  L1 over L2 that differs goes to the owner", "C2 needs ours over and bevy at or under 4 ms", "a
-  p99 verdict that differs goes to the owner", "C4 is met when the arenas' projection equals
-  ours", "C4 unprojected that differs goes to the owner", "a budget count over 2,700 with C3
-  unmet goes to the ruling agent", "S2 is built only above 0.4 ms on the battle case", "a
-  variant within 10% of the primary is not taken".
+- Tests: `tools/ecs-spike/test_verdict.py`: "C2 needs ours over and bevy at or under 4 ms", "a
+  p99 verdict that differs goes to the owner", "lines decide nothing and C2 is the one condition",
+  "S2 is built only above 0.4 ms on the battle case", "a variant within 10% of the primary is not
+  taken", "a layout variant is taken on its speed alone", "rules d and e both taken name the store
+  files both replace", "a layout variant's lines count net of the store files it replaces"
+  (decide-4, decide-6).
 - Accept: `cargo run --release -p spike-harness --bin spike-run -- --variant ours --load churn
 --ticks 64` writes a JSON line; `python3 -B tools/ecs-spike/test_verdict.py` passes;
   `bash tools/ecs-spike/measure.sh --dry-run` lists every step; `just ci` passes.
@@ -609,20 +604,23 @@ conditions and readings, note 12's counts, note 6's triggers and rules, from `fi
 #### G01.T10.b The micro-benchmarks
 
 Size M. Design note 6: S1's sparse and dense cases, S5, S7 and S9 in `spike-alt`, each
-alternative beside the primary's operation.
+alternative beside the primary's operation; S5 replays T8's log, `spike_events::operation_log(3)`
+built in memory (`spike-events` a dev-dependency, note 1), on the map and on a heap keeping its own
+owner index for `cancel_owned` (decide-6).
 
-- Tests: `spike-alt/tests/alt.rs`: "the linear join agrees with the leapfrog join", "the zip
-  agrees with the leapfrog join on equal ids", "the heap replays T8's log to the map's pops", "the
-  one-lane hash differs only in value".
+- Tests: `spike-alt/tests/alt.rs`: "the linear join agrees with the leapfrog join", "the zip agrees
+  with the leapfrog join on equal ids", "the heap replays T8's log to the map's pops and next
+  times", "the one-lane hash differs only in value".
 - Accept: `cargo test -p spike-alt` passes; `cargo bench -p spike-alt --no-run` builds; `just ci`
   passes.
 
 ### G01.T11 The fairness review, the freeze and the measurement run
 
-Size M. Design notes 9, 10, 13 and 14. A review agent that wrote no variant reads the three; its
-findings are fixed or recorded, and a variant it changes has its T7 commit rebased and L6 and L7
-recounted; the measured commit is named; then one `remote-large` pod runs `measure.sh` whole,
-writing `figures.json` and `runs.jsonl`.
+Size M. Design notes 9, 10 and 14. A review agent that wrote no variant reads the three, the
+decoy's code included; its findings are fixed or recorded, each fix in a commit of its own after T7
+(L7 stays T7's change as written, a fix to a decoy line listed beside it); the measured commit is
+named; then one `remote-large` pod runs `measure.sh` whole, writing `figures.json` and
+`runs.jsonl`.
 
 - Accept: `bash tools/ecs-spike/measure.sh` completes on the measured commit, and
   `python3 -B tools/ecs-spike/verdict.py --check` finds every figure of notes 8 to 10 present.
@@ -631,8 +629,10 @@ writing `figures.json` and `runs.jsonl`.
 
 Size M, or nothing. Design note 6: S2, S3's `position_from`, S4 and S6, each built in `spike-alt`
 only if its trigger holds on T11's figures, `spike-harness` gaining `spike-alt` as a dependency for
-each layout variant built; S2 and S6 measured in one pod session beside a fresh primary run, S2 on
-the battle case too, and judged by rules d and e.
+each layout variant built, each layout variant's changed store files copied at their store paths
+under `spike-alt/src/<id>/`, so that `--alt-lines` names the files it replaces (decide-4); S2 and
+S6 measured in one pod session beside a fresh primary run, S2 on the battle case too, and judged by
+rules d and e, on speed alone (Decision 10).
 
 - Tests: `spike-alt/tests/alt.rs` gains, for each built: "tombstones match the battle load's
   golden", "no tombstone outlives the tick's last sync", "position_from finds what binary_search
@@ -657,7 +657,7 @@ alone. If the report is for the owner (note 11), it goes to the ruling agent for
 ## Verification
 
 Every task's acceptance passes on the lane. The report holds every figure of Design notes 6 to 10
-with its inputs; `verdict.py` recomputes C1 to C4 and their readings from `figures.json` and
+with its inputs; `verdict.py` recomputes C2 and its p99 reading from `figures.json` and
 agrees with it; every variant matches the digest golden and keeps load identity natively, and on
 wasip1 (bevy: or B3 records why not); the event slice's checks pass on both targets. Before T2,
 this plan and G02 get the ECS design review (README, "The store's design is reviewed").
@@ -670,10 +670,9 @@ plan reserves only its own names: the `spike-*` crates on its lane and
 
 ## Risks and open points
 
-- **The readings are settled** (R3.1, R3.2, R3.4, R4.1 to R4.4): C4 on six systems, C2 on the mean
-  tick, C1 on the slice with its decoy and the shared slice on both sides, C3 on the feature list.
-  Each keeps its other reading beside it, and a verdict that turns on one goes to the owner
-  (Design note 11).
+- **The reading is settled** (R3.2): C2 on the mean tick, its p99 beside it; a verdict that turns
+  on it goes to the owner (note 11). C1, C3 and C4 are retired (Decision 10), and their readings
+  with them (R3.1, R3.4, R4.1, R4.4; L4.1's L9; decide-6).
 - **Brainstorm correction: step 1's "Coarse craft at 100,000×"** is a case the rate cap forbids in
   play ("while one exists it caps the rate", spec:531). The spike runs it uncapped as a stress case
   (Design note 7); step 1 should say so.
@@ -683,7 +682,7 @@ plan reserves only its own names: the `spike-*` crates on its lane and
   medians and the throttling rule bound it (note 9); every figure stays provisional (R1.10), and
   C2's margins show how near a verdict sits.
 - **bevy on wasip1.** If it fails to build, its load identity cannot run there: T5 takes the
-  recorded failure, itself step 1's figure, and C1 and C2 stand on native runs.
+  recorded failure, itself step 1's figure, and C2 stands on native runs.
 - **T1 against `startup-and-main-window`.** Both widen the same patterns; the later merge takes
   `[PRWG]` and both new groups of `PLAN_REF` (Design note 16). On the lane, `clippy_bans.rs` needs
   each spike crate's `clippy.toml` and smart-ci takes crates by path; T2's acceptance shows both
