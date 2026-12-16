@@ -514,6 +514,7 @@ fn worlds_agree_with_a_reference_over_random_syncs() {
                 world.begin_tick(Tick::new(round + 2));
             }
             let span = random_span(&mut lcg, &mut world);
+            let spawned = span.spawned.clone();
             let dead = reference.sync(span);
             world.sync();
             let context = format!("seed {seed}, round {round}");
@@ -532,6 +533,19 @@ fn worlds_agree_with_a_reference_over_random_syncs() {
             );
             let despawned: Vec<u64> = world.despawned().iter().map(|id| id.get()).collect();
             assert_eq!(despawned, dead, "{context}");
+            let live_spawns: Vec<(u64, crate::KindId)> = spawned
+                .into_iter()
+                .filter(|(raw, _)| dead.binary_search(raw).is_err())
+                .collect();
+            let listed: Vec<(u64, crate::KindId)> = world
+                .spawned()
+                .iter()
+                .map(|&(id, kind)| (id.get(), kind))
+                .collect();
+            assert_eq!(
+                listed, live_spawns,
+                "{context}: the spawns live after the sync"
+            );
         }
     }
 }
@@ -829,6 +843,25 @@ fn spawned_holds_this_syncs_spawns_with_their_kinds() {
 }
 
 #[test]
+fn spawned_leaves_out_an_entity_despawned_in_its_span() {
+    let mut world = logged();
+    let gone = world.commands.spawn(DroneInit { heat: 1 });
+    world.commands.records().log.insert(gone, Log(7));
+    world.commands.despawn(gone);
+    let survivor = world.commands.spawn(DroneInit { heat: 2 });
+    let stats = world.sync();
+    assert_eq!(
+        (stats.spawned, stats.despawned),
+        (2, 1),
+        "the stats count every spawn"
+    );
+    assert_eq!(world.despawned(), [gone.raw()]);
+    assert_eq!(world.spawned(), [(survivor.raw(), Drone::ID)]);
+    assert!(!world.entities.is_live(gone.raw()));
+    assert_eq!(taken(&mut world), [], "it had no row as the sync found it");
+}
+
+#[test]
 fn an_untouched_sync_empties_spawned_and_despawned() {
     let (mut world, ship) = fleet();
     world.commands.despawn(ship);
@@ -910,6 +943,19 @@ fn a_kept_column_hands_over_its_despawned_values() {
     assert_eq!(taken(&mut world), odd, "the despawned alone, in ID order");
     let even = [2, 6, 8, 10, 12].map(|raw| (raw, Log(u32::try_from(raw * 10).unwrap())));
     assert_eq!(rows(&world.records.log), even);
+}
+
+#[test]
+fn a_restored_kept_column_hands_over_its_despawned_values() {
+    let world = logged();
+    let mut restored = World::restore(world.snapshot(), Tick::new(2)).unwrap();
+    restored.commands.despawn(EntityId::new(1).unwrap());
+    restored.sync();
+    assert_eq!(
+        taken(&mut restored),
+        [(1, Log(10))],
+        "restore marks the column keep again"
+    );
 }
 
 #[test]

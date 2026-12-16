@@ -571,6 +571,10 @@ macro_rules! world {
             ///
             /// The despawn set closed, sorted and applied with the spawns to the live table, then
             /// each group's batch, in declaration order. An untouched `Commands` costs one branch.
+            ///
+            /// # Panics
+            ///
+            /// If a `keep` column still holds a value.
             pub fn sync(&mut self) -> $crate::SyncStats {
                 if !self.commands.touched {
                     self.despawned.clear();
@@ -585,7 +589,7 @@ macro_rules! world {
                     &mut self.despawned,
                     &mut stats,
                 );
-                $crate::__private::take_spawned(&mut self.spawned, &mut self.commands.spawns);
+                $crate::__private::take_spawned(&mut self.spawned, &mut self.commands.spawns, &self.despawned);
                 $(
                     $crate::__private::ColumnSet::apply(
                         &mut self.$field,
@@ -599,15 +603,15 @@ macro_rules! world {
                 stats
             }
 
-            /// The last sync's despawns, closed and sorted (R2.7); emptied by every sync and by
-            /// `begin_tick`.
+            /// The last sync's despawns, closed and sorted (R2.7), its span's own spawns included;
+            /// emptied by every sync and by `begin_tick`.
             #[must_use]
             pub fn despawned(&self) -> &[$crate::EntityId] {
                 &self.despawned
             }
 
-            /// The last sync's spawns with their kinds, in ID order; emptied by every sync and by
-            /// `begin_tick`.
+            /// The last sync's spawns live after it, with their kinds, in ID order: one despawned in
+            /// its own span is in `despawned` alone; emptied by every sync and by `begin_tick`.
             #[must_use]
             pub fn spawned(&self) -> &[($crate::EntityId, $crate::KindId)] {
                 &self.spawned

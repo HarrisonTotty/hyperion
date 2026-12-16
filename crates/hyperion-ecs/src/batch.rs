@@ -98,7 +98,8 @@ impl<T> StructuralBatch<T> {
 /// removed (despawns' included), and operations dropped for naming a dead ID.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SyncStats {
-    /// Entities spawned.
+    /// Entities spawned, those despawned in their own span included, which `World::spawned`
+    /// leaves out (decide-5).
     pub spawned: u64,
     /// Entities despawned, cascades included.
     pub despawned: u64,

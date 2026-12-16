@@ -11,6 +11,7 @@ use crate::world::__private::ColumnSet;
 /// `for set` the blanket impl `impl<K: Kind> Attach<K> for Group`.
 ///
 /// ```
+/// /// A hull's armour, mm.
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Armour(pub u32);
 ///
@@ -45,6 +46,7 @@ use crate::world::__private::ColumnSet;
 /// (`a_group_attached_to_a_kind_without_attach_fails`): the example above without its impl.
 ///
 /// ```compile_fail
+/// /// A hull's armour, mm.
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// pub struct Armour(pub u32);
 ///
@@ -73,10 +75,20 @@ pub trait Attach<K: Kind>: ColumnSet {
     fn attach(batch: &mut Self::Batch, id: Id<K>);
 }
 
-/// This sync's spawns into `spawned`, in ID order, from the queued `spawns`, which it empties.
-pub fn take_spawned(spawned: &mut Vec<(EntityId, KindId)>, spawns: &mut Vec<(EntityId, KindId)>) {
+/// This sync's spawns live after it into `spawned`, in ID order, from the queued `spawns`, which
+/// it empties: an entity in the closed set `despawned` is left out, never having joined the world
+/// (decide-5).
+#[inline]
+pub fn take_spawned(
+    spawned: &mut Vec<(EntityId, KindId)>,
+    spawns: &mut Vec<(EntityId, KindId)>,
+    despawned: &[EntityId],
+) {
     spawned.clear();
     std::mem::swap(spawned, spawns);
+    if !despawned.is_empty() {
+        spawned.retain(|(id, _)| despawned.binary_search(id).is_err());
+    }
 }
 
 /// A group's part of `Commands::spawn`: its kinds' `Attach` for the kind spawned, dispatched on the
