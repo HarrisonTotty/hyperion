@@ -49,6 +49,7 @@ pub struct EntityAllocator {
 
 impl EntityAllocator {
     /// A fresh counter: the first ID is 1.
+    #[inline]
     #[must_use]
     pub const fn new() -> Self {
         EntityAllocator {
@@ -79,6 +80,7 @@ impl EntityAllocator {
     }
 
     /// A counter that resumes at a saved [`EntityAllocator::next`].
+    #[inline]
     #[must_use]
     pub const fn resume_at(next: EntityId) -> Self {
         EntityAllocator { next: next.0 }
@@ -86,6 +88,7 @@ impl EntityAllocator {
 }
 
 impl Default for EntityAllocator {
+    #[inline]
     fn default() -> Self {
         EntityAllocator::new()
     }
