@@ -939,7 +939,8 @@ G05 pins.
   asserts no block over 640 churn ticks, and T6 adds the queue's nodes under a bound. `snapshot`
   panics on a touched `Commands`, so a batch accessor taken since the last sync counts as pending
   (note 9's "empty", read strictly); the plain snapshot types also derive `Eq` and `Hash`, which
-  are not the state hash.
+  are not the state hash. `ColumnSet` also has `batch_bytes`, so `World::buffer_bytes` counts each
+  group's batch (note 18).
 - **No line budget** (Decision 10): `tests/budget.rs` and its two tests are gone, and the cut
   keeps its printing copy, so the port departs from the cut by that file alone (decide-6).
 - **T4.c as built** (L1.1, L4.8): forced by `macro_rules!`, `columns!` takes its columns in a
@@ -947,7 +948,10 @@ G05 pins.
   as an identifier (`field: G for [K, …]` or `for set`); a kind set is `World::<set>`, a
   `&[KindId]`. A touched sync refuses a `keep` column still holding values, naming it; an untouched
   one stays note 9's branch, so an untaken value is refused at the next touched sync or at
-  `snapshot` (decide-4).
+  `snapshot` (decide-4). `world!` and `columns!` are one `macro_rules!` each, so the remedies'
+  macro parts sit in them: `sets`, a group's `for`, `spawn`'s attach step and `spawned` in
+  `src/world.rs`, `=> keep` and `scratch { }` in `src/world/groups.rs`; the kind dispatch is
+  `$crate::__attach!`, a hidden crate-root macro, not an item of `__private`.
 - **T5 as built** (L1.1): `ColumnSet`'s hash step is `column_hashes`, each column's name and
   subhash, read by the walk and `World::column_hashes`, in place of Provides' `canon`; the world's
   hash panics while commands are pending, as `snapshot` does
@@ -955,7 +959,10 @@ G05 pins.
 - **T6 as built** (L1.1, L4.9): the queue's restore also refuses entries out of `(at, seq)` order
   or with a repeated `seq` (`Order`) and a `seq` at or above `next_seq` (`Counter`), beside the
   owner's check, with no new variant (decide-4); `EventQueueSnapshot`'s serde is two `cfg_attr`
-  lines in `event.rs`, and `cancel_owned` sits in `src/event/owner.rs`, as the cut has it. `tests/allocations.rs` adds the queue: at most one block per 5 of its map
-  inserts (B − 1 at B = 6), measured one per 6, its live blocks steady.
+  lines in `event.rs`, and `cancel_owned` sits in `src/event/owner.rs`, as the cut has it.
+  `tests/allocations.rs` adds the queue: at most one block per 5 of its map inserts (B − 1 at
+  B = 6), measured one per 6, its live blocks steady.
 - **Relations' steps** (L4.11, for T10): behind `__private::RelationSteps`, a hidden trait called
   by path, its bounds stated once, as `ColumnSet` (decide-4).
+- **Dead targets** (L4.10, for T10): an insert aimed at a dead target is dropped before its ID's
+  run is reduced to the last op, so the span's other ops on that source stand (decide-4).
