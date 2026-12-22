@@ -1,0 +1,48 @@
+//! Events: what the session's queue holds, each at its exact time of play (plan G03, Design notes
+//! 4, 10 and 13).
+//!
+//! An event runs at its own time and never at a tick's end, in the order of its time and then of its
+//! sequence number, so where ticks cut time changes nothing. A later plan adds a [`GameEvent`]
+//! variant and its arm in the dispatch.
+
+use hyperion_sim::time::UniverseTime;
+
+use crate::fixtures::TestEvent;
+use crate::tick::time_words;
+
+/// A time as the event queue's key: ordered as time is, and hashed as whole seconds then
+/// nanoseconds.
+///
+/// It is a type of the game's because the store asks a key for its canonical words, and
+/// [`UniverseTime`] is the sim's, which knows nothing of the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EventTime(UniverseTime);
+
+hyperion_ecs::canonical! { EventTime(t => time_words(*t)) }
+
+impl EventTime {
+    /// The key of the time `t`.
+    #[must_use]
+    pub const fn new(t: UniverseTime) -> Self {
+        EventTime(t)
+    }
+
+    /// The time.
+    #[must_use]
+    pub const fn get(self) -> UniverseTime {
+        self.0
+    }
+}
+
+/// An event of play: what the queue holds and its handler is given.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum GameEvent {
+    /// A test's event, which no play schedules.
+    Test(TestEvent),
+}
+
+hyperion_ecs::canonical! {
+    enum GameEvent {
+        Test(event) = 0,
+    }
+}

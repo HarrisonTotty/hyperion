@@ -1,16 +1,20 @@
-//! The test kinds and their components: what the world and the tick are proven on (plan G03,
-//! Design notes 12 and 16).
+//! The test kinds, their components, and the commands and events that act on them: what the world
+//! and the tick are proven on (plan G03, Design notes 12, 13 and 16).
 //!
-//! They are always compiled, since a kind, a group or a column of a saved or hashed type is never
-//! behind a `cfg` or a feature (ruling R3.23), and inert in play: nothing but a test makes one. A
+//! They are always compiled, since no kind, column or variant of a saved, hashed or logged type is
+//! ever behind a `cfg` or a feature (ruling R3.23), and inert in play: a [`TestCommand`] is the
+//! server's alone, and nothing but one makes a test entity or schedules a [`TestEvent`]. A
 //! [`TestUnit`] owns [`TestPiece`]s through a relation, and [`TestColumns`] holds one component for
 //! each way state changes: [`TestLevel`] is stepped on the lattice, [`TestBeats`] changes at events
 //! alone, [`TestSlope`] is set at spawn, and a [`TestPieceOf`]'s target takes its sources with it.
 //! The names say nothing of the game on purpose.
 
-use hyperion_ecs::{Attach, Id, Init, Kind, OnTargetDespawn, Relation};
+use std::num::NonZeroU64;
+
+use hyperion_ecs::{Attach, Entities, EntityId, Id, Init, Kind, OnTargetDespawn, Relation};
 use hyperion_sim::time::UniverseTime;
 
+use crate::TimeRate;
 use crate::tick::time_words;
 use crate::world::Commands;
 
@@ -125,6 +129,114 @@ impl Init<Commands> for TestPieceInit {
         let test = commands.test();
         test.slope.insert(id, TestSlope(slope));
         test.piece_of.insert(id, TestPieceOf(piece_of));
+    }
+}
+
+/// What to spawn as a unit: the unit, whether it is stepped, its pieces and its beat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TestUnitSpec {
+    /// The slope of the unit and of each piece: the change of a level in one second of game time.
+    pub slope: i32,
+    /// Whether the unit and its pieces are stepped at points of G, or held as they are.
+    pub stepped: bool,
+    /// How many pieces the unit has.
+    pub pieces: u32,
+    /// The game time from one beat to the next, ns; `None` for a unit without beats.
+    pub beat: Option<NonZeroU64>,
+}
+
+hyperion_ecs::canonical! { TestUnitSpec { slope, stepped, pieces, beat } }
+
+/// A command of the tests, taken from [`Origin::Server`](crate::Origin::Server) alone.
+///
+/// Its fields are integers and IDs, so none carries a NaN.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TestCommand {
+    /// Spawns a unit with its pieces.
+    SpawnUnit(TestUnitSpec),
+    /// Adds a piece to a live unit, sloped and stepped as the unit is.
+    AddPiece {
+        /// The unit, refused if it is not a live [`TestUnit`].
+        unit: EntityId,
+    },
+    /// Despawns a live entity, a unit's pieces with it.
+    Despawn(EntityId),
+    /// Schedules an event.
+    Schedule {
+        /// The game time from the tick's start to the event, ns; at 0 the event runs in this tick
+        /// before anything after its start.
+        after_ns: u64,
+        /// The live entity whose despawn cancels the event, if one owns it.
+        owner: Option<EntityId>,
+        /// The event, the entity it names live too.
+        event: TestEvent,
+    },
+}
+
+hyperion_ecs::canonical! {
+    enum TestCommand {
+        SpawnUnit(spec) = 0,
+        AddPiece { unit } = 1,
+        Despawn(id) = 2,
+        Schedule { after_ns, owner, event } = 3,
+    }
+}
+
+impl TestCommand {
+    /// Whether every entity the command names, its event's among them, is live and of the kind it
+    /// asks for.
+    pub(crate) fn names_live(&self, entities: &Entities) -> bool {
+        match self {
+            TestCommand::SpawnUnit(_) => true,
+            TestCommand::AddPiece { unit } => Id::<TestUnit>::check(*unit, entities).is_some(),
+            TestCommand::Despawn(id) => entities.is_live(*id),
+            TestCommand::Schedule {
+                after_ns: _,
+                owner,
+                event,
+            } => {
+                owner.is_none_or(|owner| entities.is_live(owner))
+                    && event.named().is_none_or(|named| entities.is_live(named))
+            }
+        }
+    }
+}
+
+/// An event of the tests, at its exact time.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TestEvent {
+    /// Spawns a unit with its pieces, in the middle of a tick.
+    SpawnUnit(TestUnitSpec),
+    /// Despawns an entity, if it still lives.
+    Despawn(EntityId),
+    /// Drops the clock's rate to at most this one, which ends the tick at the event.
+    DropRate(TimeRate),
+    /// Counts a beat of a unit and schedules its next.
+    Beat {
+        /// The unit, which owns the event, so its despawn ends the beat.
+        unit: Id<TestUnit>,
+        /// The game time to the next beat, ns.
+        every: NonZeroU64,
+    },
+}
+
+hyperion_ecs::canonical! {
+    enum TestEvent {
+        SpawnUnit(spec) = 0,
+        Despawn(id) = 1,
+        DropRate(to) = 2,
+        Beat { unit, every } = 3,
+    }
+}
+
+impl TestEvent {
+    /// The entity the event names, if it names one.
+    fn named(&self) -> Option<EntityId> {
+        match self {
+            TestEvent::SpawnUnit(_) | TestEvent::DropRate(_) => None,
+            TestEvent::Despawn(id) => Some(*id),
+            TestEvent::Beat { unit, every: _ } => Some(unit.raw()),
+        }
     }
 }
 

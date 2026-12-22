@@ -30,6 +30,8 @@ pub const TICK_SLOT: Span = match Span::new(0, TICK_SLOT_NANOS) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TimeRate(u32);
 
+hyperion_ecs::canonical! { TimeRate(rate) }
+
 impl TimeRate {
     /// The paused clock's rate.
     pub const PAUSED: Self = Self(0);
@@ -106,6 +108,8 @@ impl Error for BuildTimeRateError {}
 /// clock window's end spans less (plan G03, Design notes 6 and 10).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TickSpan(u64);
+
+hyperion_ecs::canonical! { TickSpan(nanos) }
 
 impl TickSpan {
     /// The span in nanoseconds.

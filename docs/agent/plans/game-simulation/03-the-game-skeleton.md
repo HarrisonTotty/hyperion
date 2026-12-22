@@ -480,7 +480,7 @@ command, its origin, `now` and the live table, in note 8's order; `Canonical` on
   `the_checks_run_in_the_ruled_order`. `log.rs`: `commands_at_keeps_seq_order`,
   `a_record_hashes_its_dt_cut_and_outcomes`.
 - Accept: `cargo test -p hyperion-game command` and `cargo test -p hyperion-game log` pass;
-  `just ci` passes.
+  `just ci` passes. _Built 2026-12-22._
 
 ### G03.T8 Generated data
 
@@ -697,3 +697,9 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   root re-exports (`hyperion_game::World`), so the bans name `hyperion_game::world::World`. A time
   hashes through `tick.rs`'s `time_words`, the one place that orders its seconds and nanoseconds.
   `TestColumns`' `Attach` is a blanket impl, so a kind joins it by the group's `for` list alone.
+- **T7 as built:** the checks are `Command::validate`, one exhaustive match each for permission, the
+  window's end and the entities named, so a later command answers all three; `Schedule` names its
+  event's entity too. `CommandSeq` and `SourceId` have `new` and `get`, `EventTime` `new` and `get`,
+  and `Rejection` is an `Error`. `CommandLog::commands_at` gives the `Stamped`s by reference, and
+  `push` panics for a record out of turn. `Stamper` alone has no `Canonical`: it is in no hash (note
+  2).
