@@ -1,6 +1,12 @@
 //! Joins: rows that hold every required term, in `EntityId` order, by leapfrog with galloping
 //! seeks (G02 Design note 12; research Change 5).
 
+#![expect(
+    clippy::inline_always,
+    reason = "a join is a caller's inner loop, and left to the inliner an unrelated edit moved the \
+              spike's `heat` from 48 to 68 µs (G02 Design note 17)"
+)]
+
 pub(crate) mod seek;
 
 use std::slice::IterMut;
@@ -35,7 +41,7 @@ pub trait Term<'a>: sealed::Sealed {
     label = "not a column read or written",
     note = "put a required column first: `&column` or `column.write()`"
 )]
-pub trait Required<'a>: Term<'a> {}
+pub trait Required<'a>: Term<'a, Seek: Lead> {}
 
 #[doc(hidden)]
 /// A term's position in a join.
@@ -46,11 +52,22 @@ pub trait Seek {
     /// that constrains no row.
     fn seek(&mut self, target: EntityId) -> Option<EntityId>;
     /// Whether the term excludes the row `id`.
+    #[inline(always)]
     fn excludes(&mut self, _id: EntityId) -> bool {
         false
     }
     /// The item of the row `id`, on which every required term agrees.
     fn take(&mut self, id: EntityId) -> Self::Item;
+}
+
+/// The position of the term that leads a join: its own next row says where the join goes on, so the
+/// join keeps no ID from row to row.
+#[doc(hidden)]
+pub trait Lead: Seek {
+    /// The row it stands at, or `None` past the last.
+    fn head(&self) -> Option<EntityId>;
+    /// Passes the row it stands at, untaken.
+    fn pass(&mut self);
 }
 
 /// A column's rows read in a join.
@@ -65,15 +82,29 @@ pub struct Rows<'a, T> {
 impl<'a, T> Seek for Rows<'a, T> {
     type Item = &'a T;
 
+    #[inline(always)]
     fn seek(&mut self, target: EntityId) -> Option<EntityId> {
         self.at = seek::gallop(self.ids, self.at, target);
         self.ids.get(self.at).copied()
     }
 
+    #[inline(always)]
     fn take(&mut self, _id: EntityId) -> &'a T {
         let value = &self.values[self.at];
         self.at += 1;
         value
+    }
+}
+
+impl<T> Lead for Rows<'_, T> {
+    #[inline(always)]
+    fn head(&self) -> Option<EntityId> {
+        self.ids.get(self.at).copied()
+    }
+
+    #[inline(always)]
+    fn pass(&mut self) {
+        self.at += 1;
     }
 }
 
@@ -113,24 +144,37 @@ pub struct Write<'a, T> {
 impl<'a, T> Seek for Write<'a, T> {
     type Item = Mut<'a, T>;
 
+    #[inline(always)]
     fn seek(&mut self, target: EntityId) -> Option<EntityId> {
         self.at = seek::gallop(self.ids, self.at, target);
         self.ids.get(self.at).copied()
     }
 
+    #[inline(always)]
     fn take(&mut self, _id: EntityId) -> Mut<'a, T> {
         let skip = self.at - self.taken;
-        let stamp = self
-            .stamps
-            .nth(skip)
-            .expect("the row sought is within the column");
-        let value = self
-            .values
-            .nth(skip)
-            .expect("the row sought is within the column");
+        // The next row, a dense join's usual one, without `nth`'s check of the rows skipped.
+        let row = if skip == 0 {
+            self.stamps.next().zip(self.values.next())
+        } else {
+            self.stamps.nth(skip).zip(self.values.nth(skip))
+        };
+        let (stamp, value) = row.expect("the row sought is within the column");
         self.at += 1;
         self.taken = self.at;
         Mut::new(value, stamp, self.now)
+    }
+}
+
+impl<T> Lead for Write<'_, T> {
+    #[inline(always)]
+    fn head(&self) -> Option<EntityId> {
+        self.ids.get(self.at).copied()
+    }
+
+    #[inline(always)]
+    fn pass(&mut self) {
+        self.at += 1;
     }
 }
 
@@ -158,10 +202,12 @@ pub struct OptSeek<C>(C);
 impl<C: Seek> Seek for OptSeek<C> {
     type Item = Option<C::Item>;
 
+    #[inline(always)]
     fn seek(&mut self, target: EntityId) -> Option<EntityId> {
         Some(target)
     }
 
+    #[inline(always)]
     fn take(&mut self, id: EntityId) -> Option<C::Item> {
         (self.0.seek(id) == Some(id)).then(|| self.0.take(id))
     }
@@ -189,14 +235,17 @@ pub struct NotSeek<'a, T>(Rows<'a, T>);
 impl<T> Seek for NotSeek<'_, T> {
     type Item = ();
 
+    #[inline(always)]
     fn seek(&mut self, target: EntityId) -> Option<EntityId> {
         Some(target)
     }
 
+    #[inline(always)]
     fn excludes(&mut self, id: EntityId) -> bool {
         self.0.seek(id) == Some(id)
     }
 
+    #[inline(always)]
     fn take(&mut self, _id: EntityId) {}
 }
 
@@ -211,16 +260,6 @@ impl<'a, T> Term<'a> for Not<'a, T> {
     }
 }
 
-/// The ID after `id`, if there is one.
-///
-/// Inlined for note 17: every generic join calls it a row, compiled in the caller's crate, and
-/// automatic cross-crate inlining skips a function that calls another.
-#[inline]
-#[must_use]
-fn after(id: EntityId) -> Option<EntityId> {
-    id.get().checked_add(1).and_then(EntityId::new)
-}
-
 macro_rules! joins {
     ($( $(#[$meta:meta])* $join:ident($a:ident: $first:ident $(, $t:ident: $term:ident)+); )*) => {
         $(
@@ -229,28 +268,37 @@ macro_rules! joins {
                 $a: $first,
                 $($t: $term),+
             ) -> impl Iterator<Item = (EntityId, $first::Item, $($term::Item),+)> {
-                let mut $a = $a.start();
-                $( let mut $t = $t.start(); )+
-                let mut next = EntityId::new(1);
-                std::iter::from_fn(move || {
-                    let mut target = next?;
-                    'search: loop {
-                        let candidate = $a.seek(target)?;
-                        $(
-                            let row = $t.seek(candidate)?;
-                            if row != candidate {
-                                target = row;
-                                continue 'search;
+                // Named, since a closure can't carry `inline(always)`.
+                struct Join<$first, $($term),+> {
+                    $a: $first,
+                    $($t: $term),+
+                }
+
+                impl<$first: Lead, $($term: Seek),+> Iterator for Join<$first, $($term),+> {
+                    type Item = (EntityId, $first::Item, $($term::Item),+);
+
+                    #[inline(always)]
+                    fn next(&mut self) -> Option<Self::Item> {
+                        let mut row = self.$a.head()?;
+                        'search: loop {
+                            $(
+                                let other = self.$t.seek(row)?;
+                                if other != row {
+                                    row = self.$a.seek(other)?;
+                                    continue 'search;
+                                }
+                            )+
+                            if false $( || self.$t.excludes(row) )+ {
+                                self.$a.pass();
+                                row = self.$a.head()?;
+                                continue;
                             }
-                        )+
-                        if false $( || $t.excludes(candidate) )+ {
-                            target = after(candidate)?;
-                            continue;
+                            return Some((row, self.$a.take(row), $( self.$t.take(row) ),+));
                         }
-                        next = after(candidate);
-                        return Some((candidate, $a.take(candidate), $( $t.take(candidate) ),+));
                     }
-                })
+                }
+
+                Join { $a: $a.start(), $($t: $t.start()),+ }
             }
         )*
     };

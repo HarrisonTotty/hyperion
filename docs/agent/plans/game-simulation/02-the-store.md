@@ -435,10 +435,13 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
 12. **Joins** (Change 5, R2.11, R3.6, R4.7). Leapfrog over the required terms (Veldhuizen's
     leapfrog triejoin in one variable): the candidate is the largest head, each required term
     gallops to it, and when all agree the excluded terms are probed (a match skips the candidate),
-    then the optional ones, and the row is yielded. A gallop's first probe is the next row, so equal
+    then the optional ones, and the row is yielded. The loop is a named iterator, which keeps no ID
+    from row to row: the leading term's own position (a hidden `Lead`) says where it goes on (the
+    design review's C2). A gallop's first probe is the next row, so equal
     lengths cost about a merge, and a 20-row tag against 10⁴ rows some 20 × log₂ 500 comparisons
     where a merge-walk makes 10⁴: O(Σₖ m log(nₖ / m)) for m matches. A `Write` advances
-    `values.iter_mut()` and `stamps.iter_mut()` with `nth`, O(1) on a slice iterator
+    `values.iter_mut()` and `stamps.iter_mut()` by `next` to the next row and `nth` past rows it
+    skips, O(1) on a slice iterator
     (`post_inc_start`, `library/core/src/slice/iter/macros.rs`), so items borrow for the join's
     lifetime with no GAT and no `unsafe`. The first term drives and must be `Required` (sealed: a
     column or a `Write`), a trait error that `cargo check` reports, where an inline `const` fails
@@ -526,7 +529,10 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
     nothing in release. `#[inline]` on small public non-generic functions, since automatic
     cross-crate inlining takes only those whose MIR "does not contain any calls or asserts"
     (<https://github.com/rust-lang/rust/pull/116505>, Rust 1.75); generic code compiles where it is
-    instantiated, so the game's opt-level matters most (note 22). No `target_feature`: the crate
+    instantiated, so the game's opt-level matters most (note 22). A join's `next` and its terms'
+    steps are `#[inline(always)]`, which a closure can't carry: left to the inliner, an unrelated
+    edit moved the spike's `heat` from 48 to 68 µs (the design review's C2), so `join.rs` alone
+    expects `clippy::inline_always`, with that reason. No `target_feature`: the crate
     joins `NO_TARGET_FEATURE_CRATES`. `f64::min` and `f64::max` are banned (R4.29).
 18. **Allocations in steady state** (R4.5, R4.8). Target: none a tick beyond amortised growth, and
     B-tree nodes.
