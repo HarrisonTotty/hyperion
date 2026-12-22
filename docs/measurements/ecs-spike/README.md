@@ -11,7 +11,8 @@ This is its report, for [plan G01](../../agent/plans/game-simulation/01-the-spik
 - **Ours is the slowest of the three,** well inside the budget: a churn tick takes 0.202 ms, against
   0.118 in `bevy_ecs` and 0.101 in the arenas.
 - **G02 builds the cut as it stands, with one addition:** the equal-ids join path (rule c). No other
-  alternative is taken, and no trigger fired, so none was built.
+  alternative is taken, and no trigger fired, so none was built. G02 has since read rule c again, on
+  a faster join: see [What G02 takes](#what-g02-takes).
 - **The margin to watch is at 1,000×.** The slice's six systems and syncs would take 3.05 ms of the
   4 ms tick on this pod's CPU, leaving 0.95 ms. `bevy_ecs` would leave 2.26 ms and the arenas 2.50.
 - **Ours' churn tick allocates nothing.** The slice has no event queue, so this says nothing of one.
@@ -279,6 +280,13 @@ The rules were fixed before the run. Only rule c changes the cut.
 | f (S3) | `Column::position_from`       | Its trigger did not fire                      |                        | Binary search alone, as in the cut                                                  | 5, T8      |
 | S4     | 256-row block summaries       | Its trigger did not fire                      |                        | One summary a column, as in the cut                                                 | 6, T9      |
 | K5     | A dhat test                   | Builds on both targets, panics on wasip1      |                        | `tests/allocations.rs` and dhat, both off wasm (`cfg(not(target_family = "wasm"))`) | 18, T4.b   |
+
+**Rule c, read again on 2026-12-22.** The table gives the outcome at the measured commit. G02 then
+replaced the join's loop with a faster one, so it read the rule once more, with the same line, the
+same zip and the median of five passes (ruling L13.1). The join took 30.15 µs and the zip 14.44, a
+ratio of 2.088, so the equal-ids path was built, and then dropped, since with it the zip's own case
+rose 17.3%, past the 10% its keep test allows. Pod, 32 vCPU, AMD EPYC 7R13 Processor, load 0.7 to
+4.9. Nothing else in this report was changed.
 
 The triggers, trigger by trigger:
 

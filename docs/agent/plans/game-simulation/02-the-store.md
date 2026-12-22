@@ -111,8 +111,6 @@ impl<T> Column<T> {   // no public constructor and no Default: a column comes wi
                                          // a `keep` column's values the last sync despawned, in
                                          // ID order; panics on a column not marked `keep`
     pub fn write(&mut self) -> Write<'_, T>;                                // [T8] a join term
-    pub fn rows_mut(&mut self) -> (&[EntityId], &mut [T]);  // [T8, rule c's, after the landing]
-                                         // stamps all (note 21)
     // no `position_from`: S3's rule f did not fire (note 21)
     pub fn changed_since(&self, since: Tick) -> impl Iterator<Item = (EntityId, &T)>;   // [T9]
     pub fn removed_since(&self, since: Tick) -> &[EntityId];  // [T9] panics for since < now − 1
@@ -317,8 +315,8 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
    calls, gives every column the session's tick; the store keeps no clock. `Mut` stamps its row on
    `deref_mut`, as Bevy's `Mut`; a sync stamps each row it inserts or replaces. `set` always writes
    (a derived `PartialEq` holds −0.0 equal to +0.0, so skipping the write would leave other bits
-   than an assignment) and stamps only a change. `get_mut`, `iter_mut`, `write`, `rows_mut` and an
-   insert set the column's `summary` to `now`, conservatively, so `changed_since(t)` and
+   than an assignment) and stamps only a change. `get_mut`, `iter_mut`, `write` and an insert
+   set the column's `summary` to `now`, conservatively, so `changed_since(t)` and
    `untouched_since(t)` answer in one comparison when `summary <= t`, and otherwise scan the 8-byte
    stamps. `changed_since(t)` yields the rows stamped after `t`, in ID order, exact for `t` at or
    after the restore tick and every row for an older one. Stamps, summaries and logs are outside
@@ -446,10 +444,8 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
     lifetime with no GAT and no `unsafe`. The first term drives and must be `Required` (sealed: a
     column or a `Write`), a trait error that `cargo check` reports, where an inline `const` fails
     only at monomorphisation (rust-lang/rust#99682); a column read and written in one join fails the
-    borrow checker. Order is strictly increasing `EntityId`. Rule c is taken (note 21), in T8's
-    commit after the landing (L10.1): a join whose required terms' `ids` all equal the driver's (one
-    slice comparison) zips the slices and probes only its `Opt` and `Not` terms, and `rows_mut`
-    stamps every row by `stamps.fill(now)`.
+    borrow checker. Order is strictly increasing `EntityId`. Equal `ids` get no path of their
+    own (rule c, note 21).
 13. **The event queue** (R2.7, R3.31, R4.13). `entries` is a `BTreeMap` on `(at, seq)`; `by_owner` a
     `BTreeMap` on `(owner, seq)` holding `at`, so `cancel_owned` is one range of it. `schedule`,
     `cancel`, `pop_due` and `next_time` are O(log n) (`first_entry`, Rust 1.66); `cancel_owned` O(m
@@ -601,8 +597,8 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
     | 18   | No allocation        | None                    | S8: never; any extra, a finding    | none a tick                    |
     | 19   | No line budget       | None                    | S10: never; a figure (Decision 10) | a figure                       |
 
-    Only rule c changes the store: its equal-ids path, with `Column::rows_mut`, is T8's own commit
-    after T1.a to T10 land (L10.1). No trigger fired, so T12 built nothing.
+    Only rule c would have changed the store: read again with C2's loop, its equal-ids path was
+    built and then dropped by its keep test (L13.1; Risks). No trigger fired, so T12 built nothing.
 
     The rules are G01's note 6's: a (S1, linear seeks below the crossover if galloping takes
     over 1.1 times linear at k = 10⁴), b (S5, the heap if the map costs over twice it and over
@@ -839,19 +835,17 @@ plan's Risks, as built.
 ### G02.T8 Joins
 
 Size M. For G03's test systems, and later G08's stepping and G06's records. `src/join.rs`
-(`Term`, `Required`, `Write`, `Opt`, `Not`, the gallop, `join2` to `join4` from one macro; rule
-c's equal-ids path), `src/column.rs` (`write`; rule c's `rows_mut`), `store/join/` bench cases
-(notes 12, 21). Rule f did not fire, so no `position_from`.
+(`Term`, `Required`, `Write`, `Opt`, `Not`, the gallop, `join2` to `join4` from one macro),
+`src/column.rs` (`write`), `store/join/` bench cases (notes 12, 21). Rule f did not fire, so no
+`position_from`.
 
 - Tests: `join.rs`: `joins_agree_with_nested_loops` (length ratios 1, 8, 64 and 1,000, with `Opt`
   and `Not`), `a_join_yields_in_strictly_increasing_id_order`,
-  `a_write_term_stamps_only_rows_it_writes`; for rule c,
-  `equal_ids_zip_and_agree_with_the_leapfrog`; doctests: `a_join_led_by_an_opt_fails` and
+  `a_write_term_stamps_only_rows_it_writes`; doctests: `a_join_led_by_an_opt_fails` and
   `reading_and_writing_one_column_in_a_join_fails` (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` passes; `just bench -- store/join` runs on a pod, figures
-  recorded; `just smart-ci` passes. _Built 2026-12-22 on the held branch (L10.1), but for rule c's
-  equal-ids path, `rows_mut` and `equal_ids_zip_and_agree_with_the_leapfrog`, T8's own commit after
-  the landing (note 21); its bench cases run once untimed (L10.2)._
+  recorded; `just smart-ci` passes. _Built 2026-12-22 on the held branch (L10.1); its bench cases
+  run once untimed (L10.2), and timed in step 6 (Risks). Rule c's path is not built (L13.1)._
 
 ### G02.T9 Change detection for the views
 
@@ -1080,3 +1074,9 @@ G05 pins.
   25.7% and `join/related` (its `hull`) 16.2%, and the spike's slice, its store patched alike, ran a
   churn tick in 174.1 µs against 203.7 and a battle tick in 234.2 against 275.6, its syncs in 31.0
   and 94.8 against 36.3 and 112.8 (medians of five interleaved runs).
+- **Rule c, read again** (L13.1): with C2's loop, `store/join/dense` took 30.15 µs (29.86 to 30.89)
+  and `store/join/zip` 14.44 (14.15 to 17.19), medians of five passes: 2.088 against 1.5, so the
+  equal-ids path and `rows_mut` were built. With them `dense` took 17.79 µs, 41.0% lower, but
+  `store/join/zip` rose 17.3% (16.94 µs), so neither is built. The zip runs none of the store's
+  code, and its passes fall at 14.1 to 14.7 µs or 15.7 to 17.2 in every set of five. Pod, 32 vCPU,
+  AMD EPYC 7R13 Processor, load 0.7 to 4.9; `crates/hyperion-ecs` at tree 97bc0bc339.
