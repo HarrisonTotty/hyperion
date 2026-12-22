@@ -3,10 +3,10 @@
 - **Milestone:** none: the second half of step 2 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
   whose acceptance is this plan's Verification.
-- **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6, T7 and T9 on, G02.T8 (joins)
-  before T9.b and G02.T10 (relations) before T10. T1 to T5, T8 and T13 need nothing of G02 and land
-  before it (L1.1, L10.5); T2.a adds only the game's plumbing entries, and G02.T1.a adds the store's
-  beside them.
+- **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6.b, T7 and T9 on, G02.T8
+  (joins) before T9.b and G02.T10 (relations) before T10. T1 to T5, T6.a, T8 and T13 need nothing of
+  G02 and land before it (L1.1, L10.5, L11.1); T2.a adds only the game's plumbing entries, and
+  G02.T1.a adds the store's beside them.
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "Crates and
   boundaries", `hyperion-game`'s row, its determinism rules, lints and `serde`; "Entities and the
@@ -418,21 +418,35 @@ drops its `TimeRate` and its test, and `scene/mod.rs:27` re-exports the game's.
 
 ### G03.T6 The world, the ship and its motion
 
-Size L, a day; after G02's M1. `kinds.rs`, `components.rs` (`Core` without `part_of`), `world.rs`
-(`world!`), `motion/{mod,segment}.rs` (with `Segment::start`, `LinearSegment::{start,
-start_state}`, R5.1), `serde_forms.rs`, the `Canonical` impls and pinned sizes (notes 12, 13);
-`tick.rs`'s `pub use hyperion_ecs::Tick` and `TimeRate`'s serde; the dependencies `hyperion-ecs`
-(`serde`) and `serde`, and `serde_json` as a dev-dependency for the forms' tests; `clippy.toml`
-bans `buffer_bytes` and each stamp reader the store has by then (note 1). Re-validates G02's names
-as built first.
+Two parts (L11.1): the motion and the saved forms, which name no store type, then the world.
+
+#### G03.T6.a The motion and the saved forms
+
+Size M; needs nothing of G02. `motion/{mod,segment}.rs`: `State`, `FramePosition`, `LinearSegment`,
+`Segment::Linear`, `Motion::Rails`, `Frame`'s re-export (with `Segment::start`,
+`LinearSegment::{start, start_state}`, R5.1) and the pinned sizes; `serde_forms.rs`; `TimeRate`'s
+serde; the dependency `serde`, and `serde_json` as a dev-dependency for the forms' tests (notes 12,
+13).
 
 - Tests: `segment.rs`: `state_at_its_start_is_the_start`, `start_is_the_start_state_s_time`,
   `the_line_holds_in_each_frame`, `renewed_continues_from_its_exact_end`,
-  `a_valid_until_past_the_window_is_refused`, `linear_states_are_pinned` (golden
-  `motion/linear`). `world.rs`: `a_spawned_ship_holds_its_motion_from_the_next_sync`,
-  `a_ship_hashes_by_its_motion`. `serde_forms.rs`: `map_as_pairs_round_trips_in_key_order`,
+  `a_valid_until_past_the_window_is_refused`, `linear_states_are_pinned` (golden `motion/linear`).
+  `serde_forms.rs`: `map_as_pairs_round_trips_in_key_order`,
   `map_as_pairs_refuses_a_key_out_of_order_or_repeated`.
-- Accept: `cargo test -p hyperion-game motion` and `cargo test -p hyperion-game world` pass;
+- Accept: `cargo test -p hyperion-game motion` and `cargo test -p hyperion-game serde_forms` pass,
+  natively and on wasip1; `just ci` passes.
+
+#### G03.T6.b The world and the ship
+
+Size M; after G02's M1. `kinds.rs`, `components.rs` (`Core` without `part_of`), `world.rs`
+(`world!`); every `Canonical` impl, T6.a's types' included (notes 12, 13); `tick.rs`'s
+`pub use hyperion_ecs::Tick`; the dependency `hyperion-ecs` (`serde`); `clippy.toml` bans
+`buffer_bytes` and each stamp reader the store has by then (note 1). Re-validates G02's names as
+built first.
+
+- Tests: `world.rs`: `a_spawned_ship_holds_its_motion_from_the_next_sync`,
+  `a_ship_hashes_by_its_motion`.
+- Accept: `cargo test -p hyperion-game world` passes;
   `cargo clippy -p hyperion-game --all-targets -- -D warnings` passes, and fails on a scratch call
   of each banned method (dropped); `just ci` passes.
 
@@ -475,8 +489,8 @@ with their owned events cancelled, `state_hash`; `TickContext` (notes 3, 6, 10).
 #### G03.T9.b The walk, events and the schedule
 
 Size L, a day; after G02.T8. `event.rs`: `TestEvent`'s handlers and the dispatch; `schedule.rs`
-(`Schedule`, `Phase`, `SystemFn`); `spawn.rs`'s `spawn_ship` and `despawn`; the walk in `game.rs`
-with its syncs through note 3's wrapper, `HeldAt`'s stepping and `drop_rate`;
+(`Schedule`, `Phase`, `SystemFn`); `spawn.rs`'s `spawn_ship` and `despawn`; the walk in
+`game/walk.rs` (L11.2) with its syncs through note 3's wrapper, `HeldAt`'s stepping and `drop_rate`;
 `TickContext::{schedule, cancel, stream, generated, session}`; `[features] testing = []` and
 `Game::{with_schedule, begin_tick_with}` (notes 4 to 7, 10, 11, 13, 16).
 

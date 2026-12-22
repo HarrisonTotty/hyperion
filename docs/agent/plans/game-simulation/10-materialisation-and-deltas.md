@@ -3,8 +3,8 @@
 - **Milestone:** none: step 10 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G05](05-saves-and-replays.md) (the snapshot, its strict schema, the save writer,
-  the marks and load identity) and [G08](08-rails-fine-and-coarse.md) (the motion tiers,
-  `set_motion` and the events a craft owns), and through them G02–G04 and G06;
+  the marks and load identity) and [G08](08-rails-fine-and-coarse.md)'s T2.a (the motion tiers,
+  `set_motion` and the events a craft owns; L11.1), and through them G02–G04 and G06;
   [G09](09-proper-time-and-history.md) for G10.T8 alone.
 - **Specification sections covered** (in
   [the brainstorm](../../brainstorming/game-simulation-ecs.md)): of "Entities and the generator's
@@ -297,16 +297,25 @@ below is `just _wasip1 nextest run --target wasm32-wasip1 -p hyperion-game -E
 
 ### G10.T1 The content key
 
-Size S. `content/{mod,key,durable}.rs` and `lib.rs`'s `pub mod content`: `ContentKind`,
-`ContentSubject`, `PartSlot`, `GenKey`, its order, text form, serde and `of_system`,
-`ParseGenKeyError`; the `DurableRef` type and its serde, its methods waiting for T3 (note 1).
+#### G10.T1.a The key
+
+Size S; needs nothing of G02 (L11.1). `content/{mod,key}.rs` and `lib.rs`'s `pub mod content`:
+`ContentKind`, `ContentSubject`, `PartSlot`, `GenKey`, its order, text form, serde and `of_system`,
+`ParseGenKeyError` (note 1).
 
 - Tests: `a_systems_keys_sort_together_its_own_first`,
   `of_system_holds_every_key_of_the_system_and_no_other`, `a_key_round_trips_its_text`,
   `a_parts_text_form_is_pinned`, `a_pinned_systems_key_round_trips`, `kind_zero_is_refused`,
-  `a_malformed_key_names_its_field`, `serde_writes_the_text_form`,
-  `a_durable_ref_round_trips_through_serde`.
+  `a_malformed_key_names_its_field`, `serde_writes_the_text_form`.
 - Accept: `cargo test -p hyperion-game content` and wasip1 pass; `just ci` passes.
+
+#### G10.T1.b The durable reference
+
+Size S; after G03.T6.b, for `EntityId`. `content/durable.rs`: the `DurableRef` type and its serde,
+its methods waiting for T3 (note 1).
+
+- Tests: `a_durable_ref_round_trips_through_serde`.
+- Accept: T1.a's.
 
 ### G10.T2 Content in the world
 

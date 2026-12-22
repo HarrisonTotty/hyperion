@@ -276,13 +276,15 @@ re-exported from `packages/protocol/src/index.ts`.
 
 ### G07.T2 The session topic's wire forms
 
-Size S. `session.rs`'s `StationDto`, `StationStateDto`, `StationStatusDto`, `SessionStateDto` and
-`SessionNotificationDto`; the `Session` arms of `SubscriptionTopic`, `SubscriptionState` and
-`NotificationBody`; `open_topic`'s arm (`requests/mod.rs:190-206`), answered `unsupported` as a
-topic not yet served is; `submit_subscribe`'s state match (`:805-810`) and `requests::is_large`'s
-(`:434-437`); `PendingPush::Session(SessionPush)` with its `Merge`, `from_body`, `into_body` and
-`Unsent::is_large` arms (`subscriptions.rs:68-84`, `:588-593`), the push's contents left to T3;
-the rulings' paragraph for the topic and the growing `StationDto`; bindings and re-exports.
+Size S. `session.rs` (new, unless G04.T9.c landed first)'s `StationDto`, `StationStateDto`,
+`StationStatusDto`, `SessionStateDto` and `SessionNotificationDto`; the `Session` arms of
+`SubscriptionTopic`, `SubscriptionState` and `NotificationBody`; `open_topic`'s arm
+(`requests/mod.rs:190-206`), answered `unsupported` as a topic not yet served is;
+`submit_subscribe`'s state match (`:805-810`) and `requests::is_large`'s (`:434-437`);
+`PendingPush::Session(SessionPush)` (in `subscriptions/session.rs`, L11.2) with its `Merge`,
+`from_body`, `into_body` and `Unsent::is_large` arms (`subscriptions.rs:68-84`, `:588-593`), the
+push's contents left to T3; the rulings' paragraph for the topic and the growing `StationDto`;
+bindings and re-exports.
 
 - Tests: `session.rs`: "station_strings", "station_state_strings", "session_state_wire_form",
   "a_session_notification_without_stations_omits_them", "session_notification_wire_form".
@@ -357,21 +359,25 @@ hyperion-server every_rejection_converts`, `just ci`.
 
 ### G07.T6 The input stream
 
-- **G07.T6.a The message and its path.** Size M. `ClientMessage::Input` and `InputFrameDto`;
-  `ws.rs` hands a frame to `Subscriptions::input`, which keeps the subscription's latest; the topic
-  checks it (Design note 8), keeps each station's latest, sends it through `present` and reads zero
-  after `INPUT_EXPIRY`; dropped and rejected frames counted in `stats.rs`; `case "input":` beside
-  `hello` and `ping` in `bodyDetailSeam.ts` and `terrainFixture.ts`; the rulings' paragraph;
-  bindings and re-exports.
-  - Tests: `envelope.rs`: "input_wire_form". `tests/session_protocol.rs`, G04's `TestStep` set by
-    `session_presentation` and read through `counts()`: "input_reaches_the_presentation_step_as_
-    its_station_s_latest", "input_between_ticks_coalesces_to_the_latest", "input_outside_minus_
-    one_to_one_is_dropped_and_counted", "input_from_a_station_not_held_is_dropped",
-    "input_not_newer_than_the_last_is_dropped", "input_reads_zero_after_its_expiry",
-    "input_from_a_main_screen_is_dropped", "input_on_no_session_subscription_is_dropped_and_
-    answers_nothing".
-  - Accept: `cargo test -p hyperion-protocol input`, `cargo test -p hyperion-server --test
-session_protocol input`, `just gen-protocol-check`, `just ci`.
+- **G07.T6.a The message and its path.** Size M, in two parts (L11.1).
+  - **G07.T6.a.i The message.** Size S; needs no session. `ClientMessage::Input` and
+    `InputFrameDto`; `case "input":` beside `hello` and `ping` in `bodyDetailSeam.ts` and
+    `terrainFixture.ts`; a server arm that drops the frame and answers nothing, since no session
+    subscription exists yet; the rulings' paragraph; bindings and re-exports.
+    - Tests: `envelope.rs`: "input_wire_form".
+    - Accept: `cargo test -p hyperion-protocol input`, `just gen-protocol-check`, `just ci`.
+  - **G07.T6.a.ii Its path.** After T3. `ws.rs` hands a frame to `Subscriptions::input`, which keeps
+    the subscription's latest; the topic checks it (Design note 8), keeps each station's latest,
+    sends it through `present` and reads zero after `INPUT_EXPIRY`; dropped and rejected frames
+    counted in `stats.rs`.
+    - Tests: `tests/session_protocol.rs`, G04's `TestStep` set by `session_presentation` and read
+      through `counts()`: "input_reaches_the_presentation_step_as_its_station_s_latest",
+      "input_between_ticks_coalesces_to_the_latest",
+      "input_outside_minus_one_to_one_is_dropped_and_counted",
+      "input_from_a_station_not_held_is_dropped", "input_not_newer_than_the_last_is_dropped",
+      "input_reads_zero_after_its_expiry", "input_from_a_main_screen_is_dropped",
+      "input_on_no_session_subscription_is_dropped_and_answers_nothing".
+    - Accept: `cargo test -p hyperion-server --test session_protocol input`, `just ci`.
 - **G07.T6.b The sender.** Size S. `packages/protocol/src/input.ts`: `InputSender` over a send
   callback and a timer, which clamps each demand to [−1, 1], sends a frame when the demand changes
   and every 15.625 ms while it is not zero, sends zero once on `stop`, and numbers its frames.

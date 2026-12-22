@@ -424,14 +424,23 @@ load identity read (R3.37, R4.11, R4.12). `wasip1 <filter>` below stands for
 
 ### G04.T1 Clients, seats and the ship's name
 
-Size M. `seat.rs`: `ClientId`, `ClientRole`, `Station`, `SessionMode`, `ShipName`, `CrewStart`,
-`Crew` in `SessionState`, its `Canonical` by hand; G03's `SeatId(u32)` and `Origin::Seat(SeatId)`
-reshaped to `SeatId { ship, station }` and `Seat { seat, client }`; `GameStart`'s crew, the ship
-spawned by `Game::new`, its `ShipName` set there (a default component of `Ship` would come through
-G02's `Attach`, O1; G04 adds none); `Crew.seats` through `map_as_pairs` (R6.3);
-`CommandOutcome::Applied(Effect)`; `Connect`, `Disconnect`, `TakeSeat`, `ReleaseSeat` and the seat
-check on every seat-origin command (Design note 9); the `crew` component group in `world!`; the
-`seats` scenario. Bumps `PLAY_VERSION`.
+#### G04.T1.a The role and the stations
+
+Size S; needs nothing of G02 or G03's later tasks (L11.1). `seat.rs`: `ClientRole`, and `Station`
+with its `is_exclusive`, both with serde (T4's input track saves a `Station`).
+
+- Accept: `cargo test -p hyperion-game seat` passes natively and on wasip1; `just ci` passes.
+
+#### G04.T1.b The crew and its commands
+
+Size M; after G03.T11. `seat.rs`: `ClientId`, `SessionMode`, `ShipName`, `CrewStart`, `Crew` in
+`SessionState`, its `Canonical` by hand and T1.a's types'; G03's `SeatId(u32)` and
+`Origin::Seat(SeatId)` reshaped to `SeatId { ship, station }` and `Seat { seat, client }`;
+`GameStart`'s crew, the ship spawned by `Game::new`, its `ShipName` set there (a default component
+of `Ship` would come through G02's `Attach`, O1; G04 adds none); `Crew.seats` through `map_as_pairs`
+(R6.3); `CommandOutcome::Applied(Effect)`; `Connect`, `Disconnect`, `TakeSeat`, `ReleaseSeat` and
+the seat check on every seat-origin command (Design note 9); the `crew` component group in `world!`;
+the `seats` scenario. Bumps `PLAY_VERSION`.
 
 - Tests (`seat.rs`): `connect_mints_client_ids_from_one`, `an_exclusive_seat_holds_one_client`,
   `a_client_holds_several_seats`, `a_main_screen_takes_no_seat`,
@@ -489,16 +498,20 @@ between the calls, probes and publishes (Design notes 2, 4).
 
 ### G04.T5 The session task
 
-- **G04.T5.a The pacer and the clock law.** Size S. Pure and unit-tested: `session/task.rs`'s
-  `Pacer`, `Pacing` and `EffectiveRate`; `session/seams.rs`'s `SessionClock` with `fixed`, its law
-  from `SceneClock`'s arithmetic, which stays until T9.b (Design notes 5–7).
-  - Tests: `session/task.rs`: `releases_at_64_hz_on_time`,
-    `a_late_tick_releases_its_successor_at_once`, `no_tick_is_skipped_and_none_caught_up`,
-    `the_effective_rate_is_the_mean_interval_s`. `session/seams.rs`:
-    `the_law_is_exact_at_every_release_on_time`, `instant_of_inverts_reading_at`,
-    `the_law_holds_at_the_window_s_end`, `the_law_moves_only_on_a_change_or_a_drift`.
-  - Accept: `cargo test -p hyperion-server session::task` and `cargo test -p hyperion-server
-session::seams` pass; `just ci` passes.
+- **G04.T5.a The pacer and the clock law.** Size S. Pure and unit-tested, in two parts (L11.1).
+  - **G04.T5.a.i The pacer.** Needs nothing unbuilt. `session/task.rs`'s `Pacer`, `Pacing` and
+    `EffectiveRate` (Design notes 5, 6).
+    - Tests: `session/task.rs`: `releases_at_64_hz_on_time`,
+      `a_late_tick_releases_its_successor_at_once`, `no_tick_is_skipped_and_none_caught_up`,
+      `the_effective_rate_is_the_mean_interval_s`.
+    - Accept: `cargo test -p hyperion-server session::task` passes; `just ci` passes.
+  - **G04.T5.a.ii The clock law.** After G03.T6.b, for `Tick`. `session/seams/clock.rs`'s
+    `SessionClock` with `fixed`, its law from `SceneClock`'s arithmetic, which stays until T9.b
+    (Design notes 5–7).
+    - Tests: `session/seams/clock.rs`: `the_law_is_exact_at_every_release_on_time`,
+      `instant_of_inverts_reading_at`, `the_law_holds_at_the_window_s_end`,
+      `the_law_moves_only_on_a_change_or_a_drift`.
+    - Accept: `cargo test -p hyperion-server session::seams` passes; `just ci` passes.
 - **G04.T5.b The task and its handle.** Size M. `SessionTask`: the releases, the blocking wait, the
   re-anchoring, `status` and `crew`; `spawn_session` over a plain `GeneratedData` until T7.b;
   `join`, its count and the departures (Design note 9); `MAX_SESSION_CLIENTS` and its pin;
@@ -537,16 +550,20 @@ default_workers` and `cargo test -p hyperion-server --test stop` pass; `just ci`
 
 ### G04.T7 Content's readiness
 
-- **G04.T7.a Readiness in the game.** Size S. `request.rs`'s `ContentKey`, `Readiness` in
-  `SessionState` with its `Canonical` by hand, `GameRequest::Content`, `TickContext::want`,
-  `ContentReady`, `ContentUnavailable`, `TestCommand::Want`, `planetary_system` on `GeneratedData`
-  and its implementors, `DirectGeneration`'s lazily built global list (R7.2), the `readiness`
-  scenario (Design note 12). Bumps `PLAY_VERSION`.
-  - Tests (`request.rs`): `a_want_is_requested_once`, `a_want_stays_pending_until_ready`,
-    `content_is_ready_from_the_tick_its_command_applies`, `ready_needs_the_server_origin`;
-    (`generated.rs`) `direct_generation_resolves_a_feature_member_s_system`.
-  - Accept: `cargo test -p hyperion-game request`, `cargo test -p hyperion-game replay` and
-    `wasip1 request|replay` pass; `just bless`; `just ci` passes.
+- **G04.T7.a Readiness in the game.** Size S, in two parts (L11.1; Design note 12).
+  - **G04.T7.a.i The read.** After G03.T8. `planetary_system` on `GeneratedData` and its
+    implementors, `DirectGeneration`'s lazily built global list (R7.2).
+    - Tests (`generated.rs`): `direct_generation_resolves_a_feature_member_s_system`.
+    - Accept: `cargo test -p hyperion-game generated` passes natively and on wasip1; `just ci`
+      passes.
+  - **G04.T7.a.ii Readiness.** After T1.b. `request.rs`'s `ContentKey`, `Readiness` in
+    `SessionState` with its `Canonical` by hand, `GameRequest::Content`, `TickContext::want`,
+    `ContentReady`, `ContentUnavailable`, `TestCommand::Want`, the `readiness` scenario. Bumps
+    `PLAY_VERSION`.
+    - Tests (`request.rs`): `a_want_is_requested_once`, `a_want_stays_pending_until_ready`,
+      `content_is_ready_from_the_tick_its_command_applies`, `ready_needs_the_server_origin`.
+    - Accept: `cargo test -p hyperion-game request`, `cargo test -p hyperion-game replay` and
+      `wasip1 request|replay` pass; `just bless`; `just ci` passes.
 - **G04.T7.b Fetching and delivery.** Size M. `ContentSource`, `SessionStart`'s source,
   `ServerContent` (the server's listing to `bodies_of`, R7.2) and `DirectContent`, the task's
   fetch and backoff, the delivery beside the command, `CachedGeneration`'s delivered systems
@@ -582,23 +599,25 @@ default_workers` and `cargo test -p hyperion-server --test stop` pass; `just ci`
 
 ### G04.T9 The placement and the seams
 
-- **G04.T9.a The placement and the ship seam.** Size M. Game: `place.rs`'s `Placement`,
-  `PlacedCraft`, `Place` with its frame resolved (`FrameUnavailable`, R7.2), `Remove` through
-  G03's spawn path and `despawn(commands, id)`, the `placements` scenario (Design note 14); bumps
-  `PLAY_VERSION`. Server: `session/seams.rs`'s
-  `SessionShip`, holding the ship's `Motion`, with `at`, and `scene/core.rs`'s unit tests moved
-  onto `SessionShip::at` and `SessionClock::fixed`.
-  - Tests: game (`place.rs`): `placing_the_ship_sets_its_segment_and_reschedules_its_segment_end`,
-    `a_placement_with_a_clock_moves_now_and_the_rate`, `time_may_go_back_by_a_placement` (until
-    R6.4's task makes it `a_clock_before_now_is_refused`),
-    `a_clock_past_another_owner_s_event_is_refused`,
-    `a_frame_the_game_cannot_resolve_is_refused` (a viewer system),
-    `a_new_craft_is_spawned_uncrewed`,
-    `the_ship_is_not_removed`, `placement_needs_the_server_origin`. Server (`session/seams.rs`):
-    `the_ship_seam_evaluates_the_game_s_segment`.
-  - Accept: `cargo test -p hyperion-game place`, `cargo test -p hyperion-game replay`,
-    `wasip1 place|replay`, `cargo test -p hyperion-server session::seams` and `cargo test -p
-hyperion-server scene::core` pass; `just bless`; `just ci` passes.
+- **G04.T9.a The placement and the ship seam.** Size M, in two parts (L11.1).
+  - **G04.T9.a.i The placement.** After T7.a.ii. Game: `place.rs`'s `Placement`, `PlacedCraft`,
+    `Place` with its frame resolved (`FrameUnavailable`, R7.2), `Remove` through G03's spawn path
+    and `despawn(commands, id)`, the `placements` scenario (Design note 14); bumps `PLAY_VERSION`.
+    - Tests (`place.rs`): `placing_the_ship_sets_its_segment_and_reschedules_its_segment_end`,
+      `a_placement_with_a_clock_moves_now_and_the_rate`, `time_may_go_back_by_a_placement` (until
+      R6.4's task makes it `a_clock_before_now_is_refused`),
+      `a_clock_past_another_owner_s_event_is_refused`,
+      `a_frame_the_game_cannot_resolve_is_refused` (a viewer system),
+      `a_new_craft_is_spawned_uncrewed`, `the_ship_is_not_removed`,
+      `placement_needs_the_server_origin`.
+    - Accept: `cargo test -p hyperion-game place`, `cargo test -p hyperion-game replay` and
+      `wasip1 place|replay` pass; `just bless`; `just ci` passes.
+  - **G04.T9.a.ii The ship seam.** After T5.a.ii. Server: `session/seams/ship.rs`'s `SessionShip`,
+    holding the ship's `Motion`, with `at`, and `scene/core.rs`'s unit tests moved onto
+    `SessionShip::at` and `SessionClock::fixed`.
+    - Tests: `session/seams/ship.rs`: `the_ship_seam_evaluates_the_game_s_segment`.
+    - Accept: `cargo test -p hyperion-server session::seams` and
+      `cargo test -p hyperion-server scene::core` pass; `just ci` passes.
 - **G04.T9.b The scene on the session.** Size M. `SceneSetting` from the session; the scene topic
   and `build` on `SessionHandle::scene`, the frame line found on a change of frame (Design note 8);
   `scene_ship`'s handler submitting `Place` and waiting for its tick's status (note 14);
@@ -610,7 +629,8 @@ hyperion-server scene::core` pass; `just bless`; `just ci` passes.
   - Accept: `cargo test -p hyperion-server scene`, `cargo test -p hyperion-server bulk` and
     `cargo test -p hyperion-server --test scene --test scene_agree --test scene_knowledge --test
 surface_knowledge --test system_origins` pass, with `scene_ship` still on the wire; `just ci`.
-- **G04.T9.c `place_ship` on the wire.** Size M. Protocol: `session.rs`, the envelope's arms,
+- **G04.T9.c `place_ship` on the wire.** Size M. Protocol: `session.rs` (new, unless G07.T2
+  landed first; then its clock literals move too), the envelope's arms,
   kinds and walks (`envelope.rs:1413`), `SceneClockDto`'s two fields with `Eq` and `Hash` dropped
   there and on `ShipPlaced` (`scene.rs:78`, `:137`, its literal `:369`), `ClockReading`'s tick and
   effective rate behind them, `PROTOCOL_VERSION` 4 with its paragraph and the pin renamed

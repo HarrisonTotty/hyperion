@@ -257,7 +257,7 @@ hull and attitude, and the segment's `valid_until`.
 8. **`SceneCraftDto` out of draft.** No build has sent a craft: `NoCraft` lists none and
    `GrantAsked` names none (`scene/sensing.rs:33-57`), and the core sends a list only once one
    held craft (`scene/core.rs:359-371`). So reshaping it and the notification's `craft` leaves
-   `PROTOCOL_VERSION` at 4, where G04.T9.c sets it (R3.11), and the first build that sends one sets
+   `PROTOCOL_VERSION` where it stands (R3.11), and the first build that sends one sets
    its shape, as the surface section's did (`crates/hyperion-protocol/src/lib.rs:177-186`). The
    paragraph T5 adds to the version's comment names no number (R4.32). Only what the scaffolding
    always holds is required: hull and attitude are optional until a craft plan and the flight
@@ -310,10 +310,11 @@ hull and attitude, and the segment's `valid_until`.
 
 ### G06.T1 Collections, deltas and `diff`
 
-Size S. `crates/hyperion-game/src/view/mod.rs` and `view/interest.rs` (new), `lib.rs` (`pub mod
-view`): `ViewRecord`, `Collection`, `CollectionDelta`, `diff_collection`, `Collection::apply`,
-`BuildCollectionError`, `ApplyDeltaError`, `InterestGroup`, `ViewScope`, `ViewMode` (Design notes
-6 and 7).
+#### G06.T1.a Collections and their diff
+
+Size S; needs nothing of G02 (L11.1). `crates/hyperion-game/src/view/mod.rs` (new), `lib.rs` (`pub
+mod view`): `ViewRecord`, `Collection`, `CollectionDelta`, `diff_collection`, `Collection::apply`,
+`BuildCollectionError`, `ApplyDeltaError` (Design note 7).
 
 - Tests (unit, in `view/mod.rs`, over a test record):
   `a_diff_applied_to_what_was_sent_gives_the_latest`, `a_collection_diffed_with_itself_is_empty`,
@@ -324,6 +325,13 @@ view`): `ViewRecord`, `Collection`, `CollectionDelta`, `diff_collection`, `Colle
 - Accept: `cargo test -p hyperion-game view::` and
   `just _wasip1 nextest run --target wasm32-wasip1 -p hyperion-game -E 'test(/view::/)'` pass;
   `just ci` passes.
+
+#### G06.T1.b Interest groups
+
+Size S; after G03.T11. `view/interest.rs` (new): `InterestGroup`, `ViewScope`, `ViewMode` (Design
+note 6).
+
+- Accept: T1.a's.
 
 ### G06.T2 The craft view, built whole
 
@@ -376,16 +384,17 @@ built, with the pod's CPU model and load, each against the 4 ms budget with the 
 
 ### G06.T5 `SceneCraftDto` out of draft
 
-Size M. Protocol: `scene.rs` (`SceneCraftDto` reshaped, `CraftKeyDto`, `CraftSegmentDto`,
-`AttitudeDto`, its "draft" wording gone), `primitives.rs` (`EntityIdHex`), `lib.rs` (exports; a
-paragraph of `PROTOCOL_VERSION`'s comment, without the number: Design note 8, `CraftSegmentDto`
-growing); `just gen-protocol`; `packages/protocol/src/index.ts`. Server: `CraftState::id` gives the
-key (`scene/sensing.rs`); the test sources' records (`tests/common/scene.rs`'s `ten_craft_record`,
-`scene/topic.rs`, `bulk.rs`); `tests/scene_knowledge.rs`'s contact names (`:33`, `:55`) and its
-read of each craft's key (`:126-127`). Client: `lib/scene/model.ts`, `sceneWire.ts`'s `toCraft`
-(the key as the model's craft name, `contact-7` or `entity-…`), `view/scene/fromServer.ts`'s
-`viewCraft` (the stand-in attitude when none is sent), `lib/scene/craft.test.ts`'s record,
-`test/sceneFixture.ts` and the view fixtures.
+Size M. Protocol: `scene/craft.rs` (new, re-exported by `scene.rs`, L11.2: `SceneCraftDto` reshaped,
+`CraftKeyDto`, `CraftSegmentDto`, `AttitudeDto`, its "draft" wording gone), `primitives.rs`
+(`EntityIdHex`), `lib.rs` (exports; a paragraph of `PROTOCOL_VERSION`'s comment, without the number:
+Design note 8, `CraftSegmentDto` growing); `just gen-protocol`; `packages/protocol/src/index.ts`.
+Server: `CraftState::id` gives the key (`scene/sensing.rs`); the test sources' records
+(`tests/common/scene.rs`'s `ten_craft_record`, `scene/topic.rs`, `bulk.rs`,
+`convert/scene_fixture.rs`, `tests/scene.rs`); `tests/scene_knowledge.rs`'s contact names (`:33`,
+`:55`) and its read of each craft's key (`:126-127`). Client: `lib/scene/model.ts`, `sceneWire.ts`'s
+`toCraft` (the key as the model's craft name, `contact-7` or `entity-…`),
+`view/scene/fromServer.ts`'s `viewCraft` (the stand-in attitude when none is sent),
+`lib/scene/craft.test.ts`'s record, `test/sceneFixture.ts` and the view fixtures.
 
 - Tests: `crates/hyperion-protocol/src/scene.rs`:
   `a_craft_states_its_key_state_and_segment_and_omits_what_it_lacks` (replacing

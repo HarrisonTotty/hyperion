@@ -211,7 +211,9 @@ scenarios}` and `Scenario::schedule`, `testing` in the server's dev-dependencies
    server parses into a `Tree` only when the plan has `migrate_from`. The tree keeps `U64`, `I64`
    and `F64` apart and its maps in order, so a migrated save loses no bit (note 2). The store's
    part of the form is pinned with the rest, so a store change that moves it fails T3's golden and
-   takes a step (R2.2). G10 folds its deltas log into the tree before the chain (R4.18).
+   takes a step (R2.2). G10 folds its deltas log into the tree before the chain (R4.18). Format 1 is
+   frozen by T4.b's kept file (L11.3): until then no build writes a save, so a schema change takes
+   no step.
 4. **The open rules.** A refusal leaves every file of the universe as it is: the cuts of note 9
    run only after a restore succeeds. A save the rules refuse answers `open_universe`, and every
    later request that needs the session, `unsupported_save_format`; one that does not parse or
@@ -381,31 +383,48 @@ them (note 17).
 
 ### G05.T3 The wire form and the open rules
 
-Size S. `snapshot/open.rs`: `SnapshotProbe`, `open_plan`, `OpenSnapshotError`; the `#[cfg(test)]`
-module `snapshot/wire.rs` and its golden, `tests/golden/snapshot/wire.golden`: `play_header`, then
-the pretty JSON of a fixed scenario's snapshot at tick 64 with a crew holding a seat (its seats as
-`map_as_pairs` writes them, R6.3), a pending want and an open ask, the form R2.2 has G05 pin (notes
-1, 4).
+#### G05.T3.a The open rules
 
-- Tests: `snapshot_wire_form_is_pinned`, `another_generator_version_is_refused`,
-  `format_zero_is_refused`, `a_later_format_is_refused`, `a_later_play_version_is_refused`,
+Size S; needs nothing of G02 (L11.1). `snapshot/open.rs`: `SnapshotProbe`, `OpenPlan`,
+`SegmentContinuity`, `BeginReason`, `open_plan`, `OpenSnapshotError` (note 4). `HashDiffers` is set
+by the open (T9.a), not here.
+
+- Tests: `another_generator_version_is_refused`, `format_zero_is_refused`,
+  `a_later_format_is_refused`, `a_later_play_version_is_refused`,
   `an_earlier_play_version_begins_a_segment`, `the_current_versions_continue_the_segment`.
 - Accept: `cargo test -p hyperion-game snapshot::` passes; `just _wasip1 nextest run --target
 wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
 
+#### G05.T3.b The wire form
+
+Size S; after T1. The `#[cfg(test)]` module `snapshot/wire.rs` and its golden,
+`tests/golden/snapshot/wire.golden`: `play_header`, then the pretty JSON of a fixed scenario's
+snapshot at tick 64 with a crew holding a seat (its seats as `map_as_pairs` writes them, R6.3), a
+pending want and an open ask, the form R2.2 has G05 pin (note 1).
+
+- Tests: `snapshot_wire_form_is_pinned`.
+- Accept: T3.a's.
+
 ### G05.T4 Migrations before the typed parse
 
-Size M. `snapshot/tree.rs` (`Tree`, its serde and path edits) and `snapshot/migrate.rs`
-(`Migrations`, `MigrationStep`, `MigrateSnapshotError`, the const check on `CURRENT`);
-`test_migrations`; `tests/snapshots/format-1.json`, the T3 golden's JSON, embedded with
-`include_str!`, and its test (note 3).
+#### G05.T4.a The tree and the chain
+
+Size M; needs nothing of G02 (L11.1). `SNAPSHOT_FORMAT` in `snapshot/mod.rs`; `snapshot/tree.rs`
+(`Tree`, its serde and path edits) and `snapshot/migrate.rs` (`Migrations`, `MigrationStep`,
+`MigrateSnapshotError`, the const check on an empty `CURRENT`) (note 3).
 
 - Tests: `tree_round_trips_json_exactly` (u64::MAX, i64::MIN, −0.0, key order),
-  `a_test_chain_renames_a_field_and_fills_a_value`, `a_step_adds_an_event_from_the_next_seq`,
-  `migrating_from_the_current_format_does_nothing`, `a_failing_step_names_its_format_and_path`,
-  `every_kept_format_opens`.
-- Accept: `cargo test -p hyperion-game snapshot::` passes; `just _wasip1 nextest run --target
-wasm32-wasip1 -p hyperion-game -E 'test(/snapshot::/)'` passes; `just ci` passes.
+  `a_test_chain_renames_a_field_and_fills_a_value`,
+  `migrating_from_the_current_format_does_nothing`, `a_failing_step_names_its_format_and_path`.
+- Accept: T3.a's.
+
+#### G05.T4.b The kept format
+
+Size S; after T3.b. `test_migrations`; `tests/snapshots/format-1.json`, the T3.b golden's JSON,
+embedded with `include_str!`, and its test, which freezes format 1 (note 3, L11.3).
+
+- Tests: `a_step_adds_an_event_from_the_next_seq`, `every_kept_format_opens`.
+- Accept: T3.a's.
 
 ### G05.T5 The durable replace and the reserved names
 

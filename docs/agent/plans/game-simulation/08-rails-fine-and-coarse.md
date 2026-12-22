@@ -318,15 +318,15 @@ check runs as `pnpm --filter hyperion exec vitest run src/renderer/src/lib/scene
 
 #### G08.T1.a Kepler segments, the force seam and the integrator
 
-Size M. `motion/{kepler,integrate}.rs`: `KeplerSegment`, `fold`, its saved form and canonical walk
-(note 2), `open_track`, not yet a `Segment` variant; `ForceModel` with its potential, `StageTime`,
-`TestField`, `rk4_step` (notes 1, 4); `system_position`; `motion/hermite.rs`, the cubic Hermite that
-the track's test and T4.a.i's segment share. `generated.rs`: `frame_gm` (a system's stars' total
-mass, or a body's), `body_state` (`PlanetarySystem::state_at`, `planetary/system.rs:2646`) and
-`body_frame_candidates`, provided over G04's `planetary_system`, `Ok(None)` for the galactic frame
-alone; an `Err` is a broken invariant, and the walk panics naming it ("a craft's frame resolves,
-R7.2"), since G04's `Place`, the one way a craft enters a system, is refused `FrameUnavailable` when
-the frame does not resolve.
+Size M. `motion/{kepler,integrate}.rs`: `KeplerSegment`, `fold`, its saved form (note 2; its
+`Canonical` is T1.b's, L11.1), `open_track`, not yet a `Segment` variant; `ForceModel` with its
+potential, `StageTime`, `TestField`, `rk4_step` (notes 1, 4); `system_position`;
+`motion/hermite.rs`, the cubic Hermite that the track's test and T4.a.i's segment share.
+`generated.rs`: `frame_gm` (a system's stars' total mass, or a body's), `body_state`
+(`PlanetarySystem::state_at`, `planetary/system.rs:2646`) and `body_frame_candidates`, provided over
+G04's `planetary_system`, `Ok(None)` for the galactic frame alone; an `Err` is a broken invariant,
+and the walk panics naming it ("a craft's frame resolves, R7.2"), since G04's `Place`, the one way a
+craft enters a system, is refused `FrameUnavailable` when the frame does not resolve.
 
 - Tests: `motion::kepler`: `a_kepler_segment_states_what_its_orbit_gives`,
   `folding_a_state_reproduces_it_to_the_inversion_s_rounding`, `a_radial_state_is_not_folded`,
@@ -341,13 +341,13 @@ the frame does not resolve.
 
 #### G08.T1.b Kepler coasts on Rails, sent and drawn
 
-Size M. `Segment::Kepler` (R4.19): `CraftSegmentDto::{Kepler, Open}` (the open coast with its
-track), `OpenOrbitDto`, `scene_craft`'s arms, `SessionShip`'s position on a Kepler coast; an open
-coast's `valid_until` at its track's end, renewed on its orbit by G03's `SegmentEnd`;
-`just gen-protocol`; the client's `poseAt` for both, `viewCraft` taking its position and velocity
-from it and `predictedPath` reading it (note 14); the golden
-`tests/golden/craft/kepler_poses.golden`, a 7,000 km flyby's interval midpoints among its states. A
-schema step (G05).
+Size M. `Segment::Kepler` (R4.19), with `KeplerSegment`'s canonical walk (note 2):
+`CraftSegmentDto::{Kepler, Open}` (the open coast with its track), `OpenOrbitDto`, `scene_craft`'s
+arms, `SessionShip`'s position on a Kepler coast; an open coast's `valid_until` at its track's end,
+renewed on its orbit by G03's `SegmentEnd`; `just gen-protocol`; the client's `poseAt` for both,
+`viewCraft` taking its position and velocity from it and `predictedPath` reading it (note 14); the
+golden `tests/golden/craft/kepler_poses.golden`, a 7,000 km flyby's interval midpoints among its
+states. A schema step (G05).
 
 - Tests: `motion::kepler`: `kepler_poses_golden_is_pinned`,
   `an_open_coast_renews_with_its_next_track`. Protocol: `a_kepler_craft_segment_is_pinned`,
@@ -427,11 +427,16 @@ identity; `src/motion/tests/tiers.rs`. The scene's ship (R4.20, R6.1): `Ship::ve
   `pnpm --filter hyperion exec vitest run src/renderer/src/lib/scene/apparent.test.ts` pass;
   `just gen-protocol-check` passes; `just ci` passes.
 
+#### G08.T4.a Integrated segments
+
+Two parts, built in order and recorded together here: T4.a.i, a plan's integration, then T4.a.ii,
+the segment on Rails, sent and drawn. R4.19's "T4.a" names both.
+
 #### G08.T4.a.i A plan's integration
 
-Size M. `motion/{integrated,plan}.rs`: `IntegratedSegment` with its `origin` and Hermite
-evaluation, not yet a `Segment` variant; the burn's step rule, splits, 64-node cut and
-`PLAN_STEP_LIMIT` (note 8), as pure functions.
+Size M. `motion/{integrated,plan}.rs`: `IntegratedSegment` with its `origin` and Hermite evaluation,
+not yet a `Segment` variant (its `Canonical` is T4.a.ii's, L11.1); the burn's step rule, splits,
+64-node cut and `PLAN_STEP_LIMIT` (note 8), as pure functions.
 
 - Tests: `motion::integrated`: `an_integrated_segment_is_exact_at_its_nodes`,
   `its_velocity_is_its_position_s_derivative`, `a_galactic_segment_steps_from_its_origin`.
@@ -442,9 +447,10 @@ evaluation, not yet a `Segment` variant; the burn's step rule, splits, 64-node c
 
 #### G08.T4.a.ii Integrated segments on Rails, sent and drawn
 
-Size S. `Segment::Integrated` (R4.19): `CraftSegmentDto::Integrated`, `scene_craft`'s and
-`SessionShip`'s arms, the client's Hermite in `poseAt`, which also places a ship on a burn
-(R6.1), and the golden `tests/golden/craft/integrated_poses.golden` (R4.20); a schema step.
+Size S. `Segment::Integrated` (R4.19), with `IntegratedSegment`'s canonical walk:
+`CraftSegmentDto::Integrated`, `scene_craft`'s and `SessionShip`'s arms, the client's Hermite in
+`poseAt`, which also places a ship on a burn (R6.1), and the golden
+`tests/golden/craft/integrated_poses.golden` (R4.20); a schema step.
 
 - Tests: `motion::integrated`: `integrated_poses_golden_is_pinned`. Protocol:
   `an_integrated_craft_segment_is_pinned`. `craft.test.ts`: "draws an integrated segment as the
