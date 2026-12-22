@@ -33,6 +33,20 @@ pub struct Power(pub i64);
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Escort(pub Id<Ship>);
 
+/// The ship a module is part of: a module goes with its ship (`Cascade`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PartOf(pub Id<Ship>);
+
+impl crate::Relation for PartOf {
+    type Target = Ship;
+    const ON_TARGET_DESPAWN: crate::OnTargetDespawn = crate::OnTargetDespawn::Cascade;
+
+    fn target(self) -> Id<Ship> {
+        self.0
+    }
+}
+
 /// A craft's tier, which every craft starts at 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -49,6 +63,7 @@ crate::canonical! { Flagship }
 crate::canonical! { Power(watts) }
 crate::canonical! { Escort(ship) }
 crate::canonical! { Tier(tier) }
+crate::canonical! { PartOf(ship) }
 crate::canonical! { Log(line) }
 
 crate::columns! {
@@ -81,6 +96,9 @@ crate::columns! {
         columns {
             power: Power,
             escort: Escort,
+        }
+        relations {
+            part_of: PartOf,
         }
         scratch {
             draws: crate::Scratch<i64>,
@@ -380,12 +398,15 @@ struct Reference {
     live: BTreeMap<u64, crate::KindId>,
     heat: BTreeMap<u64, Heat>,
     power: BTreeMap<u64, Power>,
+    part_of: BTreeMap<u64, u64>,
+    ships: Vec<Id<Ship>>,
 }
 
 /// One queued change to a column, as the reference replays it.
 enum Queued {
     Heat(u64, Option<Heat>),
     Power(u64, Option<Power>),
+    PartOf(u64, Option<u64>),
 }
 
 /// What a random span queued into the world, for the reference.
@@ -398,7 +419,7 @@ struct Span {
 
 /// Spawns of each kind, despawns and column changes on live, dead and unborn IDs, queued at once
 /// into the world and recorded for the reference.
-fn random_span(lcg: &mut Lcg, world: &mut World) -> Span {
+fn random_span(lcg: &mut Lcg, world: &mut World, ships: &mut Vec<Id<Ship>>) -> Span {
     let mut span = Span::default();
     for _ in 0..lcg.next_below(5) {
         let heat = i64::try_from(lcg.next_below(100)).unwrap();
@@ -410,6 +431,7 @@ fn random_span(lcg: &mut Lcg, world: &mut World) -> Span {
                 });
                 span.queued
                     .push(Queued::Heat(id.raw().get(), Some(Heat(heat))));
+                ships.push(id);
                 (id.raw(), Ship::ID)
             }
             1 => {
@@ -430,15 +452,33 @@ fn random_span(lcg: &mut Lcg, world: &mut World) -> Span {
         span.spawned.push((raw.get(), kind));
     }
     let ceiling = world.commands.allocator().next().get() + 3;
+    let mut last_part = None;
     for _ in 0..lcg.next_below(12) {
         let raw = 1 + lcg.next_below(ceiling);
         let id = EntityId::new(raw).unwrap();
         let value = i64::try_from(lcg.next_below(1000)).unwrap();
-        let queued = match lcg.next_below(5) {
+        let queued = match lcg.next_below(7) {
             0 => {
                 world.commands.despawn(id);
                 span.despawns.insert(raw);
                 continue;
+            }
+            5 if !ships.is_empty() => {
+                // A part on any ship spawned so far: an old one, a new one or a dead one; now and
+                // then the span's last part again, so that one source takes two ops.
+                let part = match last_part {
+                    Some(part) if lcg.next_below(2) == 0 => part,
+                    _ => id,
+                };
+                last_part = Some(part);
+                let pick = lcg.next_below(u64::try_from(ships.len()).unwrap());
+                let ship = ships[usize::try_from(pick).unwrap()];
+                world.commands.systems().part_of.insert(part, PartOf(ship));
+                Queued::PartOf(part.get(), Some(ship.raw().get()))
+            }
+            6 => {
+                world.commands.systems().part_of.remove(id);
+                Queued::PartOf(raw, None)
             }
             1 => {
                 world.commands.hulls().heat.remove(id);
@@ -467,15 +507,34 @@ impl Reference {
     /// on an ID live after the sync, in order. Returns the despawned, sorted.
     fn sync(&mut self, span: Span) -> Vec<u64> {
         self.live.extend(span.spawned);
-        let dead: Vec<u64> = span
+        let mut dead: BTreeSet<u64> = span
             .despawns
             .into_iter()
             .filter(|raw| self.live.contains_key(raw))
             .collect();
+        // The cascade, closed over the parts as the sync found them and the parts the span queued
+        // onto a ship in the set, if live (decide-5).
+        loop {
+            let parts = self.part_of.iter().filter(|(_, ship)| dead.contains(ship));
+            let queued = span.queued.iter().filter_map(|queued| match queued {
+                Queued::PartOf(part, Some(ship)) if dead.contains(ship) => Some((part, ship)),
+                Queued::Heat(..) | Queued::Power(..) | Queued::PartOf(..) => None,
+            });
+            let more: Vec<u64> = parts
+                .chain(queued)
+                .map(|(part, _)| *part)
+                .filter(|p| !dead.contains(p) && self.live.contains_key(p))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            dead.extend(more);
+        }
         for raw in &dead {
             self.live.remove(raw);
             self.heat.remove(raw);
             self.power.remove(raw);
+            self.part_of.remove(raw);
         }
         for queued in span.queued {
             match queued {
@@ -485,10 +544,16 @@ impl Reference {
                 Queued::Power(raw, value) if self.live.contains_key(&raw) => {
                     put(&mut self.power, raw, value);
                 }
-                Queued::Heat(..) | Queued::Power(..) => {}
+                Queued::PartOf(raw, ship)
+                    if self.live.contains_key(&raw)
+                        && ship.is_none_or(|s| self.live.contains_key(&s)) =>
+                {
+                    put(&mut self.part_of, raw, ship);
+                }
+                Queued::Heat(..) | Queued::Power(..) | Queued::PartOf(..) => {}
             }
         }
-        dead
+        dead.into_iter().collect()
     }
 }
 
@@ -513,7 +578,7 @@ fn worlds_agree_with_a_reference_over_random_syncs() {
             if round % 4 == 3 {
                 world.begin_tick(Tick::new(round + 2));
             }
-            let span = random_span(&mut lcg, &mut world);
+            let span = random_span(&mut lcg, &mut world, &mut reference.ships);
             let spawned = span.spawned.clone();
             let dead = reference.sync(span);
             world.sync();
@@ -531,6 +596,14 @@ fn worlds_agree_with_a_reference_over_random_syncs() {
                 pairs(&reference.power),
                 "{context}"
             );
+            let parts: Vec<(u64, u64)> = world
+                .systems
+                .part_of
+                .column()
+                .iter()
+                .map(|(part, of)| (part.get(), of.0.raw().get()))
+                .collect();
+            assert_eq!(parts, pairs(&reference.part_of), "{context}");
             let despawned: Vec<u64> = world.despawned().iter().map(|id| id.get()).collect();
             assert_eq!(despawned, dead, "{context}");
             let live_spawns: Vec<(u64, crate::KindId)> = spawned
@@ -644,6 +717,16 @@ fn restore_refuses_an_id_at_or_above_the_counter() {
     assert_eq!(
         (error.column(), error.invariant(), error.id()),
         ("entities", Invariant::Counter, EntityId::new(4))
+    );
+    let mut snapshot = world.snapshot();
+    let (module, next) = (EntityId::new(4).unwrap(), world.commands.allocator().next());
+    snapshot.systems.part_of.ids.push(module);
+    snapshot.systems.part_of.values.push(PartOf(Id::mint(next)));
+    let error = World::restore(snapshot, Tick::new(2)).unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant(), error.id()),
+        ("Systems.part_of", Invariant::Counter, Some(module)),
+        "a relation's target at the counter, naming its source"
     );
 }
 

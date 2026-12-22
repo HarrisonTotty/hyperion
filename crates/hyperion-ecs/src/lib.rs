@@ -4,7 +4,8 @@
 //! ([`EntityAllocator`]); typed handles ([`Id`]) and the live table ([`Entities`]); columns of
 //! split arrays ([`Column`]), written through [`Mut`], which stamps each row with the session's
 //! [`Tick`]; structural changes queued in [`StructuralBatch`]es and applied at named syncs, in
-//! place; joins ([`join2`] to [`join4`]) by leapfrog; the state hash ([`Canonical`],
+//! place; relations ([`RelationColumn`]), indexed by target, with a policy for their target's
+//! despawn; joins ([`join2`] to [`join4`]) by leapfrog; the state hash ([`Canonical`],
 //! [`StateHash`]); the event queue ([`EventQueue`]); and `columns!` and `world!`, which write a
 //! session's groups of columns, kept columns and [`Scratch`], and its world, with groups attached
 //! to kinds ([`Attach`]), in the calling crate. Safe Rust, with no dependency but its optional
@@ -17,6 +18,7 @@ mod entity;
 mod error;
 mod event;
 mod join;
+mod relation;
 mod scratch;
 mod tick;
 mod world;
@@ -28,6 +30,7 @@ pub use entity::{Entities, EntitiesSnapshot, EntityAllocator, EntityId, Id, Kind
 pub use error::{Invariant, RestoreError};
 pub use event::{DueEvent, EventHandle, EventQueue, EventQueueSnapshot, EventSeq};
 pub use join::{Not, Opt, Required, Term, Write, join2, join3, join4};
+pub use relation::{OnTargetDespawn, Relation, RelationColumn};
 pub use scratch::Scratch;
 pub use tick::Tick;
 #[doc(hidden)]

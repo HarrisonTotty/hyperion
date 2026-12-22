@@ -8,10 +8,11 @@
 /// statically dispatched through `__private::ColumnSet`.
 ///
 /// A gameplay plan owns a group in a file of its own and adds one line for it to `world!`. Its
-/// sections, each optional, in this order: `columns { … }`, in which a column marked `=> keep`
-/// hands its despawned values to `take_despawned`, and `scratch { … }`, a system's
-/// [`Scratch`](crate::Scratch) temporaries, which sync, snapshot, restore, `check` and the hash
-/// skip (G02 Design notes 10 and 14). It writes the group (`Debug`, `Default`), the batch
+/// sections, each optional, in this order: `columns { … }`, `relations { … }`, each a
+/// [`RelationColumn`](crate::RelationColumn) whose type is a [`Relation`](crate::Relation), and
+/// `scratch { … }`, a system's [`Scratch`](crate::Scratch) temporaries, which sync, snapshot,
+/// restore, `check` and the hash skip; a column or a relation marked `=> keep` hands its
+/// despawned values to `take_despawned` (G02 Design notes 10 and 14). It writes the group (`Debug`, `Default`), the batch
 /// (`Debug`, `Default`) and the snapshot (`Debug`, `Clone`, `PartialEq`, and the caller's
 /// attributes), so every column's type is `Debug`, `Clone`, `PartialEq` and
 /// [`Canonical`](crate::Canonical).
@@ -55,6 +56,7 @@ macro_rules! columns {
             $(#[$smeta:meta])*
             snapshot $snapshot:ident;
             $( columns { $( $(#[$cmeta:meta])* $col:ident : $ty:ty $(=> $keep:ident)? ),* $(,)? } )?
+            $( relations { $( $(#[$rmeta:meta])* $rel:ident : $rty:ty $(=> $rkeep:ident)? ),* $(,)? } )?
             $( scratch { $( $(#[$xmeta:meta])* $scr:ident : $sty:ty ),* $(,)? } )?
         }
     ) => {
@@ -62,6 +64,7 @@ macro_rules! columns {
         #[derive(Debug)]
         $vis struct $group {
             $($( $(#[$cmeta])* pub $col: $crate::Column<$ty>, )*)?
+            $($( $(#[$rmeta])* pub $rel: $crate::RelationColumn<$rty>, )*)?
             $($( $(#[$xmeta])* pub $scr: $sty, )*)?
         }
 
@@ -69,6 +72,7 @@ macro_rules! columns {
             fn default() -> Self {
                 $group {
                     $($( $col: $crate::__private::column($crate::columns!(@keep $($keep)?)), )*)?
+                    $($( $rel: $crate::__private::RelationSteps::empty($crate::columns!(@keep $($rkeep)?)), )*)?
                     $($( $scr: ::std::default::Default::default(), )*)?
                 }
             }
@@ -81,6 +85,10 @@ macro_rules! columns {
                 #[doc = ::std::concat!("The changes queued to `", ::std::stringify!($col), "`.")]
                 pub $col: $crate::StructuralBatch<$ty>,
             )*)?
+            $($(
+                #[doc = ::std::concat!("The changes queued to `", ::std::stringify!($rel), "`.")]
+                pub $rel: $crate::StructuralBatch<$rty>,
+            )*)?
         }
 
         #[doc = ::std::concat!("[`", ::std::stringify!($group), "`]'s rows as plain data, for a snapshot.")]
@@ -91,15 +99,20 @@ macro_rules! columns {
                 #[doc = ::std::concat!("The rows of `", ::std::stringify!($col), "`.")]
                 pub $col: $crate::ColumnSnapshot<$ty>,
             )*)?
+            $($(
+                #[doc = ::std::concat!("The rows of `", ::std::stringify!($rel), "`.")]
+                pub $rel: $crate::ColumnSnapshot<$rty>,
+            )*)?
         }
 
-        #[allow(unused_variables, reason = "a group of scratch alone passes no column its arguments")]
+        #[allow(unused_variables, reason = "a group without relations uses no argument of cascade or forbid, nor the counter, and one of scratch alone no step's")]
         impl $crate::__private::ColumnSet for $group {
             type Batch = $batch;
             type Snapshot = $snapshot;
 
             fn begin_tick(&mut self, now: $crate::Tick) {
                 $($( $crate::__private::begin_tick(&mut self.$col, now); )*)?
+                $($( $crate::__private::RelationSteps::begin_tick(&mut self.$rel, now); )*)?
             }
 
             fn apply(
@@ -119,9 +132,20 @@ macro_rules! columns {
                         ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col)),
                     );
                 )*)?
+                $($(
+                    $crate::__private::RelationSteps::apply(&mut self.$rel, &mut batch.$rel, despawned, live, stats, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)));
+                )*)?
             }
 
-            fn check(&self, live: &$crate::Entities) -> ::std::result::Result<(), $crate::RestoreError> {
+            fn cascade(&self, batch: &$batch, despawns: &mut ::std::vec::Vec<$crate::EntityId>, sorted: usize) {
+                $($( $crate::__private::RelationSteps::cascade(&self.$rel, &batch.$rel, despawns, sorted); )*)?
+            }
+
+            fn forbid(&self, despawned: &[$crate::EntityId]) {
+                $($( $crate::__private::RelationSteps::forbid(&self.$rel, despawned, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel))); )*)?
+            }
+
+            fn check(&self, live: &$crate::Entities, next: $crate::EntityId) -> ::std::result::Result<(), $crate::RestoreError> {
                 $($(
                     $crate::__private::check(
                         &self.$col,
@@ -129,6 +153,7 @@ macro_rules! columns {
                         live,
                     )?;
                 )*)?
+                $($( $crate::__private::RelationSteps::check(&self.$rel, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)), live, next)?; )*)?
                 ::std::result::Result::Ok(())
             }
 
@@ -140,6 +165,7 @@ macro_rules! columns {
                             ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col)),
                         ),
                     )*)?
+                    $($( $rel: $crate::__private::RelationSteps::snapshot(&self.$rel, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel))), )*)?
                 }
             }
 
@@ -147,8 +173,9 @@ macro_rules! columns {
                 snapshot: $snapshot,
                 now: $crate::Tick,
                 live: &$crate::Entities,
+                next: $crate::EntityId,
             ) -> ::std::result::Result<Self, $crate::RestoreError> {
-                let $snapshot { $($( $col, )*)? } = snapshot;
+                let $snapshot { $($( $col, )*)? $($( $rel, )*)? } = snapshot;
                 ::std::result::Result::Ok($group {
                     $($(
                         $col: $crate::__private::restore(
@@ -159,16 +186,22 @@ macro_rules! columns {
                             $crate::columns!(@keep $($keep)?),
                         )?,
                     )*)?
+                    $($(
+                        $rel: $crate::__private::RelationSteps::restore($rel, now, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)), live, next, $crate::columns!(@keep $($rkeep)?))?,
+                    )*)?
                     $($( $scr: ::std::default::Default::default(), )*)?
                 })
             }
 
             fn buffer_bytes(&self) -> u64 {
-                0 $($( + self.$col.buffer_bytes() )*)? $($( + $crate::__private::scratch_bytes(&self.$scr) )*)?
+                0 $($( + self.$col.buffer_bytes() )*)?
+                    $($( + $crate::__private::RelationSteps::buffer_bytes(&self.$rel) )*)?
+                    $($( + $crate::__private::scratch_bytes(&self.$scr) )*)?
             }
 
             fn batch_bytes(batch: &$batch) -> u64 {
                 0 $($( + $crate::__private::batch_bytes(&batch.$col) )*)?
+                    $($( + $crate::__private::batch_bytes(&batch.$rel) )*)?
             }
 
             fn column_hashes(&self) -> impl ::std::iter::Iterator<Item = (&'static str, $crate::StateHash)> {
@@ -177,7 +210,8 @@ macro_rules! columns {
                         ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col)),
                         $crate::__private::column_hash(&self.$col),
                     ),
-                )*)?]
+                )*)?
+                $($( (::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)), $crate::__private::RelationSteps::hash(&self.$rel)), )*)?]
                 .into_iter()
             }
         }

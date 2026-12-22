@@ -29,6 +29,7 @@ pub trait Init<C> {
 #[doc(hidden)]
 pub mod __private {
     pub use super::attach::take_spawned;
+    pub use crate::relation::RelationSteps;
     use crate::{
         Canonical, Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId,
         Id, KindId, RestoreError, Scratch, StateHash, StructuralBatch, SyncStats, Tick,
@@ -57,12 +58,13 @@ pub mod __private {
             stats: &mut SyncStats,
         );
 
-        /// Checks I1 to I4 in every column.
+        /// Checks I1 to I4 in every column, and I5 to I7 in every relation, each target below the
+        /// counter's `next` ID.
         ///
         /// # Errors
         ///
         /// The first invariant a column breaks.
-        fn check(&self, live: &Entities) -> Result<(), RestoreError>;
+        fn check(&self, live: &Entities, next: EntityId) -> Result<(), RestoreError>;
 
         /// The group's rows, copied.
         ///
@@ -71,7 +73,8 @@ pub mod __private {
         /// If a `keep` column still holds a value.
         fn snapshot(&self) -> Self::Snapshot;
 
-        /// The group a snapshot saved, checked against the restored live table, stamped `now`.
+        /// The group a snapshot saved, checked against the restored live table and the counter's
+        /// `next` ID, stamped `now`.
         ///
         /// # Errors
         ///
@@ -80,6 +83,7 @@ pub mod __private {
             snapshot: Self::Snapshot,
             now: Tick,
             live: &Entities,
+            next: EntityId,
         ) -> Result<Self, RestoreError>;
 
         /// The bytes the group's buffers reserve.
@@ -90,6 +94,22 @@ pub mod __private {
 
         /// Each column's subhash and name, in declaration order.
         fn column_hashes(&self) -> impl Iterator<Item = (&'static str, StateHash)>;
+
+        /// Adds to `despawns` the sources of every `Cascade` relation that name a target among its
+        /// first `sorted`, by the index as the sync found it or by an insert queued in `batch`.
+        ///
+        /// # Panics
+        ///
+        /// If `sorted` exceeds the length of `despawns`.
+        fn cascade(&self, batch: &Self::Batch, despawns: &mut Vec<EntityId>, sorted: usize);
+
+        /// Refuses a despawned target of a `Forbid` relation that a source outliving the sync
+        /// names, before any group applies.
+        ///
+        /// # Panics
+        ///
+        /// If a source that outlives the sync names a despawned target by a `Forbid` relation.
+        fn forbid(&self, despawned: &[EntityId]);
     }
 
     /// The handle to `raw`, unchecked: `Commands::spawn`'s, which allocated it (R2.10).
@@ -208,10 +228,63 @@ pub mod __private {
         column.check(name, Some(live))
     }
 
-    /// The live table's part of a sync (G02 Design notes 9 and 10): the queued despawns sorted,
-    /// deduplicated and closed, their dead IDs (neither live nor spawned in this span) dropped and
-    /// counted, into `despawned`; then the spawns appended and the despawned removed. The spawns
-    /// stay queued for `take_spawned`.
+    /// The queued despawns sorted and deduplicated, their dead IDs (neither live nor spawned in
+    /// this span) dropped and counted, before the set is closed, so a despawn of a stale ID takes
+    /// nothing (G02 Design note 10; spec:403-404; decide-5).
+    pub fn live_despawns(
+        entities: &Entities,
+        spawns: &[(EntityId, KindId)],
+        despawns: &mut Vec<EntityId>,
+        stats: &mut SyncStats,
+    ) {
+        despawns.sort_unstable();
+        despawns.dedup();
+        let queued = despawns.len();
+        despawns.retain(|id| {
+            entities.is_live(*id) || spawns.binary_search_by_key(id, |spawn| spawn.0).is_ok()
+        });
+        stats.dropped += crate::column::count(queued - despawns.len());
+    }
+
+    /// Closes the live despawns, sorted and deduplicated by `live_despawns`, over the `Cascade`
+    /// relations (G02 Design note 11; decide-5).
+    ///
+    /// Each round adds every source that names a target in the set, by the index as the sync found
+    /// it or by an insert the span queued, if it is live or spawned in the span, then sorts and
+    /// deduplicates; it ends when a round adds nothing. A sync with no despawn walks nothing.
+    ///
+    /// # Panics
+    ///
+    /// If `cascade` leaves `despawns` shorter than the round found it.
+    pub fn close_despawns(
+        despawns: &mut Vec<EntityId>,
+        entities: &Entities,
+        spawns: &[(EntityId, KindId)],
+        mut cascade: impl FnMut(&mut Vec<EntityId>, usize),
+    ) {
+        if despawns.is_empty() {
+            return;
+        }
+        loop {
+            let before = despawns.len();
+            cascade(despawns, before);
+            despawns
+                .extract_if(before.., |id| {
+                    !entities.is_live(*id)
+                        && spawns.binary_search_by_key(id, |spawn| spawn.0).is_err()
+                })
+                .for_each(drop);
+            despawns.sort_unstable();
+            despawns.dedup();
+            if despawns.len() == before {
+                return;
+            }
+        }
+    }
+
+    /// The live table's part of a sync (G02 Design notes 9 and 10): the closed despawn set, sorted,
+    /// into `despawned`; then the spawns appended and the despawned removed. The spawns stay queued
+    /// for `take_spawned`.
     pub fn sync_entities(
         entities: &mut Entities,
         spawns: &[(EntityId, KindId)],
@@ -221,13 +294,6 @@ pub mod __private {
     ) {
         despawned.clear();
         despawned.append(despawns);
-        despawned.sort_unstable();
-        despawned.dedup();
-        let queued = despawned.len();
-        despawned.retain(|id| {
-            entities.is_live(*id) || spawns.binary_search_by_key(id, |spawn| spawn.0).is_ok()
-        });
-        stats.dropped += crate::column::count(queued - despawned.len());
         stats.spawned += crate::column::count(spawns.len());
         stats.despawned += crate::column::count(despawned.len());
         entities.apply(spawns, despawned);
@@ -570,12 +636,14 @@ macro_rules! world {
 
             /// Applies the queued changes at one of R2.8's syncs.
             ///
-            /// The despawn set closed, sorted and applied with the spawns to the live table, then
-            /// each group's batch, in declaration order. An untouched `Commands` costs one branch.
+            /// The queued despawns' dead IDs dropped and counted, the rest closed over the `Cascade`
+            /// relations, sorted and applied with the spawns to the live table, then each group's
+            /// batch, in declaration order. An untouched `Commands` costs one branch.
             ///
             /// # Panics
             ///
-            /// If a `keep` column still holds a value.
+            /// If a `Forbid` relation's target is despawned while a source that outlives the sync
+            /// names it, or a `keep` column or relation still holds a value.
             pub fn sync(&mut self) -> $crate::SyncStats {
                 if !self.commands.touched {
                     self.despawned.clear();
@@ -583,6 +651,20 @@ macro_rules! world {
                     return $crate::SyncStats::default();
                 }
                 let mut stats = $crate::SyncStats::default();
+                $crate::__private::live_despawns(
+                    &self.entities,
+                    &self.commands.spawns,
+                    &mut self.commands.despawns,
+                    &mut stats,
+                );
+                $crate::__private::close_despawns(
+                    &mut self.commands.despawns,
+                    &self.entities,
+                    &self.commands.spawns,
+                    |despawns, sorted| {
+                        $( $crate::__private::ColumnSet::cascade(&self.$field, &self.commands.$field, despawns, sorted); )*
+                    },
+                );
                 $crate::__private::sync_entities(
                     &mut self.entities,
                     &self.commands.spawns,
@@ -591,6 +673,7 @@ macro_rules! world {
                     &mut stats,
                 );
                 $crate::__private::take_spawned(&mut self.spawned, &mut self.commands.spawns, &self.despawned);
+                $( $crate::__private::ColumnSet::forbid(&self.$field, &self.despawned); )*
                 $(
                     $crate::__private::ColumnSet::apply(
                         &mut self.$field,
@@ -649,7 +732,7 @@ macro_rules! world {
             ) -> ::std::result::Result<Self, $crate::RestoreError> {
                 let $snapshot { entities, $( $field, )* } = snapshot;
                 let (entities, allocator) = $crate::__private::restore_entities(entities, now, Self::KINDS)?;
-                $( let $field = <$group as $crate::__private::ColumnSet>::restore($field, now, &entities)?; )*
+                $( let $field = <$group as $crate::__private::ColumnSet>::restore($field, now, &entities, allocator.next())?; )*
                 ::std::result::Result::Ok($world {
                     $( $field, )*
                     commands: $commands::resumed(allocator),
@@ -688,7 +771,7 @@ macro_rules! world {
             /// The first invariant broken, naming its column.
             pub fn check(&self) -> ::std::result::Result<(), $crate::RestoreError> {
                 $crate::__private::check_entities(&self.entities, &self.commands.allocator, Self::KINDS)?;
-                $( $crate::__private::ColumnSet::check(&self.$field, &self.entities)?; )*
+                $( $crate::__private::ColumnSet::check(&self.$field, &self.entities, self.commands.allocator.next())?; )*
                 ::std::result::Result::Ok(())
             }
         }

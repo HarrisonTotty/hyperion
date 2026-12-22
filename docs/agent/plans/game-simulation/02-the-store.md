@@ -856,7 +856,8 @@ case, a module replaced on an old ship, which times the index's middle insert (n
   `Cascade` relation, parts added to old ships and to ships despawned in the span, I5 after every
   sync.
 - Accept: `cargo test -p hyperion-ecs` passes; `just bench -- store/sync/refit` runs on a pod,
-  its figure recorded; `just smart-ci` passes.
+  its figure recorded; `just smart-ci` passes. _Built 2026-12-22 on the held branch (L10.1); its
+  bench case runs once untimed (L10.2)._
 
 ### G02.T11 Rows and patches
 
@@ -998,3 +999,7 @@ G05 pins.
 - **T8 as built** (L10.1): a `Term` carries a hidden `Seek` (`type Seek`, `fn start`), the
   leapfrog's seek, exclusion and take; `Rows`, `OptSeek` and `NotSeek` are hidden public types; and
   `Write`'s fields and `Mut::new` are crate-private.
+- **T10 as built** (L10.1): the index takes a sync's removals and inserts through two reused
+  buffers, scratch beyond `values`' tail; `ColumnSet` gains `cascade` and `forbid`, and its
+  `check` and `restore` take the counter's next ID, for I6 on the targets;
+  `RelationColumn::take_despawned` serves a relation marked `=> keep`, which Provides omits.

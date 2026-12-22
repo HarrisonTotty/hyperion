@@ -12,7 +12,9 @@ use std::marker::PhantomData;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use hyperion_ecs::{Canonical, Canonicaliser, EntityId, EventQueue, Id, Init, Kind, Tick};
+use hyperion_ecs::{OnTargetDespawn, Relation};
 use hyperion_ecs::{Opt, join2, join3};
+
 /// The bench world's durable entities.
 const DURABLE: u32 = 9_000;
 /// Its brief ones: with the durable, 10⁴ entities and 10⁵ rows (Design note 1).
@@ -331,5 +333,204 @@ fn joins(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, store, queue, joins);
+/// An owner, with its members.
+#[derive(Debug)]
+pub enum Owner {}
+/// A member of an owner.
+enum Member {}
+
+/// The owner a member belongs to: a member goes with its owner (`Cascade`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemberOf(pub Id<Owner>);
+
+impl Relation for MemberOf {
+    type Target = Owner;
+    const ON_TARGET_DESPAWN: OnTargetDespawn = OnTargetDespawn::Cascade;
+
+    fn target(self) -> Id<Owner> {
+        self.0
+    }
+}
+
+hyperion_ecs::canonical! { MemberOf(owner) }
+
+hyperion_ecs::columns! {
+    /// Each member's value and its owner, by relation, indexed by owner.
+    pub struct Indexed {
+        batch IndexedBatch;
+        snapshot IndexedSnapshot;
+        columns { value: Alpha }
+        relations { member_of: MemberOf }
+    }
+}
+
+hyperion_ecs::world! {
+    /// The indexed world: 200 owners of 49 members each, 10⁴ entities.
+    pub struct IndexedWorld;
+    /// Its commands.
+    commands IndexedCommands;
+    /// Its snapshot.
+    snapshot IndexedWorldSnapshot;
+    kinds { Owner = 1, Member = 2 }
+    groups { indexed: Indexed }
+}
+
+/// An owner of the unindexed twin.
+#[derive(Debug)]
+pub enum PlainOwner {}
+/// A member of the unindexed twin.
+enum PlainMember {}
+
+/// A member's owner as a plain column, with no index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnerOf(pub Id<PlainOwner>);
+
+hyperion_ecs::canonical! { OwnerOf(owner) }
+
+hyperion_ecs::columns! {
+    /// The same rows as `Indexed`, the owner a plain column.
+    pub struct Unindexed {
+        batch UnindexedBatch;
+        snapshot UnindexedSnapshot;
+        columns { value: Alpha, owner_of: OwnerOf }
+    }
+}
+
+hyperion_ecs::world! {
+    /// The unindexed twin of `IndexedWorld`.
+    pub struct UnindexedWorld;
+    /// Its commands.
+    commands UnindexedCommands;
+    /// Its snapshot.
+    snapshot UnindexedWorldSnapshot;
+    kinds { PlainOwner = 1, PlainMember = 2 }
+    groups { unindexed: Unindexed }
+}
+
+/// An owner of either world, with no value of its own.
+struct Bare<K>(PhantomData<K>);
+
+impl Init<IndexedCommands> for Bare<Owner> {
+    type Kind = Owner;
+
+    fn queue(self, _: Id<Owner>, _: &mut IndexedCommands) {}
+}
+
+impl Init<UnindexedCommands> for Bare<PlainOwner> {
+    type Kind = PlainOwner;
+
+    fn queue(self, _: Id<PlainOwner>, _: &mut UnindexedCommands) {}
+}
+
+/// A member of `.0`, in the indexed world.
+struct MemberInit(Id<Owner>);
+
+impl Init<IndexedCommands> for MemberInit {
+    type Kind = Member;
+
+    fn queue(self, id: Id<Member>, commands: &mut IndexedCommands) {
+        let indexed = commands.indexed();
+        indexed.value.insert(id, Alpha([1; 3]));
+        indexed.member_of.insert(id, MemberOf(self.0));
+    }
+}
+
+/// A member of `.0`, in the unindexed twin.
+struct PlainMemberInit(Id<PlainOwner>);
+
+impl Init<UnindexedCommands> for PlainMemberInit {
+    type Kind = PlainMember;
+
+    fn queue(self, id: Id<PlainMember>, commands: &mut UnindexedCommands) {
+        let unindexed = commands.unindexed();
+        unindexed.value.insert(id, Alpha([1; 3]));
+        unindexed.owner_of.insert(id, OwnerOf(self.0));
+    }
+}
+
+/// Owners spawned, then their members in owner order, as the two worlds share them.
+macro_rules! membership {
+    ($world:ident, $owner:ty, $member:ident) => {{
+        let mut world = $world::new();
+        world.begin_tick(Tick::new(1));
+        let owners: Vec<Id<$owner>> = (0..200)
+            .map(|_| world.commands.spawn(Bare::<$owner>(PhantomData)))
+            .collect();
+        let mut first = VecDeque::new();
+        for (i, &owner) in owners.iter().enumerate() {
+            for _ in 0..49 {
+                let member = world.commands.spawn($member(owner));
+                if i == 0 {
+                    first.push_back(member);
+                }
+            }
+        }
+        world.sync();
+        (world, owners[0], first)
+    }};
+}
+
+/// The refit (Design note 11; the spike's finding 3): a member of the oldest owner replaced, whose
+/// (owner, member) pair is a middle insert into an index of 9,800, against the unindexed twin's
+/// same rows; and the oldest member despawned, in either world, so that each pair's difference is
+/// the index's share.
+fn refit(c: &mut Criterion) {
+    let mut group = c.benchmark_group("store");
+    let (mut indexed, owner, mut first) = membership!(IndexedWorld, Owner, MemberInit);
+    let (mut plain, plain_owner, mut plain_first) =
+        membership!(UnindexedWorld, PlainOwner, PlainMemberInit);
+    let indexed_snapshot = indexed.snapshot();
+    let plain_snapshot = plain.snapshot();
+    let mut tick = 1;
+    group.bench_function("sync/refit", |b| {
+        b.iter(|| {
+            tick += 1;
+            indexed.begin_tick(Tick::new(tick));
+            let old = first.pop_front().expect("49 members of the oldest owner");
+            indexed.commands.despawn(old);
+            first.push_back(indexed.commands.spawn(MemberInit(owner)));
+            black_box(indexed.sync())
+        });
+    });
+    let mut tick = 1;
+    group.bench_function("sync/refit/unindexed", |b| {
+        b.iter(|| {
+            tick += 1;
+            plain.begin_tick(Tick::new(tick));
+            let old = plain_first
+                .pop_front()
+                .expect("49 members of the oldest owner");
+            plain.commands.despawn(old);
+            plain_first.push_back(plain.commands.spawn(PlainMemberInit(plain_owner)));
+            black_box(plain.sync())
+        });
+    });
+    // The oldest member, the first after the 200 owners: its rows and its index pair go first.
+    let oldest = EntityId::new(201).expect("201 is an ID");
+    group.bench_function("sync/oldest/indexed", |b| {
+        b.iter_batched(
+            || IndexedWorld::restore(indexed_snapshot.clone(), Tick::new(2)).expect("restores"),
+            |mut world| {
+                world.commands.despawn(oldest);
+                black_box(world.sync());
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
+    group.bench_function("sync/oldest/unindexed", |b| {
+        b.iter_batched(
+            || UnindexedWorld::restore(plain_snapshot.clone(), Tick::new(2)).expect("restores"),
+            |mut world| {
+                world.commands.despawn(oldest);
+                black_box(world.sync());
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, store, queue, joins, refit);
 criterion_main!(benches);

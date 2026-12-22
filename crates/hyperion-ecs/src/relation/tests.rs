@@ -1,0 +1,493 @@
+//! Relations over a fixture of their own: parts of ships and guns on parts (`Cascade`, chained),
+//! crew aboard ships (`Unlink`), ships docked at stations (`Forbid`), and a kept column.
+
+use std::marker::PhantomData;
+
+use crate::{EntityId, Id, Init, Invariant, Kind, OnTargetDespawn, Relation, Tick};
+
+/// A ship.
+pub enum Ship {}
+/// A part of a ship.
+pub enum Part {}
+/// A gun on a part.
+pub enum Gun {}
+/// A crew member.
+pub enum Crew {}
+/// A station.
+pub enum Station {}
+
+macro_rules! relation {
+    ($name:ident -> $target:ident, $policy:ident) => {
+        #[doc = concat!("A relation to a ", stringify!($target), ".")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        pub struct $name(pub Id<$target>);
+
+        impl Relation for $name {
+            type Target = $target;
+            const ON_TARGET_DESPAWN: OnTargetDespawn = OnTargetDespawn::$policy;
+
+            fn target(self) -> Id<$target> {
+                self.0
+            }
+        }
+
+        crate::canonical! { $name(target) }
+    };
+}
+
+relation!(PartOf -> Ship, Cascade);
+relation!(MountedOn -> Part, Cascade);
+relation!(Aboard -> Ship, Unlink);
+relation!(DockedAt -> Station, Forbid);
+
+/// A gun's last round, handed over at its despawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Rounds(pub u32);
+
+crate::canonical! { Rounds(count) }
+
+crate::columns! {
+    /// The links between the fixture's entities.
+    pub struct Links {
+        batch LinksBatch;
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        snapshot LinksSnapshot;
+        columns {
+            rounds: Rounds => keep,
+        }
+        relations {
+            part_of: PartOf,
+            mounted_on: MountedOn => keep,
+            aboard: Aboard,
+            docked_at: DockedAt,
+        }
+    }
+}
+
+crate::world! {
+    /// The relations' world.
+    pub struct World;
+    /// Its commands.
+    commands Commands;
+    /// Its snapshot.
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    snapshot WorldSnapshot;
+    kinds { Ship = 1, Part = 2, Gun = 3, Crew = 4, Station = 5 }
+    groups { links: Links }
+}
+
+/// An entity of kind `K` with no values.
+struct Bare<K>(PhantomData<K>);
+
+impl<K: Kind> Init<Commands> for Bare<K> {
+    type Kind = K;
+
+    fn queue(self, _: Id<K>, _: &mut Commands) {}
+}
+
+fn spawn<K: Kind>(world: &mut World) -> Id<K> {
+    world.commands.spawn(Bare(PhantomData))
+}
+
+/// Two ships, each with two parts and a gun on its first part; crew aboard the first ship; a
+/// station with the second ship docked; all synced at tick 1.
+struct Fleet {
+    world: World,
+    ships: [Id<Ship>; 2],
+    parts: [Id<Part>; 4],
+    guns: [Id<Gun>; 2],
+    crew: Id<Crew>,
+    station: Id<Station>,
+}
+
+fn fleet() -> Fleet {
+    let mut world = World::new();
+    world.begin_tick(Tick::new(1));
+    let ships = [spawn::<Ship>(&mut world), spawn::<Ship>(&mut world)];
+    let mut parts = Vec::new();
+    let mut guns = Vec::new();
+    for ship in ships {
+        for _ in 0..2 {
+            let part = spawn::<Part>(&mut world);
+            world.commands.links().part_of.insert(part, PartOf(ship));
+            parts.push(part);
+        }
+        let gun = spawn::<Gun>(&mut world);
+        let first = parts[parts.len() - 2];
+        world
+            .commands
+            .links()
+            .mounted_on
+            .insert(gun, MountedOn(first));
+        world.commands.links().rounds.insert(gun, Rounds(30));
+        guns.push(gun);
+    }
+    let crew = spawn::<Crew>(&mut world);
+    world.commands.links().aboard.insert(crew, Aboard(ships[0]));
+    let station = spawn::<Station>(&mut world);
+    world
+        .commands
+        .links()
+        .docked_at
+        .insert(ships[1], DockedAt(station));
+    world.sync();
+    assert_eq!(world.check(), Ok(()));
+    Fleet {
+        world,
+        ships,
+        parts: parts.try_into().unwrap(),
+        guns: guns.try_into().unwrap(),
+        crew,
+        station,
+    }
+}
+
+/// Drains both kept columns, as G03's sync wrapper does after every sync.
+fn drain(world: &mut World) {
+    world.links.rounds.take_despawned().for_each(drop);
+    world.links.mounted_on.take_despawned().for_each(drop);
+}
+
+fn raws(ids: impl IntoIterator<Item = EntityId>) -> Vec<u64> {
+    ids.into_iter().map(EntityId::get).collect()
+}
+
+#[test]
+fn sources_of_is_one_slice_in_id_order() {
+    let f = fleet();
+    let parts = &f.world.links.part_of;
+    assert_eq!(
+        raws(parts.sources_of(f.ships[0])),
+        raws(f.parts[..2].iter().map(|p| p.raw()))
+    );
+    assert_eq!(
+        raws(parts.sources_of(f.ships[1])),
+        raws(f.parts[2..].iter().map(|p| p.raw()))
+    );
+    assert_eq!(parts.get(f.parts[3].raw()), Some(PartOf(f.ships[1])));
+    assert_eq!(parts.column().len(), 4);
+}
+
+#[test]
+fn a_cascade_closes_in_sorted_order_before_any_column_applies() {
+    let mut f = fleet();
+    f.world.commands.despawn(f.ships[0]);
+    let stats = f.world.sync();
+    let closed = [
+        f.ships[0].raw(),
+        f.parts[0].raw(),
+        f.parts[1].raw(),
+        f.guns[0].raw(),
+    ];
+    assert_eq!(
+        f.world.despawned(),
+        closed,
+        "the ship, its parts, then the gun on its part"
+    );
+    assert_eq!((stats.despawned, f.world.spawned().len()), (4, 0));
+    for id in closed {
+        assert!(!f.world.entities.is_live(id));
+        assert!(!f.world.links.part_of.column().contains(id));
+        assert!(!f.world.links.mounted_on.column().contains(id));
+    }
+    assert_eq!(
+        f.world.check(),
+        Ok(()),
+        "I5: no index pair outlives its row"
+    );
+    drain(&mut f.world);
+}
+
+#[test]
+fn a_part_queued_onto_a_ship_despawned_in_its_span_goes_with_it() {
+    let mut f = fleet();
+    let part = spawn::<Part>(&mut f.world);
+    f.world
+        .commands
+        .links()
+        .part_of
+        .insert(part, PartOf(f.ships[0]));
+    // A gun on that part goes too, in the closure's second round.
+    let gun = spawn::<Gun>(&mut f.world);
+    f.world
+        .commands
+        .links()
+        .mounted_on
+        .insert(gun, MountedOn(part));
+    // A part of the other ship re-targeted onto the dying one.
+    f.world
+        .commands
+        .links()
+        .part_of
+        .insert(f.parts[2], PartOf(f.ships[0]));
+    f.world.commands.despawn(f.ships[0]);
+    f.world.sync();
+    drain(&mut f.world);
+    let despawned = raws(f.world.despawned().iter().copied());
+    for id in [part.raw(), gun.raw(), f.parts[2].raw()] {
+        assert!(despawned.contains(&id.get()), "{id:?} went with the ship");
+        assert!(!f.world.entities.is_live(id));
+    }
+    assert_eq!(
+        f.world.spawned(),
+        [],
+        "the span's spawns went with it (decide-5)"
+    );
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+fn unlink_removes_the_relation_and_keeps_the_source() {
+    let mut f = fleet();
+    f.world.commands.despawn(f.ships[0]);
+    f.world.sync();
+    drain(&mut f.world);
+    assert!(f.world.entities.is_live(f.crew.raw()), "the crew stays");
+    assert_eq!(f.world.links.aboard.get(f.crew.raw()), None, "unlinked");
+    assert_eq!(f.world.links.aboard.sources_of(f.ships[0]).count(), 0);
+    assert_eq!(f.world.check(), Ok(()));
+    // A re-target queued in the span stands, and a source despawned with its target is not
+    // unlinked: nothing is dropped.
+    let mut f = fleet();
+    f.world
+        .commands
+        .links()
+        .aboard
+        .insert(f.crew, Aboard(f.ships[1]));
+    f.world.commands.despawn(f.ships[0]);
+    let stats = f.world.sync();
+    drain(&mut f.world);
+    assert_eq!(
+        (f.world.links.aboard.get(f.crew.raw()), stats.dropped),
+        (Some(Aboard(f.ships[1])), 0),
+        "re-targeted"
+    );
+    f.world.commands.despawn(f.ships[1]);
+    f.world.commands.despawn(f.crew);
+    let stats = f.world.sync();
+    assert_eq!((stats.dropped, f.world.links.aboard.column().len()), (0, 0));
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+#[should_panic(
+    expected = "Links.docked_at: 0000000000000002 names 000000000000000a, despawned against its Forbid policy"
+)]
+fn forbid_panics_naming_both_ids() {
+    let mut f = fleet();
+    assert_eq!((f.ships[1].raw().get(), f.station.raw().get()), (2, 10));
+    f.world.commands.despawn(f.station);
+    // A span that only unlinks the source still panics: the index as the sync found it is read.
+    f.world.commands.links().docked_at.remove(f.ships[1]);
+    f.world.sync();
+}
+
+#[test]
+fn forbid_spares_a_source_despawned_with_its_target() {
+    let mut f = fleet();
+    f.world.commands.despawn(f.station);
+    f.world.commands.despawn(f.ships[1]);
+    f.world.sync();
+    drain(&mut f.world);
+    for gone in [f.station.raw(), f.ships[1].raw()] {
+        assert!(!f.world.entities.is_live(gone), "{gone:?} is despawned");
+    }
+    assert_eq!(f.world.links.docked_at.column().len(), 0);
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+fn an_insert_aimed_at_a_dead_target_is_dropped_and_counted() {
+    let mut f = fleet();
+    f.world.commands.despawn(f.ships[0]);
+    f.world.sync();
+    drain(&mut f.world);
+    let part = spawn::<Part>(&mut f.world);
+    assert_eq!(
+        f.world.commands.allocator().next().get(),
+        part.raw().get() + 1
+    );
+    f.world
+        .commands
+        .links()
+        .part_of
+        .insert(part, PartOf(f.ships[0]));
+    let stats = f.world.sync();
+    assert_eq!(stats.dropped, 1);
+    assert_eq!(f.world.links.part_of.get(part.raw()), None);
+    assert_eq!(f.world.check(), Ok(()));
+    // Dropped before the last-op rule, so the span's other ops stand.
+    let links = f.world.commands.links();
+    links.part_of.insert(part, PartOf(f.ships[1]));
+    links.part_of.insert(part, PartOf(f.ships[0]));
+    let stats = f.world.sync();
+    assert_eq!(
+        (stats.dropped, f.world.links.part_of.get(part.raw())),
+        (1, Some(PartOf(f.ships[1])))
+    );
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+fn a_despawn_of_a_dead_target_is_dropped_and_cascades_nothing() {
+    let f = fleet();
+    // The first ship taken out of the live table: its parts' `PartOf` and the crew's `Aboard` name
+    // a dead ID below the counter, which restore accepts as a stale handle (R2.10).
+    let mut snapshot = f.world.snapshot();
+    let ship = f.ships[0].raw();
+    let at = snapshot.entities.ids.binary_search(&ship).unwrap();
+    snapshot.entities.ids.remove(at);
+    snapshot.entities.kinds.remove(at);
+    let mut world = World::restore(snapshot, Tick::new(4)).unwrap();
+    assert_eq!(world.check(), Ok(()));
+    world.commands.despawn(ship);
+    let stats = world.sync();
+    assert_eq!((stats.dropped, world.despawned()), (1, &[][..]));
+    for id in [f.parts[0], f.parts[1]]
+        .map(Id::raw)
+        .into_iter()
+        .chain([f.guns[0].raw()])
+    {
+        assert!(world.entities.is_live(id), "{id:?} stays");
+    }
+    assert_eq!(
+        world.links.aboard.get(f.crew.raw()),
+        Some(Aboard(f.ships[0])),
+        "nothing unlinked"
+    );
+    assert_eq!(world.check(), Ok(()));
+}
+
+#[test]
+fn retargeting_is_a_remove_and_an_insert() {
+    let mut f = fleet();
+    f.world
+        .commands
+        .links()
+        .part_of
+        .insert(f.parts[0], PartOf(f.ships[1]));
+    f.world.sync();
+    let parts = &f.world.links.part_of;
+    assert_eq!(raws(parts.sources_of(f.ships[0])), [f.parts[1].raw().get()]);
+    assert_eq!(
+        raws(parts.sources_of(f.ships[1])),
+        raws([f.parts[0], f.parts[2], f.parts[3]].map(Id::raw))
+    );
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+fn the_index_is_rebuilt_on_restore() {
+    let mut f = fleet();
+    let restored = World::restore(f.world.snapshot(), Tick::new(4)).unwrap();
+    assert_eq!(restored.check(), Ok(()));
+    let sources = |world: &World, ship: Id<Ship>| raws(world.links.part_of.sources_of(ship));
+    for ship in f.ships {
+        assert_eq!(sources(&restored, ship), sources(&f.world, ship));
+    }
+    f.world.links.part_of.index.swap(0, 1);
+    let error = f.world.check().unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant()),
+        ("Links.part_of", Invariant::Index),
+        "I5"
+    );
+    let restored = World::restore(f.world.snapshot(), Tick::new(4)).unwrap();
+    assert_eq!(restored.check(), Ok(()), "rebuilt from the rows");
+    let index = &restored.links.part_of.index;
+    assert_eq!(
+        (index.len(), index.capacity()),
+        (4, 5),
+        "a quarter of headroom"
+    );
+}
+
+#[test]
+fn restore_refuses_a_live_target_of_another_kind() {
+    let f = fleet();
+    let mut snapshot = f.world.snapshot();
+    snapshot.links.part_of.values[0] = PartOf(Id::mint(f.parts[2].raw()));
+    let error = World::restore(snapshot, Tick::new(4)).unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant(), error.id()),
+        (
+            "Links.part_of",
+            Invariant::TargetKind,
+            Some(f.parts[0].raw())
+        )
+    );
+}
+
+#[test]
+fn a_relation_hashes_as_a_plain_column() {
+    let f = fleet();
+    let (_, hash) = f
+        .world
+        .column_hashes()
+        .find(|(name, _)| *name == "Links.part_of")
+        .unwrap();
+    assert_eq!(
+        hash,
+        crate::canon::column_hash(f.world.links.part_of.column())
+    );
+}
+
+#[test]
+fn a_part_on_an_old_ship_merges_into_the_index_in_place() {
+    let mut f = fleet();
+    f.world.links.part_of.index.reserve(16);
+    let at = f.world.links.part_of.index.as_ptr();
+    let bytes = f.world.buffer_bytes();
+    let part = spawn::<Part>(&mut f.world);
+    f.world
+        .commands
+        .links()
+        .part_of
+        .insert(part, PartOf(f.ships[0]));
+    f.world.sync();
+    assert_eq!(f.world.links.part_of.index.as_ptr(), at, "merged in place");
+    assert!(f.world.buffer_bytes() >= bytes);
+    let first: Vec<u64> = raws(f.world.links.part_of.sources_of(f.ships[0]));
+    assert_eq!(
+        first,
+        [
+            f.parts[0].raw().get(),
+            f.parts[1].raw().get(),
+            part.raw().get()
+        ]
+    );
+    assert_eq!(f.world.check(), Ok(()));
+}
+
+#[test]
+fn a_kept_column_takes_cascaded_values() {
+    let mut f = fleet();
+    f.world.commands.despawn(f.ships[1]);
+    f.world.sync();
+    let kept: Vec<(u64, Rounds)> = f
+        .world
+        .links
+        .rounds
+        .take_despawned()
+        .map(|(id, rounds)| (id.get(), rounds))
+        .collect();
+    assert_eq!(
+        kept,
+        [(f.guns[1].raw().get(), Rounds(30))],
+        "the gun went with its part's ship"
+    );
+    let mounted: Vec<(u64, MountedOn)> = f
+        .world
+        .links
+        .mounted_on
+        .take_despawned()
+        .map(|(id, mounted)| (id.get(), mounted))
+        .collect();
+    assert_eq!(
+        mounted,
+        [(f.guns[1].raw().get(), MountedOn(f.parts[2]))],
+        "a kept relation too"
+    );
+}
