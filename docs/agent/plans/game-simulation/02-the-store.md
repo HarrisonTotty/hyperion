@@ -1026,7 +1026,8 @@ G05 pins.
   members, indexed and not), so the churn world keeps its ten columns. Step 6 (L13.1) adds
   `store/sync/scattered` (eight old rows apart in one sync, the review's C1), `store/join/related`
   (a relation's column on 83% of the join world's items against a value on all, C2's) and
-  `store/join/zip` (the spike's `S1-dense/zip`, rule c's).
+  `store/join/zip` (the spike's `S1-dense/zip`, rule c's). L16.1 adds `store/sync/scattered/wide`
+  (1,000 of 10⁴ rows of 200 bytes, every tenth, in one sync).
 - **T8 as built** (L10.1): a `Term` carries a hidden `Seek` (`type Seek`, `fn start`), the
   leapfrog's seek, exclusion and take; `Rows`, `OptSeek` and `NotSeek` are hidden public types; and
   `Write`'s fields and `Mut::new` are crate-private.

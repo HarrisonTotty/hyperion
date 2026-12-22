@@ -254,10 +254,21 @@ fn a_column_snapshot_refuses_an_unknown_field() {
     );
 }
 
-/// The design review's C1: any set of rows removed in one pass, among candidates with no row, leaves
-/// the others in order with a stamp each, and a `keep` column's values in ID order.
+/// The design review's C1 and L16.1: any set of rows removed in one pass, among candidates with no
+/// row, leaves the others in order, each with its own stamp, and a `keep` column's values in ID
+/// order, for values of 8 bytes, of a heap string and of 200 bytes.
 #[test]
 fn any_set_of_rows_removed_leaves_the_others_in_order() {
+    rows_removed_leave_the_others_in_order(|i| i);
+    rows_removed_leave_the_others_in_order(|i| i.to_string());
+    rows_removed_leave_the_others_in_order(|i| [i; 25]);
+}
+
+/// 2,000 rounds of a `keep` column of up to 400 rows of `value(i)`, each row stamped apart, and a
+/// random set of its rows removed: few or many, in one run or scattered.
+fn rows_removed_leave_the_others_in_order<T: Clone + PartialEq + std::fmt::Debug>(
+    value: impl Fn(u64) -> T,
+) {
     let mut x = 88_172_645_463_325_252_u64;
     let mut draw = move || {
         x ^= x << 13;
@@ -269,31 +280,43 @@ fn any_set_of_rows_removed_leaves_the_others_in_order() {
         let (rows, one_in) = (draw() % 400, 1 + draw() % (1 + round % 97));
         let id = |i: u64| EntityId::new(2 * i + 1).unwrap();
         let mut column = Column::keeping();
-        column.begin_tick(Tick::new(round + 1));
+        column.begin_tick(Tick::new(400 + round));
         column.append(
             (0..rows)
-                .map(|i| (id(i), i))
+                .map(|i| (id(i), value(i)))
                 .collect::<Vec<_>>()
                 .into_iter(),
         );
+        // Each row is stamped apart, so a stamp taken from another row's place shows.
+        for (stamp, tick) in column.stamps.iter_mut().zip(1..) {
+            *stamp = Tick::new(tick);
+        }
         // Every other candidate has no row.
         let gone: Vec<EntityId> = (1..=2 * rows + 4)
             .filter(|_| draw() % one_in == 0)
             .map(|i| EntityId::new(i).unwrap())
             .collect();
-        let (mut left, mut kept) = (Vec::new(), Vec::new());
+        let (mut left, mut stamps, mut kept) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..rows {
             if gone.binary_search(&id(i)).is_ok() {
-                &mut kept
+                kept.push((id(i), value(i)));
             } else {
-                &mut left
+                left.push((id(i), value(i)));
+                stamps.push(Tick::new(i + 1));
             }
-            .push((id(i), i));
         }
         let removed = column.remove_rows(gone.iter().copied(), &gone);
         assert_eq!(removed, count(kept.len()));
-        assert!(column.iter().map(|(i, v)| (i, *v)).eq(left.iter().copied()));
-        assert_eq!(column.stamps.len(), left.len());
+        assert!(
+            column
+                .iter()
+                .map(|(i, v)| (i, v.clone()))
+                .eq(left.iter().cloned())
+        );
+        assert_eq!(
+            column.stamps, stamps,
+            "round {round}: each kept row's own stamp"
+        );
         assert!(column.take_despawned().eq(kept));
     }
 }

@@ -617,5 +617,75 @@ fn refit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, store, queue, joins, refit);
+/// A wide value: 25 words, 200 bytes a row (L16.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wide(pub [u64; 25]);
+
+hyperion_ecs::canonical! { Wide(words) }
+
+hyperion_ecs::columns! {
+    /// One column of wide values.
+    pub struct Broad {
+        batch BroadBatch;
+        snapshot BroadSnapshot;
+        columns { wide: Wide }
+    }
+}
+
+/// An entity of the wide world.
+enum Entry {}
+
+hyperion_ecs::world! {
+    /// The wide world: 10⁴ entries, each with a wide value.
+    pub struct WideWorld;
+    /// Its commands.
+    commands WideCommands;
+    /// Its snapshot.
+    snapshot WideWorldSnapshot;
+    kinds { Entry = 1 }
+    groups { broad: Broad }
+}
+
+/// An entry, its wide value from one number.
+struct EntryInit(u64);
+
+impl Init<WideCommands> for EntryInit {
+    type Kind = Entry;
+
+    fn queue(self, id: Id<Entry>, commands: &mut WideCommands) {
+        commands.broad().wide.insert(id, Wide([self.0; 25]));
+    }
+}
+
+/// Many scattered removals (the closing review's S1, L16.1): every tenth of 10⁴ entries, each with
+/// a 200-byte value, despawned at one sync, 1,000 removed runs in each column.
+fn wide(c: &mut Criterion) {
+    let mut group = c.benchmark_group("store");
+    let mut world = WideWorld::new();
+    world.begin_tick(Tick::new(1));
+    for i in 0..10_000 {
+        world.commands.spawn(EntryInit(i));
+    }
+    world.sync();
+    let snapshot = world.snapshot();
+    let scattered: Vec<EntityId> = (0..1_000)
+        .map(|i| EntityId::new(1 + 10 * i).expect("an ID above 0"))
+        .collect();
+    group.bench_function("sync/scattered/wide", |b| {
+        b.iter_batched(
+            || WideWorld::restore(snapshot.clone(), Tick::new(2)).expect("restores"),
+            |mut world| {
+                for &id in &scattered {
+                    world.commands.despawn(id);
+                }
+                black_box(world.sync());
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, store, queue, joins, refit, wide);
 criterion_main!(benches);
