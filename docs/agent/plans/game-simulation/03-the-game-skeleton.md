@@ -239,7 +239,7 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    (single-player-experience.md:139-141), is a drop to `PAUSED` at `ClockWindow::END`
    (`time.rs:46-57`): a span past it ends there, cut `WindowEnd`, and `SetRate` is then rejected
    `AtWindowEnd`.
-7. **When a command takes effect after a cut tick** (spec:724). At the next tick's step 1, whose
+7. **When a command takes effect after a cut tick** (spec:769). At the next tick's step 1, whose
    `now` is the cut instant `t_c`, at the rate the drop left, before any event or point after
    `t_c`, and validated against the state there. A cut tick still ends a real-time slot, so a
    command received during it is stamped for the next tick. No command moves to the uncut end, waits
@@ -638,7 +638,7 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
 
 ## Verification
 
-- Step 2's acceptance (spec:743-749): T11's two runs and golden replays, in `just ci` natively and
+- Step 2's acceptance (spec:791-797): T11's two runs and golden replays, in `just ci` natively and
   on wasip1, on test components in place of its craft on Rails (Decision 11). Step 4's load identity
   at k ∈ {1, 9, N/2, N − 1}: T14.b's, both targets, in memory. Rate independence: T9.b's and T11's
   tests at 1× and 1,000×.
@@ -646,8 +646,11 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   pass unchanged through T13.
 - The budget: T12's pod figures, and the owner's one run of the same bench on the i7-8665U by hand
   (R1.10), whose ratio to the pod's then scales later pod figures.
-- **The series is done** when T12 and T14.b have landed, `just ci` passes and nothing under Provides
-  is unbuilt but T8.
+- **The series is done:** every task but T8 has landed, 2026-12-22, `just ci` passes, and nothing
+  under Provides is unbuilt but T8.
+- The replay suite was run once by hand on AArch64 (an Apple M5, the test profile): its four tests
+  pass, all nine goldens as blessed on x86-64. No CI step covers AArch64, and no release build was
+  compared there.
 
 ## Generator and play versions
 

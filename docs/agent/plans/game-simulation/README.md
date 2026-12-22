@@ -62,13 +62,10 @@ one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's
 (T1.a–T7) and M2 (T8.a–T9) (R1.2). Written from 2026-12-11 against `0271f7e57`; fixed 2026-12-14;
 cut to the ECS on 2026-12-22 (Decision 11).
 
-G01.T1, the `G` prefix, landed with the plans (R1.3); the rest of G01 runs on a pod and lands its
-report alone. **The critical path** is G01.T11's run and G01.T13's report; G02, built, timed and
-reviewed on a held branch before the report and landed on it as one stack, T1.a to T10 (Decision 5;
-L10.1, L10.2, L10.4); then G03.T6, T7, T9.a, T9.b, T11 and T14.b. G03.T14.a runs beside T9.b, and
-T12 beside T14.b; T1 to T5 and T13 have landed. Before the report, G03.T6 and then T7 may stack on
-the held branch once its review's changes are validated (L10.5). The series ends when G03.T12 and
-T14.b have landed.
+**The ECS series is built,** 2026-12-22: G01, its spike archived and its report landed (Decision 5);
+G02, T1.a to T10, as one stack on that report (L10.1, L10.2, L10.4), with M1's design review and its
+speed step; and G03, but for T8, which is held (L12.6). What each task left for a later one is in
+its plan's Risks. Of this series only the owner's bench run is left (Awaiting the owner).
 
 **The later series** (Decision 11). The physics engine comes next: G08 and G09, with G03's own
 motion, which G08's "Taken from G03" keeps. Gameplay follows, G10 opening its content. The series of
@@ -451,7 +448,7 @@ Each plan states its own in full under its Risks; they are collected here for on
   (R2.10); a four-lane hash with per-column subhashes; `columns!` groups under `world!`; one generic
   `Commands::spawn` over `Init` types and attached groups (R1.5, O1); model-based tests against
   `BTreeMap` references; one optional `serde` feature (R2.2).
-- **G03:** step 2's "one trivial craft on rails" is a plain test component (spec:743-749, Decision
+- **G03:** step 2's "one trivial craft on rails" is a plain test component (spec:791-797, Decision
   11); systems take `&mut TickContext<'_>` (spec:454-455); streams are keyed by entity, moment
   and purpose, never the tick (spec:427); `dt` is in each tick's record, compared whole, and the
   hash covers state (spec:465-466); syncs at points of game time from step 1 on (spec:501, R2.8).
