@@ -13,7 +13,8 @@ bench = false
 
 [features]
 # The store's IDs, ticks and snapshots as plain data for serde (G02 Design note 15, R2.2): every
-# `u64` as 16 lowercase hex digits, written by hand. Off by default; the game enables it.
+# `u64` as 16 lowercase hex digits, written by hand. Off by default; in this series nothing but
+# the store's own suite enables it (G02, L12.7).
 serde = ["dep:serde"]
 
 [dependencies]

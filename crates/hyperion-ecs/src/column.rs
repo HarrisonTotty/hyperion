@@ -17,9 +17,9 @@ use crate::tick::Tick;
 /// allocate nothing. Stamps, the summary and the removal log are outside the snapshot and the hash
 /// (R2.3). Never `Clone`, never serde (R2.2): its rows leave through a snapshot.
 ///
-/// A column comes only with its group, from a world, so nothing outside one can put a fresh column
-/// in a group's place, at tick 0 and without its `keep` mark (the design review's finding 6). It
-/// has no public constructor (`a_column_cannot_be_made_outside_a_world`):
+/// A column comes only with its group, from a world, so nothing outside one can make a fresh column,
+/// at tick 0 and without its `keep` mark, to put in a group's place (the design review's finding 6).
+/// It has no public constructor (`a_column_cannot_be_made_outside_a_world`):
 ///
 /// ```compile_fail
 /// let column: hyperion_ecs::Column<u64> = hyperion_ecs::Column::new();
@@ -33,6 +33,10 @@ use crate::tick::Tick;
 ///     drop(std::mem::take(column));
 /// }
 /// ```
+///
+/// One moved in from another world, by assignment or `mem::swap`, panics at the next sync with
+/// commands pending if the two worlds' ticks differ, as a fresh world's tick 0 and a running one's
+/// do (`a_column_from_another_world_is_refused_at_the_sync`).
 #[derive(Debug)]
 pub struct Column<T> {
     pub(crate) ids: Vec<EntityId>,
@@ -299,7 +303,9 @@ impl<T> Column<T> {
     ///
     /// # Panics
     ///
-    /// If `despawned` is not sorted, or a `keep` column still holds a value (G02 Design note 10).
+    /// If `despawned` is not sorted, if the column's tick is not the live table's (a column of
+    /// another world, put in this one's place: the design review's finding 6), or if a `keep`
+    /// column still holds a value (G02 Design note 10).
     pub(crate) fn apply(
         &mut self,
         batch: &mut StructuralBatch<T>,
@@ -309,6 +315,10 @@ impl<T> Column<T> {
         name: &str,
     ) {
         assert!(despawned.is_sorted(), "a sync's despawn set is sorted");
+        assert_eq!(
+            self.now, live.rows.now,
+            "{name}: the column's tick is not the world's, so it came from another world"
+        );
         self.assert_taken(name);
         if batch.is_empty() && despawned.is_empty() {
             return;

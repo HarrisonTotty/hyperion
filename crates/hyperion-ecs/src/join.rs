@@ -18,7 +18,7 @@ mod sealed {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a join's term",
     label = "not a term",
-    note = "a term is `&column` to read, `column.write()` to write, `Opt(..)` or `Not(..)` over one of those; reborrow a `&mut Column` as `&*column`, and read a relation by `relation.column()`"
+    note = "a term is `&column` to read, `column.write()` to write, `Opt(..)` over one of those, or `Not(&column)`; reborrow a `&mut Column` as `&*column`, and read a relation by `relation.column()`"
 )]
 pub trait Term<'a>: sealed::Sealed {
     /// What a row yields for the term.

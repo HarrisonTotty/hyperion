@@ -100,6 +100,14 @@ fn a_length_separates_adjacent_slices() {
     assert_eq!(pair.finish().get(), hash(&[1, u64::MAX]));
 }
 
+/// The stack validation's S3: a non-zero word hashes as its number (the design review's finding 4).
+#[test]
+fn a_non_zero_word_hashes_as_its_number() {
+    let mut c = Canonicaliser::new();
+    std::num::NonZeroU64::new(5).unwrap().canon(&mut c);
+    assert_eq!(c.finish().get(), hash(&[5]));
+}
+
 /// The spike's finding 9 for T5: a fixture world's hash, pinned natively and on wasip1, so that a
 /// change to the walk's words or their order moves it (G02 Design note 16).
 #[expect(

@@ -173,6 +173,17 @@ pub trait Canonical {
 /// hyperion_ecs::canonical! { enum Order { Halt = 1, Turn(rate) = 1 } }
 /// ```
 ///
+/// A struct with fields named as a unit fails to compile, so a tag that gains a field must hash
+/// it (`canonical_of_a_unit_with_fields_fails`):
+///
+/// ```compile_fail
+/// pub struct Flagship {
+///     since: u64,
+/// }
+///
+/// hyperion_ecs::canonical! { Flagship }
+/// ```
+///
 /// A variant left out fails to compile (`canonical_without_a_variant_fails`):
 ///
 /// ```compile_fail
@@ -249,7 +260,9 @@ macro_rules! canonical {
     };
     ($name:ident) => {
         impl $crate::Canonical for $name {
-            fn canon(&self, _: &mut $crate::Canonicaliser) {}
+            fn canon(&self, _: &mut $crate::Canonicaliser) {
+                let $name {} = self;
+            }
         }
     };
 }

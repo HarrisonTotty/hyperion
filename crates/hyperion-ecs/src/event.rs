@@ -188,8 +188,9 @@ impl<K: Ord + Copy, E> EventQueue<K, E> {
     ///
     /// As "events": [`Invariant::Order`] for entries not in strictly increasing `(time, seq)`
     /// order or a sequence number repeated, which would merge two entries or two owners' index
-    /// keys; [`Invariant::Counter`] for a sequence number at or above the saved counter, or an
-    /// owner at or above `counter`'s next ID (R2.10), naming the owner.
+    /// keys; [`Invariant::Counter`] for a sequence number at or above the saved counter, a saved
+    /// counter past 2⁶³, where it could run out, or an owner at or above `counter`'s next ID
+    /// (R2.10), naming the owner.
     pub fn restore(
         snapshot: EventQueueSnapshot<K, E>,
         counter: &EntityAllocator,

@@ -96,6 +96,10 @@ pub mod __private {
         fn batch_bytes(batch: &Self::Batch) -> u64;
 
         /// Each column's subhash and name, in declaration order.
+        ///
+        /// # Panics
+        ///
+        /// If a `keep` column or relation still holds a value.
         fn column_hashes(&self) -> impl Iterator<Item = (&'static str, StateHash)>;
 
         /// Adds to `despawns` the sources of every `Cascade` relation that name a target among its
@@ -166,6 +170,10 @@ pub mod __private {
     }
 
     /// A column's subhash: its row count, then each row's ID and value.
+    ///
+    /// # Panics
+    ///
+    /// If the column is marked `keep` and still holds a value, naming `name`.
     #[must_use]
     pub fn column_hash<T: Canonical>(column: &Column<T>, name: &str) -> StateHash {
         column.assert_taken(name);
@@ -777,6 +785,10 @@ macro_rules! world {
 
             /// Each column's subhash with its name, the live table's first (as "entities"), then
             /// each group's in declaration order: the column a failing replay diverges in.
+            ///
+            /// # Panics
+            ///
+            /// If a `keep` column or relation still holds a value, as the hash does.
             pub fn column_hashes(
                 &self,
             ) -> impl ::std::iter::Iterator<Item = (&'static str, $crate::StateHash)> + '_ {

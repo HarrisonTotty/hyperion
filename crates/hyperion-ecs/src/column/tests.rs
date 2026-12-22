@@ -134,7 +134,7 @@ fn check_names_each_broken_invariant() {
 fn synced(column: &mut Column<u64>, batch: &mut StructuralBatch<u64>, despawned: &[u64]) {
     let despawned: Vec<EntityId> = despawned.iter().map(|&raw| id(raw)).collect();
     let mut live =
-        Entities::from_sorted(ids(&[1, 2, 3, 4, 5]), vec![KindId::new(1); 5], Tick::ZERO);
+        Entities::from_sorted(ids(&[1, 2, 3, 4, 5]), vec![KindId::new(1); 5], column.now);
     live.apply(&[], &despawned);
     column.apply(batch, &despawned, &live, &mut SyncStats::default(), "c");
 }

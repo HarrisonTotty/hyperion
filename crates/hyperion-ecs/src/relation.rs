@@ -248,9 +248,12 @@ impl<R: Relation + Canonical + Clone> RelationSteps for RelationColumn<R> {
         stats: &mut SyncStats,
         name: &str,
     ) {
+        // An insert whose target is dead, or live but of another kind (a forged handle, which
+        // `check` and restore refuse), is dropped and counted: the kind costs the same search.
         let before = batch.ops.len();
+        let kind = <R::Target as Kind>::ID;
         batch.ops.retain(|(_, _, op)| match op {
-            Op::Insert(relation) => live.is_live(relation.target().raw()),
+            Op::Insert(relation) => live.kind_of(relation.target().raw()) == Some(kind),
             Op::Remove | Op::Done => true,
         });
         stats.dropped += crate::column::count(before - batch.ops.len());

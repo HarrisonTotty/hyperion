@@ -503,7 +503,8 @@ mod neutral {
 
     use hyperion_testkit::lcg::Lcg;
 
-    use crate::{EntityId, Id, Init, Kind, OnTargetDespawn, Relation, Tick};
+    use crate::{Canonical, Canonicaliser, EntityId, EventQueue, Id, Init, Kind, OnTargetDespawn};
+    use crate::{Relation, Tick};
 
     /// An owner of items.
     pub enum Owner {}
@@ -515,17 +516,35 @@ mod neutral {
     relation!(OwnedBy -> Owner, Cascade);
     relation!(Within -> Item, Cascade);
     relation!(HeldBy -> Anchor, Forbid);
+    relation!(KeptBy -> Owner, Unlink);
+
+    /// A test value of one word.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+    pub struct Mark(pub u64);
+
+    crate::canonical! { Mark(word) }
 
     crate::columns! {
-        /// The neutral fixture's ties.
+        /// The neutral fixture's ties, and a plain column.
         pub struct Ties {
             batch TiesBatch;
             snapshot TiesSnapshot;
+            columns { mark: Mark }
             relations {
                 owned_by: OwnedBy,
                 within: Within,
                 held_by: HeldBy,
             }
+        }
+    }
+
+    crate::columns! {
+        /// A relation whose despawned values are kept.
+        pub struct Hold {
+            batch HoldBatch;
+            snapshot HoldSnapshot;
+            relations { kept_by: KeptBy => keep }
         }
     }
 
@@ -537,7 +556,7 @@ mod neutral {
         /// Its snapshot.
         snapshot WorldSnapshot;
         kinds { Owner = 1, Anchor = 2, Item = 3 }
-        groups { ties: Ties }
+        groups { ties: Ties, hold: Hold }
     }
 
     /// An entity of kind `K` with no values.
@@ -586,6 +605,75 @@ mod neutral {
         assert_eq!(world.despawned(), [owner.raw(), anchor.raw(), item.raw()]);
         assert!(world.entities.is_empty(), "the cascade took the held item");
         assert_eq!(world.check(), Ok(()));
+    }
+
+    /// The stack validation's S3: a kept relation's untaken value refuses the hash, as a kept
+    /// column's does (the design review's finding 9).
+    #[test]
+    #[should_panic(expected = "Hold.kept_by: a kept value is untaken")]
+    fn a_hash_with_a_kept_relation_untaken_panics() {
+        let (mut world, owner, _, item) = held();
+        world.commands.hold().kept_by.insert(item, KeptBy(owner));
+        world.sync();
+        world.commands.despawn(item);
+        world.sync();
+        let mut c = Canonicaliser::new();
+        world.canon(&mut c);
+    }
+
+    /// The stack validation's S3: the seven lookups take a typed handle (the design review's
+    /// finding 11).
+    #[test]
+    fn lookups_take_a_typed_handle() {
+        let (mut world, owner, _, item) = held();
+        world.commands.ties().owned_by.insert(item, OwnedBy(owner));
+        world.commands.ties().mark.insert(item, Mark(7));
+        world.sync();
+        assert!(world.entities.is_live(item));
+        assert_eq!(world.entities.kind_of(item), Some(Item::ID));
+        assert_eq!(world.ties.owned_by.get(item), Some(OwnedBy(owner)));
+        assert!(world.ties.mark.contains(item));
+        assert_eq!(world.ties.mark.get(item), Some(&Mark(7)));
+        world.ties.mark.get_mut(item).unwrap().0 = 8;
+        assert_eq!(world.ties.mark.get(item), Some(&Mark(8)));
+        let mut queue = EventQueue::new();
+        queue.schedule(1_u64, Some(item.raw()), ());
+        assert_eq!(queue.cancel_owned(item), 1);
+    }
+
+    /// An insert aimed at a live entity of another kind, by a forged handle, is dropped and
+    /// counted at the sync, as one aimed at a dead target is, where `check` and restore would
+    /// refuse the world.
+    #[test]
+    fn an_insert_aimed_at_a_live_target_of_another_kind_is_dropped_and_counted() {
+        let (mut world, _, anchor, item) = held();
+        let forged: Id<Owner> = crate::__private::mint(anchor.raw());
+        world.commands.ties().owned_by.insert(item, OwnedBy(forged));
+        let stats = world.sync();
+        assert_eq!(stats.dropped, 1);
+        assert_eq!(world.ties.owned_by.get(item), None);
+        assert_eq!(world.check(), Ok(()));
+    }
+
+    /// A column taken from another world, at its own tick, is refused at the next sync: the design
+    /// review's finding 6 for a column moved in by assignment.
+    #[test]
+    #[should_panic(expected = "Ties.mark: the column's tick is not the world's")]
+    fn a_column_from_another_world_is_refused_at_the_sync() {
+        let (mut world, _, _, item) = held();
+        world.begin_tick(Tick::new(2));
+        world.ties.mark = World::new().ties.mark;
+        world.commands.ties().mark.insert(item, Mark(1));
+        world.sync();
+    }
+
+    /// The tidying of the spike's finding 10: `close_despawns` takes `live_despawns`' set alone.
+    #[test]
+    #[should_panic(expected = "close_despawns takes live_despawns' set, sorted and deduplicated")]
+    fn close_despawns_refuses_a_set_out_of_order() {
+        let entities = crate::__private::entities();
+        let (one, two) = (EntityId::new(1).unwrap(), EntityId::new(2).unwrap());
+        crate::__private::close_despawns(&mut vec![two, one], &entities, &[], |_, _| {});
     }
 
     /// One queued op of a span, as either world takes it.

@@ -4,7 +4,7 @@
   with its ECS design review on T7's figures. M2, G02.T8 to G02.T10: joins, change detection and
   relations. Both land together on G01's report (L10.1, L10.4), before G03.T6. G02.T11, rows and
   patches, is a later series' (Decision 11, L12.2), so the store that lands is the spike's
-  cut and adds nothing to it.
+  cut with the design review's twelve changes and the stack validation's fixes (Risks).
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5), which has landed
   (`docs/measurements/ecs-spike/README.md`): C2 is not met, on the mean or the p99, so the choice
   stands. Nothing else in this set. T1.a to T10 were built, and T7's bench run untimed, on a held
@@ -42,8 +42,8 @@ In scope: the Goal's list and the plumbing README "Scope by plan" gives G02.
 Not here:
 
 - `hyperion-game`: its crate and plumbing, `PLAY_VERSION`, the schedule, the tick contract and
-  where it calls `sync` (R2.8), the kinds, components, `Init` structs, the spawn and despawn paths
-  (R3.34), the queue's key `EventTime` (R3.31), the lints on the store's readers (R4.28) and the
+  where it calls `sync` (R2.8), the kinds, components, `Init` structs (no single spawn path:
+  L12.9), the queue's key `EventTime` (R3.31), the lints on the store's readers (R4.28) and the
   `World` declaration (G03 on). The saves' wire form and migrations (G05). Views and `diff` (G06).
   `Source(GenKey)`, its index and the deltas (G10).
 - The spec's "Not built": dynamic components, archetypes, parallel execution, reflection,
@@ -111,9 +111,9 @@ impl<T> Column<T> {   // no public constructor and no Default: a column comes wi
                                          // a `keep` column's values the last sync despawned, in
                                          // ID order; panics on a column not marked `keep`
     pub fn write(&mut self) -> Write<'_, T>;                                // [T8] a join term
-    pub fn rows_mut(&mut self) -> (&[EntityId], &mut [T]);  // [T8, if rule c takes it] stamps all
-    pub fn position_from(&self, from: usize, id: EntityId) -> Result<usize, usize>;
-                                         // [T8, if S3's rule takes it] the gallop from `from`
+    pub fn rows_mut(&mut self) -> (&[EntityId], &mut [T]);  // [T8, rule c's, after the landing]
+                                         // stamps all (note 21)
+    // no `position_from`: S3's rule f did not fire (note 21)
     pub fn changed_since(&self, since: Tick) -> impl Iterator<Item = (EntityId, &T)>;   // [T9]
     pub fn removed_since(&self, since: Tick) -> &[EntityId];  // [T9] panics for since < now − 1
     pub fn untouched_since(&self, since: Tick) -> bool;       // [T9] O(1), conservative
@@ -176,6 +176,7 @@ impl World {
     pub fn snapshot(&self) -> WorldSnapshot;   // between ticks; panics if commands are pending
     pub fn restore(snapshot: WorldSnapshot, now: Tick) -> Result<Self, RestoreError>;
     pub fn column_hashes(&self) -> impl Iterator<Item = (&'static str, StateHash)> + '_;
+                                               // panics on a kept value untaken, as the hash
     pub fn buffer_bytes(&self) -> u64;         // banned in the game (R4.28)
     pub fn row(&self, id: EntityId) -> Row;    // [T11] every rowed column's value, cloned
     pub fn links_outside(&self, set: &[EntityId]) -> Option<(EntityId, EntityId)>;   // [T11]
@@ -251,8 +252,8 @@ impl<R: Relation> RelationColumn<R> {
 
 `hyperion_ecs::__private` holds what the macros' expansions call and nothing else may: the
 `ColumnSet` trait the groups implement (`begin_tick`, `cascade`, `apply`, `canon`, `snapshot`,
-`restore`, `check`, `buffer_bytes`, `row`, `patch`, `links`), each group's kind dispatch for
-`Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' numbers, and
+`restore`, `check`, `buffer_bytes`; T11's `row`, `patch`, `links`), each group's kind dispatch
+for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' numbers, and T11's
 `Canonicaliser::recording` and `into_words`, which `Row::patch_from` alone calls (R6.7).
 
 ## Consumes
@@ -362,7 +363,7 @@ impl<R: Relation> RelationColumn<R> {
    after each event handler, after each lattice point at which something is stepped and once in step
    4, so a spawn at t is visible to every event and point after t at any rate. An empty sync costs
    one branch: `Commands` hands each group's batch out through an accessor (`commands.ship()`) that
-   marks it touched, as `spawn`, `despawn` and `apply_patch` do, and a sync of an untouched
+   marks it touched, as `spawn`, `despawn` and T11's `apply_patch` do, and a sync of an untouched
    `Commands` empties `despawned` and `spawned` and returns, so both always hold this sync's sets;
    `begin_tick` empties them too, so none crosses a tick and a restored world matches a running one
    (two `clear`s: the idle cost stays a branch and two stores). An entity is visible from the sync
@@ -424,8 +425,10 @@ impl<R: Relation> RelationColumn<R> {
     follows the index as the sync found it and, each round, every insert the span queued into a
     `Cascade` relation whose target is in the set, so a part spawned or re-targeted onto a ship
     despawned in its span goes with it (spec:457-458; decide-5); any other insert whose target is
-    not live after the sync is dropped and counted before the last-op rule (L4.10). A relation
-    column hashes and snapshots as a plain column; its index is rebuilt on restore in O(n log n).
+    not live after the sync, or is live and of another kind (a forged handle, which `check` and
+    restore refuse; the same search), is dropped and counted before the last-op rule (L4.10). A
+    relation column hashes and snapshots as a plain column; its index is rebuilt on restore in
+    O(n log n).
 12. **Joins** (Change 5, R2.11, R3.6, R4.7). Leapfrog over the required terms (Veldhuizen's
     leapfrog triejoin in one variable): the candidate is the largest head, each required term
     gallops to it, and when all agree the excluded terms are probed (a match skips the candidate),
@@ -437,9 +440,10 @@ impl<R: Relation> RelationColumn<R> {
     lifetime with no GAT and no `unsafe`. The first term drives and must be `Required` (sealed: a
     column or a `Write`), a trait error that `cargo check` reports, where an inline `const` fails
     only at monomorphisation (rust-lang/rust#99682); a column read and written in one join fails the
-    borrow checker. Order is strictly increasing `EntityId`. If rule c takes it (note 21), a join
-    whose required terms' `ids` all equal the driver's (one slice comparison) zips the slices and
-    probes only its `Opt` and `Not` terms, and `rows_mut` stamps every row by `stamps.fill(now)`.
+    borrow checker. Order is strictly increasing `EntityId`. Rule c is taken (note 21), in T8's
+    commit after the landing (L10.1): a join whose required terms' `ids` all equal the driver's (one
+    slice comparison) zips the slices and probes only its `Opt` and `Not` terms, and `rows_mut`
+    stamps every row by `stamps.fill(now)`.
 13. **The event queue** (R2.7, R3.31, R4.13). `entries` is a `BTreeMap` on `(at, seq)`; `by_owner` a
     `BTreeMap` on `(owner, seq)` holding `at`, so `cancel_owned` is one range of it. `schedule`,
     `cancel`, `pop_due` and `next_time` are O(log n) (`first_entry`, Rust 1.66); `cancel_owned` O(m
@@ -456,9 +460,9 @@ impl<R: Relation> RelationColumn<R> {
     <https://doc.rust-lang.org/std/collections/struct.BTreeMap.html>), so schedule and cancel
     allocate and free a node now and then: the store's one allocation in steady state.
 14. **`columns!` and `world!`** (Change 8, R2.11, R4.10). `columns!` writes a group's struct of
-    `Column` and `RelationColumn` fields, its batch, snapshot, row and patch structs, each named in
-    the call (`macro_rules!` cannot make a name; the snapshot and patch take the caller's
-    attributes, the game's serde derives), and its `__private::ColumnSet` impl, statically
+    `Column` and `RelationColumn` fields, its batch and snapshot structs (and T11's row and patch),
+    each named in the call (`macro_rules!` cannot make a name; the snapshot and T11's patch take the
+    caller's attributes, the game's serde derives), and its `__private::ColumnSet` impl, statically
     dispatched; a relation's steps sit behind `__private::RelationSteps`, a hidden trait called by
     path, its bounds stated once, as `ColumnSet` (decide-4). Its sections are the columns,
     `relations { }`, `out_of_rows { }` (note 23) and `scratch { flows: Scratch<HeatFlow> }`; a
@@ -468,13 +472,13 @@ impl<R: Relation> RelationColumn<R> {
     capacity, so nothing survives from one use to the next by construction and load identity holds;
     sync, snapshot, restore, `check`, rows and the hash skip it, `buffer_bytes` counts it, and its
     capacity, like a column's, is not state (note 4; O1; review-ecs-design 6). `world!` takes the
-    five world names, the kinds and the groups, each with an optional `for [Kind, …]` list (without
+    three world names, the kinds and the groups, each with an optional `for [Kind, …]` list (without
     one, no kind attaches the group: note 10), and writes `World`, `Commands`, `WorldSnapshot`,
-    `Row`, `RowPatch`, the `Kind` impls and the rest of Provides, in declaration order, which is
-    output (the hash's order). A gameplay plan owns a group file and adds one line to `world!`, with
-    no `cfg` on it (R3.23). A session-wide singleton is a one-row column on an entity of a `Session`
-    kind, as Bevy 0.19 made resources components (spec:182-183), so no plan edits `Game` for one. A
-    system takes the groups it touches, as the fixture world's does:
+    T11's `Row` and `RowPatch`, the `Kind` impls and the rest of Provides, in declaration order,
+    which is output (the hash's order). A gameplay plan owns a group file and adds one line to
+    `world!`, with no `cfg` on it (R3.23). A session-wide singleton is a one-row column on an entity
+    of a `Session` kind, as Bevy 0.19 made resources components (spec:182-183), so no plan edits
+    `Game` for one. A system takes the groups it touches, as the fixture world's does:
     `fn heat(ship: &mut ShipSystems, core: &Core, commands: &mut Commands)`, scheduled by a
     non-capturing closure (`|w| heat(&mut w.ship, &w.core, &mut w.commands)`) that coerces to a
     function pointer; its temporaries are its group's `Scratch`, and the compiler checks every
@@ -560,12 +564,14 @@ impl<R: Relation> RelationColumn<R> {
     "events"), the `Invariant` and the ID; its `Display` is lowercase with no full stop. Panics are
     bugs, each stated under `# Panics`: `begin_tick` with a tick not after the last; `removed_since`
     for an older tick (R2.3); `snapshot` with commands pending or a `keep` column holding a value;
-    the world's hash (`Canonical for World`) with commands pending or a `keep` column holding a
-    value, as `snapshot` (the design review's finding 9); a touched `sync` starting with a `keep`
-    value undrained; `take_despawned` on a column not marked `keep`; a `Forbid` relation's target
-    despawned while a source that outlives the sync names it; `Tick::next` and
-    `EntityAllocator::allocate` past `u64::MAX`, unreachable (9 × 10⁹ years at 64 Hz; 5.8 × 10⁸
-    years at 10³ spawns a second), as `expect`s.
+    the world's hash (`Canonical for World`) with commands pending or a `keep` column or relation
+    holding a value, as `snapshot` (the design review's finding 9), and `World::column_hashes` with
+    such a value; a touched `sync` starting with a `keep` value undrained, or given a column of
+    another world, whose tick is not the live table's (the design review's finding 6);
+    `take_despawned` on a column not marked `keep`; a `Forbid` relation's target despawned while a
+    source that outlives the sync names it; `Tick::next` and `EntityAllocator::allocate` past
+    `u64::MAX`, unreachable (9 × 10⁹ years at 64 Hz; 5.8 × 10⁸ years at 10³ spawns a second), as
+    `expect`s.
 21. **The measured choices** (R2.5, R2.6, R3.3, R4.6, R4.7, R6.7). G01's primary cut (its Design
     note 5) is notes 2 to 20 and 22, each "measure" verdict at its primary side. G02 departs from it
     only by G01's rules (its Design note 6), fixed before G01 measured and applied at this plan's
@@ -604,9 +610,9 @@ impl<R: Relation> RelationColumn<R> {
 22. **Adopt verdicts taken in another form, or left.** The tuple `Join` up to arity six becomes
     `join2` to `join4` (the README's names; R3.6): no plan of G03 to G10 joins five terms, and a
     further arity is one line of the same macro, added with its consumer. The forward-seek `Cursor`
-    is left: no plan of G03 to G10 consumes one (R1.1) and the joins gallop already; S3's rule f
-    adds `position_from` if lookups prove costly, and a plan that needs a cursor builds it over
-    that. The game's `opt-level = 2` is G03's; the store sets its own. Pinned
+    is left: no plan of G03 to G10 consumes one (R1.1) and the joins gallop already; S3's rule f,
+    which would have added `position_from`, did not fire (note 21), and a plan that needs a cursor
+    builds it over the gallop. The game's `opt-level = 2` is G03's; the store sets its own. Pinned
     sizes are the component author's (note 4). The fork-join's rows are `ids()` and `values()`
     alone. The log is cleared by `begin_tick`, not the view call (R2.3), and the stamp is `Tick`,
     not a `Stamp` (R1.4).
@@ -817,26 +823,25 @@ plan's Risks, as built.
   model and load (provisional, R1.10); the ECS
   design review of M1 (README, Conventions) has the figures, and its findings are recorded in
   Risks. _The bench built 2026-12-22 on the held branch (L10.2, part 1), run once untimed; its
-  figures and M1's design review wait (parts 2 and 3)._
+  figures and the COST part of M1's design review wait (parts 2 and 3), its FORM part is taken
+  (Risks)._
 
 ### G02.T8 Joins
 
 Size M. For G03's test systems, and later G08's stepping and G06's records. `src/join.rs`
-(`Term`, `Required`, `Write`, `Opt`, `Not`, the gallop, `join2` to `join4` from one macro; the
-equal-ids path if rule c takes it), `src/column.rs` (`write`; `rows_mut` if rule c takes it;
-`position_from` if rule f does), `store/join/` bench cases (notes 12, 21).
+(`Term`, `Required`, `Write`, `Opt`, `Not`, the gallop, `join2` to `join4` from one macro; rule
+c's equal-ids path), `src/column.rs` (`write`; rule c's `rows_mut`), `store/join/` bench cases
+(notes 12, 21). Rule f did not fire, so no `position_from`.
 
 - Tests: `join.rs`: `joins_agree_with_nested_loops` (length ratios 1, 8, 64 and 1,000, with `Opt`
   and `Not`), `a_join_yields_in_strictly_increasing_id_order`,
-  `a_write_term_stamps_only_rows_it_writes`; with rule c,
-  `equal_ids_zip_and_agree_with_the_leapfrog`; with rule f, `position_from_agrees_with_search`;
-  doctests: `a_join_led_by_an_opt_fails` and
+  `a_write_term_stamps_only_rows_it_writes`; for rule c,
+  `equal_ids_zip_and_agree_with_the_leapfrog`; doctests: `a_join_led_by_an_opt_fails` and
   `reading_and_writing_one_column_in_a_join_fails` (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` passes; `just bench -- store/join` runs on a pod, figures
   recorded; `just smart-ci` passes. _Built 2026-12-22 on the held branch (L10.1), but for rule c's
-  equal-ids path, `rows_mut` and `equal_ids_zip_and_agree_with_the_leapfrog`, and rule f's
-  `position_from` and `position_from_agrees_with_search`, which wait for the report; its bench
-  cases run once untimed (L10.2)._
+  equal-ids path, `rows_mut` and `equal_ids_zip_and_agree_with_the_leapfrog`, T8's own commit after
+  the landing (note 21); its bench cases run once untimed (L10.2)._
 
 ### G02.T9 Change detection for the views
 
@@ -926,7 +931,7 @@ G05 pins.
   group holds, not hooks or observers (spec:459-460): `Attach` runs inside `spawn`, `keep` inside
   the sync's removal, and `Scratch` holds nothing between uses.
 - **The macros' ergonomics.** `macro_rules!` errors point into the expansion, and the generated
-  names are spelt out at each call, five a group (note 14). The fixture world's doctests show the
+  names are spelt out at each call, three a group (note 14). The fixture world's doctests show the
   forms, and the ECS design review judges them. `missing_debug_implementations` on generated
   items is unverified (spec:314-315); the macros derive `Debug` on everything they write.
 - **Cargo's `unused_dependencies` and the optional `serde`.** With the feature off, `serde` is not
@@ -959,7 +964,8 @@ G05 pins.
 - **Brainstorm correction: "The test harness", `hyperion-ecs`** (R2.11). Order tests per batch
   miss mixed batches and cascades. Fix: model-based suites against `BTreeMap`s (T3, T4.a, T10).
 - **Brainstorm correction: "Crates and boundaries"** (R2.2). The store "depends on nothing", yet
-  its IDs reach serde. Fix: one optional `serde` feature, enabled by `hyperion-game` alone.
+  its IDs reach serde. Fix: one optional `serde` feature, which nothing but the store's suite
+  enables in this series (L12.7).
 - **T1.a as built** (held branch, L1.1): the store's `clippy.toml` bans the shared list, float bits
   (their reason naming `Canonicaliser::f64`) and `f64::min` and `max`, which `clippy_bans.rs`'
   `the_store_bans_min_and_max` holds it to, not base's relaxed-SIMD list (no browser runs the
@@ -973,7 +979,8 @@ G05 pins.
   readers for T4.a, whose tests call them (L3.1's lean), and `Mut::set` and T9's six tests for T9.
 - **T4.a as built** (L1.1): with G01.T3.d's review fixes, the store's modules are private behind
   the root's re-exports; `begin_tick`'s tick check is the live table's (`World` keeps no tick);
-  `KindId` has no public constructor or getter (`__private::kind`), and `Commands` no `is_empty`.
+  `KindId` has no public constructor (`__private::kind`) and, until the design review's changes,
+  no getter, and `Commands` no `is_empty`.
   T9's three readers come with T4.a (L3.1's lean); their tests and `Mut::set` stay T9's.
   `columns!` lives in `src/world/groups.rs`; `RestoreError::column` names a group's type and
   column (`Hulls.heat`), since `columns!` cannot see the world's field name.
@@ -985,7 +992,8 @@ G05 pins.
   are not the state hash. `ColumnSet` also has `batch_bytes`, so `World::buffer_bytes` counts each
   group's batch (note 18).
 - **No line budget** (Decision 10): `tests/budget.rs` and its two tests are gone, and the cut
-  keeps its printing copy, so the port departs from the cut by that file alone (decide-6).
+  keeps its printing copy, so the port departs from the cut by that file (decide-6), as by the
+  design review's changes and the stack validation's fixes (below).
 - **T4.c as built** (L1.1, L4.8): forced by `macro_rules!`, `columns!` takes its columns in a
   `columns { col: T => keep, … }` section before `scratch { }`, and a `world!` group names its type
   as an identifier (`field: G for [K, …]` or `for set`); a kind set is `World::<set>`, a
@@ -1026,6 +1034,14 @@ G05 pins.
   `#[diagnostic::on_unimplemented]`; seven lookups take `impl Into<EntityId>`; and four rules are
   in the docs (a `Cascade` source detached in the span still goes, a join skips a row lacking a
   required term, the `for` list decides an `Attach`, a restore empties the removal log).
+- **The stack validation's fixes** (in `fix(ecs): G02 The stack validation's fixes`; no hash
+  moved): `canonical! { Name }` destructures its unit, so a struct with fields fails to compile;
+  the hash steps' `# Panics` and the queue restore's `# Errors` are complete; tests cover a kept
+  relation's untaken value, `NonZeroU64`'s words and the seven typed lookups; a sync given a
+  column of another world panics, which closes the design review's finding 6 for one moved in by
+  assignment; the sync drops and counts an insert whose live target is of another kind (note 11);
+  `close_despawns`' sorted-set assertion has its test; and the `Term` diagnostic names
+  `Not(&column)`.
 - **The cut's forced changes** (the report, "The cut as built"): each is in the note or task the
   report names, as notes 10 to 16 and 20 and the as-built lines above record them (L4.8 to L5.6, the
   macros' sections and identifier groups, `__private`, `column_hashes`, the queue snapshot's serde
