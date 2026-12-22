@@ -422,13 +422,18 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
 
 ## Awaiting the owner
 
-Nothing awaits the owner now. These are the owner's, and no plan rules on them:
+One thing awaits the owner: **the tick budget's run**, by hand on the minimum machine, an i7-8665U,
+with nothing else running (R1.10):
+`cargo bench -p hyperion-game --features testing --bench tick -- tick`. Its four figures go beside
+the pod's in G03's Risks ("T12 as built"), against 4 ms, and their ratio then scales later pod
+figures.
+
+These are the owner's too, and no plan rules on them:
 
 - **G01's report** (Decision 5) is in, 2026-12-22: C2 is not met on the mean or the p99, so the
   choice of an ECS of our own stands and nothing waits on the owner
   ([the report](../../../measurements/ecs-spike/README.md)). The conditions on lines were retired on
   2026-12-16 (Decision 10).
-- **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
 - **When each later series opens**, and where the server's, G04 to G07, falls (Decision 11).
 
 ## Brainstorm corrections

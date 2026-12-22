@@ -585,7 +585,7 @@ owner".
   its figures recorded with the pod's CPU model and load against 4 ms; `just ci` passes, its
   Clippy covering the bench under `--all-targets`. Cargo skips a target whose `required-features`
   are off without a word, so the server's dev-dependencies ask for the game's `testing` from this
-  task on, as they do the sim's.
+  task on, as they do the sim's. _Built 2026-12-22._
 
 ### G03.T13 The placeholder `Simulation` goes
 
@@ -669,6 +669,14 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   few empty columns and a subhash each (R3.23); a later migration may remove them once play's own
   kinds prove the same things.
 - **The bench.** Pod figures are provisional; a miss is a finding, not a failed task (R1.10).
+- **T12 as built:** the bench runs at 1×, which note 17 left open: every 64th tick then ends at a
+  point of G and is hashed, and `worst_tick` is the mean of those. On a pod (16 vCPU, AMD EPYC 7R13,
+  load 0.9 to 1.3), against 4 ms: `tick/design` 0.13 µs, `tick/churn` 43 µs, `worst_tick/design`
+  6.0 µs, `worst_tick/churn` 145 µs. The churn load's mean tick is 92% `World::sync`, three quarters
+  of that closing the gaps the oldest rows leave in the columns and the relation's index. Timed once
+  in scratch at other rates, which the bench doesn't hold: at 1,000×, a Coarse craft's cap (G08 note
+  9), 0.05 ms at design and 0.89 ms at churn; over the line, churn at 10,000× (8.4 ms) and 100,000×
+  (85 ms) and design at 100,000× (5.1 ms), where the spec's own case steps nothing (G08.T7).
 - **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
 &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
   store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`.

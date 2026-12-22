@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+# The library's own harness has no benchmarks: `benches/tick.rs` is Criterion's, and libtest's
+# harness rejects Criterion's arguments.
+bench = false
+
 [features]
 # The harness play is tested with, `src/testing/`: code and no state (plan G03, Design note 16). It
 # gates no kind, column or variant of a saved, hashed or logged type.
@@ -17,7 +22,17 @@ hyperion-ecs.workspace = true
 hyperion-sim.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 hyperion-testkit.workspace = true
+
+# The tick at both loads (plan G03, T12).
+[[bench]]
+name = "tick"
+harness = false
+# `testing::systems::drifting` is the schedule the loads are stepped under. Cargo skips the bench
+# without a word where the feature is off: the server's dev-dependencies turn it on for the
+# workspace, so `just lint` covers it.
+required-features = ["testing"]
 
 [lints]
 workspace = true
