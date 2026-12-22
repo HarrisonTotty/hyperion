@@ -350,8 +350,8 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
 
 ## Tasks
 
-Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9 and T13 are
-built; T11 follows, T14.a beside it, T12 and T14.b beside each other last.
+Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9,
+T11, T13 and T14.a are built; T12 and T14.b follow, beside each other.
 
 ### G03.T1 Session streams in base
 
@@ -565,7 +565,7 @@ Size M; after T9.b. `src/testing/{mod,scenarios}.rs` fill the `testing` feature 
   stepped unit spawned at 15.625 s and one by an event at 100.3 s, under `drift` and `jitter`; world
   and queue hashes equal at 1,000 s).
 - Accept: `cargo test -p hyperion-game replay` and `just _wasip1 nextest run --target
-wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes.
+wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes. _Built 2026-12-22._
 
 ### G03.T12 The tick bench
 
@@ -735,3 +735,11 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   compile error until it is there. A caller saves `Stamper::next` beside the snapshot (note 2).
   `GameSnapshot`'s fields are private to `game/saved.rs`, so T14.b adds there what its changed
   snapshot needs; its `==` takes −0.0 for 0.0, so load identity compares the hash too.
+- **T11 as built:** `Scenario`, the two assertions and what they compare by are in `testing/mod.rs`,
+  the list in `testing/scenarios.rs`, which also gives `SCENARIO_TICKS` (640). A scenario stamps its
+  commands as they are added, in tick order, so `Scenario::step` gives a restored game the numbers
+  its original had. The assertions play two games side by side and name the first tick that differs
+  and the parts that do: "record", "clock", a column's name, "events" or "state hash". A scenario
+  added to the list also needs an arm in `replays.rs`'s `assert_plays_its_row`, which asks that it
+  plays what it is for before its golden is compared or blessed. `testing::systems` gains
+  `drifting()` and `drift_and_jitter()`. The goldens were blessed on x86-64 and pass on wasip1.

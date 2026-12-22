@@ -53,13 +53,22 @@ pub fn trip(test: &mut TestColumns, cx: &mut TickContext<'_>) {
     }
 }
 
+/// `drift` alone, scheduled: what a level comes to is its slope over the time it was stepped.
+#[must_use]
+pub fn drifting() -> Schedule {
+    Schedule::standard().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
+}
+
+/// `drift`, then `jitter`, scheduled: levels move, and nothing drops the rate.
+#[must_use]
+pub fn drift_and_jitter() -> Schedule {
+    drifting().with_system(Phase::Systems, |w, cx| jitter(&mut w.test, &w.core, cx))
+}
+
 /// The three, scheduled: `drift`, then `jitter`, then `trip` among the thresholds.
 #[must_use]
 pub fn drift_jitter_and_trip() -> Schedule {
-    Schedule::standard()
-        .with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
-        .with_system(Phase::Systems, |w, cx| jitter(&mut w.test, &w.core, cx))
-        .with_system(Phase::Thresholds, |w, cx| trip(&mut w.test, cx))
+    drift_and_jitter().with_system(Phase::Thresholds, |w, cx| trip(&mut w.test, cx))
 }
 
 #[cfg(test)]
@@ -170,8 +179,6 @@ mod tests {
     }
 
     fn drifting_and_tripping() -> Schedule {
-        Schedule::standard()
-            .with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
-            .with_system(Phase::Thresholds, |w, cx| trip(&mut w.test, cx))
+        drifting().with_system(Phase::Thresholds, |w, cx| trip(&mut w.test, cx))
     }
 }
