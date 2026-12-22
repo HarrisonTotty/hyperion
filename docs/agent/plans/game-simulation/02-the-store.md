@@ -257,10 +257,11 @@ impl<R: Relation> RelationColumn<R> {
 
 ## Consumes
 
-- **G01:** its report under `docs/measurements/ecs-spike/`: the figures of its primary cut, which
-  is notes 2 to 20 and 22 (its Design note 5, each row citing the note it takes, R2.6, R6.7), its
-  rules fixed before measuring (note 21). The cut's code on
-  its archived lane branch may seed these tasks where it matches the notes, reviewed as new code.
+- **G01:** its report, `docs/measurements/ecs-spike/README.md` (with `figures.json` and
+  `runs.jsonl` beside it): the figures of its primary cut, which is notes 2 to 20 and 22 (its
+  Design note 5, each row citing the note it takes, R2.6, R6.7), its rules fixed before measuring
+  (note 21), the cut's forced changes ("The cut as built") and its findings for G02. The cut's code,
+  archived on `spike/ecs` at `330865e9`, is what T1.a to T10 port (L1.1, L10.1).
 - **On `main`:** `hyperion_testkit::lcg::Lcg` (`crates/hyperion-testkit/src/lcg.rs:25`) as a
   dev-dependency; `criterion` (`Cargo.toml:24`) and `serde_json` (`:41-44`) as dev-dependencies;
   `serde` (`:37`) optional.
@@ -567,22 +568,26 @@ impl<R: Relation> RelationColumn<R> {
     years at 10³ spawns a second), as `expect`s.
 21. **The measured choices** (R2.5, R2.6, R3.3, R4.6, R4.7, R6.7). G01's primary cut (its Design
     note 5) is notes 2 to 20 and 22, each "measure" verdict at its primary side. G02 departs from it
-    only by G01's rules (its Design note 6), fixed before G01 measures and applied when this plan is
-    re-validated against the report, before T1.a lands:
+    only by G01's rules (its Design note 6), fixed before G01 measured and applied at this plan's
+    re-validation against the report (L10.4), with the outcome the report gives each ("What G02
+    takes"):
 
-    | Note | Primary              | Alternative             | G01's figure: taken if             |
-    | ---- | -------------------- | ----------------------- | ---------------------------------- |
-    | 8    | Drains and run merge | Tombstones              | S2: rule d                         |
-    | 15   | Clone snapshots      | `Arc` copy-on-write     | S6: rule e                         |
-    | 12   | Galloping seeks      | Linear seeks            | S1: rule a                         |
-    | 12   | Leapfrog alone       | The equal-ids path      | S1's dense case: rule c            |
-    | 6    | A summary a column   | 256-row block summaries | S4: scans and saving over 0.2 ms   |
-    | 13   | `BTreeMap` queue     | Heap, skipping keys     | S5: rule b                         |
-    | 16   | Four lanes, uncached | One lane                | S7: never; over 0.5 ms, a finding  |
-    | 4    | Split arrays         | Tuples                  | S9: never; recorded                |
-    | 5    | Binary search        | `position_from`         | S3: rule f                         |
-    | 18   | No allocation        | None                    | S8: never; any extra, a finding    |
-    | 19   | No line budget       | None                    | S10: never; a figure (Decision 10) |
+    | Note | Primary              | Alternative             | G01's figure: taken if             | The report                     |
+    | ---- | -------------------- | ----------------------- | ---------------------------------- | ------------------------------ |
+    | 8    | Drains and run merge | Tombstones              | S2: rule d                         | not fired: 0.145 ms of 0.4     |
+    | 15   | Clone snapshots      | `Arc` copy-on-write     | S6: rule e                         | not fired: 0.277 ms of 1       |
+    | 12   | Galloping seeks      | Linear seeks            | S1: rule a                         | not taken: 1.024, its line 1.1 |
+    | 12   | Leapfrog alone       | The equal-ids path      | S1's dense case: rule c            | **taken**: 1.970, its line 1.5 |
+    | 6    | A summary a column   | 256-row block summaries | S4: scans and saving over 0.2 ms   | not fired: 0.001 ms            |
+    | 13   | `BTreeMap` queue     | Heap, skipping keys     | S5: rule b                         | not taken: 1.257, its line 2   |
+    | 16   | Four lanes, uncached | One lane                | S7: never; over 0.5 ms, a finding  | 0.077 ms: none                 |
+    | 4    | Split arrays         | Tuples                  | S9: never; recorded                | split ahead: 0.91              |
+    | 5    | Binary search        | `position_from`         | S3: rule f                         | not fired: 0.096 ms of 0.4     |
+    | 18   | No allocation        | None                    | S8: never; any extra, a finding    | none a tick                    |
+    | 19   | No line budget       | None                    | S10: never; a figure (Decision 10) | a figure                       |
+
+    Only rule c changes the store: its equal-ids path, with `Column::rows_mut`, is T8's own commit
+    after T1.a to T10 land (L10.1). No trigger fired, so T12 built nothing.
 
     The rules are G01's note 6's: a (S1, linear seeks below the crossover if galloping takes
     over 1.1 times linear at k = 10⁴), b (S5, the heap if the map costs over twice it and over
@@ -912,8 +917,9 @@ G05 pins.
 
 ## Risks and open points
 
-- **Decision 5.** This plan waits on G01's report; if a reopening condition is met, the owner
-  decides first. After M1 the choice is not reopened (spec:354-355).
+- **Decision 5.** G01's report has landed: C2 is not met, on the mean (0.202 ms) or the p99
+  (0.227 ms), so the choice stands and nothing went to the owner. After M1 the choice is not
+  reopened (spec:354-355).
 - **Decision 6.** No task pays a cost for exact replay alone. Ordered storage is the spec's own
   price; stamps outside the state (R2.3) lower one.
 - **The remedies are static.** `Attach`, `keep` and `Scratch` are code the macros write and data a
@@ -959,8 +965,6 @@ G05 pins.
   `the_store_bans_min_and_max` holds it to, not base's relaxed-SIMD list (no browser runs the
   store). Cargo warns of the unused `hyperion-ecs` workspace dependency until
   G03.T6 depends on it.
-- **T1.b as built:** `tests/budget.rs` inlines G01's fixture for the rule as `SAMPLE`, since the
-  spike's `tools/ecs-spike/` is not on this branch; Cargo flags no unused `serde` either way.
 - **T1.c as built:** the selection is `ecs_suite` and `ecs_suite_serde`, built by `_ecs-build` in
   `ci`'s main phase and run by `_ecs-run`, last in its locked phase, so that its nextest runs follow
   those smart-ci's timings record; smart-ci plans both for a change to the store's crate
@@ -1022,3 +1026,12 @@ G05 pins.
   `#[diagnostic::on_unimplemented]`; seven lookups take `impl Into<EntityId>`; and four rules are
   in the docs (a `Cascade` source detached in the span still goes, a join skips a row lacking a
   required term, the `for` list decides an `Attach`, a restore empties the removal log).
+- **The cut's forced changes** (the report, "The cut as built"): each is in the note or task the
+  report names, as notes 10 to 16 and 20 and the as-built lines above record them (L4.8 to L5.6, the
+  macros' sections and identifier groups, `__private`, `column_hashes`, the queue snapshot's serde
+  in `event.rs`, a join term's `Seek`, `RelationColumn::take_despawned`).
+- **S7 and S8** (the report): the churn world's hash takes 0.077 ms against S7's 0.5 ms (0.112
+  before the lanes' rotation), so no finding; S8 counted no allocation a tick, in the store or at
+  all (DHAT's 524 blocks are the harness's, alike for 640 timed ticks and 1,280), so note 18's
+  target holds where the slice has no queue, and T6's allocation test bounds the queue's (finding
+  1).
