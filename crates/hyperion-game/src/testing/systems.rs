@@ -108,6 +108,13 @@ mod tests {
         game.world().test.level.values()
     }
 
+    /// Asserts that the unit's level and the piece's are both `expected`, bit for bit.
+    fn assert_levels(game: &Game, expected: f64) {
+        let found = levels(game);
+        let same = |level: &TestLevel| level.0.total_cmp(&expected).is_eq();
+        assert!(found.len() == 2 && found.iter().all(same), "{found:?}");
+    }
+
     #[test]
     fn jitter_draws_by_entity_and_point() {
         let by = Schedule::standard()
@@ -122,7 +129,10 @@ mod tests {
             let sum = 0.0 + draw(u64::MAX) + draw(0);
             assert!(level.0.total_cmp(&sum).is_eq(), "{level:?}, not {sum}");
         }
-        assert_ne!(levels(&game)[0], levels(&game)[1], "each has its own draws");
+        let [unit, piece] = levels(&game) else {
+            panic!("a unit and a piece: {:?}", levels(&game));
+        };
+        assert!(unit.0.total_cmp(&piece.0).is_ne(), "each has its own draws");
     }
 
     #[test]
@@ -151,11 +161,11 @@ mod tests {
         // At 500 a second the level is 1,000 at 2 s, which is not above it, and 1,500 at 3 s.
         let game = play(time(0, 0), time(3, 0), 1_000, 500, by());
         assert_eq!(game.rate().get(), 1);
-        assert_eq!(levels(&game), [TestLevel(1_500.0); 2]);
+        assert_levels(&game, 1_500.0);
         assert_eq!(game.world().test.slope.values(), [TestSlope(0); 2]);
         // A second later nothing has moved, and at 1× there is nothing to drop.
         let later = play(time(0, 0), time(4, 0), 1, 500, by());
-        assert_eq!(levels(&later), [TestLevel(1_500.0); 2]);
+        assert_levels(&later, 1_500.0);
         assert_eq!((later.rate().get(), later.tick().get()), (1, 256));
     }
 

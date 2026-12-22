@@ -121,6 +121,8 @@ disallowed-methods = [
     { path = "hyperion_game::world::World::buffer_bytes", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
     { path = "hyperion_game::world::World::sync", reason = "a sync goes through the game's one wrapper, which cancels the events of the despawned (plan G03, Design notes 1 and 3)" },
     { path = "hyperion_game::world::World::begin_tick", reason = "the game alone starts the world's tick, once in begin_tick (plan G03, Design notes 1 and 3)" },
+    { path = "hyperion_game::world::World::despawned", reason = "a tick's start empties it, so inside a tick it moves with the rate: only the game's sync wrapper reads it (plan G03, Design notes 1 and 3)" },
+    { path = "hyperion_game::world::World::spawned", reason = "a tick's start empties it, so inside a tick it moves with the rate: only the game's sync wrapper reads it (plan G03, Design notes 1 and 3)" },
     { path = "hyperion_ecs::Column::changed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
     { path = "hyperion_ecs::Column::removed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
     { path = "hyperion_ecs::Column::untouched_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },

@@ -287,6 +287,7 @@ impl TestCommand {
 
     /// Whether every entity the command acts on is live and of the kind it asks for: an event's own
     /// is not asked for until it runs.
+    #[must_use]
     pub(crate) fn names_live(&self, entities: &Entities) -> bool {
         match self {
             TestCommand::SpawnUnit(_) => true,
@@ -389,10 +390,10 @@ mod tests {
             unit
         });
         assert_eq!(world.entities.kind_of(unit), Some(TestUnit::ID));
-        assert_eq!(
-            world.test.level.get(unit),
-            Some(&TestLevel(0.0)),
-            "the level its group attached"
+        let level = world.test.level.get(unit).unwrap().0;
+        assert!(
+            level.total_cmp(&0.0).is_eq(),
+            "the level its group attached: {level:?}"
         );
         assert_eq!(world.test.slope.get(unit), Some(&TestSlope(7)));
         assert_eq!(world.test.beats.get(unit), None, "no beat was asked for");
@@ -408,7 +409,12 @@ mod tests {
             w.commands.despawn(unit);
             w.commands.spawn(TestUnitInit { slope: 0 })
         });
-        assert_eq!(world.despawned(), [unit.raw(), a.raw(), b.raw()]);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "shows what the store hands the game's wrapper after a sync"
+        )]
+        let despawned = world.despawned();
+        assert_eq!(despawned, [unit.raw(), a.raw(), b.raw()]);
         let live: Vec<_> = world.entities.iter().map(|(id, _)| id).collect();
         assert_eq!(live, [other.raw()], "the other unit is left");
         assert_eq!(world.test.level.ids(), [other.raw()]);

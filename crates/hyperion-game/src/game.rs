@@ -351,7 +351,12 @@ impl Game {
             reason = "the one wrapper every sync of the game goes through"
         )]
         self.world.sync();
-        for &id in self.world.despawned() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "read right after the sync, before a later tick's start could empty it"
+        )]
+        let despawned = self.world.despawned();
+        for &id in despawned {
             self.events.cancel_owned(id);
         }
     }
@@ -385,8 +390,10 @@ impl TickContext<'_> {
         self.now
     }
 
-    /// Schedules `event` at `at`, to be cancelled if its `owner` is despawned first; an owner is
-    /// live, or was spawned since the last sync.
+    /// Schedules `event` at `at`, to be cancelled if its `owner` is despawned first.
+    ///
+    /// An owner is live, or was spawned since the last sync. This is not checked: an event given to
+    /// one already dead is no one's, and runs, since no despawn is left to cancel it.
     ///
     /// Events at one time run in the order they were scheduled. One scheduled at the present instant
     /// runs in this same instant, after those already waiting for it.
@@ -559,6 +566,14 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "a tick's commands come in seq order")]
+    fn a_seq_given_twice_panics() {
+        let (mut game, mut stamper) = (game(), Stamper::new());
+        let command = stamper.stamp(Tick::new(1), Origin::Server, set_rate(10));
+        game.begin_tick(vec![command.clone(), command]);
+    }
+
+    #[test]
     fn outcomes_return_in_seq_order() {
         let (mut game, mut stamper) = (game(), Stamper::new());
         let outside = Origin::External(SourceId::new(1));
@@ -581,7 +596,8 @@ mod tests {
                 CommandOutcome::Applied,
             ]
         );
-        assert!(answered.iter().map(|a| &a.command).eq(&commands));
+        let returned: Vec<_> = answered.iter().map(|a| a.command.clone()).collect();
+        assert_eq!(returned, commands);
         let record = game.finish_tick();
         assert_eq!(record.applied, answered, "the record holds the same");
         assert!(
@@ -700,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "a tick must follow the last")]
+    #[should_panic(expected = "begin_tick(Tick(1)) at Tick(1)")]
     fn begin_tick_sets_the_world_s_tick() {
         let mut game = game();
         game.begin_tick(Vec::new());
@@ -762,6 +778,18 @@ mod tests {
         let event = || GameEvent::Test(TestEvent::DropRate(TimeRate::PAUSED));
         cx.schedule(time(5, 0), None, event());
         cx.schedule(time(4, 999_999_999), None, event());
+    }
+
+    #[test]
+    fn a_context_gives_the_tick_and_the_instant_played() {
+        let mut game = Game::new(start(time(5, 0), 1)).unwrap();
+        for tick in 1..=2 {
+            let now = game.now();
+            game.begin_tick(Vec::new());
+            let (_, _, cx) = game.context();
+            assert_eq!((cx.tick(), cx.now()), (Tick::new(tick), now));
+            game.finish_tick();
+        }
     }
 
     #[test]

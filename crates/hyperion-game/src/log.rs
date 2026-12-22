@@ -29,7 +29,10 @@ pub struct Applied {
 
 hyperion_ecs::canonical! { Applied { command, outcome } }
 
-/// Why a tick ended before its rate's whole span.
+/// What ended a tick, where its rate's span alone did not.
+///
+/// The tick is most often shorter than that span, but need not be: a drop at the span's very last
+/// instant is a cut too, since the next tick runs at another rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cut {
     /// The rate dropped at an event or a threshold: the tick ended at that instant.
@@ -47,7 +50,8 @@ hyperion_ecs::canonical! {
 
 /// What one tick did: output, so two runs and a replay compare it whole.
 ///
-/// The tick covers the game time `(start, start + dt]`.
+/// The tick covers the game time `(start, start + dt]`, and at `start` itself the events its own
+/// commands scheduled there, so a paused tick may run some.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TickRecord {
     /// The tick.

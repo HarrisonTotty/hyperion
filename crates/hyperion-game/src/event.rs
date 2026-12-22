@@ -52,8 +52,9 @@ hyperion_ecs::canonical! {
 
 /// Runs a due event's handler, at its exact time, which is `cx`'s present.
 ///
-/// An event whose owner was despawned first never comes here: the sync that took the owner
-/// cancelled it. An entity the event names without owning it may be dead, and is looked for.
+/// An event whose owner was despawned while it waited never comes here: the sync that took the
+/// owner cancelled it. An entity the event names without being owned by it may be dead, and is
+/// looked for.
 pub(crate) fn dispatch(
     world: &mut World,
     cx: &mut TickContext<'_>,
@@ -61,5 +62,23 @@ pub(crate) fn dispatch(
 ) {
     match due.event {
         GameEvent::Test(event) => event.handle(world, cx),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hyperion_ecs::{Canonical, Canonicaliser};
+
+    use super::*;
+
+    #[test]
+    fn an_event_s_time_hashes_as_seconds_then_nanoseconds() {
+        let words = |value: &dyn Canonical| {
+            let mut c = Canonicaliser::new();
+            value.canon(&mut c);
+            c.finish()
+        };
+        let t = UniverseTime::new(-3, 250_000_000).unwrap();
+        assert_eq!(words(&EventTime::new(t)), words(&(-3_i64, 250_000_000_u32)));
     }
 }

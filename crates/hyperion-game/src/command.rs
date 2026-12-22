@@ -73,6 +73,7 @@ impl Command {
     }
 
     /// Whether `origin` may send the command.
+    #[must_use]
     fn permits(&self, origin: Origin) -> bool {
         match self {
             Command::SetRate { .. } => true,
@@ -85,6 +86,7 @@ impl Command {
 
     /// Whether the command means nothing once the clock has reached its window's end, where the
     /// rate stays 0 (Design note 6).
+    #[must_use]
     fn needs_time_ahead(&self) -> bool {
         match self {
             Command::SetRate { .. } => true,
@@ -93,6 +95,7 @@ impl Command {
     }
 
     /// Whether every entity the command names is live, and of the kind it asks for.
+    #[must_use]
     fn names_live(&self, entities: &Entities) -> bool {
         match self {
             Command::SetRate { .. } => true,
@@ -413,8 +416,8 @@ mod tests {
     #[test]
     fn the_checks_run_in_the_ruled_order() {
         let entities = &world().entities;
-        // Each names a dead entity, at the window's end: permission is asked first, and a test
-        // command, which needs no time ahead, then fails on its entity.
+        // Permission is asked before entities. No command yet needs time ahead and also names an
+        // entity or a permission, so the window's place between them shows with the first that does.
         let dead = Command::Test(TestCommand::Despawn(id(3)));
         assert_eq!(
             dead.validate(OUTSIDE, ClockWindow::END, entities),

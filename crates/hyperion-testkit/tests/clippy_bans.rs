@@ -257,7 +257,7 @@ mod native_only {
     /// the store's among them, since capacity is not state, and the store's stamp readers, which are
     /// for views outside the tick (R2.4, R4.28), and the world's own sync and start of a tick, which
     /// `game.rs` alone calls.
-    const GAME_BANS: [&str; 14] = [
+    const GAME_BANS: [&str; 16] = [
         "f64::min",
         "f64::max",
         "alloc::vec::Vec::capacity",
@@ -272,6 +272,8 @@ mod native_only {
         "hyperion_ecs::Column::untouched_since",
         "hyperion_game::world::World::sync",
         "hyperion_game::world::World::begin_tick",
+        "hyperion_game::world::World::despawned",
+        "hyperion_game::world::World::spawned",
     ];
 
     /// What the store's `clippy.toml` bans beyond the shared list and float bits (plan G02, Design

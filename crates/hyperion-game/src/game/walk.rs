@@ -43,6 +43,7 @@ impl Game {
 
     /// The next point of G after the present, while something is stepped: a [`HeldAt`] has a row
     /// and the schedule a system. Else the walk goes from event to event.
+    #[must_use]
     fn next_point(&self) -> Option<UniverseTime> {
         let stepped = !self.world.core.held_at.is_empty() && !self.schedule.is_empty();
         stepped.then(|| Lattice::next_after(LatticeLevel::G, self.now))
@@ -79,13 +80,13 @@ mod tests {
     use std::num::NonZeroU64;
 
     use hyperion_base::Seed;
-    use hyperion_ecs::{EntityId, Id, join2};
+    use hyperion_ecs::{Canonical, Canonicaliser, EntityId, Id, join2};
 
     use super::*;
     use crate::fixtures::{
         TestBeats, TestCommand, TestEvent, TestUnit, TestUnitSpec, spawn_test_unit,
     };
-    use crate::testing::systems::{drift, trip};
+    use crate::testing::systems::{TRIP_LEVEL, drift, drift_jitter_and_trip, trip};
     use crate::{
         Command, CommandOutcome, Cut, GameStart, Origin, Phase, Schedule, Stamper, TickContext,
         TickRecord, TimeRate, World,
@@ -151,6 +152,16 @@ mod tests {
 
     fn drifting() -> Schedule {
         Schedule::standard().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
+    }
+
+    /// A schedule whose one system adds 1 to every level at each point visited, that of a unit
+    /// never stepped among them.
+    fn counting() -> Schedule {
+        Schedule::standard().with_system(Phase::Systems, |w, _| {
+            for (_, mut level) in w.test.level.iter_mut() {
+                level.0 += 1.0;
+            }
+        })
     }
 
     /// A game from the epoch and its commands' counter.
@@ -299,14 +310,7 @@ mod tests {
 
     #[test]
     fn points_are_visited_only_while_something_is_stepped() {
-        // Each point visited adds 1 to every level, that of a unit never stepped among them.
-        let count = |w: &mut World, _: &mut TickContext<'_>| {
-            for (_, mut level) in w.test.level.iter_mut() {
-                level.0 += 1.0;
-            }
-        };
-        let counting = Schedule::standard().with_system(Phase::Systems, count);
-        let mut session = Session::new(1_000, counting);
+        let mut session = Session::new(1_000, counting());
         session.tick([TestCommand::SpawnUnit(BARE)]);
         assert_same(&session.levels(), &[0.0]);
         // Stepped from 20.625 s to 40.625 s: at the points 21 to 40, over two ticks.
@@ -559,6 +563,90 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_at_the_span_s_last_instant_is_a_cut_of_the_whole_span() {
+        let mut session = Session::new(1_000, Schedule::standard());
+        let last = 15 * SECOND + 625_000_000;
+        let record = session.tick([after(last, TestEvent::DropRate(rate(10)))]);
+        assert_eq!(record.dt, rate(1_000).tick_span());
+        assert_eq!((record.cut, record.rate), (Some(Cut::RateDrop), rate(10)));
+    }
+
+    #[test]
+    fn a_point_at_a_tick_s_start_is_not_stepped_again() {
+        let mut session = Session::new(1, counting());
+        session.tick([TestCommand::SpawnUnit(STEPPED)]);
+        session.until(time(1, 0));
+        assert_same(&session.levels(), &[1.0]);
+        // The next tick starts at the point, and an event there makes it an instant of its walk.
+        let record = session.tick([after(0, TestEvent::DropRate(rate(1)))]);
+        assert_eq!((record.start, record.events), (time(1, 0), 1));
+        assert_same(&session.levels(), &[1.0]);
+    }
+
+    #[test]
+    fn held_times_move_to_the_point_after_the_thresholds() {
+        // Each phase adds the time since the state was held: a second in the one as in the other.
+        let since = |w: &mut World, cx: &mut TickContext<'_>| {
+            for (_, mut level, held) in join2(w.test.level.write(), &w.core.held_at) {
+                level.0 += cx.now().checked_since(held.0).unwrap().as_seconds_f64();
+            }
+        };
+        let both = Schedule::standard()
+            .with_system(Phase::Systems, since)
+            .with_system(Phase::Thresholds, since);
+        let mut session = Session::new(1, both);
+        session.tick([TestCommand::SpawnUnit(STEPPED)]);
+        session.until(time(3, 0));
+        assert_same(&session.levels(), &[6.0]);
+    }
+
+    #[test]
+    fn cuts_between_points_change_no_result() {
+        let end = 40 * SECOND + 300_000_000;
+        // The same events at every rate: each drop cuts what is faster, and leaves what is not.
+        let drops = [
+            (2_400_000_000, 100),
+            (7_900_000_001, 10),
+            (20_350_000_000, 100),
+        ];
+        // Plays to `end` at `at`, set again by a command after each cut; gives the number of cuts.
+        let play = |at: u32| {
+            let mut session = Session::new(at, drift_jitter_and_trip());
+            let unit = TestCommand::SpawnUnit(TestUnitSpec {
+                slope: 40, // 1,000 is passed between the drops and the end
+                pieces: 1,
+                beat: NonZeroU64::new(2_300_000_017),
+                ..STEPPED
+            });
+            let drops = drops.map(|(at, to)| after(at, TestEvent::DropRate(rate(to))));
+            let stop = after(end, TestEvent::DropRate(TimeRate::PAUSED));
+            let mut record = session.tick([unit].into_iter().chain(drops).chain([stop]));
+            let mut cuts = 0;
+            while session.game.rate() != TimeRate::PAUSED {
+                cuts += u32::from(record.cut.is_some());
+                record = session.play(vec![Command::SetRate { to: rate(at) }]);
+            }
+            assert_eq!(session.game.now(), time(40, 300_000_000));
+            (session, cuts)
+        };
+        let whole = |session: &Session| {
+            let mut c = Canonicaliser::new();
+            session.game.world.canon(&mut c);
+            session.game.events.canon(&mut c);
+            (session.beats(1), c.finish())
+        };
+        let (slow, none) = play(1);
+        assert_eq!(none, 0);
+        assert!(slow.levels()[0] > TRIP_LEVEL, "{:?}", slow.levels());
+        for (at, expected) in [(100, 2), (1_000, 4), (100_000, 4)] {
+            let (fast, cuts) = play(at);
+            assert_eq!(cuts, expected, "{at}×");
+            assert_same(&fast.levels(), &slow.levels());
+            assert_eq!(whole(&fast), whole(&slow), "{at}×");
+        }
+    }
+
+    #[test]
     fn a_beat_of_a_unit_without_beats_or_of_a_dead_one_does_nothing() {
         let mut session = Session::new(1_000, Schedule::standard());
         let every = NonZeroU64::new(SECOND).unwrap();
@@ -603,7 +691,8 @@ mod tests {
             columns(&fast),
             "every column, the levels too"
         );
-        assert!(slow.game.events().iter().eq(fast.game.events().iter()));
+        let events = |session: &Session| format!("{:?}", session.game.events());
+        assert_eq!(events(&slow), events(&fast));
         let (next, _, _) = fast.game.events().iter().next().unwrap();
         assert_eq!(next.at().get(), time(32, 200_000_238));
     }

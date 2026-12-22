@@ -167,10 +167,11 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
   `world!`, `canonical!` with its `enum` form; `World::begin_tick`, `sync`, `despawned`, `snapshot`,
   `restore(snapshot, tick)`, `column_hashes`, `check`, and its public fields, the groups,
   `commands` and `entities`; `Relation`, `OnTargetDespawn::Cascade`, `RelationColumn::sources_of`
-  and `column`; `EventQueue` (`schedule`, `cancel`, `cancel_owned`, `next_time`, `pop_due`,
-  `snapshot`, `restore(snapshot, &EntityAllocator)`), `EventHandle` (`at`, `seq`), `EventSeq::get`,
-  `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`, `StateHash`; `RestoreError`. A
-  lookup takes an ID or a typed handle (`impl Into<EntityId>`). Not its `serde` feature.
+  and `column`; `EventQueue` (`new`, `schedule`, `cancel`, `cancel_owned`, `next_time`, `pop_due`,
+  `iter`, `len`, `is_empty`, `snapshot`, `restore(snapshot, &EntityAllocator)`), `EventHandle`
+  (`at`, `seq`), `EventSeq::get`, `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`,
+  `StateHash`; `RestoreError`. A lookup takes an ID or a typed handle (`impl Into<EntityId>`). Not
+  its `serde` feature.
 - **On `main`:** base's `Stream`, `DomainTag`, `domain_tags!`,
   `assert_registries_disjoint`, `RawEventKey`'s two steps (`rng/raw_event.rs:15-46`); the sim's
   `UniverseTime`, `Span`, `ClockWindow`; `GoldenWriter`, `golden!`;
@@ -190,8 +191,10 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    `removed_since` and `untouched_since` from T6 (capacity again; the readers are for views outside
    the tick, R2.4, R4.28); and `World::sync` and `World::begin_tick` from T9.a, which only `game.rs`
    calls, each under one `#[expect]`: a system or a handler holds `&mut World`, and a sync of its own
-   would skip note 3's wrapper and leave a dead entity's events queued. Each ban is checked once on
-   a pod by a deliberate call.
+   would skip note 3's wrapper and leave a dead entity's events queued; and `World::despawned` and
+   `World::spawned` from T9.b, which the wrapper alone reads: a tick's start empties both as a sync
+   does, so what a system finds there would move with the rate. Each ban is checked once on a pod
+   by a deliberate call.
 2. **The game keeps no log.** `begin_tick` returns the outcomes and `finish_tick` the record, kept
    by the caller (the harness's `CommandLog`; later a session's thread): a game holding them would
    grow 64 records a second for ever. The `seq` counter is the `Stamper`'s, owned by the caller,
@@ -213,8 +216,9 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    `spawned()` and its `keep` columns (R7.4); there are none here. Nothing inside the two calls
    reads a stamp, a summary or a removal log (R2.4).
 4. **The walk.** Instants in time order: the due events' times and the stepped points in the span,
-   and `now` for an event scheduled at it in step 1. At an instant `t`: if `t` is a point of G and
-   something is stepped (note 5), the `Systems` phase, then `Thresholds`, then every `HeldAt` set
+   and `now` for an event scheduled at it in step 1. At an instant `t`: if `t` is a point of G in
+   the span, so never `now`, which the tick before stepped if it is one, and something is stepped
+   (note 5), the `Systems` phase, then `Thresholds`, then every `HeldAt` set
    to `t`, then a sync; then each event due at or before `t` in `(time, seq)` order, a sync after
    each handler, those scheduled at `t` included. Steps come first, so a handler at `t` sees the
    state held there. A drop ends the tick once its instant is finished, the next span `(t, …]`
@@ -346,9 +350,8 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
 
 ## Tasks
 
-Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T5 and T13 are built;
-T6, T7, T9.a, T9.b and T11 follow in that order, T14.a beside T9.b, T12 and T14.b beside each other
-last.
+Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9 and T13 are
+built; T11 follows, T14.a beside it, T12 and T14.b beside each other last.
 
 ### G03.T1 Session streams in base
 
@@ -574,7 +577,9 @@ owner".
 
 - Accept: `cargo bench -p hyperion-game --features testing --bench tick -- tick` runs on a pod,
   its figures recorded with the pod's CPU model and load against 4 ms; `just ci` passes, its
-  Clippy covering the bench under `--all-targets`.
+  Clippy covering the bench under `--all-targets`. Cargo skips a target whose `required-features`
+  are off without a word, so the server's dev-dependencies ask for the game's `testing` from this
+  task on, as they do the sim's.
 
 ### G03.T13 The placeholder `Simulation` goes
 
@@ -650,7 +655,8 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   taken). Every Consumes item is there under its name; Consumes now gives the forms a caller needs.
   The review's changes read here: an enum's `Canonical` is `canonical!`'s `enum` form (note 10);
   `World::sync` and `World::begin_tick` are banned in the game but at their callers in `game.rs`
-  (note 1, T9.a); a reduction by relation joins the relation's column (note 18). A restored tick
+  (note 1, T9.a); a reduction by relation joins the relation's column, and a join's term whose
+  absence is a bug is an `Opt`, `expect`ed, since a join skips the row (note 18). A restored tick
   has no bound of its own, which is G05's to give ("Re-validate first" there).
 - **The fixtures stay.** The test kinds and columns are always compiled, so a play world carries a
   few empty columns and a subhash each (R3.23); a later migration may remove them once play's own
@@ -714,11 +720,16 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   (`with_schedule`, in `game.rs`). `Game::context` lends the world, the schedule and the
   `TickContext` apart. The walk ends once the rate is not the one it started at, which only a drop
   makes so, and `finish_tick` reads the cut from the two rates; the window's end outranks a drop at
-  that same instant, since it is a drop to 0. An empty schedule visits no point, so with no system
+  that same instant, since it is a drop to 0. A drop at the span's very last instant is a `RateDrop`
+  too, its `dt` whole, so `cut` says what ended the tick and not that `dt` is short. A point at a
+  tick's start is never stepped again (note 4). An empty schedule visits no point, so with no system
   `HeldAt` stays as spawned. A system's structural changes apply at its point's sync, after every
   system and before the point's events. `Schedule` has `standard` and `with_system(phase, system)`;
-  the harness's is `testing::systems::drift_jitter_and_trip()`, whose `trip` sets the row's slope to
-  0, so it trips once. A `Beat` of a dead unit, or of one spawned without beats, does nothing.
+  the harness's is `testing::systems::drift_jitter_and_trip()`, whose `trip` acts only on a row
+  whose slope is not 0 and then sets it to 0, so each row trips once, and a level that `jitter`
+  alone carries past `TRIP_LEVEL` (1,000) drops nothing. A `Beat` of a dead unit, or of one spawned
+  without beats, does nothing. An event scheduled for an owner already dead is no one's and runs,
+  unchecked. `World::despawned` and `World::spawned` are banned but in the wrapper (note 1).
 - **T14.a as built:** `game::saved` is a crate-visible module, its two names re-exported by the crate
   root. A field added to `Game` takes a line in `Game::snapshot` and one in `Game::restore`, each a
   compile error until it is there. A caller saves `Stamper::next` beside the snapshot (note 2).

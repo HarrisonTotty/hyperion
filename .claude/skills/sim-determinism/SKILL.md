@@ -184,8 +184,9 @@ above binds it, with these differences and additions:
   `removed_since`, `untouched_since`; R4.28). It also bans `World::sync` and `World::begin_tick`
   but at their one caller each in `game.rs`: every sync goes through the wrapper there, which
   cancels the events the despawned owned, so a system or a handler queues its changes and never
-  syncs. Beyond the lint: play never reads a
-  capacity, a `Scratch`'s included, since a reload resets it.
+  syncs. That wrapper alone reads `World::despawned` and `World::spawned`, banned elsewhere: a
+  tick's start empties both, so inside a tick they move with the rate. Beyond the lint: play never
+  reads a capacity, a `Scratch`'s included, since a reload resets it.
 - **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
   starting components come from the groups attached to it on their `world!` lines, never an `Init`
   or the spawn path; a system's temporaries live in its group's `scratch { }` section, cleared at
