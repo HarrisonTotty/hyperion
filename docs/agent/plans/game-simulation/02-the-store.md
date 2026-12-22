@@ -201,6 +201,7 @@ impl<K: Ord + Copy, E> EventQueue<K, E> {
     pub fn schedule(&mut self, at: K, owner: Option<EntityId>, event: E) -> EventHandle<K>;
     pub fn cancel(&mut self, handle: EventHandle<K>) -> bool;      // false for a stale handle
     pub fn cancel_owned(&mut self, owner: impl Into<EntityId>) -> u64;   // how many it removed
+    pub fn greatest_owner(&self) -> Option<EntityId>;    // of the live events (L14.2)
     pub fn next_time(&self) -> Option<K>;
     pub fn pop_due(&mut self, until: K) -> Option<DueEvent<K, E>>; // the first at or before until
     pub fn iter(&self) -> impl Iterator<Item = (EventHandle<K>, Option<EntityId>, &E)> + '_;

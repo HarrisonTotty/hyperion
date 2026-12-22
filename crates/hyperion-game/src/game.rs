@@ -346,7 +346,6 @@ impl Game {
     /// present may use it: three borrows apart, so a system runs from the schedule over the world.
     fn context(&mut self) -> (&mut World, &Schedule, TickContext<'_>) {
         let cx = TickContext {
-            tick: self.tick,
             now: self.now,
             rate: &mut self.rate,
             session_seed: self.session_seed,
@@ -357,6 +356,10 @@ impl Game {
 
     /// Applies the changes queued, then cancels every event the despawned owned, cascades included
     /// (R2.7): the one way play syncs its world.
+    ///
+    /// # Panics
+    ///
+    /// If an event's owner was never spawned: a snapshot that held it would not restore.
     fn sync(&mut self) {
         #[expect(
             clippy::disallowed_methods,
@@ -371,14 +374,24 @@ impl Game {
         for &id in despawned {
             self.events.cancel_owned(id);
         }
+        // Last, so that whatever a later plan's step above schedules is checked too.
+        if let Some(owner) = self.events.greatest_owner() {
+            let next = self.world.commands.allocator().next();
+            assert!(
+                owner < next,
+                "an event's owner, {owner:?}, was never spawned: the next ID is {next:?}"
+            );
+        }
     }
 }
 
 /// What a command's effect, a handler or a system is given beside the world: the instant it runs at,
 /// the event queue, the clock's rate to drop and the session's streams.
+///
+/// It does not give the tick: where a tick cuts time moves with the rate, which no result of play
+/// may do.
 #[derive(Debug)]
 pub struct TickContext<'a> {
-    tick: Tick,
     now: UniverseTime,
     rate: &'a mut TimeRate,
     session_seed: Seed,
@@ -386,15 +399,6 @@ pub struct TickContext<'a> {
 }
 
 impl TickContext<'_> {
-    /// The tick being played.
-    ///
-    /// Where a tick cuts time moves with the rate, so nothing that must not depend on the rate reads
-    /// it: a draw's moment never is one.
-    #[must_use]
-    pub const fn tick(&self) -> Tick {
-        self.tick
-    }
-
     /// The instant being played: the event's own time in its handler, the point in a system, and
     /// the tick's start in a command.
     #[must_use]
@@ -404,15 +408,17 @@ impl TickContext<'_> {
 
     /// Schedules `event` at `at`, to be cancelled if its `owner` is despawned first.
     ///
-    /// An owner is live, or was spawned since the last sync. This is not checked: an event given to
-    /// one already dead is no one's, and runs, since no despawn is left to cancel it.
+    /// An owner is live, or was spawned since the last sync. An event given to one already dead is
+    /// no one's, and runs, since no despawn is left to cancel it.
     ///
     /// Events at one time run in the order they were scheduled. One scheduled at the present instant
     /// runs in this same instant, after those already waiting for it.
     ///
     /// # Panics
     ///
-    /// If `at` is before [`now`](TickContext::now): play has gone past it.
+    /// If `at` is before [`now`](TickContext::now): play has gone past it. An `owner` that was
+    /// never spawned panics too, not here but at the next sync, which follows the tick's commands,
+    /// each handler and each point.
     pub fn schedule(
         &mut self,
         at: UniverseTime,
@@ -793,15 +799,34 @@ mod tests {
     }
 
     #[test]
-    fn a_context_gives_the_tick_and_the_instant_played() {
+    fn a_context_gives_the_instant_played() {
         let mut game = Game::new(start(time(5, 0), 1)).unwrap();
-        for tick in 1..=2 {
+        for _ in 0..2 {
             let now = game.now();
             game.begin_tick(Vec::new());
             let (_, _, cx) = game.context();
-            assert_eq!((cx.tick(), cx.now()), (Tick::new(tick), now));
+            assert_eq!(cx.now(), now);
             game.finish_tick();
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "an event's owner, EntityId(2), was never spawned")]
+    fn an_owner_never_spawned_panics_at_the_next_sync() {
+        let own = |game: &mut Game, owner| {
+            let event = GameEvent::Test(TestEvent::DropRate(TimeRate::PAUSED));
+            game.context().2.schedule(time(1, 0), Some(owner), event);
+            game.sync();
+        };
+        let mut game = game();
+        let init = crate::fixtures::TestUnitInit { slope: 0 };
+        let unit = game.world.commands.spawn(init).raw();
+        own(&mut game, unit); // spawned since the last sync
+        game.world.commands.despawn(unit);
+        game.sync();
+        own(&mut game, unit); // dead
+        assert_eq!(game.events().len(), 1, "no one's, and still to run");
+        own(&mut game, id(2));
     }
 
     #[test]

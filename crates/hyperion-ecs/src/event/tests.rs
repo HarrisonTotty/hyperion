@@ -71,6 +71,20 @@ fn cancel_owned_removes_every_event_of_its_owner() {
 }
 
 #[test]
+fn greatest_owner_is_of_the_live_events_alone() {
+    let mut queue = EventQueue::new();
+    queue.schedule(1, None, "free");
+    assert_eq!(queue.greatest_owner(), None);
+    queue.schedule(9, Some(id(2)), "a");
+    let greatest = queue.schedule(3, Some(id(7)), "b");
+    assert_eq!(queue.greatest_owner(), Some(id(7)));
+    queue.cancel(greatest);
+    assert_eq!(queue.greatest_owner(), Some(id(2)));
+    drained(&mut queue, 9);
+    assert_eq!(queue.greatest_owner(), None);
+}
+
+#[test]
 fn the_queue_agrees_with_a_sorted_vec() {
     for seed in 0..64 {
         let mut lcg = Lcg::new(seed);

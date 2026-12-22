@@ -128,9 +128,10 @@ impl Game { pub fn new(start: GameStart) -> Result<Self, StartGameError>;  // an
     // tick, now, rate, session_seed, world, events (the queue) and state_hash
     pub fn begin_tick(&mut self, commands: Vec<Stamped>) -> &[Applied];    // step 1
     pub fn finish_tick(&mut self) -> TickRecord; }                         // steps 3 and 4
-impl TickContext<'_> {   // and tick(), now()
+impl TickContext<'_> {   // and now(); no tick, which moves with the rate (L14.1)
     pub fn schedule(&mut self, at: UniverseTime, owner: Option<EntityId>, event: GameEvent)
-        -> EventHandle<EventTime>;            // panics for an `at` before now; cancel(handle)
+        -> EventHandle<EventTime>;            // panics for an `at` before now, and at the next
+                                              // sync for an owner never spawned; cancel(handle)
     pub fn drop_rate(&mut self, to: TimeRate);                             // T9.b
     pub fn stream(&self, tag: DomainTag, entity: Option<EntityId>, moment: u64) -> Stream; }
 pub type SystemFn = fn(&mut World, &mut TickContext<'_>);
@@ -168,11 +169,11 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
   `world!`, `canonical!` with its `enum` form; `World::begin_tick`, `sync`, `despawned`, `snapshot`,
   `restore(snapshot, tick)`, `column_hashes`, `check`, and its public fields, the groups,
   `commands` and `entities`; `Relation`, `OnTargetDespawn::Cascade`, `RelationColumn::sources_of`
-  and `column`; `EventQueue` (`new`, `schedule`, `cancel`, `cancel_owned`, `next_time`, `pop_due`,
-  `iter`, `len`, `is_empty`, `snapshot`, `restore(snapshot, &EntityAllocator)`), `EventHandle`
-  (`at`, `seq`), `EventSeq::get`, `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`,
-  `StateHash`; `RestoreError`. A lookup takes an ID or a typed handle (`impl Into<EntityId>`). Not
-  its `serde` feature.
+  and `column`; `EventQueue` (`new`, `schedule`, `cancel`, `cancel_owned`, `greatest_owner`,
+  `next_time`, `pop_due`, `iter`, `len`, `is_empty`, `snapshot`,
+  `restore(snapshot, &EntityAllocator)`), `EventHandle` (`at`, `seq`), `EventSeq::get`,
+  `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`, `StateHash`; `RestoreError`.
+  A lookup takes an ID or a typed handle (`impl Into<EntityId>`). Not its `serde` feature.
 - **On `main`:** base's `Stream`, `DomainTag`, `domain_tags!`,
   `assert_registries_disjoint`, `RawEventKey`'s two steps (`rng/raw_event.rs:15-46`); the sim's
   `UniverseTime`, `Span`, `ClockWindow`; `GoldenWriter`, `golden!`;
@@ -215,7 +216,8 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    state is whole, for a server's step there (spec:488-490); the pair is called in turn, else a
    panic. Syncs come after step 1, each handler, each stepped point and in step 4 (R2.8), through
    one wrapper in `game.rs`: `World::sync`, then `cancel_owned` over `despawned()`, cascades
-   included (R2.7). A later series' reactions to a spawn or a despawn join that wrapper, over
+   included (R2.7), and last a check that no event's owner is an ID never spawned, which a restore
+   would refuse (L14.2). A later series' reactions to a spawn or a despawn join that wrapper, over
    `spawned()` and its `keep` columns (R7.4); there are none here. Nothing inside the two calls
    reads a stamp, a summary or a removal log (R2.4).
 4. **The walk.** Instants in time order: the due events' times and the stepped points in the span,
@@ -270,7 +272,11 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     the block function is a bijection on the counter, so no two keys share a stream. `ObjectKey` is
     untouched and no golden moves. The seed is `GameStart::session_seed`. Each tag states its moment
     in the registry: a command's `seq`, a handler's `EventSeq`, or a lattice index at a named level;
-    never the tick in a handler or a stepped system, since tick boundaries move with the rate.
+    never the tick in a handler or a stepped system, since tick boundaries move with the rate, so
+    `TickContext` does not give it. The first command or handler that draws is passed its own `seq`
+    by its arm, `stamped.seq` in `Game::apply` or `due.handle.seq()` in the dispatch, and not
+    through `TickContext`, since a system has no `seq` (L14.1). Both counters start at 0, so no tag
+    takes its moment from both.
 12. **The world, and its test components** (L12.4). `World` is one concrete type, declared once by
     `world!`; `Game`, `TickContext` and `SystemFn` name it, and nothing is generic over it. Its own
     group is `Core`, holding `HeldAt` alone and attached to no kind. No game kind exists yet, so its
@@ -507,7 +513,7 @@ read a system or a body lands it (note 14).
 
 Size M. `game.rs`: `GameStart`, `Game::new`, `begin_tick`, `finish_tick` without events or points
 (the span, the window's end, the record, the hash), the sync wrapper of note 3, `state_hash`;
-`TickContext` with `tick`, `now`, `schedule`, `cancel` and `stream`; the test commands' effects and
+`TickContext` with `now`, `schedule`, `cancel` and `stream`; the test commands' effects and
 `spawn_test_unit` in `fixtures.rs` (notes 3, 6, 10, 11, 13); the bans of `World::sync` and
 `World::begin_tick` in `clippy.toml` and `GAME_BANS`, each with one `#[expect]` at its caller in
 `game.rs` (a test that drives a bare `World` has its own).
@@ -746,8 +752,9 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   the harness's is `testing::systems::drift_jitter_and_trip()`, whose `trip` acts only on a row
   whose slope is not 0 and then sets it to 0, so each row trips once, and a level that `jitter`
   alone carries past `TRIP_LEVEL` (1,000) drops nothing. A `Beat` of a dead unit, or of one spawned
-  without beats, does nothing. An event scheduled for an owner already dead is no one's and runs,
-  unchecked. `World::despawned` and `World::spawned` are banned but in the wrapper (note 1).
+  without beats, does nothing. An event scheduled for an owner already dead is no one's and runs;
+  one for an owner never spawned panics at the next sync (L14.2). `World::despawned` and
+  `World::spawned` are banned but in the wrapper (note 1).
 - **T14.a as built:** `game::saved` is a crate-visible module, its two names re-exported by the crate
   root. A field added to `Game` takes a line in `Game::snapshot` and one in `Game::restore`, each a
   compile error until it is there. A caller saves `Stamper::next` beside the snapshot (note 2).

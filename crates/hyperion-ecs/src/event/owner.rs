@@ -17,4 +17,12 @@ impl<K: Ord + Copy, E> EventQueue<K, E> {
         }
         cancelled
     }
+
+    /// The greatest ID that owns a live event, if any does; O(log n).
+    ///
+    /// [`EventQueue::restore`] refuses the queue's snapshot beside an ID counter not above it.
+    #[must_use]
+    pub fn greatest_owner(&self) -> Option<EntityId> {
+        self.by_owner.last_key_value().map(|((owner, _), _)| *owner)
+    }
 }
