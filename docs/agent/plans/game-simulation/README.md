@@ -26,18 +26,18 @@ The server works at the end of every plan. No plan leaves `just ci` failing.
 
 ## Plans
 
-| Plan                                    | Title                                  | Depends on                                                                                      |
-| --------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                               |
-| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5)                                                                       |
-| [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing of G02 for T1–T5 and T13 (L1.1); G02's M1 for T6 on; G02.T8 before T9.b, T10 before T10 |
-| [G04](04-the-session-host.md)           | The session host                       | G03                                                                                             |
-| [G05](05-saves-and-replays.md)          | Saves and replays                      | G03, G04                                                                                        |
-| [G06](06-views-and-diffs.md)            | Views and diffs                        | G03, G04; G02.T9 before G06.T2                                                                  |
-| [G07](07-the-session-protocol.md)       | The session and command protocol       | G04; G05.T10 before G07.T7                                                                      |
-| [G08](08-rails-fine-and-coarse.md)      | Rails, Fine and Coarse, with promotion | G03, G05, G06; G02.T11; G07 for T2.b (R4.26)                                                    |
-| [G09](09-proper-time-and-history.md)    | Proper time and trajectory history     | G05, G08                                                                                        |
-| [G10](10-materialisation-and-deltas.md) | Materialisation and deltas             | G05, G08; G02.T10, T11; G09 before G10.T8                                                       |
+| Plan                                    | Title                                  | Depends on                                                                                                            |
+| --------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                                                     |
+| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5)                                                                                             |
+| [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing of G02 for T1–T5, T8 and T13 (L1.1, L10.5); G02's M1 for T6, T7 and T9 on; G02.T8 before T9.b, T10 before T10 |
+| [G04](04-the-session-host.md)           | The session host                       | G03                                                                                                                   |
+| [G05](05-saves-and-replays.md)          | Saves and replays                      | G03, G04                                                                                                              |
+| [G06](06-views-and-diffs.md)            | Views and diffs                        | G03, G04; G02.T9 before G06.T2                                                                                        |
+| [G07](07-the-session-protocol.md)       | The session and command protocol       | G04; G05.T10 before G07.T7                                                                                            |
+| [G08](08-rails-fine-and-coarse.md)      | Rails, Fine and Coarse, with promotion | G03, G05, G06; G02.T11; G07 for T2.b (R4.26)                                                                          |
+| [G09](09-proper-time-and-history.md)    | Proper time and trajectory history     | G05, G08                                                                                                              |
+| [G10](10-materialisation-and-deltas.md) | Materialisation and deltas             | G05, G08; G02.T10, T11; G09 before G10.T8                                                                             |
 
 The plans follow the brainstorm's
 [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
@@ -46,13 +46,13 @@ one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's
 
 G01.T1, the `G` prefix, lands with the plans or just before them (R1.3); the rest of G01 runs on a
 pod and lands its report alone. G02 lands on the report (Decision 5; Awaiting the owner); its T1.a
-to T6 may be built before it on a held branch (L1.1). G02's M1 (T1.a–T7, its ECS design review on
-T7's figures) is what G03.T6 on consumes; its M2 (T8–T11) runs beside G03, each task before its
-consumer, T11 before G08 (R6.2). G03.T1 to T5 and T13 need nothing of G02 (L1.1). G04 follows G03.
-G05, G06 and G07 can run side by side once G04 has landed, G07.T7 after G05.T10. G08 follows G05 and
-G06, and G07 for T2.b's rejection code. G09 and G10 can run side by side after G08, G10.T8 after
-G09; the later to land renumbers its `SNAPSHOT_FORMAT` steps and kept formats onto the earlier's
-(R4.31).
+to T10 may be built, timed and reviewed before it on a held branch (L1.1, L10.1, L10.2). G02's M1
+(T1.a–T7, its ECS design review on T7's figures) is what G03.T6, T7 and T9 on consume; its M2
+(T8–T11) runs beside G03, each task before its consumer, T11 before G08 (R6.2). G03.T1 to T5, T8 and
+T13 need nothing of G02 (L1.1, L10.5). G04 follows G03. G05, G06 and G07 can run side by side once
+G04 has landed, G07.T7 after G05.T10. G08 follows G05 and G06, and G07 for T2.b's rejection code.
+G09 and G10 can run side by side after G08, G10.T8 after G09; the later to land renumbers its
+`SNAPSHOT_FORMAT` steps and kept formats onto the earlier's (R4.31).
 
 ### The rendering plans' asks this set meets
 

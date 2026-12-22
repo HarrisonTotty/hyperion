@@ -3,9 +3,10 @@
 - **Milestone:** none: the second half of step 2 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
   whose acceptance is this plan's Verification.
-- **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6 on, G02.T8 (joins) before
-  T9.b and G02.T10 (relations) before T10. T1 to T5 and T13 need nothing of G02 and land before it
-  (L1.1); T2.a adds only the game's plumbing entries, and G02.T1.a adds the store's beside them.
+- **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6, T7 and T9 on, G02.T8 (joins)
+  before T9.b and G02.T10 (relations) before T10. T1 to T5, T8 and T13 need nothing of G02 and land
+  before it (L1.1, L10.5); T2.a adds only the game's plumbing entries, and G02.T1.a adds the store's
+  beside them.
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "Crates and
   boundaries", `hyperion-game`'s row, its determinism rules, lints and `serde`; "Entities and the
