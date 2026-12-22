@@ -290,7 +290,9 @@ impl Game {
     ///
     /// # Panics
     ///
-    /// If no tick is begun.
+    /// If no tick is begun, or if a system or handler scheduled an event whose owner was never
+    /// spawned: the sync after it refuses one, since a snapshot that held it would not restore
+    /// ([`TickContext::schedule`]).
     pub fn finish_tick(&mut self) -> TickRecord {
         let Begun {
             start,
