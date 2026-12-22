@@ -1,0 +1,2992 @@
+{
+  "B1": {
+    "arenas": {
+      "exits": [0, 0, 0],
+      "median_s": 8.45328706,
+      "s": [8.45328706, 8.443897428, 8.482745321]
+    },
+    "bevy": {
+      "exits": [0, 0, 0],
+      "median_s": 29.561985517,
+      "s": [29.244515375, 29.634824879, 29.561985517]
+    },
+    "ours": {
+      "exits": [0, 0, 0],
+      "median_s": 11.152905834,
+      "s": [11.199726546, 11.144567813, 11.152905834]
+    }
+  },
+  "B2": {
+    "arenas": {
+      "exits": [0, 0, 0],
+      "median_s": 0.288121341,
+      "s": [0.288121341, 0.295173763, 0.286265542]
+    },
+    "bevy": {
+      "exits": [0, 0, 0],
+      "median_s": 0.43234206,
+      "s": [0.441985441, 0.43234206, 0.427361961]
+    },
+    "ours": {
+      "exits": [0, 0, 0],
+      "median_s": 0.357044724,
+      "s": [0.363067572, 0.353245221, 0.357044724]
+    }
+  },
+  "B3": {
+    "arenas": {
+      "error": null,
+      "exits": [0, 0, 0],
+      "median_s": 8.439228625,
+      "passes": true,
+      "s": [8.439228625, 8.438280869, 8.448492596]
+    },
+    "bevy": {
+      "error": null,
+      "exits": [0, 0, 0],
+      "median_s": 39.117728128,
+      "passes": true,
+      "s": [38.963761784, 39.410179179, 39.117728128]
+    },
+    "ours": {
+      "error": null,
+      "exits": [0, 0, 0],
+      "median_s": 10.7469877,
+      "passes": true,
+      "s": [10.7469877, 10.743857553, 10.832890137]
+    }
+  },
+  "B4": {
+    "arenas": {
+      "crates": 9,
+      "list": [
+        "proc-macro2 v1.0.107",
+        "quote v1.0.47",
+        "serde v1.0.229",
+        "serde_core v1.0.229",
+        "serde_derive v1.0.229 (proc-macro)",
+        "spike-arenas v0.1.0 (crates/spike-arenas)",
+        "spike-slice v0.1.0 (crates/spike-slice)",
+        "syn v3.0.9",
+        "unicode-ident v1.0.27"
+      ]
+    },
+    "bevy": {
+      "crates": 58,
+      "list": [
+        "arrayvec v0.7.9",
+        "async-task v4.8.0",
+        "atomic-waker v1.1.2",
+        "bevy_ecs v0.20.1",
+        "bevy_ecs_macro_logic v0.20.1",
+        "bevy_ecs_macros v0.20.1 (proc-macro)",
+        "bevy_macro_utils v0.20.1",
+        "bevy_platform v0.20.1",
+        "bevy_ptr v0.20.1",
+        "bevy_tasks v0.20.1",
+        "bevy_utils v0.20.1",
+        "bitflags v2.13.2",
+        "bumpalo v3.20.3",
+        "cfg-if v1.0.5",
+        "concurrent-queue v2.5.0",
+        "convert_case v0.10.0",
+        "crossbeam-queue v0.3.14",
+        "crossbeam-utils v0.8.23",
+        "derive_more v2.1.1",
+        "derive_more-impl v2.1.1 (proc-macro)",
+        "disqualified v1.1.0",
+        "equivalent v1.0.3",
+        "fixedbitset v0.5.9",
+        "foldhash v0.2.0",
+        "futures-core v0.3.34",
+        "futures-lite v2.7.0",
+        "hashbrown v0.16.1",
+        "hashbrown v0.17.1",
+        "indexmap v2.14.2",
+        "log v0.4.34",
+        "mutants v0.0.3 (proc-macro)",
+        "nonmax v0.5.5",
+        "pin-project-lite v0.2.17",
+        "proc-macro2 v1.0.107",
+        "quote v1.0.47",
+        "rustc-hash v2.1.4",
+        "serde v1.0.229",
+        "serde_core v1.0.229",
+        "serde_derive v1.0.229 (proc-macro)",
+        "slotmap v1.1.1",
+        "smallvec v1.16.3",
+        "spike-bevy v0.1.0 (crates/spike-bevy)",
+        "spike-slice v0.1.0 (crates/spike-slice)",
+        "spin v0.12.3",
+        "syn v2.0.119",
+        "syn v3.0.9",
+        "thiserror v2.0.21",
+        "thiserror-impl v2.0.21 (proc-macro)",
+        "thread_local v1.1.10",
+        "toml_datetime v1.1.2+spec-1.1.0",
+        "toml_edit v0.25.18+spec-1.1.0",
+        "toml_parser v1.1.5+spec-1.1.0",
+        "unicode-ident v1.0.27",
+        "unicode-segmentation v1.14.0",
+        "unicode-xid v0.2.6",
+        "unsynn v0.3.0",
+        "variadics_please v2.0.0 (proc-macro)",
+        "winnow v1.0.4"
+      ]
+    },
+    "ours": {
+      "crates": 10,
+      "list": [
+        "proc-macro2 v1.0.107",
+        "quote v1.0.47",
+        "serde v1.0.229",
+        "serde_core v1.0.229",
+        "serde_derive v1.0.229 (proc-macro)",
+        "spike-ours v0.1.0 (crates/spike-ours)",
+        "spike-slice v0.1.0 (crates/spike-slice)",
+        "spike-store v0.1.0 (crates/spike-store)",
+        "syn v3.0.9",
+        "unicode-ident v1.0.27"
+      ]
+    }
+  },
+  "E3": {
+    "runs": [
+      {
+        "craft": 10,
+        "load": "e3",
+        "rate": 100000,
+        "runs": [
+          {
+            "ops": {
+              "all": 103117,
+              "cancel_owned": 46870,
+              "next_time": 4690,
+              "pop_due": 4687,
+              "schedule": 46870
+            },
+            "ops_per_tick": 34372,
+            "points": 4687,
+            "tick_ns": {
+              "max": 1968010,
+              "mean": 1950656,
+              "p50": 1950930,
+              "p99": 1968010
+            },
+            "ticks": 3
+          },
+          {
+            "ops": {
+              "all": 2200064,
+              "cancel_owned": 1000000,
+              "next_time": 100064,
+              "pop_due": 100000,
+              "schedule": 1000000
+            },
+            "ops_per_tick": 34376,
+            "points": 100000,
+            "tick_ns": {
+              "max": 2432074,
+              "mean": 1958078,
+              "p50": 1943900,
+              "p99": 2432074
+            },
+            "ticks": 64
+          }
+        ],
+        "variant": "events"
+      },
+      {
+        "craft": 10,
+        "load": "e3",
+        "rate": 100000,
+        "runs": [
+          {
+            "ops": {
+              "all": 103117,
+              "cancel_owned": 46870,
+              "next_time": 4690,
+              "pop_due": 4687,
+              "schedule": 46870
+            },
+            "ops_per_tick": 34372,
+            "points": 4687,
+            "tick_ns": {
+              "max": 1945019,
+              "mean": 1930305,
+              "p50": 1927839,
+              "p99": 1945019
+            },
+            "ticks": 3
+          },
+          {
+            "ops": {
+              "all": 2200064,
+              "cancel_owned": 1000000,
+              "next_time": 100064,
+              "pop_due": 100000,
+              "schedule": 1000000
+            },
+            "ops_per_tick": 34376,
+            "points": 100000,
+            "tick_ns": {
+              "max": 1984281,
+              "mean": 1932679,
+              "p50": 1930009,
+              "p99": 1984281
+            },
+            "ticks": 64
+          }
+        ],
+        "variant": "events"
+      },
+      {
+        "craft": 10,
+        "load": "e3",
+        "rate": 100000,
+        "runs": [
+          {
+            "ops": {
+              "all": 103117,
+              "cancel_owned": 46870,
+              "next_time": 4690,
+              "pop_due": 4687,
+              "schedule": 46870
+            },
+            "ops_per_tick": 34372,
+            "points": 4687,
+            "tick_ns": {
+              "max": 1968409,
+              "mean": 1952829,
+              "p50": 1949859,
+              "p99": 1968409
+            },
+            "ticks": 3
+          },
+          {
+            "ops": {
+              "all": 2200064,
+              "cancel_owned": 1000000,
+              "next_time": 100064,
+              "pop_due": 100000,
+              "schedule": 1000000
+            },
+            "ops_per_tick": 34376,
+            "points": 100000,
+            "tick_ns": {
+              "max": 1994451,
+              "mean": 1952933,
+              "p50": 1948680,
+              "p99": 1994451
+            },
+            "ticks": 64
+          }
+        ],
+        "variant": "events"
+      },
+      {
+        "craft": 10,
+        "load": "e3",
+        "rate": 100000,
+        "runs": [
+          {
+            "ops": {
+              "all": 103117,
+              "cancel_owned": 46870,
+              "next_time": 4690,
+              "pop_due": 4687,
+              "schedule": 46870
+            },
+            "ops_per_tick": 34372,
+            "points": 4687,
+            "tick_ns": {
+              "max": 2005941,
+              "mean": 1990150,
+              "p50": 1994821,
+              "p99": 2005941
+            },
+            "ticks": 3
+          },
+          {
+            "ops": {
+              "all": 2200064,
+              "cancel_owned": 1000000,
+              "next_time": 100064,
+              "pop_due": 100000,
+              "schedule": 1000000
+            },
+            "ops_per_tick": 34376,
+            "points": 100000,
+            "tick_ns": {
+              "max": 2861447,
+              "mean": 2001793,
+              "p50": 1967140,
+              "p99": 2861447
+            },
+            "ticks": 64
+          }
+        ],
+        "variant": "events"
+      },
+      {
+        "craft": 10,
+        "load": "e3",
+        "rate": 100000,
+        "runs": [
+          {
+            "ops": {
+              "all": 103117,
+              "cancel_owned": 46870,
+              "next_time": 4690,
+              "pop_due": 4687,
+              "schedule": 46870
+            },
+            "ops_per_tick": 34372,
+            "points": 4687,
+            "tick_ns": {
+              "max": 1936319,
+              "mean": 1929105,
+              "p50": 1933589,
+              "p99": 1936319
+            },
+            "ticks": 3
+          },
+          {
+            "ops": {
+              "all": 2200064,
+              "cancel_owned": 1000000,
+              "next_time": 100064,
+              "pop_due": 100000,
+              "schedule": 1000000
+            },
+            "ops_per_tick": 34376,
+            "points": 100000,
+            "tick_ns": {
+              "max": 1981111,
+              "mean": 1936809,
+              "p50": 1935028,
+              "p99": 1981111
+            },
+            "ticks": 64
+          }
+        ],
+        "variant": "events"
+      }
+    ]
+  },
+  "K1": {
+    "spike-alt": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-arenas": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-bevy": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-events": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-harness": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-ours": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-probe": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-slice": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "spike-store": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    }
+  },
+  "K2": {
+    "derives": {
+      "Bundle": "builds; no lint",
+      "Component": "builds; no lint",
+      "QueryData": "builds; no lint",
+      "QueryFilter": "builds; no lint",
+      "Resource": "builds; no lint",
+      "SystemParam": "builds; no lint"
+    },
+    "native": {
+      "exit": 0,
+      "lints": [],
+      "passes": true
+    },
+    "wasip1": {
+      "exit": 0,
+      "lints": [],
+      "passes": true
+    }
+  },
+  "K3": {
+    "equal": true,
+    "order_a": "7 3 5 2 6 1 4 0",
+    "order_b": "7 3 5 2 6 1 4 0",
+    "orders_a": 1,
+    "orders_b": 1,
+    "runs": 100
+  },
+  "K4": {
+    "external": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    },
+    "local": {
+      "native": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      },
+      "wasip1": {
+        "exit": 0,
+        "lints": [],
+        "passes": true
+      }
+    }
+  },
+  "K5": {
+    "native": {
+      "builds": true,
+      "lint_passes": true,
+      "lints": [],
+      "runs": true
+    },
+    "wasip1": {
+      "builds": true,
+      "lint_passes": true,
+      "lints": [],
+      "runs": false
+    }
+  },
+  "L1": {
+    "files": {
+      "crates/spike-ours/src/lib.rs": 161,
+      "crates/spike-ours/src/spawn.rs": 71,
+      "crates/spike-ours/src/systems.rs": 7,
+      "crates/spike-ours/src/systems/expire.rs": 30,
+      "crates/spike-ours/src/systems/guidance.rs": 35,
+      "crates/spike-ours/src/systems/heat.rs": 58,
+      "crates/spike-ours/src/systems/hull.rs": 55,
+      "crates/spike-ours/src/systems/motion.rs": 44,
+      "crates/spike-ours/src/systems/signature.rs": 44,
+      "crates/spike-ours/src/systems/view.rs": 45,
+      "crates/spike-slice/src/canonical.rs": 8,
+      "crates/spike-slice/src/lib.rs": 2
+    },
+    "lines": 560,
+    "slice_store": 10,
+    "variant": 550
+  },
+  "L2": {
+    "files": {
+      "crates/spike-bevy/src/lib.rs": 107,
+      "crates/spike-bevy/src/snapshot.rs": 95,
+      "crates/spike-bevy/src/spawn.rs": 153,
+      "crates/spike-bevy/src/systems/expire.rs": 14,
+      "crates/spike-bevy/src/systems/guidance.rs": 15,
+      "crates/spike-bevy/src/systems/heat.rs": 7,
+      "crates/spike-bevy/src/systems/hull.rs": 20,
+      "crates/spike-bevy/src/systems/mod.rs": 48,
+      "crates/spike-bevy/src/systems/motion.rs": 7,
+      "crates/spike-bevy/src/systems/signature.rs": 7,
+      "crates/spike-bevy/src/systems/view.rs": 31,
+      "crates/spike-slice/src/components.rs": 8,
+      "crates/spike-slice/src/view.rs": 1
+    },
+    "lines": 513,
+    "slice_bevy": 9,
+    "variant": 504
+  },
+  "L3": {
+    "files": {
+      "crates/spike-arenas/src/lib.rs": 86,
+      "crates/spike-arenas/src/systems.rs": 7,
+      "crates/spike-arenas/src/systems/expire.rs": 8,
+      "crates/spike-arenas/src/systems/guidance.rs": 11,
+      "crates/spike-arenas/src/systems/heat.rs": 22,
+      "crates/spike-arenas/src/systems/hull.rs": 14,
+      "crates/spike-arenas/src/systems/motion.rs": 16,
+      "crates/spike-arenas/src/systems/signature.rs": 17,
+      "crates/spike-arenas/src/systems/view.rs": 43,
+      "crates/spike-arenas/src/world.rs": 163
+    },
+    "lines": 387
+  },
+  "L4": {
+    "files": {
+      "crates/spike-arenas/src/arena.rs": 251
+    },
+    "lines": 251,
+    "tests": 193
+  },
+  "L5": {
+    "benches": 0,
+    "by_mark": {
+      "extension": {
+        "benches": 0,
+        "code": 54,
+        "tests": 47
+      },
+      "list": {
+        "benches": 0,
+        "code": 2080,
+        "tests": 2232
+      },
+      "remedy": {
+        "benches": 0,
+        "code": 86,
+        "tests": 0
+      },
+      "research": {
+        "benches": 0,
+        "code": 480,
+        "tests": 435
+      }
+    },
+    "code": 2700,
+    "items": [
+      {
+        "benches": 0,
+        "code": 71,
+        "item": "src/batch.rs",
+        "mark": "",
+        "tests": 302
+      },
+      {
+        "benches": 0,
+        "code": 252,
+        "item": "src/canon.rs",
+        "mark": "",
+        "tests": 91
+      },
+      {
+        "benches": 0,
+        "code": 14,
+        "item": "src/canon/serde.rs",
+        "mark": "extension",
+        "tests": 9
+      },
+      {
+        "benches": 0,
+        "code": 504,
+        "item": "src/column.rs",
+        "mark": "",
+        "tests": 231
+      },
+      {
+        "benches": 0,
+        "code": 35,
+        "item": "src/column/keep.rs",
+        "mark": "remedy",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 312,
+        "item": "src/entity.rs",
+        "mark": "",
+        "tests": 139
+      },
+      {
+        "benches": 0,
+        "code": 72,
+        "item": "src/error.rs",
+        "mark": "",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 174,
+        "item": "src/event.rs",
+        "mark": "",
+        "tests": 215
+      },
+      {
+        "benches": 0,
+        "code": 14,
+        "item": "src/event/owner.rs",
+        "mark": "research",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 40,
+        "item": "src/event/serde.rs",
+        "mark": "extension",
+        "tests": 38
+      },
+      {
+        "benches": 0,
+        "code": 188,
+        "item": "src/join.rs",
+        "mark": "",
+        "tests": 97
+      },
+      {
+        "benches": 0,
+        "code": 17,
+        "item": "src/join/seek.rs",
+        "mark": "research",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 24,
+        "item": "src/lib.rs",
+        "mark": "",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 291,
+        "item": "src/relation.rs",
+        "mark": "research",
+        "tests": 435
+      },
+      {
+        "benches": 0,
+        "code": 17,
+        "item": "src/scratch.rs",
+        "mark": "remedy",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 39,
+        "item": "src/tick.rs",
+        "mark": "",
+        "tests": 37
+      },
+      {
+        "benches": 0,
+        "code": 444,
+        "item": "src/world.rs",
+        "mark": "",
+        "tests": 1063
+      },
+      {
+        "benches": 0,
+        "code": 34,
+        "item": "src/world/attach.rs",
+        "mark": "remedy",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 158,
+        "item": "src/world/groups.rs",
+        "mark": "research",
+        "tests": 0
+      },
+      {
+        "benches": 0,
+        "code": 0,
+        "item": "tests/budget.rs",
+        "mark": "",
+        "tests": 57
+      }
+    ],
+    "tests": 2714,
+    "with_tests": 5414
+  },
+  "L6": {
+    "L1": 487,
+    "L2": 452,
+    "L3": 362,
+    "S": 526,
+    "at": "c9952aa49a2ba9ffa7e8f74249609f652e9ff145"
+  },
+  "L7": {
+    "arenas": {
+      "F": 21.0,
+      "L7": 25,
+      "P": 33.0,
+      "attribution": [
+        {
+          "file": "crates/spike-arenas/src/lib.rs",
+          "line": 66,
+          "text": "const DECOYS: bool = true;",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/heat.rs",
+          "line": 24,
+          "text": "for decoy in world.decoys.rows_mut() {",
+          "to": {
+            "heat": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/heat.rs",
+          "line": 25,
+          "text": "kernels::heat(&mut decoy.heat, None, None);",
+          "to": {
+            "heat": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/heat.rs",
+          "line": 26,
+          "text": "}",
+          "to": {
+            "heat": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/signature.rs",
+          "line": 15,
+          "text": "world.decoys.update(now, |d| set(&mut d.signature, &d.heat));",
+          "to": {
+            "signature": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/view.rs",
+          "line": 21,
+          "text": "world.decoys.removed_since(now),",
+          "to": {
+            "view": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/view.rs",
+          "line": 53,
+          "text": "for (id, decoy) in world.decoys.changed_since(since) {",
+          "to": {
+            "view": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/view.rs",
+          "line": 54,
+          "text": "scan.push((id, EntityKind::Decoy, decoy.signature));",
+          "to": {
+            "view": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/systems/view.rs",
+          "line": 55,
+          "text": "}",
+          "to": {
+            "view": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 32,
+          "text": "pub(crate) decoys: Arena<Decoy>,",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 80,
+          "text": "#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 81,
+          "text": "pub(crate) struct Decoy {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 82,
+          "text": "pub(crate) heat: Heat,",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 83,
+          "text": "pub(crate) signature: Signature,",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 84,
+          "text": "}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 100,
+          "text": "decoys: Arena::new(),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 175,
+          "text": "fn spawn_decoy(&mut self) {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 176,
+          "text": "let id = self.take_id();",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 177,
+          "text": "let decoy = Decoy {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 178,
+          "text": "heat: Heat::initial(EntityKind::Decoy, id),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 179,
+          "text": "signature: Signature::initial(EntityKind::Decoy, id),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 180,
+          "text": "};",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 181,
+          "text": "self.decoys.insert(id, decoy);",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 182,
+          "text": "}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-arenas/src/world.rs",
+          "line": 203,
+          "text": "self.decoys.sync(now);",
+          "to": {
+            "": 1.0
+          }
+        }
+      ],
+      "commits": ["f3cb7d126d8c9f1444b3b706ee2677a5542e8f74"],
+      "files": {
+        "crates/spike-arenas/src/lib.rs": 1,
+        "crates/spike-arenas/src/systems/heat.rs": 3,
+        "crates/spike-arenas/src/systems/signature.rs": 1,
+        "crates/spike-arenas/src/systems/view.rs": 4,
+        "crates/spike-arenas/src/world.rs": 16
+      },
+      "heat": 3.0,
+      "net": 25,
+      "s": 2.0,
+      "signature": 1.0
+    },
+    "bevy": {
+      "F": 11.0,
+      "L7": 11,
+      "P": 11.0,
+      "attribution": [
+        {
+          "file": "crates/spike-bevy/src/lib.rs",
+          "line": 102,
+          "text": "const DECOYS: bool = true;",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 93,
+          "text": "fn spawn_decoy(&mut self) {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 94,
+          "text": "let (id, kind) = (self.take_id(), EntityKind::Decoy);",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 95,
+          "text": "let bundle = (",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 96,
+          "text": "StableId(id),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 97,
+          "text": "kind,",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 98,
+          "text": "Heat::initial(kind, id),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 99,
+          "text": "Signature::initial(kind, id),",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 100,
+          "text": ");",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 101,
+          "text": "self.world.commands().spawn(bundle);",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-bevy/src/spawn.rs",
+          "line": 102,
+          "text": "}",
+          "to": {
+            "": 1.0
+          }
+        }
+      ],
+      "commits": ["66f91bf5a32687859268c9f9cdbc3366305a74c8"],
+      "files": {
+        "crates/spike-bevy/src/lib.rs": 1,
+        "crates/spike-bevy/src/spawn.rs": 10
+      },
+      "heat": 0.0,
+      "net": 11,
+      "s": 0.0,
+      "signature": 0.0
+    },
+    "ours": {
+      "F": 14.0,
+      "L7": 17,
+      "P": 23.0,
+      "attribution": [
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 49,
+          "text": "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 50,
+          "text": "pub enum Decoy {}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 60,
+          "text": "kinds { Ship = 1, Module = 2, Drone = 3, Missile = 4, Round = 5, Decoy = 6 }",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 63,
+          "text": "thermal: Thermal for [Ship, Module, Drone, Missile, Round, Decoy],",
+          "to": {
+            "heat": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 65,
+          "text": "signatures: Signatures for [Ship, Drone, Missile, Decoy],",
+          "to": {
+            "signature": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 85,
+          "text": "k if k == Decoy::ID => EntityKind::Decoy,",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/lib.rs",
+          "line": 125,
+          "text": "const DECOYS: bool = true;",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 10,
+          "text": "use crate::{Commands, Decoy, Drone, Missile, Ship, World};",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 40,
+          "text": "struct DecoyInit;",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 42,
+          "text": "impl Init<Commands> for DecoyInit {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 43,
+          "text": "type Kind = Decoy;",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 45,
+          "text": "fn queue(self, _: Id<Decoy>, _: &mut Commands) {}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 46,
+          "text": "}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 80,
+          "text": "fn spawn_decoy(&mut self) {",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 81,
+          "text": "self.commands.spawn(DecoyInit);",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/spawn.rs",
+          "line": 82,
+          "text": "}",
+          "to": {
+            "": 1.0
+          }
+        },
+        {
+          "file": "crates/spike-ours/src/systems/heat.rs",
+          "line": 33,
+          "text": "EntityKind::Ship | EntityKind::Missile | EntityKind::Round | EntityKind::Decoy => {}",
+          "to": {
+            "heat": 1.0
+          }
+        }
+      ],
+      "commits": [
+        "aaf4f023ce5bc64f224463a357b33d046038ad69",
+        "1529b2639f1522f69b8fde14b947a22106c8b3a1"
+      ],
+      "files": {
+        "crates/spike-ours/src/lib.rs": 7,
+        "crates/spike-ours/src/spawn.rs": 9,
+        "crates/spike-ours/src/systems/heat.rs": 1
+      },
+      "heat": 2.0,
+      "net": 12,
+      "s": 1.5,
+      "signature": 1.0
+    }
+  },
+  "L8": {
+    "bevy_ecs": 71391,
+    "digests": {
+      "files": {
+        "crates/spike-arenas/src/digest.rs": 72,
+        "crates/spike-bevy/src/digest.rs": 63,
+        "crates/spike-ours/src/digest.rs": 26
+      },
+      "lines": 161
+    },
+    "events": {
+      "code": 983,
+      "tests": 324
+    },
+    "slice_harness": {
+      "files": {
+        "crates/spike-slice/src/digest.rs": 168,
+        "crates/spike-slice/src/phases.rs": 97,
+        "crates/spike-slice/src/testing.rs": 302
+      },
+      "lines": 567
+    },
+    "t7_shared": 101
+  },
+  "S": {
+    "files": {
+      "crates/spike-slice/src/components.rs": 230,
+      "crates/spike-slice/src/kernels.rs": 90,
+      "crates/spike-slice/src/lib.rs": 36,
+      "crates/spike-slice/src/load.rs": 157,
+      "crates/spike-slice/src/view.rs": 31
+    },
+    "lines": 544
+  },
+  "S1": {
+    "dense": {
+      "leapfrog_ns": 29013.20518756113,
+      "zip_ns": 14730.166936983087
+    },
+    "sparse": {
+      "galloping_ns": {
+        "10": 232.8019807810955,
+        "100": 2470.0172789540106,
+        "1000": 11948.648136897451,
+        "10000": 14464.320167801943
+      },
+      "linear_ns": {
+        "10": 5095.401940406531,
+        "100": 6181.359265669399,
+        "1000": 6435.5152804168665,
+        "10000": 14120.93835300068
+      }
+    }
+  },
+  "S2": null,
+  "S3": {
+    "gets": {
+      "guidance": 340,
+      "hull": 8500
+    },
+    "lookups_ms": 0.095696,
+    "ns_each": 10.825339366515838
+  },
+  "S5": {
+    "heap_ms_tick": 1.2120562225103577,
+    "heap_ns_op": 35.37594241177639,
+    "map_ms_tick": 1.5233974563658899,
+    "map_ns_op": 44.32505368499177
+  },
+  "S6": null,
+  "S7": {
+    "four_lanes_ms": 0.04772805681331752,
+    "one_lane_ms": 0.1838597087766021
+  },
+  "S8": {
+    "blocks_1280": 524,
+    "blocks_640": 524,
+    "per_tick": 0.0,
+    "per_tick_store": 0.0,
+    "per_tick_store_btree": 0.0
+  },
+  "S9": {
+    "ns": {
+      "binary-search/split": 179825.36512688,
+      "binary-search/tuples": 197707.2118034631,
+      "changed-since/split": 3363.4815713438443,
+      "changed-since/tuples": 3685.048805501922
+    }
+  },
+  "T": {
+    "arenas": {
+      "churn": {
+        "digest": {
+          "T_ms": 0.487349,
+          "max_all_ms": 0.64135,
+          "max_ms": 0.563647,
+          "means_ms": [0.488658, 0.484521, 0.492827, 0.487349, 0.483023],
+          "p50_ms": 0.487655,
+          "p99_ms": 0.524896
+        },
+        "hull_guidance": {
+          "T_ms": 0.066386,
+          "means_ms": [0.066456, 0.066261, 0.066437, 0.066386, 0.066146]
+        },
+        "lookups": {
+          "guidance": 340,
+          "hull": 8500
+        },
+        "next_tick": {
+          "T_ms": 0.101591,
+          "max_all_ms": 0.141474,
+          "max_ms": 0.127554,
+          "means_ms": [0.101591, 0.101334, 0.101972, 0.102809, 0.100794],
+          "p50_ms": 0.100974,
+          "p99_ms": 0.127554
+        },
+        "pass": {
+          "T_ms": 0.095826,
+          "means_ms": [0.095837, 0.095486, 0.095826, 0.096348, 0.094958]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 0.000508,
+            "max_all_ms": 0.014401,
+            "max_ms": 0.00624,
+            "means_ms": [0.000466, 0.000467, 0.000508, 0.000661, 0.00052],
+            "p50_ms": 0.00046,
+            "p99_ms": 0.00075
+          },
+          "guidance": {
+            "T_ms": 0.005338,
+            "max_all_ms": 0.030791,
+            "max_ms": 0.02744,
+            "means_ms": [0.00537, 0.005314, 0.005361, 0.005327, 0.005338],
+            "p50_ms": 0.00529,
+            "p99_ms": 0.00595
+          },
+          "heat": {
+            "T_ms": 0.012135,
+            "max_all_ms": 0.046602,
+            "max_ms": 0.041661,
+            "means_ms": [0.012134, 0.012135, 0.01239, 0.012336, 0.01197],
+            "p50_ms": 0.01219,
+            "p99_ms": 0.01317
+          },
+          "hull": {
+            "T_ms": 0.061059,
+            "max_all_ms": 0.122134,
+            "max_ms": 0.104734,
+            "means_ms": [0.061086, 0.060947, 0.061076, 0.061059, 0.060808],
+            "p50_ms": 0.060692,
+            "p99_ms": 0.069192
+          },
+          "motion": {
+            "T_ms": 0.002099,
+            "max_all_ms": 0.024801,
+            "max_ms": 0.01438,
+            "means_ms": [0.002099, 0.00199, 0.002116, 0.002132, 0.001929],
+            "p50_ms": 0.00195,
+            "p99_ms": 0.00259
+          },
+          "signature": {
+            "T_ms": 0.00518,
+            "max_all_ms": 0.028301,
+            "max_ms": 0.025041,
+            "means_ms": [0.005252, 0.00518, 0.005109, 0.005206, 0.005173],
+            "p50_ms": 0.00511,
+            "p99_ms": 0.006411
+          },
+          "spawns": {
+            "T_ms": 0.000282,
+            "max_all_ms": 0.00516,
+            "max_ms": 0.0043,
+            "means_ms": [0.000299, 0.000278, 0.000297, 0.000279, 0.000282],
+            "p50_ms": 0.00028,
+            "p99_ms": 0.00052
+          },
+          "stamp_scan": {
+            "T_ms": 0.001136,
+            "max_all_ms": 0.038041,
+            "max_ms": 0.01262,
+            "means_ms": [0.001124, 0.001145, 0.001136, 0.001161, 0.00113],
+            "p50_ms": 0.00112,
+            "p99_ms": 0.00163
+          },
+          "sync": {
+            "T_ms": 0.00943,
+            "max_all_ms": 0.054451,
+            "max_ms": 0.034961,
+            "means_ms": [0.00943, 0.009453, 0.009266, 0.009627, 0.00922],
+            "p50_ms": 0.009331,
+            "p99_ms": 0.01105
+          },
+          "view": {
+            "T_ms": 0.004205,
+            "max_all_ms": 0.042351,
+            "max_ms": 0.024541,
+            "means_ms": [0.004205, 0.004343, 0.004377, 0.00412, 0.004203],
+            "p50_ms": 0.00411,
+            "p99_ms": 0.006191
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.027579,
+          "max_all_ms": 0.343771,
+          "max_ms": 0.291669,
+          "means_ms": [0.028112, 0.027546, 0.027579, 0.028592, 0.027427],
+          "p50_ms": 0.02356,
+          "p99_ms": 0.152734
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.129551,
+          "means_ms": [0.129703, 0.12888, 0.129551, 0.131401, 0.128221]
+        },
+        "tick": {
+          "T_ms": 0.100745,
+          "max_all_ms": 0.179005,
+          "max_ms": 0.150314,
+          "means_ms": [0.100745, 0.100504, 0.100911, 0.101179, 0.099843],
+          "p50_ms": 0.100053,
+          "p99_ms": 0.116194
+        }
+      },
+      "design": {
+        "digest": {
+          "T_ms": 0.028209,
+          "max_all_ms": 0.053392,
+          "max_ms": 0.046351,
+          "means_ms": [0.028309, 0.028062, 0.028209, 0.028852, 0.028092],
+          "p50_ms": 0.027961,
+          "p99_ms": 0.031741
+        },
+        "hull_guidance": {
+          "T_ms": 0.001963,
+          "means_ms": [0.001967, 0.001952, 0.001963, 0.001968, 0.001946]
+        },
+        "lookups": {
+          "guidance": 20,
+          "hull": 500
+        },
+        "next_tick": {
+          "T_ms": 0.003776,
+          "max_all_ms": 0.01177,
+          "max_ms": 0.00556,
+          "means_ms": [0.003776, 0.003745, 0.003823, 0.003885, 0.003743],
+          "p50_ms": 0.00374,
+          "p99_ms": 0.00556
+        },
+        "pass": {
+          "T_ms": 0.003096,
+          "means_ms": [0.003101, 0.003074, 0.003096, 0.003106, 0.003079]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 2.6e-5,
+            "max_all_ms": 0.0058,
+            "max_ms": 0.0001,
+            "means_ms": [2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5],
+            "p50_ms": 3e-5,
+            "p99_ms": 3.1e-5
+          },
+          "guidance": {
+            "T_ms": 0.000218,
+            "max_all_ms": 0.02275,
+            "max_ms": 0.00615,
+            "means_ms": [0.00022, 0.000216, 0.000218, 0.000219, 0.000215],
+            "p50_ms": 0.000211,
+            "p99_ms": 0.00026
+          },
+          "heat": {
+            "T_ms": 0.000628,
+            "max_all_ms": 0.01396,
+            "max_ms": 0.008931,
+            "means_ms": [0.000628, 0.000623, 0.000628, 0.000631, 0.000629],
+            "p50_ms": 0.00062,
+            "p99_ms": 0.0007
+          },
+          "hull": {
+            "T_ms": 0.001745,
+            "max_all_ms": 0.026611,
+            "max_ms": 0.021261,
+            "means_ms": [0.001747, 0.001736, 0.001745, 0.001749, 0.001731],
+            "p50_ms": 0.00173,
+            "p99_ms": 0.00181
+          },
+          "motion": {
+            "T_ms": 6.6e-5,
+            "max_all_ms": 0.0002,
+            "max_ms": 0.00017,
+            "means_ms": [6.6e-5, 6.5e-5, 6.6e-5, 6.6e-5, 6.6e-5],
+            "p50_ms": 6.9e-5,
+            "p99_ms": 0.0001
+          },
+          "signature": {
+            "T_ms": 0.000329,
+            "max_all_ms": 0.00809,
+            "max_ms": 0.00076,
+            "means_ms": [0.00033, 0.000325, 0.000329, 0.00033, 0.000328],
+            "p50_ms": 0.00032,
+            "p99_ms": 0.00045
+          },
+          "spawns": {
+            "T_ms": 2.6e-5,
+            "max_all_ms": 0.00027,
+            "max_ms": 5e-5,
+            "means_ms": [2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5],
+            "p50_ms": 3e-5,
+            "p99_ms": 3.1e-5
+          },
+          "stamp_scan": {
+            "T_ms": 8.2e-5,
+            "max_all_ms": 0.00034,
+            "max_ms": 0.00025,
+            "means_ms": [8.2e-5, 8.4e-5, 8.2e-5, 8.3e-5, 8.2e-5],
+            "p50_ms": 8e-5,
+            "p99_ms": 0.00015
+          },
+          "sync": {
+            "T_ms": 8.4e-5,
+            "max_all_ms": 0.00522,
+            "max_ms": 0.00035,
+            "means_ms": [8.4e-5, 8.3e-5, 8.4e-5, 8.5e-5, 8.4e-5],
+            "p50_ms": 8e-5,
+            "p99_ms": 0.0001
+          },
+          "view": {
+            "T_ms": 0.000227,
+            "max_all_ms": 0.01326,
+            "max_ms": 0.00058,
+            "means_ms": [0.000224, 0.000228, 0.000226, 0.000227, 0.000227],
+            "p50_ms": 0.00022,
+            "p99_ms": 0.00039
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.001343,
+          "max_all_ms": 0.019381,
+          "max_ms": 0.01845,
+          "means_ms": [0.001361, 0.001314, 0.001343, 0.001432, 0.0013],
+          "p50_ms": 0.00112,
+          "p99_ms": 0.00238
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.005137,
+          "means_ms": [0.005137, 0.005059, 0.005166, 0.005317, 0.005043]
+        },
+        "tick": {
+          "T_ms": 0.003721,
+          "max_all_ms": 0.028781,
+          "max_ms": 0.02635,
+          "means_ms": [0.003724, 0.003701, 0.003721, 0.003732, 0.003706],
+          "p50_ms": 0.00369,
+          "p99_ms": 0.00406
+        }
+      }
+    },
+    "bevy": {
+      "churn": {
+        "digest": {
+          "T_ms": 0.912049,
+          "max_all_ms": 1.140485,
+          "max_ms": 1.099033,
+          "means_ms": [0.915834, 0.908238, 0.915736, 0.906217, 0.912049],
+          "p50_ms": 0.909818,
+          "p99_ms": 0.97132
+        },
+        "hull_guidance": {
+          "T_ms": 0.066892,
+          "means_ms": [0.067755, 0.066841, 0.067719, 0.06687, 0.066892]
+        },
+        "lookups": {
+          "guidance": 340,
+          "hull": 8500
+        },
+        "next_tick": {
+          "T_ms": 0.122289,
+          "max_all_ms": 0.205076,
+          "max_ms": 0.148365,
+          "means_ms": [0.122289, 0.120569, 0.123154, 0.12144, 0.122488],
+          "p50_ms": 0.120774,
+          "p99_ms": 0.148365
+        },
+        "pass": {
+          "T_ms": 0.111138,
+          "means_ms": [0.112669, 0.110984, 0.11214, 0.111138, 0.110973]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 0.001346,
+            "max_all_ms": 0.027261,
+            "max_ms": 0.02024,
+            "means_ms": [0.001383, 0.001306, 0.001434, 0.001346, 0.00123],
+            "p50_ms": 0.00122,
+            "p99_ms": 0.00244
+          },
+          "guidance": {
+            "T_ms": 0.004561,
+            "max_all_ms": 0.047481,
+            "max_ms": 0.030401,
+            "means_ms": [0.004448, 0.004448, 0.004578, 0.004561, 0.004596],
+            "p50_ms": 0.00442,
+            "p99_ms": 0.00549
+          },
+          "heat": {
+            "T_ms": 0.02966,
+            "max_all_ms": 0.095773,
+            "max_ms": 0.080882,
+            "means_ms": [0.029901, 0.029725, 0.02966, 0.029431, 0.029605],
+            "p50_ms": 0.029531,
+            "p99_ms": 0.035581
+          },
+          "hull": {
+            "T_ms": 0.062393,
+            "max_all_ms": 0.111843,
+            "max_ms": 0.108484,
+            "means_ms": [0.063307, 0.062393, 0.063141, 0.062309, 0.062296],
+            "p50_ms": 0.062832,
+            "p99_ms": 0.074882
+          },
+          "motion": {
+            "T_ms": 0.002781,
+            "max_all_ms": 0.028671,
+            "max_ms": 0.022371,
+            "means_ms": [0.003009, 0.002766, 0.002781, 0.003021, 0.002752],
+            "p50_ms": 0.00273,
+            "p99_ms": 0.00394
+          },
+          "signature": {
+            "T_ms": 0.006663,
+            "max_all_ms": 0.055322,
+            "max_ms": 0.030671,
+            "means_ms": [0.006708, 0.006631, 0.006663, 0.006614, 0.006776],
+            "p50_ms": 0.00658,
+            "p99_ms": 0.00783
+          },
+          "spawns": {
+            "T_ms": 0.000553,
+            "max_all_ms": 0.025011,
+            "max_ms": 0.01823,
+            "means_ms": [0.000524, 0.000608, 0.000547, 0.000556, 0.000553],
+            "p50_ms": 0.000529,
+            "p99_ms": 0.00086
+          },
+          "stamp_scan": {
+            "T_ms": 0.002267,
+            "max_all_ms": 0.049922,
+            "max_ms": 0.025991,
+            "means_ms": [0.002298, 0.002242, 0.002255, 0.002304, 0.002267],
+            "p50_ms": 0.002191,
+            "p99_ms": 0.00342
+          },
+          "sync": {
+            "T_ms": 0.003856,
+            "max_all_ms": 0.032031,
+            "max_ms": 0.026141,
+            "means_ms": [0.003913, 0.003715, 0.003883, 0.003856, 0.003718],
+            "p50_ms": 0.00365,
+            "p99_ms": 0.00535
+          },
+          "view": {
+            "T_ms": 0.005382,
+            "max_all_ms": 0.053112,
+            "max_ms": 0.031081,
+            "means_ms": [0.005409, 0.005453, 0.005321, 0.005382, 0.00532],
+            "p50_ms": 0.00529,
+            "p99_ms": 0.00759
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 1.053757,
+          "max_all_ms": 1.276059,
+          "max_ms": 1.219377,
+          "means_ms": [1.056643, 1.051916, 1.055239, 1.05035, 1.053757],
+          "p50_ms": 1.048702,
+          "p99_ms": 1.129064
+        },
+        "snapshot_next_tick": {
+          "T_ms": 1.176245,
+          "means_ms": [1.178932, 1.172485, 1.178393, 1.17179, 1.176245]
+        },
+        "tick": {
+          "T_ms": 0.117529,
+          "max_all_ms": 0.207286,
+          "max_ms": 0.200706,
+          "means_ms": [0.11907, 0.117521, 0.118485, 0.117529, 0.117322],
+          "p50_ms": 0.117313,
+          "p99_ms": 0.137364
+        }
+      },
+      "design": {
+        "digest": {
+          "T_ms": 0.054297,
+          "max_all_ms": 0.086963,
+          "max_ms": 0.070302,
+          "means_ms": [0.054297, 0.054764, 0.05399, 0.054196, 0.055478],
+          "p50_ms": 0.054282,
+          "p99_ms": 0.061552
+        },
+        "hull_guidance": {
+          "T_ms": 0.003702,
+          "means_ms": [0.003685, 0.003702, 0.003704, 0.003685, 0.003702]
+        },
+        "lookups": {
+          "guidance": 20,
+          "hull": 500
+        },
+        "next_tick": {
+          "T_ms": 0.007941,
+          "max_all_ms": 0.028461,
+          "max_ms": 0.01107,
+          "means_ms": [0.008213, 0.007791, 0.008182, 0.007739, 0.007941],
+          "p50_ms": 0.00774,
+          "p99_ms": 0.01107
+        },
+        "pass": {
+          "T_ms": 0.006253,
+          "means_ms": [0.006233, 0.006255, 0.006253, 0.00622, 0.006253]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 7.9e-5,
+            "max_all_ms": 0.000371,
+            "max_ms": 0.00029,
+            "means_ms": [7.9e-5, 8e-5, 7.9e-5, 7.9e-5, 7.9e-5],
+            "p50_ms": 8e-5,
+            "p99_ms": 0.00012
+          },
+          "guidance": {
+            "T_ms": 0.000348,
+            "max_all_ms": 0.023531,
+            "max_ms": 0.00084,
+            "means_ms": [0.000348, 0.000355, 0.000344, 0.000344, 0.000355],
+            "p50_ms": 0.00034,
+            "p99_ms": 0.00039
+          },
+          "heat": {
+            "T_ms": 0.001713,
+            "max_all_ms": 0.022751,
+            "max_ms": 0.016721,
+            "means_ms": [0.001712, 0.001714, 0.001713, 0.0017, 0.001713],
+            "p50_ms": 0.001691,
+            "p99_ms": 0.00181
+          },
+          "hull": {
+            "T_ms": 0.003347,
+            "max_all_ms": 0.028461,
+            "max_ms": 0.022691,
+            "means_ms": [0.003337, 0.003347, 0.00336, 0.003341, 0.003347],
+            "p50_ms": 0.00332,
+            "p99_ms": 0.00349
+          },
+          "motion": {
+            "T_ms": 0.000186,
+            "max_all_ms": 0.008731,
+            "max_ms": 0.00081,
+            "means_ms": [0.000186, 0.000185, 0.000188, 0.000183, 0.000186],
+            "p50_ms": 0.00018,
+            "p99_ms": 0.000271
+          },
+          "signature": {
+            "T_ms": 0.000508,
+            "max_all_ms": 0.021031,
+            "max_ms": 0.01223,
+            "means_ms": [0.000507, 0.000511, 0.000503, 0.000508, 0.000509],
+            "p50_ms": 0.0005,
+            "p99_ms": 0.00063
+          },
+          "spawns": {
+            "T_ms": 2.6e-5,
+            "max_all_ms": 0.0001,
+            "max_ms": 6e-5,
+            "means_ms": [2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5, 2.6e-5],
+            "p50_ms": 3e-5,
+            "p99_ms": 3.1e-5
+          },
+          "stamp_scan": {
+            "T_ms": 0.000239,
+            "max_all_ms": 0.015741,
+            "max_ms": 0.00664,
+            "means_ms": [0.000239, 0.000236, 0.000234, 0.000239, 0.000239],
+            "p50_ms": 0.00023,
+            "p99_ms": 0.00033
+          },
+          "sync": {
+            "T_ms": 6.4e-5,
+            "max_all_ms": 0.01678,
+            "max_ms": 0.00028,
+            "means_ms": [6.4e-5, 6.3e-5, 6.6e-5, 6.5e-5, 6.4e-5],
+            "p50_ms": 6.1e-5,
+            "p99_ms": 8.1e-5
+          },
+          "view": {
+            "T_ms": 0.000459,
+            "max_all_ms": 0.023531,
+            "max_ms": 0.012091,
+            "means_ms": [0.000461, 0.000458, 0.000456, 0.000459, 0.000466],
+            "p50_ms": 0.00045,
+            "p99_ms": 0.00065
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.045294,
+          "max_all_ms": 0.075522,
+          "max_ms": 0.073342,
+          "means_ms": [0.045294, 0.045798, 0.044653, 0.044725, 0.045939],
+          "p50_ms": 0.044762,
+          "p99_ms": 0.052382
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.053507,
+          "means_ms": [0.053507, 0.053589, 0.052835, 0.052464, 0.05388]
+        },
+        "tick": {
+          "T_ms": 0.007141,
+          "max_all_ms": 0.034121,
+          "max_ms": 0.02865,
+          "means_ms": [0.007123, 0.007141, 0.007141, 0.007103, 0.007146],
+          "p50_ms": 0.007061,
+          "p99_ms": 0.00848
+        }
+      }
+    },
+    "ours": {
+      "battle": {
+        "digest": {
+          "T_ms": 0.077227,
+          "max_all_ms": 0.122644,
+          "max_ms": 0.094363,
+          "means_ms": [0.078104, 0.077077, 0.077534, 0.077227, 0.077085],
+          "p50_ms": 0.076832,
+          "p99_ms": 0.084802
+        },
+        "hull_guidance": {
+          "T_ms": 0.095256,
+          "means_ms": [0.095635, 0.095256, 0.095433, 0.095074, 0.094999]
+        },
+        "lookups": {
+          "guidance": 340,
+          "hull": 8500
+        },
+        "next_tick": {
+          "T_ms": 0.277045,
+          "max_all_ms": 0.386912,
+          "max_ms": 0.349761,
+          "means_ms": [0.279816, 0.277118, 0.277045, 0.275023, 0.275599],
+          "p50_ms": 0.277068,
+          "p99_ms": 0.349761
+        },
+        "pass": {
+          "T_ms": 0.269362,
+          "means_ms": [0.271971, 0.269362, 0.270248, 0.267826, 0.26895]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 0.000215,
+            "max_all_ms": 0.00066,
+            "max_ms": 0.00058,
+            "means_ms": [0.000226, 0.000213, 0.000214, 0.000215, 0.000218],
+            "p50_ms": 0.00021,
+            "p99_ms": 0.00034
+          },
+          "guidance": {
+            "T_ms": 0.009886,
+            "max_all_ms": 0.090092,
+            "max_ms": 0.035761,
+            "means_ms": [0.009903, 0.009886, 0.009871, 0.009855, 0.010171],
+            "p50_ms": 0.00974,
+            "p99_ms": 0.01129
+          },
+          "heat": {
+            "T_ms": 0.045537,
+            "max_all_ms": 0.099883,
+            "max_ms": 0.086563,
+            "means_ms": [0.046096, 0.045537, 0.045735, 0.045354, 0.04546],
+            "p50_ms": 0.044982,
+            "p99_ms": 0.056792
+          },
+          "hull": {
+            "T_ms": 0.08537,
+            "max_all_ms": 0.161385,
+            "max_ms": 0.154065,
+            "means_ms": [0.085732, 0.08537, 0.085562, 0.085219, 0.084828],
+            "p50_ms": 0.084962,
+            "p99_ms": 0.100072
+          },
+          "motion": {
+            "T_ms": 0.006224,
+            "max_all_ms": 0.040281,
+            "max_ms": 0.029301,
+            "means_ms": [0.006403, 0.006596, 0.006178, 0.006224, 0.006168],
+            "p50_ms": 0.00601,
+            "p99_ms": 0.00736
+          },
+          "signature": {
+            "T_ms": 0.008568,
+            "max_all_ms": 0.041841,
+            "max_ms": 0.036182,
+            "means_ms": [0.008967, 0.008504, 0.008568, 0.008605, 0.008543],
+            "p50_ms": 0.00813,
+            "p99_ms": 0.01197
+          },
+          "spawns": {
+            "T_ms": 0.000498,
+            "max_all_ms": 0.017301,
+            "max_ms": 0.0013,
+            "means_ms": [0.000508, 0.000498, 0.000518, 0.000477, 0.000487],
+            "p50_ms": 0.00048,
+            "p99_ms": 0.000772
+          },
+          "stamp_scan": {
+            "T_ms": 0.001083,
+            "max_all_ms": 0.022721,
+            "max_ms": 0.016341,
+            "means_ms": [0.001192, 0.001155, 0.001065, 0.001083, 0.001081],
+            "p50_ms": 0.00105,
+            "p99_ms": 0.00182
+          },
+          "sync": {
+            "T_ms": 0.113562,
+            "max_all_ms": 0.258388,
+            "max_ms": 0.195344,
+            "means_ms": [0.114644, 0.113256, 0.11412, 0.112354, 0.113562],
+            "p50_ms": 0.114293,
+            "p99_ms": 0.144966
+          },
+          "view": {
+            "T_ms": 0.005097,
+            "max_all_ms": 0.031901,
+            "max_ms": 0.029471,
+            "means_ms": [0.005205, 0.005126, 0.005097, 0.005063, 0.005097],
+            "p50_ms": 0.00487,
+            "p99_ms": 0.00831
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.278419,
+          "max_all_ms": 0.406542,
+          "max_ms": 0.387962,
+          "means_ms": [0.278419, 0.278566, 0.277409, 0.275571, 0.283784],
+          "p50_ms": 0.275499,
+          "p99_ms": 0.31107
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.555684,
+          "means_ms": [0.558235, 0.555684, 0.554454, 0.550594, 0.559383]
+        },
+        "tick": {
+          "T_ms": 0.275626,
+          "max_all_ms": 0.508325,
+          "max_ms": 0.418012,
+          "means_ms": [0.278349, 0.275626, 0.2765, 0.274015, 0.275184],
+          "p50_ms": 0.277278,
+          "p99_ms": 0.31296
+        }
+      },
+      "churn": {
+        "digest": {
+          "T_ms": 0.076899,
+          "max_all_ms": 0.095623,
+          "max_ms": 0.092313,
+          "means_ms": [0.077292, 0.076899, 0.077637, 0.076732, 0.076861],
+          "p50_ms": 0.076782,
+          "p99_ms": 0.082892
+        },
+        "hull_guidance": {
+          "T_ms": 0.095696,
+          "means_ms": [0.095826, 0.09513, 0.096106, 0.095696, 0.095478]
+        },
+        "lookups": {
+          "guidance": 340,
+          "hull": 8500
+        },
+        "next_tick": {
+          "T_ms": 0.203539,
+          "max_all_ms": 0.262579,
+          "max_ms": 0.228287,
+          "means_ms": [0.205029, 0.203121, 0.205394, 0.203065, 0.203539],
+          "p50_ms": 0.203216,
+          "p99_ms": 0.228287
+        },
+        "pass": {
+          "T_ms": 0.19505,
+          "means_ms": [0.19636, 0.19505, 0.196743, 0.194832, 0.195032]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 0.000235,
+            "max_all_ms": 0.017661,
+            "max_ms": 0.0052,
+            "means_ms": [0.000235, 0.000243, 0.000239, 0.000219, 0.000224],
+            "p50_ms": 0.00021,
+            "p99_ms": 0.00043
+          },
+          "guidance": {
+            "T_ms": 0.00998,
+            "max_all_ms": 0.051972,
+            "max_ms": 0.034981,
+            "means_ms": [0.010116, 0.00998, 0.010022, 0.00979, 0.009749],
+            "p50_ms": 0.0099,
+            "p99_ms": 0.0114
+          },
+          "heat": {
+            "T_ms": 0.047476,
+            "max_all_ms": 0.128474,
+            "max_ms": 0.090463,
+            "means_ms": [0.047612, 0.047802, 0.047476, 0.046982, 0.047132],
+            "p50_ms": 0.046901,
+            "p99_ms": 0.057972
+          },
+          "hull": {
+            "T_ms": 0.085729,
+            "max_all_ms": 0.147534,
+            "max_ms": 0.131974,
+            "means_ms": [0.08571, 0.08515, 0.086084, 0.085906, 0.085729],
+            "p50_ms": 0.085353,
+            "p99_ms": 0.100373
+          },
+          "motion": {
+            "T_ms": 0.006395,
+            "max_all_ms": 0.035191,
+            "max_ms": 0.031741,
+            "means_ms": [0.00641, 0.006395, 0.006744, 0.006278, 0.00623],
+            "p50_ms": 0.006031,
+            "p99_ms": 0.00735
+          },
+          "signature": {
+            "T_ms": 0.010444,
+            "max_all_ms": 0.038651,
+            "max_ms": 0.036811,
+            "means_ms": [0.010322, 0.010482, 0.010444, 0.010253, 0.010671],
+            "p50_ms": 0.010421,
+            "p99_ms": 0.012821
+          },
+          "spawns": {
+            "T_ms": 0.000351,
+            "max_all_ms": 0.013271,
+            "max_ms": 0.00093,
+            "means_ms": [0.00035, 0.000368, 0.000367, 0.000351, 0.000348],
+            "p50_ms": 0.00035,
+            "p99_ms": 0.00056
+          },
+          "stamp_scan": {
+            "T_ms": 0.001073,
+            "max_all_ms": 0.025391,
+            "max_ms": 0.0116,
+            "means_ms": [0.001129, 0.001073, 0.001231, 0.001068, 0.001065],
+            "p50_ms": 0.00105,
+            "p99_ms": 0.00137
+          },
+          "sync": {
+            "T_ms": 0.035404,
+            "max_all_ms": 0.086874,
+            "max_ms": 0.081044,
+            "means_ms": [0.035955, 0.034998, 0.035734, 0.035404, 0.035297],
+            "p50_ms": 0.035371,
+            "p99_ms": 0.043911
+          },
+          "view": {
+            "T_ms": 0.005865,
+            "max_all_ms": 0.033441,
+            "max_ms": 0.028631,
+            "means_ms": [0.005865, 0.005753, 0.006123, 0.005888, 0.005798],
+            "p50_ms": 0.005691,
+            "p99_ms": 0.00892
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.276723,
+          "max_all_ms": 0.432723,
+          "max_ms": 0.372501,
+          "means_ms": [0.274303, 0.275524, 0.279322, 0.276723, 0.282764],
+          "p50_ms": 0.274108,
+          "p99_ms": 0.300589
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.479788,
+          "means_ms": [0.479332, 0.478645, 0.484716, 0.479788, 0.486303]
+        },
+        "tick": {
+          "T_ms": 0.2016,
+          "max_all_ms": 0.356221,
+          "max_ms": 0.310449,
+          "means_ms": [0.20301, 0.201594, 0.203656, 0.201495, 0.2016],
+          "p50_ms": 0.200876,
+          "p99_ms": 0.227267
+        }
+      },
+      "design": {
+        "digest": {
+          "T_ms": 0.004378,
+          "max_all_ms": 0.019531,
+          "max_ms": 0.00511,
+          "means_ms": [0.00437, 0.004455, 0.004358, 0.004378, 0.004525],
+          "p50_ms": 0.00435,
+          "p99_ms": 0.00467
+        },
+        "hull_guidance": {
+          "T_ms": 0.003989,
+          "means_ms": [0.003989, 0.003999, 0.003947, 0.004366, 0.003989]
+        },
+        "lookups": {
+          "guidance": 20,
+          "hull": 500
+        },
+        "next_tick": {
+          "T_ms": 0.008416,
+          "max_all_ms": 0.023751,
+          "max_ms": 0.0095,
+          "means_ms": [0.008389, 0.008416, 0.008267, 0.008715, 0.008515],
+          "p50_ms": 0.008331,
+          "p99_ms": 0.0095
+        },
+        "pass": {
+          "T_ms": 0.007745,
+          "means_ms": [0.007757, 0.007745, 0.007604, 0.008036, 0.007697]
+        },
+        "phases": {
+          "expire": {
+            "T_ms": 2.6e-5,
+            "max_all_ms": 0.00683,
+            "max_ms": 6e-5,
+            "means_ms": [2.6e-5, 2.7e-5, 2.6e-5, 2.7e-5, 2.6e-5],
+            "p50_ms": 3e-5,
+            "p99_ms": 3.1e-5
+          },
+          "guidance": {
+            "T_ms": 0.000431,
+            "max_all_ms": 0.023481,
+            "max_ms": 0.00615,
+            "means_ms": [0.00043, 0.000434, 0.000434, 0.00043, 0.000431],
+            "p50_ms": 0.00043,
+            "p99_ms": 0.00048
+          },
+          "heat": {
+            "T_ms": 0.002707,
+            "max_all_ms": 0.034051,
+            "max_ms": 0.021601,
+            "means_ms": [0.002758, 0.002707, 0.002669, 0.002678, 0.002708],
+            "p50_ms": 0.00266,
+            "p99_ms": 0.00283
+          },
+          "hull": {
+            "T_ms": 0.003559,
+            "max_all_ms": 0.047691,
+            "max_ms": 0.031591,
+            "means_ms": [0.003559, 0.003565, 0.003513, 0.003936, 0.003558],
+            "p50_ms": 0.00353,
+            "p99_ms": 0.0041
+          },
+          "motion": {
+            "T_ms": 0.000252,
+            "max_all_ms": 0.018831,
+            "max_ms": 0.00061,
+            "means_ms": [0.00025, 0.000289, 0.00025, 0.000252, 0.000253],
+            "p50_ms": 0.00025,
+            "p99_ms": 0.00027
+          },
+          "signature": {
+            "T_ms": 0.000667,
+            "max_all_ms": 0.020861,
+            "max_ms": 0.014041,
+            "means_ms": [0.00068, 0.000669, 0.000658, 0.000659, 0.000667],
+            "p50_ms": 0.00065,
+            "p99_ms": 0.00077
+          },
+          "spawns": {
+            "T_ms": 2.6e-5,
+            "max_all_ms": 6e-5,
+            "max_ms": 5e-5,
+            "means_ms": [2.6e-5, 2.6e-5, 2.6e-5, 2.5e-5, 2.6e-5],
+            "p50_ms": 3e-5,
+            "p99_ms": 3.1e-5
+          },
+          "stamp_scan": {
+            "T_ms": 8.6e-5,
+            "max_all_ms": 0.008121,
+            "max_ms": 0.00019,
+            "means_ms": [8.4e-5, 8.7e-5, 8.4e-5, 8.6e-5, 8.6e-5],
+            "p50_ms": 8e-5,
+            "p99_ms": 0.00013
+          },
+          "sync": {
+            "T_ms": 5.4e-5,
+            "max_all_ms": 0.00015,
+            "max_ms": 0.00012,
+            "means_ms": [5.4e-5, 5.4e-5, 5.4e-5, 5.4e-5, 5.4e-5],
+            "p50_ms": 5.9e-5,
+            "p99_ms": 6.1e-5
+          },
+          "view": {
+            "T_ms": 0.000262,
+            "max_all_ms": 0.00834,
+            "max_ms": 0.00081,
+            "means_ms": [0.00026, 0.000265, 0.000263, 0.000262, 0.000262],
+            "p50_ms": 0.00026,
+            "p99_ms": 0.00044
+          }
+        },
+        "runs": 5,
+        "snapshot": {
+          "T_ms": 0.001491,
+          "max_all_ms": 0.023041,
+          "max_ms": 0.02269,
+          "means_ms": [0.00148, 0.001534, 0.001397, 0.001491, 0.001633],
+          "p50_ms": 0.001181,
+          "p99_ms": 0.00359
+        },
+        "snapshot_next_tick": {
+          "T_ms": 0.00995,
+          "means_ms": [0.009869, 0.00995, 0.009664, 0.010206, 0.010148]
+        },
+        "tick": {
+          "T_ms": 0.008415,
+          "max_all_ms": 0.054642,
+          "max_ms": 0.036941,
+          "means_ms": [0.008426, 0.008415, 0.008277, 0.008703, 0.008364],
+          "p50_ms": 0.00829,
+          "p99_ms": 0.009411
+        }
+      }
+    }
+  },
+  "commit": "330865e943fc82ec3fde785d74e8b430aadaa29e",
+  "micro_passes": {
+    "S1-dense/leapfrog": [
+      29242.089521231814, 28600.010151686733, 29390.193120114604, 28387.46445503936,
+      29013.20518756113
+    ],
+    "S1-dense/zip": [
+      14250.156639677894, 14166.592137667403, 15412.065028789924, 14740.949579429363,
+      14730.166936983087
+    ],
+    "S1-dense/zip-values": [
+      8360.686456292882, 8360.6103133598, 8361.737064059733, 8365.583709588245, 8365.352167104777
+    ],
+    "S1-sparse/galloping/10": [
+      232.83690899766137, 232.5064663822359, 232.89841909039598, 232.79317057417856,
+      232.8019807810955
+    ],
+    "S1-sparse/galloping/100": [
+      2471.4621960371906, 2463.9013910962744, 2470.0172789540106, 2475.4468515410126,
+      2468.6389237271314
+    ],
+    "S1-sparse/galloping/1000": [
+      11947.902640907341, 11948.648136897451, 11954.632356151733, 11948.888969523192,
+      11942.933859675737
+    ],
+    "S1-sparse/galloping/10000": [
+      16663.345564877854, 14765.294249897546, 14462.264496498723, 14083.40901447372,
+      14464.320167801943
+    ],
+    "S1-sparse/linear/10": [
+      5095.401940406531, 5084.911602093713, 5106.928082185229, 5088.394870063342, 5108.30703030122
+    ],
+    "S1-sparse/linear/100": [
+      6172.776994062067, 6213.8404702002645, 6185.898739829717, 6181.359265669399, 6172.340704403588
+    ],
+    "S1-sparse/linear/1000": [
+      6427.089399961043, 6435.997687098172, 6423.820292214644, 6441.0377294408845,
+      6435.5152804168665
+    ],
+    "S1-sparse/linear/10000": [
+      13998.314422078827, 14659.464338412085, 14507.030771431175, 14005.460029609218,
+      14120.93835300068
+    ],
+    "S5/heap/op": [
+      38.727412884979785, 35.47397063521151, 35.37594241177639, 35.18803272308801, 35.21153746982169
+    ],
+    "S5/heap/tick": [
+      1314196.3354650254, 1210218.1761553034, 1207230.0639761458, 1212056.2225103576,
+      1214460.7863611246
+    ],
+    "S5/map/op": [
+      45.584378267751916, 44.32505368499177, 44.08760235564803, 46.125623100776934,
+      44.28141487590211
+    ],
+    "S5/map/tick": [
+      1565567.68852193, 1521557.3260561707, 1517058.783823846, 1586494.2840179037,
+      1523397.4563658899
+    ],
+    "S7/four-lanes": [
+      47648.01053511507, 47455.71749655366, 48062.21035814322, 47728.056813317526, 47834.23684416702
+    ],
+    "S7/one-lane": [
+      183965.38328455173, 183647.1501503339, 183859.70877660208, 183852.1012387108,
+      184124.79041996002
+    ],
+    "S9/binary-search/split": [
+      174268.35284602793, 180294.1166787751, 177981.91461933154, 184283.16914373846, 179825.36512688
+    ],
+    "S9/binary-search/tuples": [
+      197707.2118034631, 208636.2255793282, 196584.67609171473, 198341.11463733215,
+      197572.47321746152
+    ],
+    "S9/changed-since/split": [
+      3371.686900403432, 3361.237213476643, 3363.4815713438443, 3364.7028252422606,
+      3359.087920023509
+    ],
+    "S9/changed-since/tuples": [
+      3679.5748624765333, 3772.78066956937, 3677.6350649937453, 3686.9223383742064,
+      3685.048805501922
+    ]
+  },
+  "pod": {
+    "cgroup_cpu_max": "max 100000",
+    "cgroup_memory_max": "34359738368",
+    "cpu_model": "AMD EPYC 7R13 Processor",
+    "cpu_stat": "readable",
+    "date": "2026-12-22T16:26:11Z",
+    "kernel": "Linux 6.12.120-145.219.amzn2023.x86_64 #1 SMP PREEMPT_DYNAMIC Thu Dec 10 05:07:06 UTC 2026 x86_64",
+    "nproc": "32",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5"
+  },
+  "schema": 1,
+  "throttling": [
+    {
+      "load": "design",
+      "load1_after": 4.86,
+      "load1_before": 4.86,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 1,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 63951
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.86,
+      "load1_before": 4.86,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 2,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1483709
+    },
+    {
+      "load": "design",
+      "load1_after": 4.86,
+      "load1_before": 4.86,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 3,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 64843
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.63,
+      "load1_before": 4.86,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 4,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 1049339
+    },
+    {
+      "load": "design",
+      "load1_after": 4.63,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 5,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 33110
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.63,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 6,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 769003
+    },
+    {
+      "load": "battle",
+      "load1_after": 4.63,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 0,
+      "seq": 7,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 2032068
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.63,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 1,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 1038744
+    },
+    {
+      "load": "design",
+      "load1_after": 4.63,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 2,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 65673
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.34,
+      "load1_before": 4.63,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 3,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 766931
+    },
+    {
+      "load": "design",
+      "load1_after": 4.34,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 4,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 33013
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.34,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 5,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1474269
+    },
+    {
+      "load": "design",
+      "load1_after": 4.34,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 6,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 64303
+    },
+    {
+      "load": "battle",
+      "load1_after": 4.34,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 1,
+      "seq": 7,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 2009444
+    },
+    {
+      "load": "design",
+      "load1_after": 4.34,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 1,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 33693
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.07,
+      "load1_before": 4.34,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 2,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 770711
+    },
+    {
+      "load": "design",
+      "load1_after": 4.07,
+      "load1_before": 4.07,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 3,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 63545
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.07,
+      "load1_before": 4.07,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 4,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1489299
+    },
+    {
+      "load": "design",
+      "load1_after": 4.07,
+      "load1_before": 4.07,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 5,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 64954
+    },
+    {
+      "load": "churn",
+      "load1_after": 4.07,
+      "load1_before": 4.07,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 6,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 1048350
+    },
+    {
+      "load": "battle",
+      "load1_after": 4.07,
+      "load1_before": 4.07,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 2,
+      "seq": 7,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 2016940
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 1,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1474822
+    },
+    {
+      "load": "design",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 2,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 66728
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 3,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 1037239
+    },
+    {
+      "load": "design",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 4,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 64580
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 5,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 772232
+    },
+    {
+      "load": "design",
+      "load1_after": 3.83,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 6,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 33309
+    },
+    {
+      "load": "battle",
+      "load1_after": 3.6,
+      "load1_before": 3.83,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 3,
+      "seq": 7,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1999052
+    },
+    {
+      "load": "design",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 1,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 65371
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 2,
+      "throttled_usec": 0,
+      "variant": "bevy",
+      "wall_us": 1038331
+    },
+    {
+      "load": "design",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 3,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 33002
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 4,
+      "throttled_usec": 0,
+      "variant": "arenas",
+      "wall_us": 762107
+    },
+    {
+      "load": "design",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 5,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 63514
+    },
+    {
+      "load": "churn",
+      "load1_after": 3.6,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 6,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 1476127
+    },
+    {
+      "load": "battle",
+      "load1_after": 3.39,
+      "load1_before": 3.6,
+      "nr_throttled": 0,
+      "repeat": false,
+      "round": 4,
+      "seq": 7,
+      "throttled_usec": 0,
+      "variant": "ours",
+      "wall_us": 2007287
+    }
+  ],
+  "verdict": {
+    "findings": [],
+    "margins_ms": {
+      "arenas": {
+        "churn": 3.899255,
+        "design": 3.996279
+      },
+      "bevy": {
+        "churn": 3.882471,
+        "design": 3.992859
+      },
+      "ours": {
+        "churn": 3.7984,
+        "design": 3.991585
+      }
+    },
+    "owner_reasons": [],
+    "projection_1000x": {
+      "arenas": {
+        "at_1000x_ms": 1.49728125,
+        "margin_ms": 2.50271875,
+        "pass_ms": 0.095826
+      },
+      "bevy": {
+        "at_1000x_ms": 1.73653125,
+        "margin_ms": 2.26346875,
+        "pass_ms": 0.111138
+      },
+      "ours": {
+        "at_1000x_ms": 3.04765625,
+        "margin_ms": 0.9523437499999998,
+        "pass_ms": 0.19505
+      }
+    },
+    "rows": [
+      {
+        "cells": [
+          "C2",
+          "the condition, the mean tick (R3.2)",
+          "T(ours, churn) = 0.202 ms; T(bevy, churn) = 0.118 ms",
+          "T(ours) > 4 ms and T(bevy) \u2264 4 ms",
+          "0.202 ms; 0.118 ms",
+          "4 ms",
+          "not met"
+        ],
+        "data": {
+          "bevy": 0.117529,
+          "ours": 0.2016
+        },
+        "decides": true,
+        "met": false
+      },
+      {
+        "cells": [
+          "C2",
+          "the p99 tick (R3.2)",
+          "p99(ours, churn) = 0.227 ms; p99(bevy, churn) = 0.137 ms",
+          "p99(ours) > 4 ms and p99(bevy) \u2264 4 ms",
+          "0.227 ms; 0.137 ms",
+          "4 ms",
+          "not met"
+        ],
+        "data": {
+          "bevy": 0.137364,
+          "ours": 0.227267
+        },
+        "decides": true,
+        "met": false
+      }
+    ],
+    "rules": {
+      "S10": {
+        "figure": "S10",
+        "note": 19,
+        "outcome": "never; a figure (Decision 10)",
+        "taken": false
+      },
+      "S4": {
+        "built": false,
+        "figure": "S4",
+        "note": 6,
+        "outcome": "not built: its trigger did not hold",
+        "taken": false
+      },
+      "S7": {
+        "figure": "S7",
+        "finding": false,
+        "from": "ours' digest phase at the churn load",
+        "hash_ms": 0.076899,
+        "note": 16,
+        "outcome": "never taken; four lanes over 0.5 ms a finding",
+        "taken": false
+      },
+      "S8": {
+        "figure": "S8",
+        "finding": false,
+        "note": 18,
+        "outcome": "never taken; the store's allocations beyond B-tree nodes a finding",
+        "taken": false
+      },
+      "S9": {
+        "figure": "S9",
+        "note": 4,
+        "outcome": "never taken; recorded",
+        "taken": false
+      },
+      "a": {
+        "crossover_ratio": null,
+        "figure": "S1",
+        "note": 12,
+        "outcome": "galloping seeks alone",
+        "taken": false
+      },
+      "b": {
+        "figure": "S5",
+        "note": 13,
+        "outcome": "the BTreeMap queue",
+        "taken": false
+      },
+      "c": {
+        "figure": "S1, dense",
+        "note": 12,
+        "outcome": "the equal-ids path with Column::rows_mut",
+        "ratio": 1.9696453754857022,
+        "taken": true
+      },
+      "d": {
+        "built": false,
+        "figure": "S2",
+        "note": 8,
+        "outcome": "not built: its trigger did not hold",
+        "taken": false
+      },
+      "e": {
+        "built": false,
+        "figure": "S6",
+        "note": 15,
+        "outcome": "not built: its trigger did not hold",
+        "taken": false
+      },
+      "f": {
+        "built": false,
+        "figure": "S3",
+        "note": 5,
+        "outcome": "not built: its trigger did not hold",
+        "taken": false
+      }
+    },
+    "to_owner": false,
+    "triggers": {
+      "S2": {
+        "build": false,
+        "figure": "the battle case's syncs a tick, p99 (median over runs)",
+        "threshold_ms": 0.4,
+        "value_ms": 0.144966
+      },
+      "S3": {
+        "build": false,
+        "figure": "hull and guidance a tick at the churn load, summed run by run (rule f)",
+        "threshold_ms": 0.4,
+        "value_ms": 0.095696
+      },
+      "S4": {
+        "build": false,
+        "figure": "the stamp scan's T at the churn load",
+        "threshold_ms": 0.2,
+        "value_ms": 0.001073
+      },
+      "S6": {
+        "build": false,
+        "figure": "the median run's mean snapshot at the churn load",
+        "threshold_ms": 1.0,
+        "value_ms": 0.276723
+      }
+    }
+  }
+}
