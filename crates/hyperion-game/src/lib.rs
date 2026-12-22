@@ -28,6 +28,7 @@ pub use command::{
     Command, CommandOutcome, CommandSeq, Origin, Rejection, SourceId, Stamped, Stamper,
 };
 pub use event::{EventTime, GameEvent};
+pub use game::saved::{GameSnapshot, RestoreGameError};
 pub use game::{Game, GameStart, StartGameError, TickContext};
 pub use lattice::{BuildLatticeLevelError, GRID_G, Lattice, LatticeLevel};
 pub use log::{Applied, CommandLog, Cut, HASH_INTERVAL, TickRecord};

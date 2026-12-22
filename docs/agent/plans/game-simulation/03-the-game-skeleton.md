@@ -600,7 +600,7 @@ Size S; after T9.a, beside T9.b. `game/saved.rs` (L11.2): `GameSnapshot`, `Resto
   `a_snapshot_inside_a_tick_panics`.
 - Accept: `cargo test -p hyperion-game saved` passes, and on wasip1 by
   `just _wasip1 nextest run --target wasm32-wasip1 -p hyperion-game -E 'test(/saved/)'`; `just ci`
-  passes.
+  passes. _Built 2026-12-22._
 
 #### G03.T14.b Load identity
 
@@ -719,3 +719,8 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   system and before the point's events. `Schedule` has `standard` and `with_system(phase, system)`;
   the harness's is `testing::systems::drift_jitter_and_trip()`, whose `trip` sets the row's slope to
   0, so it trips once. A `Beat` of a dead unit, or of one spawned without beats, does nothing.
+- **T14.a as built:** `game::saved` is a crate-visible module, its two names re-exported by the crate
+  root. A field added to `Game` takes a line in `Game::snapshot` and one in `Game::restore`, each a
+  compile error until it is there. A caller saves `Stamper::next` beside the snapshot (note 2).
+  `GameSnapshot`'s fields are private to `game/saved.rs`, so T14.b adds there what its changed
+  snapshot needs; its `==` takes −0.0 for 0.0, so load identity compares the hash too.
