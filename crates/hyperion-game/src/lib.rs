@@ -10,11 +10,14 @@
 //! the generator version. Its `clippy.toml` holds the determinism crates' bans and the game's own
 //! (plan G03, Design note 1).
 
+pub mod fixtures;
 mod lattice;
 pub mod tags;
 mod tick;
 mod version;
+mod world;
 
 pub use lattice::{BuildLatticeLevelError, GRID_G, Lattice, LatticeLevel};
-pub use tick::{BuildTimeRateError, TICK_SLOT, TickSpan, TimeRate};
+pub use tick::{BuildTimeRateError, TICK_SLOT, Tick, TickSpan, TimeRate};
 pub use version::{PLAY_VERSION, PlayVersion};
+pub use world::{Commands, Core, CoreBatch, CoreSnapshot, HeldAt, World, WorldSnapshot};

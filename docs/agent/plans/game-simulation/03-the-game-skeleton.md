@@ -463,7 +463,7 @@ bullet "One spawn path and one despawn path" (note 13).
   `the_world_hashes_by_its_columns`.
 - Accept: `cargo test -p hyperion-game world` and `cargo test -p hyperion-game fixtures` pass;
   `cargo clippy -p hyperion-game --all-targets -- -D warnings` passes, and fails on a scratch call
-  of each banned method (dropped); `just ci` passes.
+  of each banned method (dropped); `just ci` passes. _Built 2026-12-22._
 
 First planned as T6.a, the motion and the saved forms, and T6.b, the world and the ship: the motion
 went to the physics engine (G08, "Taken from G03") and the saved forms to the save files (G05,
@@ -693,3 +693,7 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
 - **G03.T13, as built (2026-12-15).** `rust-dev.md`'s example link names
   ``[`Game::begin_tick`]``, whose target arrives with T9.a; the rules file is prose, so no check
   reads the link.
+- **T6 as built:** `fixtures` is a public module, and `world` a private one whose names the crate
+  root re-exports (`hyperion_game::World`), so the bans name `hyperion_game::world::World`. A time
+  hashes through `tick.rs`'s `time_words`, the one place that orders its seconds and nanoseconds.
+  `TestColumns`' `Attach` is a blanket impl, so a kind joins it by the group's `for` list alone.

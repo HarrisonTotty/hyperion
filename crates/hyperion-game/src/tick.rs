@@ -1,4 +1,4 @@
-//! The time rate and a tick's span: how much game time one tick of 64 Hz covers.
+//! The tick, the time rate and a tick's span: how much game time one tick of 64 Hz covers.
 //!
 //! The session's clock runs at a [`TimeRate`], 0 (paused) or a power of ten from 1 to 100,000 game
 //! seconds a real second (the single-player brainstorm's "The clock"). A tick fills one real-time
@@ -10,7 +10,8 @@
 use std::error::Error;
 use std::fmt;
 
-use hyperion_sim::time::{NANOS_PER_SECOND, Span};
+pub use hyperion_ecs::Tick;
+use hyperion_sim::time::{NANOS_PER_SECOND, Span, UniverseTime};
 
 /// Nanoseconds of real time in one tick's slot: 1 s ÷ 64, exactly.
 const TICK_SLOT_NANOS: u32 = 15_625_000;
@@ -126,6 +127,13 @@ impl TickSpan {
         let nanos = u32::try_from(self.0 % per_second).expect("a remainder of 10⁹ fits a u32");
         Span::new(seconds, nanos).expect("a remainder of 10⁹ is below 10⁹")
     }
+}
+
+/// A time's canonical words, its whole seconds then its nanoseconds (R3.31): how everything play
+/// hashes feeds a [`UniverseTime`], a type of the sim's, which knows nothing of the store.
+#[must_use]
+pub(crate) const fn time_words(t: UniverseTime) -> (i64, u32) {
+    (t.seconds(), t.subsec_nanos())
 }
 
 #[cfg(test)]

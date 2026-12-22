@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 hyperion-base.workspace = true
+hyperion-ecs.workspace = true
 hyperion-sim.workspace = true
 
 [dev-dependencies]

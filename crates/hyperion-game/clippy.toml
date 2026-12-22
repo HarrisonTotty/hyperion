@@ -23,8 +23,10 @@
 # (ruling R4.29). A collection's capacity is not state: a restored session reserves what play
 # never had, so play that read it would differ after a reload (ruling R4.28); `Vec`'s, its spare
 # capacity, and those of the `VecDeque`, `BinaryHeap` and `String` that play may hold are banned.
-# The store's stamp readers and `buffer_bytes` join this list with the first task after the store
-# has them.
+# The store's `buffer_bytes`, a column's and the world's, are capacities too. Its stamp readers,
+# `Column`'s `changed_since`, `removed_since` and `untouched_since`, are for views outside the tick:
+# a stamp, a summary and a removal log are not state, since a restore stamps every row anew (rulings
+# R2.4 and R4.28). `World` is written by the store's `world!` in this crate, so its path is ours.
 #
 # WebAssembly's relaxed-SIMD intrinsics are banned as base's file bans them (plan R04, Design
 # note 10), with `allow-invalid = true` because the host's Clippy cannot resolve
@@ -111,6 +113,11 @@ disallowed-methods = [
     { path = "alloc::collections::vec_deque::VecDeque::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
     { path = "alloc::collections::binary_heap::BinaryHeap::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
     { path = "alloc::string::String::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "hyperion_ecs::Column::buffer_bytes", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "hyperion_game::world::World::buffer_bytes", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "hyperion_ecs::Column::changed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
+    { path = "hyperion_ecs::Column::removed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
+    { path = "hyperion_ecs::Column::untouched_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
     { path = "core::arch::wasm32::i8x16_relaxed_swizzle", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
     { path = "core::arch::wasm32::i32x4_relaxed_trunc_f32x4", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },
     { path = "core::arch::wasm32::u32x4_relaxed_trunc_f32x4", reason = "relaxed SIMD is banned: its results are implementation-defined (plan R04, Design note 10)", allow-invalid = true },

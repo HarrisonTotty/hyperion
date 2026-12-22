@@ -179,14 +179,10 @@ above binds it, with these differences and additions:
   materialisation. Only the views' rebuild does. A change play must remember is saved state.
 - **The lints.** The game's `clippy.toml` bans float bits with no exception (the store's
   `Canonicaliser::f64` alone hashes a float), `f64::min` and `f64::max` (use
-  `hyperion_base::math::{min, max}`, exact at a signed zero; R4.29), `Vec::capacity`, and from the
-  store's tasks `Column::buffer_bytes`, `World::buffer_bytes` and the stamp readers
-  (`changed_since`, `removed_since`, `untouched_since`; R4.28). Beyond the lint: play never reads a
+  `hyperion_base::math::{min, max}`, exact at a signed zero; R4.29), `Vec::capacity`,
+  `Column::buffer_bytes`, `World::buffer_bytes` and the stamp readers (`changed_since`,
+  `removed_since`, `untouched_since`; R4.28). Beyond the lint: play never reads a
   capacity, a `Scratch`'s included, since a reload resets it.
-- **One spawn path and one despawn path** (R3.34): play spawns through `spawn.rs`'s `spawn_ship`
-  and `spawn_module` and despawns through its `despawn(commands, id)`; `Commands::spawn` and
-  `despawn` are called nowhere else, banned in the `clippy.toml` where Clippy can name them and by
-  this rule where it cannot.
 - **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
   starting components come from the groups attached to it on their `world!` lines, never an `Init`
   or the spawn path; a system's temporaries live in its group's `scratch { }` section, cleared at
