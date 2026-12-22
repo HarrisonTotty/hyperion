@@ -351,7 +351,7 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
 ## Tasks
 
 Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9,
-T11, T13 and T14.a are built; T12 and T14.b follow, beside each other.
+T11, T13 and T14 are built; T12 is left.
 
 ### G03.T1 Session streams in base
 
@@ -617,7 +617,8 @@ and the final hash agree, a difference naming the column by `World::column_hashe
 - Tests: `load_identity_holds_for_every_scenario` (k ∈ {1, N/2, N − 1}, N = 640),
   `load_identity_names_the_column_that_differs` (a snapshot with one level changed).
 - Accept: `cargo test -p hyperion-game load_identity` and `just _wasip1 nextest run --target
-wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passes.
+wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passes. _Built
+  2026-12-22._
 
 ## Verification
 
@@ -743,3 +744,8 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   added to the list also needs an arm in `replays.rs`'s `assert_plays_its_row`, which asks that it
   plays what it is for before its golden is compared or blessed. `testing::systems` gains
   `drifting()` and `drift_and_jitter()`. The goldens were blessed on x86-64 and pass on wasip1.
+- **T14.b as built:** `assert_load_identity` is in `testing/mod.rs`. It plays the restored game beside
+  one that was never saved and compares them as T11's assertions do, at the tick it was saved at and
+  after every later one, so the snapshots and the hashes agree at each and not at the end alone. A
+  difference that neither a column nor the hash shows is named "snapshot", in T11's assertions too.
+  `GameSnapshot::world_mut` is `#[cfg(test)]`, for the test that changes a level.

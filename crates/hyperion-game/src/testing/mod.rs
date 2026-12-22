@@ -12,6 +12,8 @@ mod scenarios;
 pub mod systems;
 
 #[cfg(test)]
+mod load_identity;
+#[cfg(test)]
 mod replays;
 
 use std::fmt;
@@ -20,6 +22,7 @@ use hyperion_ecs::{Canonical, Canonicaliser, StateHash};
 
 pub use self::scenarios::{SCENARIO_TICKS, scenarios};
 use crate::command::{Command, Origin, Stamped, Stamper};
+use crate::game::saved::GameSnapshot;
 use crate::game::{Game, GameStart};
 use crate::log::{CommandLog, TickRecord};
 use crate::schedule::Schedule;
@@ -165,12 +168,47 @@ pub fn assert_log_replays(scenario: &Scenario, ticks: u64) {
     assert!(replayed == log, "the replay's records are not the log's");
 }
 
+/// Asserts load identity: a game of `scenario` that is saved after each number of ticks in `at`,
+/// restored and played on to tick `ticks` is, at every tick from there, the game that was never
+/// saved, and does what it does. `name` is the scenario's, for the message.
+///
+/// The restored game is given the scenario's schedule again, which is no part of a snapshot.
+///
+/// # Panics
+///
+/// If it is not, naming the first tick that differs, the one it was saved at included, and each
+/// column that differs there; if a world breaks an invariant of the store; or if an `at` is past
+/// `ticks`.
+pub fn assert_load_identity(name: &str, scenario: &Scenario, ticks: u64, at: &[u64]) {
+    for &saved_at in at {
+        assert!(
+            saved_at <= ticks,
+            "{name} is saved at tick {saved_at}, past its last, {ticks}"
+        );
+        let (saved, _) = scenario.run(saved_at);
+        if let Some(found) = load_divergence(scenario, saved.snapshot(), ticks) {
+            panic!("{name}, saved at tick {saved_at} and restored, differs {found}");
+        }
+    }
+}
+
+/// Restores `snapshot`, taken of a game of `scenario`, and plays it to tick `ticks` beside one that
+/// was never saved; gives where they first differ.
+fn load_divergence(scenario: &Scenario, snapshot: GameSnapshot, ticks: u64) -> Option<Divergence> {
+    let mut restored = Game::restore(snapshot)
+        .expect("a snapshot as it was taken breaks no invariant of the store")
+        .with_schedule(scenario.schedule());
+    let (mut whole, _) = scenario.run(restored.tick().get());
+    let step = |game: &mut Game| scenario.step(game);
+    divergence([&mut whole, &mut restored], ticks, step, step)
+}
+
 /// Where two games that should be alike first are not.
 struct Divergence {
     /// The last tick both had finished.
     tick: Tick,
     /// What differs there: "record", what the tick did; "clock"; a column of the world, by its name;
-    /// "events", the queue; or "state hash" for a difference in none of these.
+    /// "events", the queue; or, for a difference in none of these, "state hash" or "snapshot".
     parts: Vec<&'static str>,
 }
 
@@ -226,6 +264,9 @@ fn differing_parts(one: &Game, other: &Game) -> Vec<&'static str> {
     }
     if parts.is_empty() && one.state_hash() != other.state_hash() {
         parts.push("state hash");
+    }
+    if parts.is_empty() && one.snapshot() != other.snapshot() {
+        parts.push("snapshot");
     }
     parts
 }

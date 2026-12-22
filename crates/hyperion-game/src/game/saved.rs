@@ -33,6 +33,14 @@ pub struct GameSnapshot {
     events: EventQueueSnapshot<EventTime, GameEvent>,
 }
 
+#[cfg(test)]
+impl GameSnapshot {
+    /// The world saved, for a test to change.
+    pub(crate) fn world_mut(&mut self) -> &mut WorldSnapshot {
+        &mut self.world
+    }
+}
+
 /// Why a snapshot does not restore: the part of it that breaks an invariant of the store, whose own
 /// error is the source.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
