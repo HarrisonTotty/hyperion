@@ -8,11 +8,13 @@ This is its report, for [plan G01](../../agent/plans/game-simulation/01-the-spik
 
 - **The choice stands.** Its one reopening condition, C2, is not met, on the mean or on the p99.
   Nothing goes to the owner.
+- **Ours is the slowest of the three,** well inside the budget: a churn tick takes 0.202 ms, against
+  0.118 in `bevy_ecs` and 0.101 in the arenas.
 - **G02 builds the cut as it stands, with one addition:** the equal-ids join path (rule c). No other
   alternative is taken, and no trigger fired, so none was built.
 - **The margin to watch is at 1,000×.** The slice's six systems and syncs would take 3.05 ms of the
-  4 ms tick, leaving 0.95 ms.
-- **The churn tick allocates nothing.**
+  4 ms tick on this pod's CPU, leaving 0.95 ms. `bevy_ecs` would leave 2.26 ms and the arenas 2.50.
+- **Ours' churn tick allocates nothing.** The slice has no event queue, so this says nothing of one.
 
 The code was built from 2026-12-15 to 2026-12-18 on the branch `spike/ecs`, archived at
 `330865e943fc82ec3fde785d74e8b430aadaa29e` and never merged. That last commit is the one measured,
@@ -314,6 +316,10 @@ Pass 1 alone would have crossed the line, which is why the rule reads the median
 the terms have equal lengths, so both seeks merge and the gap is codegen. Across the spike's trees
 the reading moved from 1.00 to 1.50 (an earlier A/B of those trees, provisional).
 
+**Galloping's worst case is k = 1,000**, one row in ten: it takes 1.86 times as long as linear seeks
+there. The rule reads k = 10,000 alone, as fixed before the run, so its outcome stands; finding 7
+takes this up.
+
 The others:
 
 - **S3:** `hull` and `guidance` make 8,840 lookups a churn tick, 10.8 ns each with the
@@ -356,16 +362,18 @@ In the order G02 meets them.
 6. **Rule c's gain on a real system is unmeasured (T8).** S1's dense case joins three required terms
    with equal IDs. In the slice, only `heat` and `motion` would take the path, each with one
    required term and the rest `Opt`, and `Opt` still seeks at every row (`join.rs`, `OptSeek`).
-   `heat` is the dearest join: 47.5 µs, against 29.7 in `bevy_ecs` and 12.1 in the arenas. _Decide:_
-   add a `store/join/` case shaped like `heat` (one written term, one optional on 88% of its rows,
-   one on 2%), and choose from it whether a dense `Opt` needs a path of its own.
-7. **Rule a sits near its line and moves with codegen (T8).** _Decide:_ T8's `store/join/` cases
-   re-read the join's cost at equal lengths on the port.
+   `heat` is the join furthest behind: 47.5 µs, against 29.7 in `bevy_ecs` and 12.1 in the arenas.
+   _Decide:_ add a `store/join/` case shaped like `heat` (one written term, one optional on 88% of
+   its rows, one on 2%), and choose from it whether a dense `Opt` needs a path of its own.
+7. **Rule a sits near its line and moves with codegen, and galloping loses at one row in ten (T8).**
+   `signature` joins at about that ratio. _Decide:_ T8's `store/join/` cases re-read the join's cost
+   at equal lengths on the port, and add one at 1,000 rows of 10,000, to choose whether a short
+   linear step before the gallop is worth it.
 8. **The live table has no seek (T2, T8).** The view finds each changed row's kind with
-   `Entities::kind_of`, a binary search over 10⁴ rows (`entity.rs`): about 109 a churn tick, 2.2 µs
-   of the view's 6.7 in the fairness review's probe. _Decide:_ whether `&Entities` becomes a join
-   term; it already holds a `Column<KindId>`. Its one known reader is the view, which comes in a
-   later series, so leaving it out for now is sound.
+   `Entities::kind_of`, a binary search over 10⁴ rows (`entity.rs`): in the fairness review's probe,
+   over the first 256 ticks, about 109 a churn tick and 2.2 µs of the view's 6.7. _Decide:_ whether
+   `&Entities` becomes a join term; it already holds a `Column<KindId>`. Its one known reader is the
+   view, which comes in a later series, so leaving it out for now is sound.
 9. **Tests the validations asked for:**
    - T5: a known answer for the hash of a fixture world. Only the mix's are pinned.
    - T6: the restore's refusal of entries out of `(at, seq)` order, in a test of its own.
@@ -380,9 +388,9 @@ In the order G02 meets them.
 
 For G03, which builds the first systems on the store:
 
-- **Reduce by relation with a join (G03.T10).** Join the relation's column with the value, and add
-  to each target by `get_mut`, as `hull` now does. Reading `sources_of` each ship and then `get` on
-  each module took 0.147 ms a tick where the join takes 0.087 (a probe).
+- **Reduce by relation with a join (G03.T6, T9.b).** Join the relation's column with the value, and
+  add to each target by `get_mut`, as `hull` now does. Reading `sources_of` each ship and then `get`
+  on each module took 0.147 ms a tick where the join takes 0.087 (a probe).
 - **A required term skips a row silently.** In `hull`'s join, a module with no `Heat` would be left
   out of the sum without a word. Where a missing row is a bug, take the term as `Opt` and `expect`
   it.
@@ -393,8 +401,8 @@ For G03, which builds the first systems on the store:
 
 This series of plans ends with G02 and G03. These wait for the server, saves, views and physics.
 
-- **Views:** the rebuild takes 5.9 µs a churn tick, 1.1 of it the stamp scan, for about 109 changed
-  signatures of 1,020.
+- **Views:** the rebuild takes 5.9 µs a churn tick, 1.1 of it the stamp scan, for about 67 changed
+  signatures of 1,020 (a validator's count over the timed ticks).
 - **Saves:** a snapshot copies the churn world in 0.277 ms. The tick after it takes 2 µs more than
   the mean.
 - **Physics, the rate cap:** in E3, ten Coarse craft at 100,000× take half the tick budget. The same
