@@ -7,6 +7,7 @@ use std::ops::{Deref, DerefMut};
 use crate::batch::{Op, StructuralBatch, SyncStats};
 use crate::entity::{Entities, EntityId};
 use crate::error::{Invariant, RestoreError};
+use crate::join::Write;
 use crate::tick::Tick;
 
 /// One component's rows: `ids` strictly increasing, each row's stamp and value at the same index.
@@ -198,6 +199,20 @@ impl<T> Column<T> {
             .copied()
             .zip(self.stamps.iter_mut().zip(&mut self.values))
             .map(move |(id, (stamp, value))| (id, Mut { value, stamp, now }))
+    }
+
+    /// The column as a join's written term (G02 Design note 12); marks the column's summary,
+    /// conservatively.
+    pub fn write(&mut self) -> Write<'_, T> {
+        self.summary = self.now;
+        Write {
+            ids: &self.ids,
+            stamps: self.stamps.iter_mut(),
+            values: self.values.iter_mut(),
+            at: 0,
+            taken: 0,
+            now: self.now,
+        }
     }
 
     /// The bytes the column's buffers reserve, for tests; banned in the game (R4.28).
@@ -537,6 +552,14 @@ pub struct Mut<'a, T> {
     value: &'a mut T,
     stamp: &'a mut Tick,
     now: Tick,
+}
+
+impl<'a, T> Mut<'a, T> {
+    /// A row to write, stamped `now` on `deref_mut`: a join's [`Write`](crate::Write) term's.
+    #[must_use]
+    pub(crate) const fn new(value: &'a mut T, stamp: &'a mut Tick, now: Tick) -> Self {
+        Mut { value, stamp, now }
+    }
 }
 
 impl<T> Deref for Mut<'_, T> {

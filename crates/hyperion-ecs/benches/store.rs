@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use hyperion_ecs::{Canonical, Canonicaliser, EntityId, EventQueue, Id, Init, Kind, Tick};
+use hyperion_ecs::{Opt, join2, join3};
 /// The bench world's durable entities.
 const DURABLE: u32 = 9_000;
 /// Its brief ones: with the durable, 10⁴ entities and 10⁵ rows (Design note 1).
@@ -214,5 +215,121 @@ fn queue(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, store, queue);
+/// An item of the join cases.
+enum Item {}
+
+hyperion_ecs::columns! {
+    /// The join cases' terms over 10⁴ items, each column on its share of them.
+    pub struct Terms {
+        batch TermsBatch;
+        snapshot TermsSnapshot;
+        columns {
+            /// On every item.
+            every: Alpha,
+            /// On every item.
+            all: Beta,
+            /// On every item.
+            each: Gamma,
+            /// On 88% of the items.
+            most: Delta,
+            /// On one in ten.
+            tenth: Epsilon,
+            /// On 2%.
+            few: Zeta,
+            /// On one in 500.
+            rare: Eta,
+        }
+    }
+}
+
+hyperion_ecs::world! {
+    /// The join cases' world: 10⁴ items.
+    pub struct JoinWorld;
+    /// Its commands.
+    commands JoinCommands;
+    /// Its snapshot.
+    snapshot JoinSnapshot;
+    kinds { Item = 1 }
+    groups { terms: Terms }
+}
+
+/// The `n`th item, with its values on the columns whose shares take it.
+struct ItemInit(u32);
+
+impl Init<JoinCommands> for ItemInit {
+    type Kind = Item;
+
+    fn queue(self, id: Id<Item>, commands: &mut JoinCommands) {
+        let n = self.0;
+        let w = [u64::from(n); 3];
+        let terms = commands.terms();
+        terms.every.insert(id, Alpha(w));
+        terms.all.insert(id, Beta(w));
+        terms.each.insert(id, Gamma(w));
+        if n % 25 >= 3 {
+            terms.most.insert(id, Delta(w));
+        }
+        if n.is_multiple_of(10) {
+            terms.tenth.insert(id, Epsilon(w));
+        }
+        if n.is_multiple_of(50) {
+            terms.few.insert(id, Zeta(w));
+        }
+        if n.is_multiple_of(500) {
+            terms.rare.insert(id, Eta(w));
+        }
+    }
+}
+
+/// The joins (Design note 12; the spike's findings 6 and 7): a 20-row term against 10⁴ rows, which
+/// gallops; three 10⁴-row terms with equal `ids`, which the leapfrog walks as a merge; a written
+/// term with an optional one on 88% of its rows and one on 2%; and 1,000 rows against 10⁴, where a
+/// gallop loses most to a linear step.
+fn joins(c: &mut Criterion) {
+    let mut group = c.benchmark_group("store");
+    let mut world = JoinWorld::new();
+    world.begin_tick(Tick::new(1));
+    for n in 0..DURABLE + BRIEF {
+        world.commands.spawn(ItemInit(n));
+    }
+    world.sync();
+    group.bench_function("join/sparse", |b| {
+        let terms = &world.terms;
+        b.iter(|| {
+            join2(&terms.rare, &terms.every)
+                .map(|(_, rare, every)| rare.0[0] ^ every.0[0])
+                .fold(0, u64::wrapping_add)
+        });
+    });
+    group.bench_function("join/dense", |b| {
+        let terms = &world.terms;
+        b.iter(|| {
+            join3(&terms.every, &terms.all, &terms.each)
+                .map(|(_, x, y, z)| x.0[0] ^ y.0[1] ^ z.0[2])
+                .fold(0, u64::wrapping_add)
+        });
+    });
+    group.bench_function("join/tenth", |b| {
+        let terms = &world.terms;
+        b.iter(|| {
+            join2(&terms.tenth, &terms.every)
+                .map(|(_, tenth, every)| tenth.0[0] ^ every.0[0])
+                .fold(0, u64::wrapping_add)
+        });
+    });
+    group.bench_function("join/optional", |b| {
+        b.iter(|| {
+            let terms = &mut world.terms;
+            for (_, mut every, most, few) in
+                join3(terms.every.write(), Opt(&terms.most), Opt(&terms.few))
+            {
+                let add = most.map_or(1, |m| m.0[0]) ^ few.map_or(0, |f| f.0[0]);
+                every.0[0] = every.0[0].wrapping_add(add);
+            }
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, store, queue, joins);
 criterion_main!(benches);

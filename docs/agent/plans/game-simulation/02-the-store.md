@@ -819,7 +819,10 @@ equal-ids path if rule c takes it), `src/column.rs` (`write`; `rows_mut` if rule
   doctests: `a_join_led_by_an_opt_fails` and
   `reading_and_writing_one_column_in_a_join_fails` (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` passes; `just bench -- store/join` runs on a pod, figures
-  recorded; `just smart-ci` passes.
+  recorded; `just smart-ci` passes. _Built 2026-12-22 on the held branch (L10.1), but for rule c's
+  equal-ids path, `rows_mut` and `equal_ids_zip_and_agree_with_the_leapfrog`, and rule f's
+  `position_from` and `position_from_agrees_with_search`, which wait for the report; its bench
+  cases run once untimed (L10.2)._
 
 ### G02.T9 Change detection for the views
 
@@ -991,3 +994,6 @@ G05 pins.
   durable and 1,000 brief entities, with neutral test values; T8's `store/join/` cases and T10's
   `store/sync/refit` and `store/sync/oldest/*` take worlds of their own (10⁴ items; 200 owners of 49
   members, indexed and not), so the churn world keeps its ten columns.
+- **T8 as built** (L10.1): a `Term` carries a hidden `Seek` (`type Seek`, `fn start`), the
+  leapfrog's seek, exclusion and take; `Rows`, `OptSeek` and `NotSeek` are hidden public types; and
+  `Write`'s fields and `Mut::new` are crate-private.
