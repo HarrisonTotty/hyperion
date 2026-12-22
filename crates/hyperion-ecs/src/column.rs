@@ -365,22 +365,31 @@ impl<T> Column<T> {
     /// Removes the rows of the `candidates` that have one (sorted IDs, others skipped), logging
     /// their IDs in order and moving a `keep` column's despawned values into its buffer.
     ///
-    /// Each row above the first removed moves once, however many go: see [`close`] and
-    /// [`remove_sorted`]. No scratch (R4.5). Returns the rows removed.
+    /// Each kept row above the first removed moves once, however many go. `values` and `stamps` go
+    /// by [`close`], unless its rotations would move more removed rows again than the removal spans;
+    /// then each goes by one `extract_if` over the span. By `close` alone, 1,000 scattered rows of
+    /// 10⁴ took 7.5 to 8.8 ms at 200 bytes a row (L16.1). `ids` go by [`remove_sorted`]. No scratch
+    /// (R4.5). Returns the rows removed.
     pub(crate) fn remove_rows(
         &mut self,
         candidates: impl Iterator<Item = EntityId>,
         despawned: &[EntityId],
     ) -> u64 {
-        let (logged, mut from, mut first) = (self.removed.len(), 0, 0);
+        let (logged, mut from, mut span, mut again) = (self.removed.len(), 0, 0..0, 0_usize);
         for id in candidates {
             from = gallop(&self.ids, from, id);
             if self.ids.get(from) == Some(&id) {
-                if self.removed.len() == logged {
-                    first = from;
+                let block = self.removed.len() - logged;
+                if block == 0 {
+                    span.start = from;
+                } else if from > span.end {
+                    // A new run: `close` would rotate the block so far. Saturating, for wasm's
+                    // `usize`.
+                    again = again.saturating_add(block);
                 }
                 self.removed.push(id);
                 from += 1;
+                span.end = from;
             }
         }
         let gone = &self.removed[logged..];
@@ -388,19 +397,36 @@ impl<T> Column<T> {
             return 0;
         }
         let ids = &self.ids;
-        let rows = || {
-            gone.iter().scan(first, |from, id| {
-                let at = gallop(ids, *from, *id);
-                *from = at + 1;
-                Some(at)
-            })
-        };
-        let block = close(&mut self.values, rows());
-        for (id, value) in gone.iter().zip(self.values.drain(block)) {
-            keep::keep_or_drop(&mut self.kept, despawned, *id, value);
+        if again <= span.len() {
+            let rows = || {
+                gone.iter().scan(span.start, |from, id| {
+                    let at = gallop(ids, *from, *id);
+                    *from = at + 1;
+                    Some(at)
+                })
+            };
+            let block = close(&mut self.values, rows());
+            for (id, value) in gone.iter().zip(self.values.drain(block)) {
+                keep::keep_or_drop(&mut self.kept, despawned, *id, value);
+            }
+            let block = close(&mut self.stamps, rows());
+            self.stamps.drain(block);
+        } else {
+            // Whether each row of the span, asked in turn, goes.
+            let hits = || {
+                let (mut ids, mut gone) = (ids[span.clone()].iter(), gone.iter().peekable());
+                move || ids.next().is_some_and(|id| gone.next_if_eq(&id).is_some())
+            };
+            let mut hit = hits();
+            let values = self.values.extract_if(span.clone(), |_| hit());
+            for (id, value) in gone.iter().zip(values) {
+                keep::keep_or_drop(&mut self.kept, despawned, *id, value);
+            }
+            let mut hit = hits();
+            self.stamps
+                .extract_if(span.clone(), |_| hit())
+                .for_each(drop);
         }
-        let block = close(&mut self.stamps, rows());
-        self.stamps.drain(block);
         remove_sorted(&mut self.ids, gone);
         count(gone.len())
     }

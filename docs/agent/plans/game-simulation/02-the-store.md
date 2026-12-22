@@ -344,19 +344,20 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
       once: `values` and `stamps` by `rotate_left`, each stretch of kept rows rotated under the
       block removed so far, which then leaves by one `drain(i..j)`, so that the rows above it move
       by that drain's one memmove and one removed run goes by the drain alone, as before C1 (so a
-      `keep` column's values reach `kept` in ID order, note 10), and `ids` and a relation's index by
-      `copy_within` (the design review's C1, with L15.2's fix); (b) then middle inserts, moving each
-      unchanged row once: the `Copy` arrays (`ids`, `stamps`, a relation's index, `Entities`' kinds)
-      in place from the back (`resize` by the inserts, then `copy_within` each run to its final
-      place, highest first, the inserts written between), and `values` through its tail, drained
-      once (`let mut rest = tail.drain(..)`, each run `values.extend(rest.by_ref().take(len))`),
-      since a `Drain` dropped run by run would move the rest of the tail each time
-      (review-ecs-design-r2 11, R6.7). Inserted rows take the stamp `now`; removed IDs go to the
-      log.
+      `keep` column's values reach `kept` in ID order, note 10), or, where those rotations would
+      move more removed rows again than the removal spans, `values` and `stamps` by one `extract_if`
+      each over that span (L16.1), and `ids` and a relation's index by `copy_within` (the design
+      review's C1, with L15.2's fix); (b) then middle inserts, moving each unchanged row once: the
+      `Copy` arrays (`ids`, `stamps`, a relation's index, `Entities`' kinds) in place from the back
+      (`resize` by the inserts, then `copy_within` each run to its final place, highest first, the
+      inserts written between), and `values` through its tail, drained once
+      (`let mut rest = tail.drain(..)`, each run `values.extend(rest.by_ref().take(len))`), since a
+      `Drain` dropped run by run would move the rest of the tail each time (review-ecs-design-r2 11,
+      R6.7). Inserted rows take the stamp `now`; removed IDs go to the log.
 
    Cost: one branch for a sync with nothing pending (note 9), O(b) for appends, otherwise
-   O(log n + (n − p) + b), each kept row moved once and the removed block once a removal, no
-   scratch but `values`' tail.
+   O(log n + (n − p) + b): each kept row moves once, and removed rows are moved again at most as
+   many times as the removal spans rows (L16.1). No scratch but `values`' tail.
    IDs only grow, so short-lived entities sit at each column's tail and churn moves only them; the
    worst case, the oldest entity of a 10⁴-row column despawned, moves its 400 KB once, in place.
    Tombstones are G01's S2 (note 21), measured on a battle case of four old-row despawns at four
@@ -712,10 +713,11 @@ hand impls and serde, `Entities`), `src/error.rs` (`RestoreError`, `Invariant`) 
 ### G02.T3 Structural batches, applied in place
 
 Size M. `src/batch.rs` (`StructuralBatch`, `SyncStats`, the sort, reduction and dropped ops),
-`src/column.rs` (the append path, removals in one pass, their block by one `drain`, middle inserts
-in place from the back for the `Copy` arrays and through one drained tail for `values`, the removal
-log), `src/entity.rs` (`Entities` applied through the same merge); `hyperion-testkit` joins as a
-dev-dependency, for `Lcg` (notes 7, 8, 18). The merge needs no buffer from the world.
+`src/column.rs` (the append path, removals in one pass, their block by one `drain` or, many and
+scattered, by one `extract_if`, middle inserts in place from the back for the `Copy` arrays and
+through one drained tail for `values`, the removal log), `src/entity.rs` (`Entities` applied through
+the same merge); `hyperion-testkit` joins as a dev-dependency, for `Lcg` (notes 7, 8, 18). The merge
+needs no buffer from the world.
 
 - Tests: `batch.rs`: `spawns_take_the_append_path`, `the_last_op_on_an_id_wins`,
   `ops_on_dead_ids_are_dropped_and_counted`, `a_removal_only_batch_takes_no_scratch`
