@@ -579,6 +579,21 @@ impl<T> DerefMut for Mut<'_, T> {
     }
 }
 
+impl<T: PartialEq> Mut<'_, T> {
+    /// Writes `value` always, stamps the row only if it differs, and returns whether it did.
+    ///
+    /// A derived `PartialEq` holds −0.0 equal to +0.0, so skipping the write would leave other bits
+    /// than an assignment (G02 Design note 6).
+    pub fn set(&mut self, value: T) -> bool {
+        let changed = *self.value != value;
+        *self.value = value;
+        if changed {
+            *self.stamp = self.now;
+        }
+        changed
+    }
+}
+
 /// Two sorted ID streams merged into one, ascending (removals and despawns hold no ID in common).
 #[derive(Clone)]
 pub(crate) struct Merged<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> {

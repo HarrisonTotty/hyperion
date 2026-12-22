@@ -833,7 +833,8 @@ Size S. For the later views, G06's rebuild; in the cut already. `changed_since`,
   `an_untouched_column_answers_in_one_comparison`, `removed_since_is_the_last_ticks_removals`,
   `removed_since_panics_for_an_older_tick`, `set_writes_always_and_stamps_only_a_change`,
   `a_row_removed_and_inserted_in_one_tick_is_in_both`.
-- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes.
+- Accept: `cargo test -p hyperion-ecs` passes; `just smart-ci` passes. _Built 2026-12-22 on the
+  held branch (L10.1)._
 
 ### G02.T10 Relations
 

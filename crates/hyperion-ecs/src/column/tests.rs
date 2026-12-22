@@ -1,4 +1,5 @@
 use super::*;
+use crate::batch::{StructuralBatch, SyncStats};
 use crate::entity::KindId;
 
 fn id(raw: u64) -> EntityId {
@@ -127,6 +128,119 @@ fn check_names_each_broken_invariant() {
         "in ship.heat, its summary is below a row's stamp (entity 0000000000000009)"
     );
     assert_eq!(column(&[2, 5, 9]).check("ship.heat", Some(&live)), Ok(()));
+}
+
+/// Live entities `1..=5` and a column of them, synced as a world would.
+fn synced(column: &mut Column<u64>, batch: &mut StructuralBatch<u64>, despawned: &[u64]) {
+    let despawned: Vec<EntityId> = despawned.iter().map(|&raw| id(raw)).collect();
+    let mut live =
+        Entities::from_sorted(ids(&[1, 2, 3, 4, 5]), vec![KindId::new(1); 5], Tick::ZERO);
+    live.apply(&[], &despawned);
+    column.apply(batch, &despawned, &live, &mut SyncStats::default(), "c");
+}
+
+#[test]
+fn changed_since_yields_rows_stamped_after_its_tick() {
+    let mut column = column(&[1, 2, 3, 4, 5]);
+    *column.get_mut(id(4)).unwrap() = 7;
+    let mut batch = StructuralBatch::default();
+    batch.insert(id(2), 22);
+    synced(&mut column, &mut batch, &[]);
+    let changed = |since| -> Vec<u64> {
+        column
+            .changed_since(Tick::new(since))
+            .map(|(id, _)| id.get())
+            .collect()
+    };
+    assert_eq!(changed(4), [2, 4], "written and inserted at tick 5");
+    assert_eq!(changed(2), [1, 2, 3, 4, 5], "an older tick sees every row");
+    assert_eq!(changed(5).len(), 0);
+    assert_eq!(
+        column
+            .changed_since(Tick::new(4))
+            .map(|(_, v)| *v)
+            .collect::<Vec<_>>(),
+        [22, 7]
+    );
+}
+
+#[test]
+fn an_untouched_column_answers_in_one_comparison() {
+    let mut column = column(&[1, 2, 3]);
+    assert!(column.untouched_since(Tick::new(3)));
+    assert!(!column.untouched_since(Tick::new(2)));
+    // A stamp above the summary (I4 broken on purpose) is not seen: no scan ran.
+    column.stamps[1] = Tick::new(9);
+    assert_eq!(column.changed_since(Tick::new(3)).count(), 0);
+    let _ = column.get_mut(id(1));
+    assert!(
+        !column.untouched_since(Tick::new(3)),
+        "taken to write, it counts as touched"
+    );
+    assert_eq!(column.changed_since(Tick::new(3)).count(), 1);
+}
+
+#[test]
+fn removed_since_is_the_last_ticks_removals() {
+    let mut column = column(&[1, 2, 3, 4, 5]);
+    column.begin_tick(Tick::new(6));
+    let mut batch = StructuralBatch::default();
+    batch.remove(id(4));
+    synced(&mut column, &mut batch, &[2]);
+    assert_eq!(column.removed_since(Tick::new(5)), ids(&[2, 4]));
+    assert_eq!(column.removed_since(Tick::new(6)).len(), 0);
+    assert_eq!(column.removed_since(Tick::new(9)).len(), 0);
+    column.begin_tick(Tick::new(7));
+    assert_eq!(
+        column.removed_since(Tick::new(6)).len(),
+        0,
+        "begin_tick cleared it"
+    );
+}
+
+#[test]
+#[should_panic(expected = "the removal log holds one tick")]
+fn removed_since_panics_for_an_older_tick() {
+    let column = column(&[1, 2]);
+    let _ = column.removed_since(Tick::new(3));
+}
+
+#[test]
+fn set_writes_always_and_stamps_only_a_change() {
+    let mut column = column(&[1, 2]);
+    assert!(!column.get_mut(id(1)).unwrap().set(10));
+    assert_eq!(
+        column.stamps[0],
+        Tick::new(3),
+        "an equal value is not stamped"
+    );
+    assert!(column.get_mut(id(1)).unwrap().set(11));
+    assert_eq!(column.stamps[0], Tick::new(5));
+    let mut floats: Column<f64> = Column::from_sorted(ids(&[1]), vec![0.0], Tick::new(3));
+    floats.now = Tick::new(5);
+    assert!(!floats.get_mut(id(1)).unwrap().set(-0.0), "−0.0 == +0.0");
+    assert!(
+        floats.get(id(1)).unwrap().is_sign_negative(),
+        "but its bits were written"
+    );
+    assert_eq!(floats.stamps[0], Tick::new(3));
+}
+
+#[test]
+fn a_row_removed_and_inserted_in_one_tick_is_in_both() {
+    let mut column = column(&[1, 2, 3, 4, 5]);
+    column.begin_tick(Tick::new(6));
+    let mut batch = StructuralBatch::default();
+    batch.remove(id(3));
+    synced(&mut column, &mut batch, &[]);
+    batch.insert(id(3), 33);
+    synced(&mut column, &mut batch, &[]);
+    assert_eq!(column.removed_since(Tick::new(5)), ids(&[3]));
+    let changed: Vec<(u64, u64)> = column
+        .changed_since(Tick::new(5))
+        .map(|(id, v)| (id.get(), *v))
+        .collect();
+    assert_eq!(changed, [(3, 33)]);
 }
 
 #[cfg(feature = "serde")]
