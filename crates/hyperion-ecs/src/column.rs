@@ -2,7 +2,7 @@
 
 mod keep;
 
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 
 use crate::batch::{Op, StructuralBatch, SyncStats};
 use crate::entity::{Entities, EntityId};
@@ -372,10 +372,13 @@ impl<T> Column<T> {
         candidates: impl Iterator<Item = EntityId>,
         despawned: &[EntityId],
     ) -> u64 {
-        let (logged, mut from) = (self.removed.len(), 0);
+        let (logged, mut from, mut first) = (self.removed.len(), 0, 0);
         for id in candidates {
             from = gallop(&self.ids, from, id);
             if self.ids.get(from) == Some(&id) {
+                if self.removed.len() == logged {
+                    first = from;
+                }
                 self.removed.push(id);
                 from += 1;
             }
@@ -386,18 +389,18 @@ impl<T> Column<T> {
         }
         let ids = &self.ids;
         let rows = || {
-            gone.iter().scan(0, |from, id| {
+            gone.iter().scan(first, |from, id| {
                 let at = gallop(ids, *from, *id);
                 *from = at + 1;
                 Some(at)
             })
         };
-        let left = close(&mut self.values, rows());
-        for (id, value) in gone.iter().zip(self.values.drain(left..)) {
+        let block = close(&mut self.values, rows());
+        for (id, value) in gone.iter().zip(self.values.drain(block)) {
             keep::keep_or_drop(&mut self.kept, despawned, *id, value);
         }
-        close(&mut self.stamps, rows());
-        self.stamps.truncate(left);
+        let block = close(&mut self.stamps, rows());
+        self.stamps.drain(block);
         remove_sorted(&mut self.ids, gone);
         count(gone.len())
     }
@@ -609,22 +612,22 @@ impl<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> Iterator for Me
     }
 }
 
-/// Moves the rows at `gone` (ascending) past the others, both in order, and returns where they
-/// start.
+/// Gathers the rows at `gone` (ascending) into one block ending at the last of them, the kept rows
+/// below it moved under it, both in order, and returns the block's range, for one `drain` to take.
 ///
 /// The rows gone so far travel up as one block, each stretch of kept rows below the next one
-/// rotated under it, so a kept row moves once, at a memmove's speed while the block is small.
-fn close<T>(rows: &mut [T], gone: impl Iterator<Item = usize>) -> usize {
-    let mut block = 0;
-    let mut end = 0;
+/// rotated under it, so a kept row moves once, at a memmove's speed while the block is small. The
+/// rows above the last go by the drain's one memmove. Rotated past them instead, a block over
+/// `std`'s 256-byte rotation buffer, such as `store/sync/churn`'s 16 rows of 24 bytes, is swapped
+/// in chunks: 41% of that sync's time in a profile (L15.2).
+fn close<T>(rows: &mut [T], gone: impl Iterator<Item = usize>) -> Range<usize> {
+    let (mut block, mut end) = (0, 0);
     for at in gone {
         rows[end - block..at].rotate_left(block);
         block += 1;
         end = at + 1;
     }
-    let left = rows.len() - block;
-    rows[end - block..].rotate_left(block);
-    left
+    end - block..end
 }
 
 /// Removes the sorted `gone`, each of which the sorted `rows` hold, moving each row above the
