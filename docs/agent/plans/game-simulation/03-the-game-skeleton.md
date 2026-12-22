@@ -562,6 +562,7 @@ Size M; after T9.b. `src/testing/{mod,scenarios}.rs` fill the `testing` feature 
 | `window_end`     | the clock window's end, and a rate refused after it                                         |
 | `mid_tick_spawn` | a stepped unit with pieces spawned by an event between points                               |
 | `despawn`        | units with pieces and beats despawned by command and mid-tick; a piece added to an old unit |
+| `one_instant`    | things at one instant, in the walk's order: a step, events, drops and a despawn             |
 
 - Tests: `replays.rs`: `two_runs_agree_for_every_scenario`, `a_log_replays_every_scenario` (a new
   `Game` from the scenario's start and schedule, fed the first run's `CommandLog` alone, gives its
@@ -748,9 +749,15 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   and the parts that do: "record", "clock", a column's name, "events" or "state hash". A scenario
   added to the list also needs an arm in `replays.rs`'s `assert_plays_its_row`, which asks that it
   plays what it is for before its golden is compared or blessed. `testing::systems` gains
-  `drifting()` and `drift_and_jitter()`. The goldens were blessed on x86-64 and pass on wasip1.
+  `drifting()` and `drift_and_jitter()`. A scenario's spawns take IDs from 1 in the order they are
+  made, a unit then its pieces, so its commands can name them. `Scenario::step` finds and clones its
+  tick's commands inside the call, and a bench's load stays out of the list, which would give it a
+  golden (T12). `one_instant` was added on the validation's finding that no other scenario tells
+  seven wrong walks from the right one. The goldens were blessed on x86-64 and pass on wasip1.
 - **T14.b as built:** `assert_load_identity` is in `testing/mod.rs`. It plays the restored game beside
   one that was never saved and compares them as T11's assertions do, at the tick it was saved at and
   after every later one, so the snapshots and the hashes agree at each and not at the end alone. A
   difference that neither a column nor the hash shows is named "snapshot", in T11's assertions too.
-  `GameSnapshot::world_mut` is `#[cfg(test)]`, for the test that changes a level.
+  `GameSnapshot::world_mut` is `#[cfg(test)]`, for the test that changes a level. A NaN in a column
+  would read as a "snapshot" difference between equal games, since `==` takes it for unequal and the
+  hash folds it; no component holds one.

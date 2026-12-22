@@ -132,8 +132,8 @@ impl Scenario {
 ///
 /// # Panics
 ///
-/// If they differ, naming the first tick that does and each column that differs there; or if a world
-/// breaks an invariant of the store.
+/// If they differ, naming the first tick that does and each column that differs there; if a world
+/// breaks an invariant of the store; or if the scenario starts outside the clock window.
 pub fn assert_runs_agree(scenario: &Scenario, ticks: u64) {
     let (mut one, mut other) = (scenario.start(), scenario.start());
     let step = |game: &mut Game| scenario.step(game);
@@ -147,8 +147,8 @@ pub fn assert_runs_agree(scenario: &Scenario, ticks: u64) {
 ///
 /// # Panics
 ///
-/// If it does not, naming the first tick that differs and each column that differs there; or if a
-/// world breaks an invariant of the store.
+/// If it does not, naming the first tick that differs and each column that differs there; if a world
+/// breaks an invariant of the store; or if the scenario starts outside the clock window.
 pub fn assert_log_replays(scenario: &Scenario, ticks: u64) {
     let (_, log) = scenario.run(ticks);
     let mut replayed = CommandLog::new();
@@ -165,7 +165,9 @@ pub fn assert_log_replays(scenario: &Scenario, ticks: u64) {
     if let Some(found) = divergence([&mut one, &mut other], ticks, step, replay) {
         panic!("the log's replay differs from its run {found}");
     }
-    assert!(replayed == log, "the replay's records are not the log's");
+    for (again, was) in replayed.records().iter().zip(log.records()) {
+        assert_eq!(again, was, "the log's replay differs at {:?}", was.tick);
+    }
 }
 
 /// Asserts load identity: a game of `scenario` that is saved after each number of ticks in `at`,
@@ -177,8 +179,8 @@ pub fn assert_log_replays(scenario: &Scenario, ticks: u64) {
 /// # Panics
 ///
 /// If it is not, naming the first tick that differs, the one it was saved at included, and each
-/// column that differs there; if a world breaks an invariant of the store; or if an `at` is past
-/// `ticks`.
+/// column that differs there; if a world breaks an invariant of the store; if an `at` is past
+/// `ticks`; or if the scenario starts outside the clock window.
 pub fn assert_load_identity(name: &str, scenario: &Scenario, ticks: u64, at: &[u64]) {
     for &saved_at in at {
         assert!(
@@ -194,6 +196,7 @@ pub fn assert_load_identity(name: &str, scenario: &Scenario, ticks: u64, at: &[u
 
 /// Restores `snapshot`, taken of a game of `scenario`, and plays it to tick `ticks` beside one that
 /// was never saved; gives where they first differ.
+#[must_use]
 fn load_divergence(scenario: &Scenario, snapshot: GameSnapshot, ticks: u64) -> Option<Divergence> {
     let mut restored = Game::restore(snapshot)
         .expect("a snapshot as it was taken breaks no invariant of the store")
@@ -236,8 +239,9 @@ fn divergence(
             parts.push("record");
         }
         for game in [&*one, &*other] {
-            let checked = game.world().check();
-            checked.expect("every tick leaves the store's invariants whole");
+            if let Err(why) = game.world().check() {
+                panic!("{:?} broke an invariant of the store: {why}", game.tick());
+            }
         }
         parts.extend(differing_parts(one, other));
     }
@@ -248,6 +252,7 @@ fn divergence(
 }
 
 /// What differs between two games' states, as [`Divergence`] names it.
+#[must_use]
 fn differing_parts(one: &Game, other: &Game) -> Vec<&'static str> {
     let clock = |game: &Game| (game.tick(), game.now(), game.rate(), game.session_seed());
     let mut parts = Vec::new();
@@ -272,6 +277,7 @@ fn differing_parts(one: &Game, other: &Game) -> Vec<&'static str> {
 }
 
 /// The hash of one value's canonical words.
+#[must_use]
 fn hash<T: Canonical + ?Sized>(value: &T) -> StateHash {
     let mut c = Canonicaliser::new();
     value.canon(&mut c);

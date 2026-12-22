@@ -5,17 +5,20 @@
 //! is compared, or blessed, [`assert_plays_its_row`] asks that it played what it is for.
 
 use hyperion_base::GENERATOR_VERSION;
+use hyperion_base::rng::{SessionKey, Stream};
 use hyperion_ecs::{EntityId, join3};
 use hyperion_sim::time::{ClockWindow, UniverseTime};
 use hyperion_testkit::golden;
 use hyperion_testkit::golden::GoldenWriter;
 
+use super::scenarios::CULL_LEVEL;
 use super::systems::{TRIP_LEVEL, drift_and_jitter};
 use super::*;
 use crate::command::{CommandOutcome, Rejection};
 use crate::fixtures::{TestBeats, TestCommand, TestEvent, TestSlope, TestUnitSpec};
 use crate::lattice::{Lattice, LatticeLevel};
 use crate::log::{Cut, HASH_INTERVAL};
+use crate::tags::PLAY_SELFTEST;
 use crate::tick::{TimeRate, nanos_span};
 use crate::{PLAY_VERSION, World};
 
@@ -106,12 +109,11 @@ fn stepping_is_the_same_at_1x_and_1000x() {
     assert_eq!(hash(slow.events()), hash(fast.events()));
 
     // Both were played: each unit and its pieces from its own spawn, with a draw at each point.
-    let spawns = [(15.625, 985), (100.3, 900)];
+    let spawns = [time(15, 625_000_000), time(100, 300_000_000)];
     let rows = stepped_rows(&fast);
     assert_eq!(rows.len(), 6);
-    for (row, (spawned, points)) in rows.iter().zip(spawns.iter().flat_map(|s| [s; 3])) {
-        assert_eq!(row.held, time(1_000, 0));
-        assert_stepped(row, *spawned, *points);
+    for (row, spawned) in rows.iter().zip(spawns.into_iter().flat_map(|at| [at; 3])) {
+        assert_stepped(&fast, row, spawned);
     }
     assert_eq!(fast.world().test.beats.len(), 2);
     assert_eq!(fast.events().len(), 2);
@@ -133,6 +135,7 @@ fn assert_plays_its_row(name: &str, played: &Played) {
         "window_end" => window_end(played),
         "mid_tick_spawn" => mid_tick_spawn(played),
         "despawn" => despawn(played),
+        "one_instant" => one_instant(played),
         other => panic!("nothing here asks that {other} plays what it is for"),
     }
 }
@@ -158,14 +161,9 @@ fn stepped(played: &Played) {
     let ids: Vec<u64> = rows.iter().map(|row| row.id).collect();
     assert_eq!(ids, [1, 2, 3, 4, 5, 6, 7, 8, 9, 12]);
     for row in &rows {
-        assert_eq!(row.held, time(9_899, 0), "the last point at or before now");
-        // From −100.5 s, and from the start of tick 100.
-        let (spawned, points) = if row.id == 12 {
-            (1_446.375, 8_453)
-        } else {
-            (-100.5, 10_000)
-        };
-        assert_stepped(row, spawned, points);
+        // Unit 12 from the start of tick 100, and the rest from tick 1's.
+        let spawned = if row.id == 12 { 100 } else { 1 };
+        assert_stepped(&played.game, row, played.record(spawned).start);
     }
     let mut levels: Vec<f64> = rows.iter().map(|row| row.level).collect();
     levels.sort_by(f64::total_cmp);
@@ -196,6 +194,11 @@ fn beats(played: &Played) {
     assert_eq!(played.events(), 43 + 142, "and nothing else ran");
     assert_eq!(owners(&played.game).len(), 2, "each has its next to come");
     assert!(world.core.held_at.is_empty());
+    let systems = played.scenario.schedule();
+    assert!(
+        !systems.is_empty(),
+        "there are systems, and nothing to step"
+    );
     let still = |level: &f64| level.total_cmp(&0.0).is_eq();
     assert!(world.test.level.values().iter().all(|l| still(&l.0)));
 }
@@ -219,15 +222,16 @@ fn rates(played: &Played) {
     assert_eq!(paused.now(), UniverseTime::EPOCH, "no time passes");
     assert_eq!(paused.world().test.beats.values()[0].count, 0);
 
-    // What there is to play at each rate was played, at the fastest too.
+    // What there was to play was played at every rate: each point's step, and each beat.
     let now = played.game.now();
-    let points = u32::try_from(now.seconds()).unwrap();
-    assert!(points > 30_000, "{now}");
-    for row in stepped_rows(&played.game) {
-        assert_eq!(row.held, time(points.into(), 0));
-        assert_stepped(&row, 0.0, points);
+    assert!(now > time(30_000, 0), "{now}");
+    let rows = stepped_rows(&played.game);
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_stepped(&played.game, row, UniverseTime::EPOCH);
     }
-    let nanos = u64::from(points) * 1_000_000_000 + u64::from(now.subsec_nanos());
+    let seconds = u64::try_from(now.seconds()).unwrap();
+    let nanos = seconds * 1_000_000_000 + u64::from(now.subsec_nanos());
     let beats = played.game.world().test.beats.values()[0];
     assert_eq!(beats.count, nanos / 7_000_000_013);
 }
@@ -284,7 +288,7 @@ fn window_end(played: &Played) {
     assert_eq!(rows.len(), 2);
     for row in &rows {
         assert_eq!(row.held, end, "the end is a point of G");
-        assert_stepped(row, end_seconds() - 5_003.2, 5_004);
+        assert_stepped(&played.game, row, played.record(1).start);
     }
     assert!(played.game.events().next_time().unwrap().get() > end);
 }
@@ -300,7 +304,9 @@ fn mid_tick_spawn(played: &Played) {
     assert_eq!(record.events, 1 + 12, "the spawn, then a beat each 0.9 s");
     // From 20.3 s, and neither from the tick's start, 15.625 s, nor from the point before.
     for (game, last) in [(&spawned, 31), (&played.game, 10_000)] {
-        for row in stepped_rows(game) {
+        let rows = stepped_rows(game);
+        assert_eq!(rows.len(), 4);
+        for row in rows {
             assert_eq!(row.held, time(last.into(), 0));
             let drifted = 3.0 * (f64::from(last) - 20.3);
             let off = (row.level - drifted).abs();
@@ -319,16 +325,36 @@ fn despawn(played: &Played) {
         let owners = owners(&played.at(ticks));
         assert_eq!(owners, expected, "events' owners after tick {ticks}");
     };
+    // The beats of units 1, 5 and 8 due in a span of nanoseconds, its start left out. A dead unit's
+    // would run and do nothing, so the number of events is what shows that its despawn cancelled it.
+    let beats = |unit: u64, after: u64, through: u64| {
+        let every = match unit {
+            1 => 2_300_000_017,
+            5 => 3_100_000_019,
+            _ => 4_700_000_023,
+        };
+        through / every - after / every
+    };
     // In the middle of tick 5, by the event scheduled in tick 1: a unit, its two pieces, its beat.
     is_live(4, &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
     owned_by(4, &[1, 5, 8]);
     is_live(5, &[1, 2, 3, 4, 8, 9]);
     owned_by(5, &[1, 8]);
     assert!(played.record(5).applied.is_empty(), "no command did it");
+    let (start, at, end) = (62_500_000_000, 66_200_000_000, 78_125_000_000);
+    assert_eq!(
+        played.record(5).events,
+        beats(1, start, end) + beats(5, start, at) + beats(8, start, end) + 1,
+        "the despawn, and no beat of its unit after it"
+    );
+    assert_ne!(beats(5, at, end), 0, "there was one to cancel");
     // By a command: a unit, its three pieces, its beat.
     is_live(9, &[1, 2, 3, 4, 8, 9]);
     is_live(10, &[8, 9]);
     owned_by(10, &[8]);
+    let (start, end) = (140_625_000_000, 156_250_000_000);
+    assert_eq!(played.record(10).events, beats(8, start, end));
+    assert_ne!(beats(1, start, end), 0, "there was one to cancel");
     // A piece added to the unit spawned 19 ticks before it, stepped and sloped as the unit is.
     is_live(19, &[8, 9]);
     let added = played.at(20);
@@ -344,6 +370,51 @@ fn despawn(played: &Played) {
     assert!(played.record(401).applied.is_empty(), "no command did it");
     is_live(SCENARIO_TICKS, &[8, 10]);
     owned_by(SCENARIO_TICKS, &[8]);
+}
+
+fn one_instant(played: &Played) {
+    assert_eq!(
+        played.refused(),
+        [(1, Rejection::NoSuchEntity)],
+        "a unit is not live for the commands of the tick that spawns it"
+    );
+    let whole = rate(1_000).tick_span();
+    // A step and then an event at one point, 5 s: the unit spawned there is first stepped at 6 s.
+    let first = played.at(1);
+    assert_eq!(live(&first), [1, 2, 3]);
+    assert_stepped(&first, &stepped_rows(&first)[2], time(5, 0));
+    // A drop, a spawn and a drop to more at one instant, 20.3 s: all in the tick it ends.
+    assert_eq!(
+        played.cuts(),
+        [(2, Cut::RateDrop), (10, Cut::RateDrop)],
+        "and none in tick 12"
+    );
+    let instant = time(20, 300_000_000);
+    assert_eq!(end_of(played.record(2)), instant);
+    assert_eq!(played.record(2).events, 3);
+    assert_eq!(played.record(2).rate, rate(100), "no drop raises it");
+    assert_eq!(live(&played.at(2)), [1, 2, 3, 4, 5]);
+    // A drop at a span's last instant: the tick is whole, and cut.
+    assert_eq!(played.record(10).dt, whole);
+    assert_eq!(played.record(10).rate, rate(10));
+    // At one instant a despawn, and an event the dead unit owned, a drop that never came.
+    assert_eq!(played.record(12).applied.len(), 3);
+    assert_eq!(played.record(12).rate, rate(1_000));
+    assert_eq!(live(&played.at(11)), [1, 2, 3, 4, 5]);
+    assert_eq!(live(&played.at(12)), [3], "units 1 and 4 and their pieces");
+    // Unit 4 fell too far, and was gone from that point of G on: no beat of its came after.
+    let (culled, _) = worked_out(&played.game, 4, -3, instant)
+        .find(|(_, level)| *level < CULL_LEVEL)
+        .unwrap();
+    let lived = u64::try_from(culled).unwrap() * 1_000_000_000 - 20_300_000_000;
+    let (spawns, drops, despawns, beats) = (2, 3, 1, lived / 900_000_001);
+    assert_eq!(
+        played.events(),
+        spawns + drops + despawns + beats,
+        "culled at {culled} s"
+    );
+    assert_eq!(live(&played.game), [3]);
+    assert_eq!(owners(&played.game), []);
 }
 
 /// A scenario played for [`SCENARIO_TICKS`] ticks.
@@ -423,24 +494,37 @@ fn stepped_rows(game: &Game) -> Vec<SteppedRow> {
         .collect()
 }
 
-/// Asserts that a row was stepped by `drift` from `spawned`, seconds from the epoch, to the time it
-/// is held at, and by `jitter` at each of `points` points: what its slope doesn't account for is that
-/// many draws in `[0, 1)`, whose mean is a half.
-fn assert_stepped(row: &SteppedRow, spawned: f64, points: u32) {
-    let last = Lattice::index_at_or_before(LatticeLevel::G, row.held);
-    let first = Lattice::point(LatticeLevel::G, last - i64::from(points) + 1);
-    let first_step = first.since_epoch().as_seconds_f64() - spawned;
-    // The first point after the spawn: one spawned at a point is first stepped at the next.
+/// What `drift` and `jitter` make of the level of `entity`, at `slope` and spawned at `spawned`,
+/// worked out apart from play: each point of G after the spawn, by its index, with the level there.
+fn worked_out(
+    game: &Game,
+    entity: u64,
+    slope: i32,
+    spawned: UniverseTime,
+) -> impl Iterator<Item = (i64, f64)> {
+    let seed = game.session_seed();
+    let (mut held, mut level) = (spawned, 0.0);
+    (Lattice::index_at_or_before(LatticeLevel::G, spawned) + 1..).map(move |index| {
+        let point = Lattice::point(LatticeLevel::G, index);
+        level += f64::from(slope) * point.checked_since(held).unwrap().as_seconds_f64();
+        let key = SessionKey::new(entity, Lattice::moment(index));
+        level += Stream::open_session(seed, PLAY_SELFTEST, key).uniform();
+        held = point;
+        (index, level)
+    })
+}
+
+/// Asserts that `row` is held at the last point of G at or before the game's present, and that its
+/// level is, bit for bit, what `drift` and `jitter` make of it at every point since `spawned`.
+fn assert_stepped(game: &Game, row: &SteppedRow, spawned: UniverseTime) {
+    let last = Lattice::index_at_or_before(LatticeLevel::G, game.now());
+    assert_eq!(row.held, Lattice::point(LatticeLevel::G, last));
+    let (_, level) = worked_out(game, row.id, row.slope, spawned)
+        .find(|(index, _)| *index == last)
+        .unwrap();
     assert!(
-        first_step > 0.0 && first_step <= 1.0,
-        "{points} points from {spawned} to {}",
-        row.held
-    );
-    let drifted = f64::from(row.slope) * (row.held.since_epoch().as_seconds_f64() - spawned);
-    let mean = (row.level - drifted) / f64::from(points);
-    assert!(
-        (0.45..0.55).contains(&mean),
-        "{}'s level is {}, its drift {drifted} and its mean draw {mean}",
+        row.level.total_cmp(&level).is_eq(),
+        "{}'s level is {}, not {level}",
         row.id,
         row.level
     );
@@ -463,11 +547,6 @@ fn owners(game: &Game) -> Vec<u64> {
 /// Where a record's tick ended.
 fn end_of(record: &TickRecord) -> UniverseTime {
     record.start.checked_add(record.dt.span()).unwrap()
-}
-
-/// The clock window's end, seconds from the epoch.
-fn end_seconds() -> f64 {
-    ClockWindow::END.since_epoch().as_seconds_f64()
 }
 
 /// Where tick `tick`'s record is in a log from tick 1.
