@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The harness play is tested with, `src/testing/`: code and no state (plan G03, Design note 16). It
+# gates no kind, column or variant of a saved, hashed or logged type.
+testing = []
+
 [dependencies]
 hyperion-base.workspace = true
 hyperion-ecs.workspace = true

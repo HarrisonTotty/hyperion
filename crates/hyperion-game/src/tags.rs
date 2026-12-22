@@ -19,8 +19,9 @@ hyperion_base::domain_tags! {
     // Plan G03, T4: the game's self-test stream.
 
     /// A stream for the game's tests and goldens, never opened by play. Its moment is a lattice
-    /// index at G, level 0 (plan G03, Design note 9), as its two's-complement bits
-    /// (`i64::cast_unsigned`), and its entity the stepped entity's raw ID, or 0 for the session.
+    /// index at G, level 0 (plan G03, Design note 9), as
+    /// [`Lattice::moment`](crate::Lattice::moment) gives it, and its entity the stepped entity's raw
+    /// ID, or 0 for the session.
     PLAY_SELFTEST: Session = "play.selftest";
 }
 

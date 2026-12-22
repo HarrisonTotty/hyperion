@@ -16,7 +16,10 @@ pub mod fixtures;
 mod game;
 mod lattice;
 mod log;
+mod schedule;
 pub mod tags;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 mod tick;
 mod version;
 mod world;
@@ -28,6 +31,7 @@ pub use event::{EventTime, GameEvent};
 pub use game::{Game, GameStart, StartGameError, TickContext};
 pub use lattice::{BuildLatticeLevelError, GRID_G, Lattice, LatticeLevel};
 pub use log::{Applied, CommandLog, Cut, HASH_INTERVAL, TickRecord};
+pub use schedule::{Phase, Schedule, SystemFn};
 pub use tick::{BuildTimeRateError, TICK_SLOT, Tick, TickSpan, TimeRate};
 pub use version::{PLAY_VERSION, PlayVersion};
 pub use world::{Commands, Core, CoreBatch, CoreSnapshot, HeldAt, World, WorldSnapshot};

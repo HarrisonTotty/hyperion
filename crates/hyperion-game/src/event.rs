@@ -5,10 +5,13 @@
 //! sequence number, so where ticks cut time changes nothing. A later plan adds a [`GameEvent`]
 //! variant and its arm in the dispatch.
 
+use hyperion_ecs::DueEvent;
 use hyperion_sim::time::UniverseTime;
 
 use crate::fixtures::TestEvent;
+use crate::game::TickContext;
 use crate::tick::time_words;
+use crate::world::World;
 
 /// A time as the event queue's key: ordered as time is, and hashed as whole seconds then
 /// nanoseconds.
@@ -44,5 +47,19 @@ pub enum GameEvent {
 hyperion_ecs::canonical! {
     enum GameEvent {
         Test(event) = 0,
+    }
+}
+
+/// Runs a due event's handler, at its exact time, which is `cx`'s present.
+///
+/// An event whose owner was despawned first never comes here: the sync that took the owner
+/// cancelled it. An entity the event names without owning it may be dead, and is looked for.
+pub(crate) fn dispatch(
+    world: &mut World,
+    cx: &mut TickContext<'_>,
+    due: DueEvent<EventTime, GameEvent>,
+) {
+    match due.event {
+        GameEvent::Test(event) => event.handle(world, cx),
     }
 }

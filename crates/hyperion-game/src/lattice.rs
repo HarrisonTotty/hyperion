@@ -169,6 +169,16 @@ impl Lattice {
             .expect("an index within 2⁵⁴ s of the epoch is below i64::MAX");
         first..=Self::index_at_or_before(level, through)
     }
+
+    /// The point's index as the moment of a draw, [`TickContext::stream`](crate::TickContext::stream):
+    /// its two's-complement bits, which lose nothing, so index −1 is `u64::MAX`.
+    ///
+    /// A tag keyed by a lattice index names its one level, since an index means another time at
+    /// another level (plan G03, Design note 11).
+    #[must_use]
+    pub const fn moment(index: i64) -> u64 {
+        index.cast_unsigned()
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +301,13 @@ mod tests {
             counts.insert(count);
         }
         assert_eq!(counts, std::collections::BTreeSet::from([1_562, 1_563]));
+    }
+
+    #[test]
+    fn a_lattice_moment_is_the_indexs_twos_complement_bits() {
+        for (index, moment) in [(0, 0), (1, 1), (-1, u64::MAX), (i64::MIN, 1 << 63)] {
+            assert_eq!(Lattice::moment(index), moment, "{index}");
+        }
     }
 
     #[test]

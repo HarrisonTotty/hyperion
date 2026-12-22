@@ -7,10 +7,13 @@
 //! [`Game::finish_tick`] plays the span out and hands back the tick's [`TickRecord`]. Between the
 //! two the state is whole, for a caller's own step there.
 //!
-//! Structural changes apply at syncs, points of game time: after the commands, and at the tick's
-//! end. Every one goes through the one wrapper here, which also cancels the events the despawned
-//! owned; a later plan's reaction to a spawn or a despawn joins it there. Nothing inside the two
-//! calls reads a stamp, a summary or a removal log (R2.4).
+//! Structural changes apply at syncs, points of game time: after the commands, after each event's
+//! handler and each stepped point, and at the tick's end. Every one goes through the one wrapper
+//! here, which also cancels the events the despawned owned; a later plan's reaction to a spawn or a
+//! despawn joins it there. Nothing inside the two calls reads a stamp, a summary or a removal log
+//! (R2.4).
+
+mod walk;
 
 use std::error::Error;
 use std::fmt;
@@ -23,6 +26,7 @@ use hyperion_sim::time::{ClockWindow, UniverseTime};
 use crate::command::{Command, CommandOutcome, Stamped};
 use crate::event::{EventTime, GameEvent};
 use crate::log::{Applied, Cut, HASH_INTERVAL, TickRecord};
+use crate::schedule::Schedule;
 use crate::tick::{Tick, TickSpan, TimeRate, time_words};
 use crate::world::World;
 
@@ -108,11 +112,14 @@ pub struct Game {
     session_seed: Seed,
     world: World,
     events: EventQueue<EventTime, GameEvent>,
+    /// The systems a stepped point runs: code and no state, in no hash and no snapshot.
+    schedule: Schedule,
     begun: Option<Begun>,
 }
 
 impl Game {
-    /// A new session at `start`, at tick 0, with an empty world and queue.
+    /// A new session at `start`, at tick 0, with an empty world and queue and play's schedule,
+    /// [`Schedule::standard`].
     ///
     /// # Errors
     ///
@@ -134,8 +141,18 @@ impl Game {
             session_seed,
             world: World::new(),
             events: EventQueue::new(),
+            schedule: Schedule::standard(),
             begun: None,
         })
+    }
+
+    /// The game with another schedule than play's, for a test: a schedule is no part of the state,
+    /// so a game restored takes it again.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn with_schedule(mut self, schedule: Schedule) -> Self {
+        self.schedule = schedule;
+        self
     }
 
     /// The last tick begun: the last finished, between ticks.
@@ -250,11 +267,13 @@ impl Game {
         &begun.applied
     }
 
-    /// Finishes the tick begun, steps 3 and 4: plays out its span and gives its record, hashed at
-    /// every [`HASH_INTERVAL`]th tick.
+    /// Finishes the tick begun, steps 3 and 4: plays out its span, each event and each stepped point
+    /// at its own time, and gives the tick's record, hashed at every [`HASH_INTERVAL`]th tick.
     ///
-    /// A span that would go past the clock window's end stops there: the tick is cut
-    /// [`Cut::WindowEnd`] and the rate is 0 from then on (Design note 6).
+    /// A drop of the rate ends the tick at the instant that dropped it, once that instant is played
+    /// out: the tick is cut [`Cut::RateDrop`] and the next starts there. A span that would go past
+    /// the clock window's end stops there, which is a drop to 0: the tick is cut [`Cut::WindowEnd`]
+    /// and the clock stays paused (Design note 6).
     ///
     /// # Panics
     ///
@@ -269,11 +288,17 @@ impl Game {
             .begun
             .take()
             .expect("finish_tick finishes a tick that begin_tick began");
-        self.now = end;
-        let cut = at_window_end.then_some(Cut::WindowEnd);
-        if at_window_end {
+        let rate = self.rate;
+        let events = self.walk(end);
+        let cut = if at_window_end && self.now == end {
+            // The least of any drops at that instant.
             self.rate = TimeRate::PAUSED;
-        }
+            Some(Cut::WindowEnd)
+        } else if self.rate < rate {
+            Some(Cut::RateDrop)
+        } else {
+            None
+        };
         self.sync();
         let hashed = self.tick.get().is_multiple_of(HASH_INTERVAL);
         TickRecord {
@@ -283,7 +308,7 @@ impl Game {
             rate: self.rate,
             cut,
             applied,
-            events: 0,
+            events,
             hash: hashed.then(|| self.state_hash()),
         }
     }
@@ -297,22 +322,24 @@ impl Game {
         match command {
             Command::SetRate { to } => self.rate = *to,
             Command::Test(command) => {
-                let (world, mut cx) = self.context();
+                let (world, _, mut cx) = self.context();
                 command.apply(world, &mut cx);
             }
         }
         CommandOutcome::Applied
     }
 
-    /// The world, and the rest of the state as whatever acts on the world at `now` may use it.
-    fn context(&mut self) -> (&mut World, TickContext<'_>) {
+    /// The world, the schedule, and the rest of the state as whatever acts on the world at the
+    /// present may use it: three borrows apart, so a system runs from the schedule over the world.
+    fn context(&mut self) -> (&mut World, &Schedule, TickContext<'_>) {
         let cx = TickContext {
             tick: self.tick,
             now: self.now,
+            rate: &mut self.rate,
             session_seed: self.session_seed,
             events: &mut self.events,
         };
-        (&mut self.world, cx)
+        (&mut self.world, &self.schedule, cx)
     }
 
     /// Applies the changes queued, then cancels every event the despawned owned, cascades included
@@ -330,11 +357,12 @@ impl Game {
 }
 
 /// What a command's effect, a handler or a system is given beside the world: the instant it runs at,
-/// the event queue and the session's streams.
+/// the event queue, the clock's rate to drop and the session's streams.
 #[derive(Debug)]
 pub struct TickContext<'a> {
     tick: Tick,
     now: UniverseTime,
+    rate: &'a mut TimeRate,
     session_seed: Seed,
     events: &'a mut EventQueue<EventTime, GameEvent>,
 }
@@ -382,6 +410,17 @@ impl TickContext<'_> {
     /// Cancels a scheduled event; `false` if it has run or was cancelled already.
     pub fn cancel(&mut self, handle: EventHandle<EventTime>) -> bool {
         self.events.cancel(handle)
+    }
+
+    /// Drops the clock's rate to `to`, or leaves it if it is that low already.
+    ///
+    /// The tick ends at this instant, once every event and step of the instant has run, and the next
+    /// starts here at the lower rate. Of several drops at one instant the lowest stands. Nothing but
+    /// a command raises a rate.
+    pub fn drop_rate(&mut self, to: TimeRate) {
+        if to < *self.rate {
+            *self.rate = to;
+        }
     }
 
     /// Opens the session's stream for the draws of `entity`, or of the session itself, at `moment`.
@@ -611,7 +650,7 @@ mod tests {
             },
             |g| {
                 let event = GameEvent::Test(TestEvent::DropRate(TimeRate::PAUSED));
-                g.context().1.schedule(UniverseTime::EPOCH, None, event);
+                g.context().2.schedule(UniverseTime::EPOCH, None, event);
             },
         ];
         let mut hashes = vec![base];
@@ -718,7 +757,7 @@ mod tests {
     #[should_panic(expected = "is before the present, T+5.000000000 s")]
     fn scheduling_before_now_panics() {
         let mut game = Game::new(start(time(5, 0), 1)).unwrap();
-        let (_, mut cx) = game.context();
+        let (_, _, mut cx) = game.context();
         let event = || GameEvent::Test(TestEvent::DropRate(TimeRate::PAUSED));
         cx.schedule(time(5, 0), None, event());
         cx.schedule(time(4, 999_999_999), None, event());
@@ -727,7 +766,7 @@ mod tests {
     #[test]
     fn a_context_cancels_what_it_scheduled_once() {
         let mut game = game();
-        let (_, mut cx) = game.context();
+        let (_, _, mut cx) = game.context();
         let event = GameEvent::Test(TestEvent::DropRate(TimeRate::PAUSED));
         let handle = cx.schedule(time(1, 0), None, event);
         assert!(cx.cancel(handle));
@@ -738,7 +777,7 @@ mod tests {
     #[test]
     fn a_context_s_streams_are_the_session_s() {
         let mut game = game();
-        let (_, cx) = game.context();
+        let (_, _, cx) = game.context();
         let draw = |mut stream: Stream| stream.next_u64();
         for (entity, raw) in [(None, 0), (Some(id(3)), 3)] {
             let key = SessionKey::new(raw, 42);

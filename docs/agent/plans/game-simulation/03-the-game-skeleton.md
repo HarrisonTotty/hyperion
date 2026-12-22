@@ -531,7 +531,7 @@ Size L, a day; after T9.a. `game/walk.rs` (L11.2), with its syncs through note 3
   `a_beat_lands_at_its_exact_time_at_1x_and_1000x`. `lattice.rs`:
   `a_lattice_moment_is_the_indexs_twos_complement_bits`.
 - Accept: `cargo test -p hyperion-game game` and `cargo test -p hyperion-game lattice` pass;
-  `just ci` passes.
+  `just ci` passes. _Built 2026-12-22._
 
 T9.c, the craft on Rails and the two paths, went to the physics engine (G08, "Taken from G03"), and
 T10, modules and `PartOf`, into T6 and T9.b as the test relation (L12.3, L12.9). Neither number is
@@ -699,13 +699,23 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   `TestColumns`' `Attach` is a blanket impl, so a kind joins it by the group's `for` list alone.
 - **T7 as built:** the checks are `Command::validate`, one exhaustive match each for permission, the
   window's end and the entities named, so a later command answers all three. `Schedule` asks for
-  its owner live; the entity its event names is looked for when the event runs. `CommandSeq` and `SourceId` have `new` and `get`, `EventTime` `new` and `get`,
-  and `Rejection` is an `Error`. `CommandLog::commands_at` gives the `Stamped`s by reference, and
-  `push` panics for a record out of turn. `Stamper` alone has no `Canonical`: it is in no hash (note
-  2).
+  its owner live; the entity its event names is looked for when the event runs. `CommandSeq`,
+  `SourceId` and `EventTime` have `new` and `get`, and `Rejection` is an `Error`.
+  `CommandLog::commands_at` gives the `Stamped`s by reference, and `push` panics for a record out of
+  turn. `Stamper` alone has no `Canonical`: it is in no hash (note 2).
 - **T9.a as built:** `game` is a private module, its names re-exported; `Game`'s fields are `tick`,
   `now`, `rate`, `session_seed`, `world`, `events` and `begun: Option<Begun>`, which is `Some` only
   between the two calls (T14.a's assertion). `Game::context` lends the world and a `TickContext`
   apart, and `Game::sync` is note 3's wrapper. `StartGameError::OutsideWindow { now }` is the one
   refusal, both ends of the window being inside it. An added piece takes its unit's slope and is
   stepped if the unit is.
+- **T9.b as built:** `Game` gains `schedule`, code and no state, so in neither the hash nor a
+  snapshot: a restored game takes `Schedule::standard()`, and a test's its own again
+  (`with_schedule`, in `game.rs`). `Game::context` lends the world, the schedule and the
+  `TickContext` apart. The walk ends once the rate is not the one it started at, which only a drop
+  makes so, and `finish_tick` reads the cut from the two rates; the window's end outranks a drop at
+  that same instant, since it is a drop to 0. An empty schedule visits no point, so with no system
+  `HeldAt` stays as spawned. A system's structural changes apply at its point's sync, after every
+  system and before the point's events. `Schedule` has `standard` and `with_system(phase, system)`;
+  the harness's is `testing::systems::drift_jitter_and_trip()`, whose `trip` sets the row's slope to
+  0, so it trips once. A `Beat` of a dead unit, or of one spawned without beats, does nothing.

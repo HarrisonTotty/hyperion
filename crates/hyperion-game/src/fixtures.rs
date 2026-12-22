@@ -310,9 +310,10 @@ pub enum TestEvent {
     Despawn(EntityId),
     /// Drops the clock's rate to at most this one, which ends the tick at the event.
     DropRate(TimeRate),
-    /// Counts a beat of a unit and schedules its next.
+    /// Counts a beat of a unit and schedules its next, which the unit owns, so its despawn ends the
+    /// beat. A unit spawned without a beat has none to count: nothing happens, and none follows.
     Beat {
-        /// The unit, which owns the event, so its despawn ends the beat.
+        /// The unit.
         unit: Id<TestUnit>,
         /// The game time to the next beat, ns.
         every: NonZeroU64,
@@ -325,6 +326,27 @@ hyperion_ecs::canonical! {
         Despawn(id) = 1,
         DropRate(to) = 2,
         Beat { unit, every } = 3,
+    }
+}
+
+impl TestEvent {
+    /// Handles the event at its time, `cx`'s present: every structural change it makes is queued
+    /// for the sync after it.
+    pub(crate) fn handle(self, world: &mut World, cx: &mut TickContext<'_>) {
+        match self {
+            TestEvent::SpawnUnit(spec) => {
+                spawn_test_unit(&mut world.commands, cx, spec);
+            }
+            TestEvent::Despawn(id) => world.commands.despawn(id),
+            TestEvent::DropRate(to) => cx.drop_rate(to),
+            TestEvent::Beat { unit, every } => {
+                if let Some(mut beats) = world.test.beats.get_mut(unit) {
+                    beats.count += 1;
+                    beats.last = cx.now();
+                    schedule_beat(cx, unit, every);
+                }
+            }
+        }
     }
 }
 
