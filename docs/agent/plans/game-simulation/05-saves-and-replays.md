@@ -628,6 +628,9 @@ the ECS. Known already:
   systems near the centre differently on a galaxy without its kinematic tables, so a replay's
   `DirectGeneration` is over a galaxy built `with_full_potential`, as the server's is, before
   G09.T2 asserts it too.
+- **A restored tick has no bound.** The store refuses an entity or an event counter past 2⁶³
+  (`Invariant::Counter`), but `World::restore` takes the tick as its caller gives it: the file's
+  parse refuses one that could run out.
 - **The store's own forms are pinned already** by G02's `a_world_snapshot_round_trips_through_json`
   and its `serde` feature, which this plan is the first to enable.
 - **What needs no ship:** all but the crew, Knowledge and presentation marks can be built on G03's

@@ -160,14 +160,17 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
 
 ## Consumes
 
-- **G02, as built:** `Tick`, `EntityId`, `Id<K>` with `Id::check`, `Kind`, `KindId`, `Entities`,
-  `Column`, `Mut`, `join2` to `join4`; `Commands::spawn` and `despawn`, the group accessors
-  (`commands.core()`), `Init`, `Attach<K>`, `columns!`, `world!`, `canonical!`; `World::begin_tick`,
-  `sync`, `despawned`, `snapshot`, `restore`, `column_hashes`; `Relation`,
-  `OnTargetDespawn::Cascade`, `RelationColumn::sources_of`; `EventQueue` (`schedule`, `cancel`,
-  `cancel_owned`, `next_time`, `pop_due`, `snapshot`, `restore`), `EventHandle`, `EventSeq`,
-  `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`, `StateHash`; `RestoreError`. Not
-  its `serde` feature.
+- **G02, as built:** `Tick` (`new`, `get`, `next`), `EntityId`, `Id<K>` with
+  `Id::check(raw, &Entities) -> Option<Id<K>>`, `Kind`, `KindId::get`, `Entities` (`is_live`),
+  `Column` (made by its group alone), `Mut`, `join2` to `join4`; `Commands::spawn`, `despawn` and
+  `allocator`, the group accessors (`commands.core()`), `Init<Commands>`, `Attach<K>`, `columns!`,
+  `world!`, `canonical!` with its `enum` form; `World::begin_tick`, `sync`, `despawned`, `snapshot`,
+  `restore(snapshot, tick)`, `column_hashes`, `check`, and its public fields, the groups,
+  `commands` and `entities`; `Relation`, `OnTargetDespawn::Cascade`, `RelationColumn::sources_of`
+  and `column`; `EventQueue` (`schedule`, `cancel`, `cancel_owned`, `next_time`, `pop_due`,
+  `snapshot`, `restore(snapshot, &EntityAllocator)`), `EventHandle` (`at`, `seq`), `EventSeq::get`,
+  `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`, `StateHash`; `RestoreError`. A
+  lookup takes an ID or a typed handle (`impl Into<EntityId>`). Not its `serde` feature.
 - **On `main`:** base's `Stream`, `DomainTag`, `domain_tags!`,
   `assert_registries_disjoint`, `RawEventKey`'s two steps (`rng/raw_event.rs:15-46`); the sim's
   `UniverseTime`, `Span`, `ClockWindow`; `GoldenWriter`, `golden!`;
@@ -185,7 +188,10 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    `alloc::vec::Vec::capacity` from T2.a, since capacity is not state and a reloaded `Scratch`
    starts at another; `Column::buffer_bytes`, `World::buffer_bytes`, `Column::changed_since`,
    `removed_since` and `untouched_since` from T6 (capacity again; the readers are for views outside
-   the tick, R2.4, R4.28). Each ban is checked once on a pod by a deliberate call.
+   the tick, R2.4, R4.28); and `World::sync` and `World::begin_tick` from T9.a, which only `game.rs`
+   calls, each under one `#[expect]`: a system or a handler holds `&mut World`, and a sync of its own
+   would skip note 3's wrapper and leave a dead entity's events queued. Each ban is checked once on
+   a pod by a deliberate call.
 2. **The game keeps no log.** `begin_tick` returns the outcomes and `finish_tick` the record, kept
    by the caller (the harness's `CommandLog`; later a session's thread): a game holding them would
    grow 64 records a second for ever. The `seq` counter is the `Stamper`'s, owned by the caller,
@@ -247,10 +253,10 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     with G02's four-lane hash over some 4 MB paid once in 64 ticks. It walks the clock's fields
     (tick, `now`, rate, session seed), then `World` and the queue, each through `Canonical` (R3.32).
     The queue's key is `EventTime`, a newtype over `UniverseTime` hashed as seconds then nanoseconds
-    (R3.31). An enum's `Canonical` is written by hand, its variant's number first. Each tick's `dt`,
-    cut and outcomes are in its record, compared whole by the harness: by rate independence
-    (spec:483) the state at a hash point does not depend on how ticks cut time, so a hashed `dt`
-    would add nothing.
+    (R3.31). An enum's `Canonical` is `canonical!`'s `enum` form, each variant's number given, the
+    variant's own for ever. Each tick's `dt`, cut and outcomes are in its record, compared whole by
+    the harness: by rate independence (spec:483) the state at a hash point does not depend on how
+    ticks cut time, so a hashed `dt` would add nothing.
 11. **Session streams** (spec:424-427; R4.30). Base gains `SessionKey { entity, moment }`, entity 0
     for the session, and `Stream::open_session`, deriving in two steps as `RawEventKey` does: one
     block, key `(seed, tag)` and counter `(entity, moment)`, keys a stream counting `(0, block)`;
@@ -312,7 +318,12 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
     `|w, cx| drift(&mut w.test, &w.core, cx)`, that coerces to `SystemFn`, in the spec's order
     (spec:496-499). A system's temporaries live in its group's `scratch { }` section
     (`ship.flows.cleared()`, a `Scratch<HeatFlow>`), cleared at each use, so nothing persists
-    between runs (O1); never a `static` or a value kept elsewhere.
+    between runs (O1); never a `static` or a value kept elsewhere. A reduction by relation, each
+    target's sum over its sources, joins the relation's column
+    (`join2(piece_of.column(), &level)`), which runs in the sources' ID order, and adds to the
+    target's row by `get_mut`: the sum's order is output, and `sources_of` per target would search
+    the index for each. A join skips a row that lacks a required term without a word: where that
+    is a bug, the term is an `Opt` and is `expect`ed.
 19. **Adding to the game**, for a later plan. (a) In a file of its own: the kind's marker
     (`pub enum Drone {}`), its component types with `canonical!` and a pinned size, their group by
     `columns!`, `Attach<Drone>` for what every one starts with, an `Init` for what its spawner
@@ -442,9 +453,9 @@ drops its `TimeRate` and its test, and `scene/mod.rs:27` re-exports the game's.
 Size M; after G02.T10. `src/world.rs` (`HeldAt`, `Core`, `world!`), `src/fixtures.rs`, a `pub mod`
 (the two kinds, the four components, `TestColumns` with its `Attach`, the two `Init`s), their
 `Canonical` impls and pinned sizes (notes 5, 12); `tick.rs`'s `pub use hyperion_ecs::Tick`; the
-dependency `hyperion-ecs`; `clippy.toml`'s five bans of note 1, each added to `clippy_bans.rs`'s
-`GAME_BANS`. "Play state" in `.claude/skills/sim-determinism/SKILL.md` loses its bullet "One spawn
-path and one despawn path" (note 13). Re-validates G02's names as built first.
+dependency `hyperion-ecs`; `clippy.toml`'s first five bans of note 1 on the store, each added to
+`clippy_bans.rs`'s `GAME_BANS`. "Play state" in `.claude/skills/sim-determinism/SKILL.md` loses its
+bullet "One spawn path and one despawn path" (note 13).
 
 - Tests: `fixtures.rs`: `the_test_kinds_keep_their_numbers`,
   `a_spawned_unit_holds_its_columns_from_the_next_sync` (its level the attached 0),
@@ -486,7 +497,9 @@ read a system or a body lands it (note 14).
 Size M. `game.rs`: `GameStart`, `Game::new`, `begin_tick`, `finish_tick` without events or points
 (the span, the window's end, the record, the hash), the sync wrapper of note 3, `state_hash`;
 `TickContext` with `tick`, `now`, `schedule`, `cancel` and `stream`; the test commands' effects and
-`spawn_test_unit` in `fixtures.rs` (notes 3, 6, 10, 11, 13).
+`spawn_test_unit` in `fixtures.rs` (notes 3, 6, 10, 11, 13); the bans of `World::sync` and
+`World::begin_tick` in `clippy.toml` and `GAME_BANS`, each with one `#[expect]` at its caller in
+`game.rs` (a test that drives a bare `World` has its own).
 
 - Tests: `game.rs`: `a_rate_command_applies_at_its_tick_s_start`, `dt_is_the_rate_s_span`,
   `commands_apply_in_seq_order` (two rates in one tick, both ways round),
@@ -495,7 +508,9 @@ Size M. `game.rs`: `GameStart`, `Game::new`, `begin_tick`, `finish_tick` without
   `the_window_s_end_cuts_the_tick_and_pauses`, `begin_tick_sets_the_world_s_tick` (a second
   `World::begin_tick` at the game's tick panics, G02 note 20), `the_two_calls_alternate`,
   `a_start_outside_the_window_is_refused`, `scheduling_before_now_panics`.
-- Accept: `cargo test -p hyperion-game game` passes; `just ci` passes.
+- Accept: `cargo test -p hyperion-game game` and `cargo test -p hyperion-testkit --test clippy_bans`
+  pass; Clippy fails on a scratch call of `World::sync` and of `World::begin_tick` in a handler
+  (dropped); `just ci` passes.
 
 #### G03.T9.b The walk, events and the schedule
 
@@ -631,7 +646,12 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
 
 - **Decision 6.** No task pays a cost for exact replay alone: ordered commands, the hash every K
   and the session key are the spec's own, and the game keeps no log (note 2).
-- **Provisional.** G02's names as drafted, which T6 re-validates as built.
+- **Re-validated against the store as built** (2026-12-22, T6 on; the store with M1's design review
+  taken). Every Consumes item is there under its name; Consumes now gives the forms a caller needs.
+  The review's changes read here: an enum's `Canonical` is `canonical!`'s `enum` form (note 10);
+  `World::sync` and `World::begin_tick` are banned in the game but at their callers in `game.rs`
+  (note 1, T9.a); a reduction by relation joins the relation's column (note 18). A restored tick
+  has no bound of its own, which is G05's to give ("Re-validate first" there).
 - **The fixtures stay.** The test kinds and columns are always compiled, so a play world carries a
   few empty columns and a subhash each (R3.23); a later migration may remove them once play's own
   kinds prove the same things.
