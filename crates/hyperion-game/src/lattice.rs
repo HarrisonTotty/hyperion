@@ -1,12 +1,11 @@
 //! The lattice of game time: the points at which whatever is stepped advances.
 //!
 //! Stepped state never advances on a tick's `dt`. It advances on one lattice of game time anchored
-//! at the epoch: a level `k` has a point every 1 s ÷ 2ᵏ, so the grid G of the ship systems and of
-//! Coarse craft is level 0, a point every second, and each finer level halves the step, every
-//! level's points among the next's. The finest is level 9, whose step of 1,953,125 ns is the last
-//! that is whole in nanoseconds: 2⁹ divides 10⁹ and 2¹⁰ does not. Fine craft's sub-steps of
-//! 15.625 ms ÷ 2ᵐ are levels 6 + m, m ≤ 3 (the game simulation brainstorm's "The lattice"; plan
-//! G03, Design note 9; G08, Design note 3).
+//! at the epoch: a level `k` has a point every 1 s ÷ 2ᵏ, so the grid G, whose points a tick's walk
+//! steps at, is level 0, a point every second, and each finer level halves the step, every level's
+//! points among the next's. Level 6 has the step of a tick at 1×, 15.625 ms. The finest is level 9,
+//! whose step of 1,953,125 ns is the last that is whole in nanoseconds: 2⁹ divides 10⁹ and 2¹⁰ does
+//! not (the game simulation brainstorm's "The lattice"; plan G03, Design note 9).
 //!
 //! A point is named by its level and its index, the floor of `(t − epoch) ÷ step` for the times
 //! `t` from it to the next point, an `i64` that counts back from the epoch too. Inside the clock

@@ -77,7 +77,7 @@ impl TimeRate {
 impl TryFrom<u32> for TimeRate {
     type Error = BuildTimeRateError;
 
-    /// As [`TimeRate::new`], for the wire's `time_rate` (plan G07).
+    /// As [`TimeRate::new`], for a rate read as a plain number.
     fn try_from(rate: u32) -> Result<Self, Self::Error> {
         Self::new(rate)
     }

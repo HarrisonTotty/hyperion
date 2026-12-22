@@ -7,7 +7,7 @@ use crate::world::World;
 /// A system: a function over the world and the instant, with no state of its own.
 ///
 /// It is scheduled as a closure that captures nothing and lends a function the groups it touches,
-/// `|w, cx| cool(&mut w.thermal, &w.core, cx)`, so its signature says what it reads and writes. What
+/// `|w, cx| advance(&mut w.test, &w.core, cx)`, so its signature says what it reads and writes. What
 /// it needs between two of its loops lives in its group's `scratch { }` section, cleared at each use.
 pub type SystemFn = fn(&mut World, &mut TickContext<'_>);
 
@@ -24,7 +24,8 @@ pub enum Phase {
 /// The systems a point of G runs: each phase's, in the order they were added.
 ///
 /// There is no other order: nothing is sorted, inferred or run in parallel, since the order is
-/// output. It is code and no state, so it is in no hash and no snapshot.
+/// output. It is code and no state, so it is in no hash and no snapshot. The default has no system;
+/// play's own is [`Schedule::standard`].
 #[derive(Clone, Debug, Default)]
 pub struct Schedule {
     systems: Vec<SystemFn>,
@@ -32,8 +33,9 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// The systems that play runs. There are none yet: the first plan with a stepped kind adds its
-    /// own here.
+    /// The systems that play runs.
+    ///
+    /// There are none yet: the first plan with a stepped kind adds its own here.
     #[must_use]
     pub fn standard() -> Self {
         Schedule::default()
@@ -85,7 +87,7 @@ mod tests {
 
     #[test]
     fn systems_run_in_the_order_added_then_the_thresholds() {
-        let schedule = Schedule::standard()
+        let schedule = Schedule::default()
             .with_system(Phase::Thresholds, writes!(3.0))
             .with_system(Phase::Systems, writes!(1.0))
             .with_system(Phase::Thresholds, writes!(4.0))
@@ -112,7 +114,7 @@ mod tests {
     #[test]
     fn play_has_no_system_yet() {
         assert!(Schedule::standard().is_empty());
-        let one = Schedule::standard().with_system(Phase::Thresholds, |_, _| {});
+        let one = Schedule::default().with_system(Phase::Thresholds, |_, _| {});
         assert!(!one.is_empty(), "a threshold check alone needs its points");
     }
 }

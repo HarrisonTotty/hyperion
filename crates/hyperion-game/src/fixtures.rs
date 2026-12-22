@@ -235,8 +235,9 @@ pub enum TestCommand {
         after_ns: u64,
         /// The live entity whose despawn cancels the event, if one owns it.
         owner: Option<EntityId>,
-        /// The event. An entity it names is looked for when it runs, and may be born or die before
-        /// then.
+        /// The event.
+        ///
+        /// An entity it names is looked for when it runs, and may be born or die before then.
         event: TestEvent,
     },
 }
@@ -309,10 +310,13 @@ pub enum TestEvent {
     SpawnUnit(TestUnitSpec),
     /// Despawns an entity, if it still lives.
     Despawn(EntityId),
-    /// Drops the clock's rate to at most this one, which ends the tick at the event.
+    /// Drops the clock's rate to at most this one, which ends the tick at the event if the rate was
+    /// higher.
     DropRate(TimeRate),
     /// Counts a beat of a unit and schedules its next, which the unit owns, so its despawn ends the
-    /// beat. A unit spawned without a beat has none to count: nothing happens, and none follows.
+    /// beat.
+    ///
+    /// A unit spawned without a beat has none to count: nothing happens, and none follows.
     Beat {
         /// The unit.
         unit: Id<TestUnit>,

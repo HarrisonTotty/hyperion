@@ -274,7 +274,8 @@ impl Game {
     /// A drop of the rate ends the tick at the instant that dropped it, once that instant is played
     /// out: the tick is cut [`Cut::RateDrop`] and the next starts there. A span that would go past
     /// the clock window's end stops there, which is a drop to 0: the tick is cut [`Cut::WindowEnd`]
-    /// and the clock stays paused (Design note 6).
+    /// and the clock stays paused (Design note 6). One that ends exactly at the window's end is
+    /// whole and leaves its rate, so it is the next tick, of no span, that is cut and pauses it.
     ///
     /// # Panics
     ///

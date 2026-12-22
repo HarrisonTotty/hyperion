@@ -332,12 +332,17 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
     (`pub enum Drone {}`), its component types with `canonical!` and a pinned size, their group by
     `columns!`, `Attach<Drone>` for what every one starts with, an `Init` for what its spawner
     chooses, and a spawn function if that needs the time or an event. (b) In `world.rs`: the kind at
-    the next number from 1, for ever, and one line for the group. (c) As it needs them: a system in
-    `Schedule::standard()`, a `Command` variant with its checks (note 8) and effect, a `GameEvent`
-    variant with its arm in the dispatch, a tag stating its moment. (d) A scenario in `scenarios()`,
-    which gives it the two runs, the log's replay, a golden and load identity. A new group moves the
-    world's walk and so every replay golden: one `PLAY_VERSION` bump, re-blessed by test name in the
-    same commit. Nothing in `Game`, the walk or the harness changes.
+    the next number from 1, for ever, one line for the group, and its columns in the list of
+    `the_world_hashes_by_its_columns`. (c) As it needs them: a system in `Schedule::standard()`, the
+    first of which takes `play_has_no_system_yet` with it (a test that means no system uses
+    `Schedule::default()`); a `Command` variant with its checks (note 8) and its effect, an arm in
+    `Game::apply`; a `GameEvent` variant with its arm in the dispatch; a tag stating its moment,
+    which moves the `rng/tags` golden. (d) A scenario in `scenarios()`, with an arm in
+    `assert_plays_its_row` (`testing/replays.rs`) for what it must have played, which gives it the
+    two runs, the log's replay, a golden and load identity. A new group moves the world's walk and
+    so every replay golden: one `PLAY_VERSION` bump, which `play_version_is_one` and the header of
+    every play golden follow, `rng/tags` among them, re-blessed by test name in the same commit.
+    Nothing else in `Game`, the walk or the harness changes.
 20. **The snapshot, in memory** (Decision 11: "snapshots and exact replay"; L12.8). `GameSnapshot`
     is plain data: the clock's fields and the store's snapshots of the world and the queue (G02
     notes 13 and 15), with no stamp, log, index or schedule. `Game::snapshot` and `Game::restore`

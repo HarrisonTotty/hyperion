@@ -37,7 +37,8 @@ hyperion_ecs::canonical! { Applied { command, outcome } }
 pub enum Cut {
     /// The rate dropped at an event or a threshold: the tick ended at that instant.
     RateDrop,
-    /// The clock reached the end of its window, where it pauses.
+    /// The rate's span went past the end of the clock's window: the tick stopped there and paused
+    /// the clock. A span that ends exactly there is whole, and it is the next tick that is cut.
     WindowEnd,
 }
 
@@ -118,8 +119,10 @@ impl CommandLog {
         &self.records
     }
 
-    /// The commands stamped for `tick`, those refused among them, in `seq` order: what a replay
-    /// gives that tick again. None for a tick the log does not hold.
+    /// The commands stamped for `tick`, those refused among them, in `seq` order.
+    ///
+    /// They are what a replay gives that tick again; there are none for a tick the log does not
+    /// hold.
     pub fn commands_at(&self, tick: Tick) -> impl Iterator<Item = &Stamped> {
         self.records
             .binary_search_by_key(&tick, |record| record.tick)

@@ -255,8 +255,9 @@ mod native_only {
     /// What the game's `clippy.toml` bans beyond the shared list and float bits (plan G03, Design
     /// note 1): `min` and `max`, which are not exact at a signed zero (R4.29), the capacity readers,
     /// the store's among them, since capacity is not state, and the store's stamp readers, which are
-    /// for views outside the tick (R2.4, R4.28), and the world's own sync and start of a tick, which
-    /// `game.rs` alone calls.
+    /// for views outside the tick (R2.4, R4.28), the world's own sync and start of a tick, which
+    /// `game.rs` alone calls, and its lists of what a sync spawned and despawned, which the game's
+    /// sync wrapper alone reads, since a tick's start empties them.
     const GAME_BANS: [&str; 16] = [
         "f64::min",
         "f64::max",

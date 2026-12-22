@@ -84,8 +84,8 @@ impl Command {
         }
     }
 
-    /// Whether the command means nothing once the clock has reached its window's end, where the
-    /// rate stays 0 (Design note 6).
+    /// Whether the command means nothing once the clock has reached its window's end, past which no
+    /// rate takes it (Design note 6).
     #[must_use]
     fn needs_time_ahead(&self) -> bool {
         match self {
@@ -254,7 +254,8 @@ hyperion_ecs::canonical! {
 pub enum Rejection {
     /// Its origin may not send it.
     NotPermitted,
-    /// The clock is at the end of its window, where it stays paused.
+    /// The clock is at the end of its window, past which no rate takes it: it is paused there, or
+    /// this tick pauses it.
     AtWindowEnd,
     /// It names an entity that is not live, or is of another kind than it asks for.
     NoSuchEntity,

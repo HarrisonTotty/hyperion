@@ -43,8 +43,9 @@ hyperion_ecs::world! {
     /// No kind of play's exists yet, so its kinds are the test's, numbered from the block ruling
     /// R3.23 reserves, `0xF000`; play's take 1 up. A kind's number is saved, so it is for ever.
     pub struct World;
-    /// The world's queued changes: a spawn, a despawn, a row put in or taken out. Each is applied
-    /// at the next sync, a point of game time, never at once.
+    /// The world's queued changes: a spawn, a despawn, a row put in or taken out.
+    ///
+    /// Each is applied at the next sync, a point of game time, never at once.
     commands Commands;
     snapshot WorldSnapshot;
     kinds { TestUnit = 0xF000, TestPiece = 0xF001 }

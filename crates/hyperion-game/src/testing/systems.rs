@@ -1,7 +1,7 @@
 //! The test systems: a change over time, a draw and a threshold, each over the groups it touches
 //! (plan G03, Design note 18).
 
-use hyperion_ecs::{join2, join3};
+use hyperion_ecs::{Opt, join2, join3};
 
 use crate::fixtures::{TestColumns, TestSlope};
 use crate::game::TickContext;
@@ -14,13 +14,18 @@ use crate::world::Core;
 /// The level above which [`trip`] drops the rate.
 pub const TRIP_LEVEL: f64 = 1_000.0;
 
+/// Why a level's slope is `expect`ed: a join would pass over a row without one in silence (Design
+/// note 18).
+const HAS_A_SLOPE: &str = "a unit's Init and a piece's give each a slope, which nothing takes away";
+
 /// Advances each stepped level by its slope over the time since it was last held, seconds.
 ///
 /// # Panics
 ///
-/// Never: both times are in the clock window.
+/// Never: both times are in the clock window, and every unit and piece has a slope.
 pub fn drift(test: &mut TestColumns, core: &Core, cx: &mut TickContext<'_>) {
-    for (_, mut level, slope, held) in join3(test.level.write(), &test.slope, &core.held_at) {
+    for (_, mut level, slope, held) in join3(test.level.write(), Opt(&test.slope), &core.held_at) {
+        let slope = slope.expect(HAS_A_SLOPE);
         let since = cx
             .now()
             .checked_since(held.0)
@@ -43,9 +48,10 @@ pub fn jitter(test: &mut TestColumns, core: &Core, cx: &mut TickContext<'_>) {
 ///
 /// # Panics
 ///
-/// Never: 1 is a rate.
+/// Never: 1 is a rate, and every unit and piece has a slope.
 pub fn trip(test: &mut TestColumns, cx: &mut TickContext<'_>) {
-    for (_, level, mut slope) in join2(&test.level, test.slope.write()) {
+    for (_, level, slope) in join2(&test.level, Opt(test.slope.write())) {
+        let mut slope = slope.expect(HAS_A_SLOPE);
         if level.0 > TRIP_LEVEL && slope.0 != 0 {
             *slope = TestSlope(0);
             cx.drop_rate(TimeRate::new(1).expect("1 is a power of ten"));
@@ -56,7 +62,7 @@ pub fn trip(test: &mut TestColumns, cx: &mut TickContext<'_>) {
 /// `drift` alone, scheduled: what a level comes to is its slope over the time it was stepped.
 #[must_use]
 pub fn drifting() -> Schedule {
-    Schedule::standard().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
+    Schedule::default().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
 }
 
 /// `drift`, then `jitter`, scheduled: levels move, and nothing drops the rate.
@@ -126,7 +132,7 @@ mod tests {
 
     #[test]
     fn jitter_draws_by_entity_and_point() {
-        let by = Schedule::standard()
+        let by = Schedule::default()
             .with_system(Phase::Systems, |w, cx| jitter(&mut w.test, &w.core, cx));
         // The points −1 s and 0 s: the lattice's indices −1 and 0.
         let game = play(time(-2, 500_000_000), time(0, 0), 1, 0, by);

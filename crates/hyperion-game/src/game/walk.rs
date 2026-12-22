@@ -13,9 +13,11 @@ use crate::lattice::{Lattice, LatticeLevel};
 use crate::world::HeldAt;
 
 impl Game {
-    /// Plays every instant from the present to `end`, both counted, and leaves the present at
-    /// `end`; or, once the rate has dropped, at the end of the instant that dropped it. Gives the
-    /// number of events run.
+    /// Plays every instant from the present to `end`, both counted, and gives the number of events
+    /// run.
+    ///
+    /// It leaves the present at `end` or, once the rate has dropped, at the instant that dropped it,
+    /// played out.
     ///
     /// An event scheduled for the present, by a command of this tick, is an instant of the walk; a
     /// point of G at the present is not, since the walk before ended on it.
@@ -42,7 +44,9 @@ impl Game {
     }
 
     /// The next point of G after the present, while something is stepped: a [`HeldAt`] has a row
-    /// and the schedule a system. Else the walk goes from event to event.
+    /// and the schedule a system.
+    ///
+    /// While nothing is, there is none, and the walk goes from event to event.
     #[must_use]
     fn next_point(&self) -> Option<UniverseTime> {
         let stepped = !self.world.core.held_at.is_empty() && !self.schedule.is_empty();
@@ -121,7 +125,7 @@ mod tests {
 
     /// The handle a unit numbered `raw` has or will have, taken from another world.
     fn unit(raw: u64) -> Id<TestUnit> {
-        let mut other = Session::new(1, Schedule::standard());
+        let mut other = Session::new(1, Schedule::default());
         other.tick((0..raw).map(|_| TestCommand::SpawnUnit(BARE)));
         Id::check(id(raw), &other.game.world.entities).unwrap()
     }
@@ -151,13 +155,13 @@ mod tests {
     }
 
     fn drifting() -> Schedule {
-        Schedule::standard().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
+        Schedule::default().with_system(Phase::Systems, |w, cx| drift(&mut w.test, &w.core, cx))
     }
 
     /// A schedule whose one system adds 1 to every level at each point visited, that of a unit
     /// never stepped among them.
     fn counting() -> Schedule {
-        Schedule::standard().with_system(Phase::Systems, |w, _| {
+        Schedule::default().with_system(Phase::Systems, |w, _| {
             for (_, mut level) in w.test.level.iter_mut() {
                 level.0 += 1.0;
             }
@@ -248,7 +252,7 @@ mod tests {
     #[test]
     fn events_run_in_time_and_seq_order_at_their_exact_times() {
         // With no system nothing is stepped, so each unit stays held at the instant that made it.
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let record = session.tick([
             after(3 * SECOND + 1, labelled(1)),
             after(1, labelled(2)),
@@ -291,7 +295,7 @@ mod tests {
     #[test]
     fn a_point_s_steps_run_before_its_events() {
         // The system copies the count it finds, so a beat at a point shows on the next point alone.
-        let watch = Schedule::standard().with_system(Phase::Systems, |w, _| {
+        let watch = Schedule::default().with_system(Phase::Systems, |w, _| {
             for (_, mut level, beats) in join2(w.test.level.write(), &w.test.beats) {
                 level.0 = f64::from(u32::try_from(beats.count).unwrap());
             }
@@ -324,14 +328,14 @@ mod tests {
         session.tick([]);
         assert_same(&session.levels(), &[20.0]);
         // One stepped, but no system to step it: no point is visited, and it is never held anew.
-        let mut idle = Session::new(1_000, Schedule::standard());
+        let mut idle = Session::new(1_000, Schedule::default());
         idle.tick([TestCommand::SpawnUnit(STEPPED)]);
         assert_eq!(idle.held(), [(1, UniverseTime::EPOCH)]);
     }
 
     #[test]
     fn a_spawn_in_a_handler_is_seen_by_the_next_event_at_its_instant() {
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let first = unit(1);
         let far = NonZeroU64::new(1_000 * SECOND).unwrap();
         let spawn = TestEvent::SpawnUnit(TestUnitSpec {
@@ -367,7 +371,7 @@ mod tests {
     /// A session at 1,000× that has just been cut at 3.5 s, at which one unit was spawned after the
     /// drop to 10×, with another to come a nanosecond later.
     fn cut() -> (Session, TickRecord) {
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let at = 3 * SECOND + 500_000_000;
         let record = session.tick([
             after(SECOND, TestEvent::DropRate(rate(1_000))), // no lower: no drop
@@ -442,7 +446,7 @@ mod tests {
     #[test]
     fn the_window_s_end_outranks_a_drop_at_it() {
         use hyperion_sim::time::{ClockWindow, Span};
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         session.game.now = ClockWindow::END.checked_sub(Span::from_seconds(5)).unwrap();
         let record = session.tick([
             after(5 * SECOND, TestEvent::DropRate(rate(10))),
@@ -463,7 +467,7 @@ mod tests {
     #[test]
     fn a_drop_before_the_window_s_end_is_a_drop() {
         use hyperion_sim::time::{ClockWindow, Span};
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         session.game.now = ClockWindow::END.checked_sub(Span::from_seconds(5)).unwrap();
         let record = session.tick([after(4 * SECOND, TestEvent::DropRate(rate(10)))]);
         assert_eq!((record.cut, record.rate), (Some(Cut::RateDrop), rate(10)));
@@ -473,7 +477,7 @@ mod tests {
     #[test]
     fn a_system_s_structural_changes_apply_at_its_point() {
         // The system despawns whatever it steps, and gives each a successor held at the point.
-        let replace = Schedule::standard().with_system(Phase::Systems, |w, cx| {
+        let replace = Schedule::default().with_system(Phase::Systems, |w, cx| {
             for (id, _) in w.core.held_at.iter() {
                 w.commands.despawn(id);
                 spawn_test_unit(&mut w.commands, cx, STEPPED);
@@ -530,7 +534,7 @@ mod tests {
             ..BARE
         };
         // By a command: neither its beat nor the drop it was given is left to run.
-        let mut session = Session::new(1, Schedule::standard());
+        let mut session = Session::new(1, Schedule::default());
         session.tick([TestCommand::SpawnUnit(spec)]);
         session.tick([owned(SECOND, 1, TestEvent::DropRate(rate(0)))]);
         assert_eq!(session.game.events().len(), 2);
@@ -538,7 +542,7 @@ mod tests {
         assert!(session.game.events().is_empty());
 
         // In the middle of a tick, at the very instant of its first beat, which was scheduled after.
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let record = session.tick([
             after(2 * SECOND, TestEvent::Despawn(id(1))),
             TestCommand::SpawnUnit(spec),
@@ -550,7 +554,7 @@ mod tests {
 
     #[test]
     fn a_cascade_cancels_every_despawned_entity_s_events() {
-        let mut session = Session::new(1, Schedule::standard());
+        let mut session = Session::new(1, Schedule::default());
         let units = TestCommand::SpawnUnit(TestUnitSpec { pieces: 2, ..BARE });
         session.tick([units, TestCommand::SpawnUnit(BARE)]);
         let event = || TestEvent::DropRate(TimeRate::PAUSED);
@@ -564,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_drop_at_the_span_s_last_instant_is_a_cut_of_the_whole_span() {
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let last = 15 * SECOND + 625_000_000;
         let record = session.tick([after(last, TestEvent::DropRate(rate(10)))]);
         assert_eq!(record.dt, rate(1_000).tick_span());
@@ -591,7 +595,7 @@ mod tests {
                 level.0 += cx.now().checked_since(held.0).unwrap().as_seconds_f64();
             }
         };
-        let both = Schedule::standard()
+        let both = Schedule::default()
             .with_system(Phase::Systems, since)
             .with_system(Phase::Thresholds, since);
         let mut session = Session::new(1, both);
@@ -648,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_beat_of_a_unit_without_beats_or_of_a_dead_one_does_nothing() {
-        let mut session = Session::new(1_000, Schedule::standard());
+        let mut session = Session::new(1_000, Schedule::default());
         let every = NonZeroU64::new(SECOND).unwrap();
         let beat = |raw| {
             let unit = unit(raw);
