@@ -224,3 +224,27 @@ fn the_hash_covers_the_live_entries_alone() {
     a.schedule(4, None, 40);
     assert_ne!(hash(&a), hash(&b));
 }
+
+#[test]
+fn restore_refuses_entries_out_of_at_and_seq_order() {
+    let mut queue = EventQueue::new();
+    for (at, event) in [(1, "a"), (2, "b"), (2, "c")] {
+        queue.schedule(at, None, event);
+    }
+    let snapshot = queue.snapshot();
+    for (order, why) in [
+        ([1, 0, 2], "two times out of order"),
+        ([0, 2, 1], "one time's sequence numbers out of order"),
+    ] {
+        let reordered = EventQueueSnapshot {
+            next_seq: snapshot.next_seq,
+            entries: order.iter().map(|&i| snapshot.entries[i]).collect(),
+        };
+        let error = EventQueue::restore(reordered, &EntityAllocator::new()).unwrap_err();
+        assert_eq!(
+            (error.column(), error.invariant(), error.id()),
+            ("events", Invariant::Order, None),
+            "{why}"
+        );
+    }
+}
