@@ -698,8 +698,8 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   hashes through `tick.rs`'s `time_words`, the one place that orders its seconds and nanoseconds.
   `TestColumns`' `Attach` is a blanket impl, so a kind joins it by the group's `for` list alone.
 - **T7 as built:** the checks are `Command::validate`, one exhaustive match each for permission, the
-  window's end and the entities named, so a later command answers all three; `Schedule` names its
-  event's entity too. `CommandSeq` and `SourceId` have `new` and `get`, `EventTime` `new` and `get`,
+  window's end and the entities named, so a later command answers all three. `Schedule` asks for
+  its owner live; the entity its event names is looked for when the event runs. `CommandSeq` and `SourceId` have `new` and `get`, `EventTime` `new` and `get`,
   and `Rejection` is an `Error`. `CommandLog::commands_at` gives the `Stamped`s by reference, and
   `push` panics for a record out of turn. `Stamper` alone has no `Canonical`: it is in no hash (note
   2).

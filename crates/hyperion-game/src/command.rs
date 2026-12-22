@@ -387,8 +387,10 @@ mod tests {
             TestCommand::Despawn(id(2)),
             schedule(None, drop_rate.clone()),
             schedule(Some(2), drop_rate.clone()),
-            schedule(None, TestEvent::Despawn(id(2))),
             schedule(Some(1), TestEvent::Beat { unit, every }),
+            // An event's own entity is looked for when it runs, not here.
+            schedule(None, TestEvent::Despawn(id(3))),
+            schedule(None, TestEvent::Despawn(id(4))),
         ] {
             assert_eq!(at_epoch(Origin::Server, live.clone()), Ok(()), "{live:?}");
         }
@@ -399,7 +401,6 @@ mod tests {
             TestCommand::Despawn(id(4)),
             schedule(Some(3), drop_rate.clone()),
             schedule(Some(4), drop_rate),
-            schedule(Some(1), TestEvent::Despawn(id(3))),
         ] {
             assert_eq!(
                 at_epoch(Origin::Server, dead.clone()),
@@ -407,14 +408,6 @@ mod tests {
                 "{dead:?}"
             );
         }
-        // A handle that has gone stale is found dead too.
-        let mut later = world();
-        tick(&mut later, 3, |w| w.commands.despawn(unit));
-        let beat = Command::Test(schedule(None, TestEvent::Beat { unit, every }));
-        assert_eq!(
-            beat.validate(Origin::Server, UniverseTime::EPOCH, &later.entities),
-            Err(Rejection::NoSuchEntity)
-        );
     }
 
     #[test]

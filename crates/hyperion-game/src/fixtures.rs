@@ -235,7 +235,8 @@ pub enum TestCommand {
         after_ns: u64,
         /// The live entity whose despawn cancels the event, if one owns it.
         owner: Option<EntityId>,
-        /// The event, the entity it names live too.
+        /// The event. An entity it names is looked for when it runs, and may be born or die before
+        /// then.
         event: TestEvent,
     },
 }
@@ -284,8 +285,8 @@ impl TestCommand {
         }
     }
 
-    /// Whether every entity the command names, its event's among them, is live and of the kind it
-    /// asks for.
+    /// Whether every entity the command acts on is live and of the kind it asks for: an event's own
+    /// is not asked for until it runs.
     pub(crate) fn names_live(&self, entities: &Entities) -> bool {
         match self {
             TestCommand::SpawnUnit(_) => true,
@@ -294,11 +295,8 @@ impl TestCommand {
             TestCommand::Schedule {
                 after_ns: _,
                 owner,
-                event,
-            } => {
-                owner.is_none_or(|owner| entities.is_live(owner))
-                    && event.named().is_none_or(|named| entities.is_live(named))
-            }
+                event: _,
+            } => owner.is_none_or(|owner| entities.is_live(owner)),
         }
     }
 }
@@ -327,17 +325,6 @@ hyperion_ecs::canonical! {
         Despawn(id) = 1,
         DropRate(to) = 2,
         Beat { unit, every } = 3,
-    }
-}
-
-impl TestEvent {
-    /// The entity the event names, if it names one.
-    fn named(&self) -> Option<EntityId> {
-        match self {
-            TestEvent::SpawnUnit(_) | TestEvent::DropRate(_) => None,
-            TestEvent::Despawn(id) => Some(*id),
-            TestEvent::Beat { unit, every: _ } => Some(unit.raw()),
-        }
     }
 }
 
