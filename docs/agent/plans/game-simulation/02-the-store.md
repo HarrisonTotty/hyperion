@@ -832,9 +832,9 @@ plan's Risks, as built.
 - Accept: `just bench -- store/` runs every case on a pod, its figures recorded with the pod's CPU
   model and load (provisional, R1.10); the ECS
   design review of M1 (README, Conventions) has the figures, and its findings are recorded in
-  Risks. _The bench built 2026-12-22 on the held branch (L10.2, part 1), run once untimed; its
-  figures and the COST part of M1's design review wait (parts 2 and 3), its FORM part is taken
-  (Risks)._
+  Risks. _The bench built 2026-12-22 on the held branch (L10.2, part 1), run once untimed, and M1's
+  design review's FORM part taken; its figures taken 2026-12-22 in step 6, before and after the
+  review's COST changes C1 and C2, both taken (parts 2 and 3; Risks)._
 
 ### G02.T8 Joins
 
@@ -1064,3 +1064,19 @@ G05 pins.
   all (DHAT's 524 blocks are the harness's, alike for 640 timed ticks and 1,280), so note 18's
   target holds where the slice has no queue, and T6's allocation test bounds the queue's (finding
   1).
+- **T7's figures** (L10.2 2, step 6): pod, 32 vCPU, AMD EPYC 7R13, load 0.7 to 4.9; µs, each the
+  median of five passes of `just bench -- store/`, each its own process, on the landed store with
+  step 6's cases and then with C1 and C2. `sync/`: `empty` 0.0043 and 0.0043, `churn` 17.2 and
+  22.9, `oldest` 87.4 and 86.9, `battle` 238.9 and 245.2, `scattered` 1,030 and 105.9, `refit` 8.26
+  and 4.98 (unindexed 0.31 and 0.60), `oldest/indexed` 22.1 and 18.5 (unindexed 15.5 and 15.1);
+  `hash/churn` 296.9 and 296.6; `snapshot/churn` 1,466 and 1,480; `restore/churn` 2,272 and 2,258;
+  `queue/replan` 0.22 and 0.22; `join/`: `sparse` 0.48 and 0.49, `dense` 32.7 and 30.2, `zip` 16.7
+  and 14.4, `tenth` 11.9 and 12.3, `optional` 47.8 and 35.5, `related` 15.9 and 13.4. Provisional
+  (R1.10).
+- **C1 and C2** (M1's design review, COST): both taken by their tests. C1: `sync/scattered` fell
+  89.7% and `sync/oldest` 0.6%; `sync/churn` rose 33% and `sync/refit/unindexed` by 0.29 µs, which
+  its test does not read: C1 alone gives both (17.3 to 23.1 µs and 0.30 to 0.60, five interleaved
+  runs apart), C2 neither, a finding for the review. C2: `join/optional` (the review's `heat`) fell
+  25.7% and `join/related` (its `hull`) 16.2%, and the spike's slice, its store patched alike, ran a
+  churn tick in 174.1 µs against 203.7 and a battle tick in 234.2 against 275.6, its syncs in 31.0
+  and 94.8 against 36.3 and 112.8 (medians of five interleaved runs).
