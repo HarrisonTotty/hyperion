@@ -1,13 +1,14 @@
 //! The tick bench (plan G03, T12; Design note 17): the frame's own cost against the tick budget,
 //! 4 ms at 64 Hz on the minimum machine (ruling R1.10), before any play is added to it.
 //!
-//! Two loads of the test kinds, both at 1× from the epoch under [`drifting`], so that every 64th
-//! tick ends at a point of G, where every unit and piece is stepped, and is hashed:
+//! Three loads of the test kinds from the epoch under [`drifting`], the first two at 1×, so that
+//! every 64th tick ends at a point of G, where every unit and piece is stepped, and is hashed:
 //!
 //! - `design`: 10 units of 50 pieces, given no command once spawned;
 //! - `churn`: 17 times that, with 1,000 bare units spawned every 64 ticks, each despawned 32 ticks
 //!   later and stepped by nothing, and the piece of lowest ID replaced every tick, whose rows are
-//!   among the oldest of every column it is in.
+//!   among the oldest of every column it is in;
+//! - `churn_1000x`: `churn` at 1,000×, each of whose ticks holds 15 or 16 points of G.
 //!
 //! `tick/<load>` is the mean tick of [`TICKS`], and `worst_tick/<load>` the mean of the ten among
 //! them that hold a point of G and a hash. Each is timed once a load has settled, and its commands
@@ -15,7 +16,7 @@
 //! each load through and asks that it does what is said here.
 //!
 //! A figure over the line is a finding to raise, not a CI failure: CI compiles this and never runs
-//! it. `cargo bench -p hyperion-game --features testing --bench tick -- tick` times all four.
+//! it. `cargo bench -p hyperion-game --features testing --bench tick -- tick` times all six.
 
 use std::collections::VecDeque;
 use std::hint::black_box;
@@ -69,25 +70,35 @@ enum Traffic {
     Churning,
 }
 
-/// One of the two loads.
+/// One of the three loads.
 #[derive(Clone, Copy, Debug)]
 struct Load {
     /// Its bench's name in each group.
     name: &'static str,
     /// The units spawned at tick 1, each with its [`PIECES`], all of them stepped.
     units: u32,
+    /// Its game seconds a real second.
+    rate: u32,
     traffic: Traffic,
 }
 
-const LOADS: [Load; 2] = [
+const LOADS: [Load; 3] = [
     Load {
         name: "design",
         units: 10,
+        rate: 1,
         traffic: Traffic::Static,
     },
     Load {
         name: "churn",
         units: 170,
+        rate: 1,
+        traffic: Traffic::Churning,
+    },
+    Load {
+        name: "churn_1000x",
+        units: 170,
+        rate: 1_000,
         traffic: Traffic::Churning,
     },
 ];
@@ -121,7 +132,7 @@ impl Load {
         let start = GameStart {
             session_seed: Seed::new(7),
             now: UniverseTime::EPOCH,
-            rate: TimeRate::new(1).expect("1 is a power of ten"),
+            rate: TimeRate::new(self.rate).expect("a load's rate is a power of ten"),
         };
         let mut game = Game::new(start)
             .expect("the epoch is inside the clock window")
@@ -251,7 +262,9 @@ impl Shown {
         let bare: usize = (0..BARE_LIFE)
             .map(|ago| load.bare_units_at(tick - ago))
             .sum();
-        let at_point = tick.is_multiple_of(HASH_INTERVAL);
+        // A tick ends `rate` ÷ 64 s of game time after the last.
+        let at_point = (tick * u64::from(load.rate)).is_multiple_of(HASH_INTERVAL);
+        let hashed = tick.is_multiple_of(HASH_INTERVAL);
         Shown {
             spawned: load.bare_units_at(tick) + load.pieces_replaced(),
             despawned: load.bare_units_at(tick - BARE_LIFE) + load.pieces_replaced(),
@@ -260,7 +273,7 @@ impl Shown {
             pieces: usize::try_from(load.units * PIECES).expect("8,500 at most"),
             oldest_replaced: load.traffic == Traffic::Churning,
             held_here: if at_point { stepped } else { 0 },
-            hashed: at_point,
+            hashed,
         }
     }
 
@@ -311,7 +324,8 @@ fn assert_plays(load: Load) {
         assert_eq!(shown, expected, "{} at {tick:?}", load.name);
         worst += u32::from(shown.hashed);
         // A slope of 1 over the seconds stepped, one from each point to the next.
-        let points = u32::try_from(tick.get() / HASH_INTERVAL).expect("11 at most");
+        let points = tick.get() * u64::from(load.rate) / HASH_INTERVAL;
+        let points = u32::try_from(points).expect("11,000 at most");
         let level = game.world().test.level.get(first_unit).expect("it stays").0;
         assert!(
             level.total_cmp(&f64::from(points)).is_eq(),
@@ -368,7 +382,7 @@ fn worst_ticks(load: Load) -> Duration {
     })
 }
 
-/// Both groups over both loads, each load first played through and checked.
+/// Both groups over the three loads, each load first played through and checked.
 fn tick(c: &mut Criterion) {
     for load in LOADS {
         assert_plays(load);

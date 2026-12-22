@@ -325,7 +325,8 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     piece is `HeldAt`, but the churning ones, under `drift` at G, so every point is visited and
     every row stepped. Each load's mean tick over 640 ticks and its worst (a point of G and a hash)
     are recorded with the pod's CPU model and load, against 4 ms (R1.10): the frame's own cost, to
-    which later series add their systems and views.
+    which later series add their systems and views. Both loads run at 1×, and churn at 1,000× too,
+    the rate the report judges the margin at, since at 1× 63 ticks in 64 step nothing (L15.3).
 18. **Systems take the groups they touch** (R4.10): `fn drift(test: &mut TestColumns, core: &Core,
 cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
     `|w, cx| drift(&mut w.test, &w.core, cx)`, that coerces to `SystemFn`, in the spec's order
@@ -586,9 +587,9 @@ wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes. _Bui
 
 Size S; after T11, beside T14.b. `crates/hyperion-game/benches/tick.rs`; `Cargo.toml`:
 `[lib] bench = false`, `criterion` a dev-dependency, `[[bench]] name = "tick"`, `harness = false`,
-`required-features = ["testing"]`; groups `tick/{design,churn}` and `worst_tick/{design,churn}`
-(note 17); the figures in this plan's Risks as built, and the ask in the README's "Awaiting the
-owner".
+`required-features = ["testing"]`; groups `tick/{design,churn,churn_1000x}` and
+`worst_tick/{design,churn,churn_1000x}` (note 17); the figures in this plan's Risks as built, and
+the ask in the README's "Awaiting the owner".
 
 - Accept: `cargo bench -p hyperion-game --features testing --bench tick -- tick` runs on a pod,
   its figures recorded with the pod's CPU model and load against 4 ms; `just ci` passes, its
@@ -678,14 +679,15 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   few empty columns and a subhash each (R3.23); a later migration may remove them once play's own
   kinds prove the same things.
 - **The bench.** Pod figures are provisional; a miss is a finding, not a failed task (R1.10).
-- **T12 as built:** the bench runs at 1×, which note 17 left open: every 64th tick then ends at a
-  point of G and is hashed, and `worst_tick` is the mean of those. On a pod (16 vCPU, AMD EPYC 7R13,
-  load 0.9 to 1.3), against 4 ms: `tick/design` 0.13 µs, `tick/churn` 43 µs, `worst_tick/design`
-  6.0 µs, `worst_tick/churn` 145 µs. The churn load's mean tick is 92% `World::sync`, three quarters
-  of that closing the gaps the oldest rows leave in the columns and the relation's index. Timed once
-  in scratch at other rates, which the bench doesn't hold: at 1,000×, a Coarse craft's cap (G08 note
-  9), 0.05 ms at design and 0.89 ms at churn; over the line, churn at 10,000× (8.4 ms) and 100,000×
-  (85 ms) and design at 100,000× (5.1 ms), where the spec's own case steps nothing (G08.T7).
+- **T12 as built:** the bench's first two loads run at 1×: every 64th tick then ends at a point of G
+  and is hashed, and `worst_tick` is the mean of those. On a pod (16 vCPU, AMD EPYC 7R13, load 0.9
+  to 1.3), against 4 ms: `tick/design` 0.13 µs, `tick/churn` 43 µs, `worst_tick/design` 6.0 µs,
+  `worst_tick/churn` 145 µs. The churn load's mean tick is 92% `World::sync`, three quarters of that
+  closing the gaps the oldest rows leave in the columns and the relation's index. Timed once in
+  scratch at other rates, of which the bench now holds churn at 1,000× (L15.3): at 1,000×, a Coarse
+  craft's cap (G08 note 9), 0.05 ms at design and 0.89 ms at churn; over the line, churn at 10,000×
+  (8.4 ms) and 100,000× (85 ms) and design at 100,000× (5.1 ms), where the spec's own case steps
+  nothing (G08.T7).
 - **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
 &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
   store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`.

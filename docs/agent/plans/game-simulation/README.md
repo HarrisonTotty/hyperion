@@ -424,7 +424,7 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
 
 One thing awaits the owner: **the tick budget's run**, by hand on the minimum machine, an i7-8665U,
 with nothing else running (R1.10):
-`cargo bench -p hyperion-game --features testing --bench tick -- tick`. Its four figures go beside
+`cargo bench -p hyperion-game --features testing --bench tick -- tick`. Its six figures go beside
 the pod's in G03's Risks ("T12 as built"), against 4 ms, and their ratio then scales later pod
 figures.
 
