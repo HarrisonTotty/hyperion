@@ -76,7 +76,8 @@ impl EntityAllocator { pub const fn new() -> Self;            // the first ID is
                        pub fn allocate(&mut self) -> EntityId; // increasing, never repeated
                        pub const fn next(&self) -> EntityId;   // above every ID handed out
                        pub const fn resume_at(next: EntityId) -> Self; }
-pub struct KindId(u16);                  // [T2] Clone, Copy, Eq, Ord, Hash; serde; saved
+pub struct KindId(u16);                  // [T2] Clone, Copy, Eq, Ord, Hash; serde; saved;
+                                         // get(self) -> u16 public, its constructor not
 pub trait Kind: 'static { const ID: KindId; const NAME: &'static str; }   // world! implements it
 pub struct Id<K> { raw: EntityId, kind: PhantomData<fn() -> K> }          // [T2]
 // by hand, no bound on K: Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug; serde as
@@ -87,8 +88,8 @@ impl<K> From<Id<K>> for EntityId;
 pub struct Entities { rows: Column<KindId> }  // [T2] the live set, sorted; no public constructor
                                               // or mutator
 impl Entities { pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool;
-                pub fn is_live(&self, id: EntityId) -> bool;
-                pub fn kind_of(&self, id: EntityId) -> Option<KindId>;
+                pub fn is_live(&self, id: impl Into<EntityId>) -> bool;
+                pub fn kind_of(&self, id: impl Into<EntityId>) -> Option<KindId>;
                 pub fn iter(&self) -> impl Iterator<Item = (EntityId, KindId)> + '_; }
 pub struct EntitiesSnapshot { pub next: EntityId, pub ids: Vec<EntityId>, pub kinds: Vec<KindId> }
 
@@ -97,12 +98,12 @@ pub struct Column<T> { ids: Vec<EntityId>, stamps: Vec<Tick>, values: Vec<T>,   
                        summary: Tick, now: Tick, removed: Vec<EntityId>, tail: Vec<T>,
                        kept: Option<Vec<(EntityId, T)>> }   // `kept`: a `keep` column's (T4.c)
                        // never Clone, never serde (R2.2); `tail` only after a middle insert
-impl<T> Column<T> {
-    pub fn new() -> Self; pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool;
+impl<T> Column<T> {   // no public constructor and no Default: a column comes with its group
+    pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool;
     pub fn ids(&self) -> &[EntityId]; pub fn values(&self) -> &[T];        // the rows, aligned
-    pub fn contains(&self, id: EntityId) -> bool;
-    pub fn get(&self, id: EntityId) -> Option<&T>;                         // binary search
-    pub fn get_mut(&mut self, id: EntityId) -> Option<Mut<'_, T>>;
+    pub fn contains(&self, id: impl Into<EntityId>) -> bool;
+    pub fn get(&self, id: impl Into<EntityId>) -> Option<&T>;              // binary search
+    pub fn get_mut(&mut self, id: impl Into<EntityId>) -> Option<Mut<'_, T>>;
     pub fn iter(&self) -> impl Iterator<Item = (EntityId, &T)>;            // ID order, the only one
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (EntityId, Mut<'_, T>)>;
     pub fn buffer_bytes(&self) -> u64;   // reserved bytes, for tests; banned in the game (R4.28)
@@ -188,7 +189,8 @@ pub struct RowPatch { pub ship: ShipsPatch, /* … */ }   // [T11] `Option<Optio
 impl Row { pub fn patch_from(&self, base: &Row) -> RowPatch; }   // [T11] exact (note 23)
 
 // event.rs [T6]; its serde, and EventHandle's Canonical, in event/serde.rs (R5.2)
-pub struct EventSeq(u64);                // Clone, Copy, Eq, Ord, Hash; serde; Canonical; saved
+pub struct EventSeq(u64);                // Clone, Copy, Eq, Ord, Hash; serde; Canonical; saved;
+                                         // get(self) -> u64, a handler's moment
 pub struct EventHandle<K> { at: K, seq: EventSeq }   // Clone, Copy, Eq, Ord, Hash; at(), seq();
                                          // serde bounded on K; Canonical: its key, then its seq
 pub struct EventQueue<K, E> { entries: BTreeMap<(K, EventSeq), (Option<EntityId>, E)>,
@@ -197,7 +199,7 @@ impl<K: Ord + Copy, E> EventQueue<K, E> {
     pub fn new() -> Self; pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool;
     pub fn schedule(&mut self, at: K, owner: Option<EntityId>, event: E) -> EventHandle<K>;
     pub fn cancel(&mut self, handle: EventHandle<K>) -> bool;      // false for a stale handle
-    pub fn cancel_owned(&mut self, owner: EntityId) -> u64;        // how many it removed
+    pub fn cancel_owned(&mut self, owner: impl Into<EntityId>) -> u64;   // how many it removed
     pub fn next_time(&self) -> Option<K>;
     pub fn pop_due(&mut self, until: K) -> Option<DueEvent<K, E>>; // the first at or before until
     pub fn iter(&self) -> impl Iterator<Item = (EventHandle<K>, Option<EntityId>, &E)> + '_;
@@ -219,14 +221,16 @@ impl Canonicaliser { pub const fn new() -> Self; pub fn word(&mut self, w: u64);
                      pub fn finish(&self) -> StateHash; }
 // `record`, `recording` and `into_words` are T11's, in `__private` (R6.7)
 pub trait Canonical { fn canon(&self, c: &mut Canonicaliser); }
-// impls: u8–u64, i8–i64, bool, f64, EntityId, Id<K>, KindId, Tick, StateHash, Option<T>, [T; N],
-// [T] and Vec<T> (length first), str and String, tuples to four; never usize or f32
+// impls: u8–u64, NonZeroU64, i8–i64, bool, f64, EntityId, Id<K>, KindId, Tick, StateHash,
+// Option<T>, [T; N], [T] and Vec<T> (length first), str and String, tuples to four; never usize
+// or f32
 #[macro_export] macro_rules! canonical { /* Heat { kelvin => kelvin.value(), capacity } */ }
+// and an enum's: `canonical! { enum Order { Halt = 0, Turn(rate) = 1 } }`, each number distinct
 
 // join.rs [T8]
 pub trait Term<'a>: sealed::Sealed { type Item; /* the leapfrog's seek and take */ }
 pub trait Required<'a>: Term<'a> {}      // sealed: &'a Column<T> and Write<'a, T>
-// Term is also implemented by Opt<Tm> (Option<Tm::Item>) and Not<'a, T> (())
+// Term is also implemented by Opt<Tm> (Option<Tm::Item>, Tm required) and Not<'a, T> (())
 pub struct Write<'a, T>; pub struct Opt<Tm>(pub Tm); pub struct Not<'a, T>(pub &'a Column<T>);
 pub fn join2<'a, A: Required<'a>, B: Term<'a>>(a: A, b: B)
     -> impl Iterator<Item = (EntityId, A::Item, B::Item)>;
@@ -240,7 +244,7 @@ pub trait Relation: Copy { type Target: Kind; const ON_TARGET_DESPAWN: OnTargetD
 pub struct RelationColumn<R> { column: Column<R>, index: Vec<(EntityId, EntityId)>, /* … */ }
 impl<R: Relation> RelationColumn<R> {
     pub fn column(&self) -> &Column<R>;    // reads and join terms; no Mut, no Write
-    pub fn get(&self, source: EntityId) -> Option<R>;
+    pub fn get(&self, source: impl Into<EntityId>) -> Option<R>;
     pub fn sources_of(&self, target: Id<R::Target>) -> impl Iterator<Item = EntityId> + '_;
 }
 ```
@@ -295,7 +299,8 @@ impl<R: Relation> RelationColumn<R> {
    checked by `World::check` after every sync in the tests and by restore: **I1** equal lengths;
    **I2** `ids` strictly increasing; **I3** every row's ID live in `Entities`; **I4** `summary` at
    least every stamp; **I5** a relation's index equals its rows' (target, source) pairs sorted;
-   **I6** every ID in the store's own fields below the counter; **I7** every kind declared, every
+   **I6** every ID in the store's own fields below the counter, and a restored counter at most 2⁶³,
+   so that it cannot run out (the design review's finding 8); **I7** every kind declared, every
    live relation target of its kind. Capacity: play never shrinks a buffer ("`Vec` will never
    automatically shrink itself"); restore reserves `len + len / 4`; capacity is not state, so the
    game may not read it (R4.28). A hot component pins its size with
@@ -441,11 +446,12 @@ impl<R: Relation> RelationColumn<R> {
     a saved counter, so the order is total. The snapshot is the live entries in key order and
     `next_seq`; `by_owner` is rebuilt, and restore refuses entries out of `(at, seq)` order or with
     a repeated `seq` (`Order`), a `seq` at or above `next_seq` (`Counter`) and an owner at or above
-    the counter (`Counter`, naming it) (R2.10; decide-4). The game keys the queue by its own
-    `EventTime` (R3.31), so the snapshot and every saved `EventHandle<EventTime>` take the store's
-    serde and `Canonical`; a saved handle is restored as IDs are, and a stale one cancels nothing.
-    With exact removal the queue stays at its live size. A B-tree node holds B − 1 to 2B − 1 entries
-    ("we reduce the number of allocations by a factor of B",
+    the counter (`Counter`, naming it) (R2.10; decide-4), and a `next_seq` past 2⁶³ (`Counter`), so
+    that a restored counter cannot run out (the design review's finding 8). The game keys the queue
+    by its own `EventTime` (R3.31), so the snapshot and every saved `EventHandle<EventTime>` take
+    the store's serde and `Canonical`; a saved handle is restored as IDs are, and a stale one
+    cancels nothing. With exact removal the queue stays at its live size. A B-tree node holds B − 1
+    to 2B − 1 entries ("we reduce the number of allocations by a factor of B",
     <https://doc.rust-lang.org/std/collections/struct.BTreeMap.html>), so schedule and cancel
     allocate and free a node now and then: the store's one allocation in steady state.
 14. **`columns!` and `world!`** (Change 8, R2.11, R4.10). `columns!` writes a group's struct of
@@ -475,36 +481,38 @@ impl<R: Relation> RelationColumn<R> {
     types `Canonical` or serde's traits, so a column's type is the game's, wrapping or mapping a sim
     type (`canonical!`'s `=>`). Expanded in `hyperion-game`, the macros are external and Clippy
     skips most lints, so the store's unit tests expand both over a fixture world, local and linted.
-    No proc-macro crate, no `syn`.
+    No proc-macro crate, no `syn`. A `Relation` in a `columns { }` section, where it would have no
+    index and no policy, fails to compile (the design review's finding 5).
 15. **Snapshot and restore** (R2.2, R2.3, R2.10, R4.13). `World::snapshot` copies each column's
     `ids` and `values` (a memcpy for `Copy` values: some 0.4 ms for 4 MB, an estimate), the entity
     table and the counter; no stamps, logs or indexes. The game's writer serialises it, never the
-    sim thread. `World::restore(snapshot, now)` checks I1 to I7, refusing any ID at or above the
-    counter in the store's own fields and a live relation target of another kind, but accepting a
-    stale handle in a value (R2.10); it rebuilds the indexes, stamps every row with `now` and
-    reserves headroom. The store's plain snapshot types derive serde with `deny_unknown_fields`;
-    every snapshot type is `Clone`, `Send` and, bounded on its parameters, `PartialEq` (R6.7), and
-    the generated ones take the caller's attributes. `snapshot` panics while commands are pending
-    or a `keep` column holds a value.
-    `Column`, `World` and the other live structures never derive serde (R2.2). The saved form is
-    G05's, pinned by its wire-form test.
-16. **The canonical hash** (R2.11). `Canonicaliser` takes `u64` words, never `usize`: word i goes
-    to lane i mod 4, `l = (l ^ w).wrapping_mul(M); l ^= l >> 32`, with M = `0x9E37_79B9_7F4A_7C15`
+    sim thread. `World::restore(snapshot, now)` checks I1 to I7, refusing a counter past 2⁶³ (the
+    design review's finding 8), any ID at or above the counter in the store's own fields and a live
+    relation target of another kind, but accepting a stale handle in a value (R2.10); it rebuilds
+    the indexes, stamps every row with `now` and reserves headroom. The store's plain snapshot types
+    derive serde with `deny_unknown_fields`; every snapshot type is `Clone`, `Send` and, bounded on
+    its parameters, `PartialEq` (R6.7), and the generated ones take the caller's attributes.
+    `snapshot` panics while commands are pending or a `keep` column holds a value. `Column`, `World`
+    and the other live structures never derive serde (R2.2). The saved form is G05's, pinned by its
+    wire-form test.
+16. **The canonical hash** (R2.11). `Canonicaliser` takes `u64` words, never `usize`: word i goes to
+    lane i mod 4, `l = (l ^ w).wrapping_mul(M); l ^= l >> 32`, with M = `0x9E37_79B9_7F4A_7C15`
     (⌊2⁶⁴/φ⌋, odd), the lanes starting at π's first four 64-bit fraction words
     (`0x243F_6A88_85A3_08D3`, `0x1319_8A2E_0370_7344`, `0xA409_3822_299F_31D0`,
     `0x082E_FA98_EC4E_6C89`); `finish` folds the word count and the lanes in lane order through
-    MurmurHash3's `fmix64`. Four independent chains hide the multiply's latency, where base's
-    FNV-1a (`crates/hyperion-base/src/rng/domain_tag.rs:110`) takes a multiply a byte. `f64` is
-    its bits, so −0.0 and +0.0 differ, but every NaN hashes as `0x7ff8_0000_0000_0000`, since a
-    NaN's bits are the target's choice (the skill's "Hazards across targets"; the testkit's
-    `f64_word_digest` does the same, `golden.rs:399-406`). Each column has a subhash, of its row
-    count and then each ID and value; `World`'s walk feeds the entity table's subhash, the counter
-    and every column's subhash in declaration order, and `column_hashes` names the column a failing
-    replay diverges in. The mix detects divergence; it is no equality test, since flipping bit 63
-    of a word and bits 63 and 31 of its lane's next word cancel, so rows compare by words (note 23).
-    Known-answer tests pin it on native and wasip1. The float-bit ban stays in the crate's
-    `clippy.toml`, its reason naming `Canonicaliser::f64`, whose
-    `#[expect(clippy::disallowed_methods, reason = …)]` is the one exception (spec:666-670).
+    MurmurHash3's `fmix64`. Four independent chains hide the multiply's latency, where base's FNV-1a
+    (`crates/hyperion-base/src/rng/domain_tag.rs:110`) takes a multiply a byte. `f64` is its bits,
+    so −0.0 and +0.0 differ, but every NaN hashes as `0x7ff8_0000_0000_0000`, since a NaN's bits are
+    the target's choice (the skill's "Hazards across targets"; the testkit's `f64_word_digest` does
+    the same, `golden.rs:399-406`). Each column has a subhash, of its row count and then each ID and
+    value; `World`'s walk feeds the entity table's subhash, the counter and every column's subhash
+    in declaration order, and `column_hashes` names the column a failing replay diverges in. The mix
+    detects divergence; it is no equality test, since flipping bit 63 of a word and bits 63 and 31
+    of its lane's next word cancel, so rows compare by words (note 23). Known-answer tests pin it on
+    native and wasip1. The float-bit ban stays in the crate's `clippy.toml`, its reason naming
+    `Canonicaliser::f64`, whose `#[expect(clippy::disallowed_methods, reason = …)]` is the one
+    exception (spec:666-670). An enum hashes by `canonical!`'s `enum` form, each variant's number
+    given, asserted distinct and fed before its fields (the design review's finding 4).
 17. **Speed rules for the store's code.** Loops over zipped slices; where an index loop remains,
     one `assert_eq!` of the lengths before it, never `debug_assert!`, which tells the optimiser
     nothing in release. `#[inline]` on small public non-generic functions, since automatic
@@ -551,11 +559,12 @@ impl<R: Relation> RelationColumn<R> {
     "events"), the `Invariant` and the ID; its `Display` is lowercase with no full stop. Panics are
     bugs, each stated under `# Panics`: `begin_tick` with a tick not after the last; `removed_since`
     for an older tick (R2.3); `snapshot` with commands pending or a `keep` column holding a value;
-    the world's hash (`Canonical for World`) with commands pending, as `snapshot`; a touched `sync`
-    starting with a `keep` value undrained; `take_despawned` on a column not marked `keep`; a
-    `Forbid` relation's target despawned while a source that outlives the sync names it;
-    `Tick::next` and `EntityAllocator::allocate` past `u64::MAX`, unreachable (9 × 10⁹ years at 64
-    Hz; 5.8 × 10⁸ years at 10³ spawns a second), as `expect`s.
+    the world's hash (`Canonical for World`) with commands pending or a `keep` column holding a
+    value, as `snapshot` (the design review's finding 9); a touched `sync` starting with a `keep`
+    value undrained; `take_despawned` on a column not marked `keep`; a `Forbid` relation's target
+    despawned while a source that outlives the sync names it; `Tick::next` and
+    `EntityAllocator::allocate` past `u64::MAX`, unreachable (9 × 10⁹ years at 64 Hz; 5.8 × 10⁸
+    years at 10³ spawns a second), as `expect`s.
 21. **The measured choices** (R2.5, R2.6, R3.3, R4.6, R4.7, R6.7). G01's primary cut (its Design
     note 5) is notes 2 to 20 and 22, each "measure" verdict at its primary side. G02 departs from it
     only by G01's rules (its Design note 6), fixed before G01 measures and applied when this plan is
@@ -1003,3 +1012,13 @@ G05 pins.
   buffers, scratch beyond `values`' tail; `ColumnSet` gains `cascade` and `forbid`, and its
   `check` and `restore` take the counter's next ID, for I6 on the targets;
   `RelationColumn::take_despawned` serves a relation marked `=> keep`, which Provides omits.
+- **The design review's changes** (L10.2; M1's review, its twelve FORM findings, in
+  `fix(ecs): G02.T7 The design review's changes`, the store's differences from the measured cut):
+  `columns!` reaches `Column::buffer_bytes` through `__private::column_bytes`; `EventSeq::get` and
+  `KindId::get` are public; `canonical!` takes an enum and `NonZeroU64` has words; a `Relation` in
+  `columns { }` is refused; `Column` has no public constructor or `Default`, and a group is made by
+  the hidden `ColumnSet::empty`; `Opt` takes a required term alone; restore refuses a counter past
+  2⁶³; the hash refuses an untaken kept value; `Canonical`, `Attach`, `Term` and `Required` carry
+  `#[diagnostic::on_unimplemented]`; seven lookups take `impl Into<EntityId>`; and four rules are
+  in the docs (a `Cascade` source detached in the span still goes, a join skips a row lacking a
+  required term, the `for` list decides an `Attach`, a restore empties the removal log).

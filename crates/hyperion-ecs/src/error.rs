@@ -18,7 +18,8 @@ pub enum Invariant {
     Summary,
     /// I5: a relation's index differs from its rows' (target, source) pairs, sorted.
     Index,
-    /// I6: an ID in the store's own fields is at or above the counter.
+    /// I6: an ID in the store's own fields is at or above the counter, or a restored counter is past
+    /// 2⁶³, where it could run out.
     Counter,
     /// I7: a live relation's target is of another kind than the relation's.
     TargetKind,
@@ -34,7 +35,7 @@ impl fmt::Display for Invariant {
             Invariant::Live => "a row's id is not live",
             Invariant::Summary => "its summary is below a row's stamp",
             Invariant::Index => "its index differs from its rows",
-            Invariant::Counter => "an id is at or above the counter",
+            Invariant::Counter => "an id is at or above the counter, or the counter is past 2⁶³",
             Invariant::TargetKind => "a relation targets an entity of another kind",
             Invariant::UnknownKind => "an entity's kind is not declared",
         })

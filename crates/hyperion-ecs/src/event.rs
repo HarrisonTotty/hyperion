@@ -14,6 +14,15 @@ use crate::error::{Invariant, RestoreError};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EventSeq(u64);
 
+impl EventSeq {
+    /// The number: a handler's own moment, as a draw's key.
+    #[inline]
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// A scheduled event's handle: its time and sequence number. A stale one cancels nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EventHandle<K> {
@@ -190,6 +199,9 @@ impl<K: Ord + Copy, E> EventQueue<K, E> {
         seqs.sort_unstable();
         if seqs.windows(2).any(|pair| pair[0] == pair[1]) {
             return broken(Invariant::Order, None);
+        }
+        if snapshot.next_seq.0 > crate::entity::LAST_COUNTER {
+            return broken(Invariant::Counter, None);
         }
         let mut queue = EventQueue::new();
         queue.next_seq = snapshot.next_seq;

@@ -12,7 +12,7 @@
 /// [`RelationColumn`](crate::RelationColumn) whose type is a [`Relation`](crate::Relation), and
 /// `scratch { … }`, a system's [`Scratch`](crate::Scratch) temporaries, which sync, snapshot,
 /// restore, `check` and the hash skip; a column or a relation marked `=> keep` hands its
-/// despawned values to `take_despawned` (G02 Design notes 10 and 14). It writes the group (`Debug`, `Default`), the batch
+/// despawned values to `take_despawned` (G02 Design notes 10 and 14). It writes the group (`Debug`), the batch
 /// (`Debug`, `Default`) and the snapshot (`Debug`, `Clone`, `PartialEq`, and the caller's
 /// attributes), so every column's type is `Debug`, `Clone`, `PartialEq` and
 /// [`Canonical`](crate::Canonical).
@@ -42,8 +42,48 @@
 ///     }
 /// }
 ///
-/// let thermal = Thermal::default();
-/// assert!(thermal.heat.is_empty());
+/// /// The hottest body's heat, mK.
+/// fn hottest(thermal: &Thermal) -> Option<i64> {
+///     thermal.heat.iter().map(|(_, heat)| heat.0).max()
+/// }
+/// ```
+///
+/// A [`Relation`](crate::Relation) in the `columns { }` section, which would have no index and no
+/// policy, fails to compile (`a_relation_among_the_columns_fails_to_compile`):
+///
+/// ```compile_fail
+/// use hyperion_ecs::{Id, OnTargetDespawn, Relation};
+///
+/// #[derive(Debug)]
+/// pub enum Ship {}
+/// #[derive(Clone, Copy, Debug, PartialEq)]
+/// pub struct PartOf(Id<Ship>);
+///
+/// hyperion_ecs::canonical! { PartOf(ship) }
+///
+/// impl Relation for PartOf {
+///     type Target = Ship;
+///     const ON_TARGET_DESPAWN: OnTargetDespawn = OnTargetDespawn::Cascade;
+///     fn target(self) -> Id<Ship> {
+///         self.0
+///     }
+/// }
+///
+/// hyperion_ecs::columns! {
+///     pub struct Hulls {
+///         batch HullsBatch;
+///         snapshot HullsSnapshot;
+///         columns { part_of: PartOf }
+///     }
+/// }
+///
+/// hyperion_ecs::world! {
+///     pub struct World;
+///     commands Commands;
+///     snapshot WorldSnapshot;
+///     kinds { Ship = 1 }
+///     groups { hulls: Hulls }
+/// }
 /// ```
 #[macro_export]
 macro_rules! columns {
@@ -60,22 +100,14 @@ macro_rules! columns {
             $( scratch { $( $(#[$xmeta:meta])* $scr:ident : $sty:ty ),* $(,)? } )?
         }
     ) => {
+        $($( const _: () = <$ty as $crate::__private::NotARelation<_>>::DECLARE_IT_IN_RELATIONS; )*)?
+
         $(#[$meta])*
         #[derive(Debug)]
         $vis struct $group {
             $($( $(#[$cmeta])* pub $col: $crate::Column<$ty>, )*)?
             $($( $(#[$rmeta])* pub $rel: $crate::RelationColumn<$rty>, )*)?
             $($( $(#[$xmeta])* pub $scr: $sty, )*)?
-        }
-
-        impl ::std::default::Default for $group {
-            fn default() -> Self {
-                $group {
-                    $($( $col: $crate::__private::column($crate::columns!(@keep $($keep)?)), )*)?
-                    $($( $rel: $crate::__private::RelationSteps::empty($crate::columns!(@keep $($rkeep)?)), )*)?
-                    $($( $scr: ::std::default::Default::default(), )*)?
-                }
-            }
         }
 
         #[doc = ::std::concat!("The changes queued to [`", ::std::stringify!($group), "`]'s columns, applied at the next sync.")]
@@ -109,6 +141,14 @@ macro_rules! columns {
         impl $crate::__private::ColumnSet for $group {
             type Batch = $batch;
             type Snapshot = $snapshot;
+
+            fn empty() -> Self {
+                $group {
+                    $($( $col: $crate::__private::column($crate::columns!(@keep $($keep)?)), )*)?
+                    $($( $rel: $crate::__private::RelationSteps::empty($crate::columns!(@keep $($rkeep)?)), )*)?
+                    $($( $scr: ::std::default::Default::default(), )*)?
+                }
+            }
 
             fn begin_tick(&mut self, now: $crate::Tick) {
                 $($( $crate::__private::begin_tick(&mut self.$col, now); )*)?
@@ -194,7 +234,7 @@ macro_rules! columns {
             }
 
             fn buffer_bytes(&self) -> u64 {
-                0 $($( + self.$col.buffer_bytes() )*)?
+                0 $($( + $crate::__private::column_bytes(&self.$col) )*)?
                     $($( + $crate::__private::RelationSteps::buffer_bytes(&self.$rel) )*)?
                     $($( + $crate::__private::scratch_bytes(&self.$scr) )*)?
             }
@@ -208,10 +248,10 @@ macro_rules! columns {
                 [$($(
                     (
                         ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col)),
-                        $crate::__private::column_hash(&self.$col),
+                        $crate::__private::column_hash(&self.$col, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($col))),
                     ),
                 )*)?
-                $($( (::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)), $crate::__private::RelationSteps::hash(&self.$rel)), )*)?]
+                $($( (::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)), $crate::__private::RelationSteps::hash(&self.$rel, ::std::concat!(::std::stringify!($group), ".", ::std::stringify!($rel)))), )*)?]
                 .into_iter()
             }
         }

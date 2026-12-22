@@ -122,6 +122,11 @@ const fn fmix64(mut k: u64) -> u64 {
 }
 
 /// A value's canonical words, fed in a fixed order, never `usize` or `f32`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no canonical words",
+    label = "a column's type, an event and a queue's key are hashed",
+    note = "write `hyperion_ecs::canonical! {{ {Self} {{ .. }} }}` beside a type of your own; map one of another crate in its holder's, `field => expr`"
+)]
 pub trait Canonical {
     /// Feeds the value's words.
     fn canon(&self, c: &mut Canonicaliser);
@@ -134,6 +139,11 @@ pub trait Canonical {
 /// `canonical! { Heat { kelvin => kelvin.value(), capacity } }`, tuple fields,
 /// `canonical! { Power(watts) }`, and a unit struct, `canonical! { Flagship }`. The struct is
 /// destructured, so a forgotten field fails to compile.
+///
+/// An enum takes `enum` and a number a variant, fed before its fields:
+/// `canonical! { enum Order { Halt = 0, Turn(rate) = 1, Aim { at } = 2 } }`. The numbers are the
+/// hash's, asserted distinct, so a variant keeps its own for ever; a variant or a field left out
+/// fails to compile.
 ///
 /// ```
 /// /// A temperature, K.
@@ -153,6 +163,22 @@ pub trait Canonical {
 /// }
 ///
 /// hyperion_ecs::canonical! { Heat { kelvin => kelvin.value(), capacity } }
+/// ```
+///
+/// Two variants may not share a number (`variants_sharing_a_number_fail_to_compile`):
+///
+/// ```compile_fail
+/// pub enum Order { Halt, Turn(i32) }
+///
+/// hyperion_ecs::canonical! { enum Order { Halt = 1, Turn(rate) = 1 } }
+/// ```
+///
+/// A variant left out fails to compile (`canonical_without_a_variant_fails`):
+///
+/// ```compile_fail
+/// pub enum Order { Halt, Turn(i32) }
+///
+/// hyperion_ecs::canonical! { enum Order { Halt = 0 } }
 /// ```
 ///
 /// A field left out fails to compile (`canonical_without_a_field_fails`): the example above
@@ -179,6 +205,26 @@ pub trait Canonical {
 /// ```
 #[macro_export]
 macro_rules! canonical {
+    (enum $name:ident {
+        $( $variant:ident $( ( $($t:ident $(=> $tmap:expr)?),+ $(,)? ) )?
+            $( { $($f:ident $(=> $fmap:expr)?),+ $(,)? } )? = $num:literal ),+ $(,)?
+    }) => {
+        const _: () = $crate::__private::distinct(&[$($num),+]);
+
+        impl $crate::Canonical for $name {
+            fn canon(&self, c: &mut $crate::Canonicaliser) {
+                match self {
+                    $(
+                        $name::$variant $( ( $($t),+ ) )? $( { $($f),+ } )? => {
+                            c.word($num);
+                            $( $( $crate::canonical!(@field c, $t $(=> $tmap)?); )+ )?
+                            $( $( $crate::canonical!(@field c, $f $(=> $fmap)?); )+ )?
+                        }
+                    )+
+                }
+            }
+        }
+    };
     (@field $c:ident, $field:ident) => {
         $crate::Canonical::canon($field, $c);
     };
@@ -221,7 +267,7 @@ macro_rules! words {
     };
 }
 
-words!(u8, u16, u32, u64, bool);
+words!(u8, u16, u32, u64, bool, std::num::NonZeroU64);
 
 macro_rules! signed {
     ($($t:ty),*) => {

@@ -29,18 +29,21 @@ pub trait Init<C> {
 #[doc(hidden)]
 pub mod __private {
     pub use super::attach::take_spawned;
-    pub use crate::relation::RelationSteps;
+    pub use crate::relation::{NotARelation, RelationSteps};
     use crate::{
         Canonical, Column, ColumnSnapshot, Entities, EntitiesSnapshot, EntityAllocator, EntityId,
         Id, KindId, RestoreError, Scratch, StateHash, StructuralBatch, SyncStats, Tick,
     };
 
     /// A group of columns, as `columns!` implements it: its part of every step of the world.
-    pub trait ColumnSet: Default {
+    pub trait ColumnSet: Sized {
         /// The group's queued changes.
         type Batch: Default + std::fmt::Debug;
         /// The group's rows as plain data.
         type Snapshot;
+
+        /// The group with no rows, for a new world.
+        fn empty() -> Self;
 
         /// Starts a tick in every column.
         fn begin_tick(&mut self, now: Tick);
@@ -135,7 +138,10 @@ pub mod __private {
         while i < numbers.len() {
             let mut j = i + 1;
             while j < numbers.len() {
-                assert!(numbers[i] != numbers[j], "two kinds share a number");
+                assert!(
+                    numbers[i] != numbers[j],
+                    "two kinds, or two variants, share a number"
+                );
                 j += 1;
             }
             i += 1;
@@ -161,7 +167,8 @@ pub mod __private {
 
     /// A column's subhash: its row count, then each row's ID and value.
     #[must_use]
-    pub fn column_hash<T: Canonical>(column: &Column<T>) -> StateHash {
+    pub fn column_hash<T: Canonical>(column: &Column<T>, name: &str) -> StateHash {
+        column.assert_taken(name);
         crate::canon::column_hash(column)
     }
 
@@ -170,6 +177,13 @@ pub mod __private {
     #[inline]
     pub fn entities_hash(entities: &Entities) -> StateHash {
         crate::canon::column_hash(&entities.rows)
+    }
+
+    /// The bytes a column reserves: the expansion's own path to `Column::buffer_bytes`, which the
+    /// game bans by name (R4.28).
+    #[must_use]
+    pub fn column_bytes<T>(column: &Column<T>) -> u64 {
+        column.buffer_bytes()
     }
 
     /// The bytes a group's scratch reserves.
@@ -427,7 +441,9 @@ pub mod __private {
 /// }
 ///
 /// /// The kinds, marker types of the game's.
+/// #[derive(Debug)]
 /// pub enum Ship {}
+/// #[derive(Debug)]
 /// pub enum Drone {}
 ///
 /// /// Every craft starts at 290 K, whatever its kind.
@@ -618,7 +634,7 @@ macro_rules! world {
             #[must_use]
             pub fn new() -> Self {
                 $world {
-                    $( $field: ::std::default::Default::default(), )*
+                    $( $field: <$group as $crate::__private::ColumnSet>::empty(), )*
                     commands: $commands::resumed($crate::EntityAllocator::new()),
                     entities: $crate::__private::entities(),
                     despawned: ::std::vec::Vec::new(),
@@ -790,7 +806,8 @@ macro_rules! world {
             ///
             /// While commands are pending (a batch taken, a spawn or a despawn since the last sync):
             /// a spawn moves the counter before the sync and the batches stay out, so the hash would
-            /// name a state no snapshot holds.
+            /// name a state no snapshot holds; or if a `keep` column still holds a value, for the same
+            /// reason.
             fn canon(&self, c: &mut $crate::Canonicaliser) {
                 ::std::assert!(!self.commands.touched, "a hash with commands pending: take it between ticks");
                 c.word($crate::__private::entities_hash(&self.entities).get());

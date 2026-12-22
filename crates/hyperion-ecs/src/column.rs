@@ -16,6 +16,23 @@ use crate::tick::Tick;
 /// a join walks the IDs while it hands out values (G02 Design note 4). A zero-sized tag's values
 /// allocate nothing. Stamps, the summary and the removal log are outside the snapshot and the hash
 /// (R2.3). Never `Clone`, never serde (R2.2): its rows leave through a snapshot.
+///
+/// A column comes only with its group, from a world, so nothing outside one can put a fresh column
+/// in a group's place, at tick 0 and without its `keep` mark (the design review's finding 6). It
+/// has no public constructor (`a_column_cannot_be_made_outside_a_world`):
+///
+/// ```compile_fail
+/// let column: hyperion_ecs::Column<u64> = hyperion_ecs::Column::new();
+/// ```
+///
+/// and no `Default`, so it cannot be taken from its group either
+/// (`a_column_cannot_be_taken_from_its_group`):
+///
+/// ```compile_fail
+/// fn clear(column: &mut hyperion_ecs::Column<u64>) {
+///     drop(std::mem::take(column));
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Column<T> {
     pub(crate) ids: Vec<EntityId>,
@@ -48,16 +65,10 @@ pub struct ColumnSnapshot<T> {
 /// The removal runs drained one by one; more go by one `extract_if` an array (G02 note 8, R4.5).
 const MAX_RUNS: usize = 4;
 
-impl<T> Default for Column<T> {
-    fn default() -> Self {
-        Column::new()
-    }
-}
-
 impl<T> Column<T> {
     /// An empty column.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Column {
             ids: Vec::new(),
             stamps: Vec::new(),
@@ -159,15 +170,15 @@ impl<T> Column<T> {
     /// Whether `id` has a row.
     #[inline]
     #[must_use]
-    pub fn contains(&self, id: EntityId) -> bool {
-        self.ids.binary_search(&id).is_ok()
+    pub fn contains(&self, id: impl Into<EntityId>) -> bool {
+        self.ids.binary_search(&id.into()).is_ok()
     }
 
     /// The row of `id`, found by binary search; a stale ID finds nothing.
     #[inline]
     #[must_use]
-    pub fn get(&self, id: EntityId) -> Option<&T> {
-        let i = self.ids.binary_search(&id).ok()?;
+    pub fn get(&self, id: impl Into<EntityId>) -> Option<&T> {
+        let i = self.ids.binary_search(&id.into()).ok()?;
         Some(&self.values[i])
     }
 
@@ -175,8 +186,8 @@ impl<T> Column<T> {
     ///
     /// A hit marks the column's summary, conservatively (G02 Design note 6).
     #[must_use]
-    pub fn get_mut(&mut self, id: EntityId) -> Option<Mut<'_, T>> {
-        let i = self.ids.binary_search(&id).ok()?;
+    pub fn get_mut(&mut self, id: impl Into<EntityId>) -> Option<Mut<'_, T>> {
+        let i = self.ids.binary_search(&id.into()).ok()?;
         self.summary = self.now;
         Some(Mut {
             value: &mut self.values[i],
@@ -248,7 +259,8 @@ impl<T> Column<T> {
     }
 
     /// The IDs removed since `since`: this tick's removal log for `since` one tick before the
-    /// column's, nothing for `since` at or after it (G02 Design note 7).
+    /// column's, nothing for `since` at or after it (G02 Design note 7). A restore starts with an
+    /// empty log, so a view rebuilds whole after one.
     ///
     /// # Panics
     ///

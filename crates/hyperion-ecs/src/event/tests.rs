@@ -248,3 +248,17 @@ fn restore_refuses_entries_out_of_at_and_seq_order() {
         );
     }
 }
+
+#[test]
+fn restore_refuses_a_counter_that_could_run_out() {
+    let mut snapshot = EventQueue::<u64, &'static str>::new().snapshot();
+    snapshot.next_seq = EventSeq((1 << 63) + 1);
+    let error = EventQueue::restore(snapshot.clone(), &EntityAllocator::new()).unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant(), error.id()),
+        ("events", Invariant::Counter, None)
+    );
+    snapshot.next_seq = EventSeq(1 << 63);
+    let mut queue = EventQueue::restore(snapshot, &EntityAllocator::new()).unwrap();
+    assert_eq!(queue.schedule(1, None, "a").seq().get(), 1 << 63);
+}

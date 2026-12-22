@@ -15,6 +15,11 @@ mod sealed {
 
 /// A join's term: a column read (`&Column<T>`), written ([`Write`]), optional ([`Opt`]) or
 /// excluding ([`Not`]). Sealed: the store's four forms alone.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a join's term",
+    label = "not a term",
+    note = "a term is `&column` to read, `column.write()` to write, `Opt(..)` or `Not(..)` over one of those; reborrow a `&mut Column` as `&*column`, and read a relation by `relation.column()`"
+)]
 pub trait Term<'a>: sealed::Sealed {
     /// What a row yields for the term.
     type Item;
@@ -25,6 +30,11 @@ pub trait Term<'a>: sealed::Sealed {
 }
 
 /// A term that can lead a join: a column read or written. Sealed.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot lead a join, nor stand in an `Opt`",
+    label = "not a column read or written",
+    note = "put a required column first: `&column` or `column.write()`"
+)]
 pub trait Required<'a>: Term<'a> {}
 
 #[doc(hidden)]
@@ -159,7 +169,7 @@ impl<C: Seek> Seek for OptSeek<C> {
 
 impl<Tm> sealed::Sealed for Opt<Tm> {}
 
-impl<'a, Tm: Term<'a>> Term<'a> for Opt<Tm> {
+impl<'a, Tm: Required<'a>> Term<'a> for Opt<Tm> {
     type Item = Option<Tm::Item>;
     type Seek = OptSeek<Tm::Seek>;
 
@@ -252,6 +262,9 @@ joins! {
     /// galloping to the largest head, then the excluding terms probed, then the optional ones
     /// (G02 Design note 12).
     ///
+    /// A row that lacks a required term is skipped without a word: where a missing row would be a
+    /// bug, take the term as [`Opt`] and `expect` it.
+    ///
     /// ```
     /// use hyperion_ecs::{join2, Column, Opt};
     ///
@@ -261,10 +274,8 @@ joins! {
     /// /// A body's power draw, W.
     /// pub struct Power(pub i64);
     ///
-    /// let heat: Column<Heat> = Column::new();
-    /// let power: Column<Power> = Column::new();
-    /// for (id, heat, power) in join2(&heat, Opt(&power)) {
-    ///     let _ = (id, heat.0, power.map_or(0, |p| p.0));
+    /// fn draw(heat: &Column<Heat>, power: &Column<Power>) -> i64 {
+    ///     join2(heat, Opt(power)).map(|(_, _, power)| power.map_or(0, |p| p.0)).sum()
     /// }
     /// ```
     ///
@@ -279,9 +290,23 @@ joins! {
     /// /// A body's power draw, W.
     /// pub struct Power(pub i64);
     ///
-    /// let heat: Column<Heat> = Column::new();
-    /// let power: Column<Power> = Column::new();
-    /// for _ in join2(Opt(&power), &heat) {}
+    /// fn draw(heat: &Column<Heat>, power: &Column<Power>) {
+    ///     for _ in join2(Opt(power), heat) {}
+    /// }
+    /// ```
+    ///
+    /// An `Opt` of a [`Not`], which would exclude nothing, fails to compile
+    /// (`an_optional_exclusion_fails_to_compile`):
+    ///
+    /// ```compile_fail
+    /// use hyperion_ecs::{join2, Column, Not, Opt};
+    ///
+    /// /// A body's heat, mK.
+    /// pub struct Heat(pub i64);
+    ///
+    /// fn draw(heat: &Column<Heat>) {
+    ///     for _ in join2(heat, Opt(Not(heat))) {}
+    /// }
     /// ```
     ///
     /// A column read and written in one join fails the borrow checker
@@ -293,8 +318,9 @@ joins! {
     /// /// A body's heat, mK.
     /// pub struct Heat(pub i64);
     ///
-    /// let mut heat: Column<Heat> = Column::new();
-    /// for _ in join2(heat.write(), &heat) {}
+    /// fn cool(heat: &mut Column<Heat>) {
+    ///     for _ in join2(heat.write(), &*heat) {}
+    /// }
     /// ```
     join2(a: A, b: B);
     /// As [`join2`], over three terms.

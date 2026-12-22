@@ -12,7 +12,9 @@ use crate::tick::Tick;
 /// `OnDeleteTarget`; the plan declaring the relation chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OnTargetDespawn {
-    /// The sources are despawned too, closed before any column applies.
+    /// The sources are despawned too, closed before any column applies: every one the index names as
+    /// the sync found it, or an insert of the span does. A source the span detaches or re-targets
+    /// away from a dying target still goes, so it is moved a sync before.
     Cascade,
     /// The relation is removed and the source kept, unless the span queued an op of its own for
     /// the source (a re-target), which stands by the last-op rule.
@@ -56,7 +58,7 @@ impl<R: Relation> RelationColumn<R> {
 
     /// The relation `source` holds, if any.
     #[must_use]
-    pub fn get(&self, source: EntityId) -> Option<R> {
+    pub fn get(&self, source: impl Into<EntityId>) -> Option<R> {
         self.column.get(source).copied()
     }
 
@@ -82,6 +84,19 @@ impl<R: Relation> RelationColumn<R> {
         &self.index[start..end]
     }
 }
+
+/// Ambiguous for a [`Relation`], so that `columns!` refuses one in its `columns { }` section, where
+/// it would have no index and no policy.
+#[doc(hidden)]
+pub trait NotARelation<Tag> {
+    /// Named by `columns!`.
+    const DECLARE_IT_IN_RELATIONS: () = ();
+}
+impl<T: ?Sized> NotARelation<()> for T {}
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct IsARelation;
+impl<R: Relation> NotARelation<IsARelation> for R {}
 
 /// A relation column's part of each step of the world, which `columns!`' `relations { }` section
 /// calls by path (G02 Design note 11).
@@ -158,8 +173,8 @@ pub trait RelationSteps: Sized {
         next: EntityId,
         keep: bool,
     ) -> Result<Self, RestoreError>;
-    /// The column's subhash, as a plain column's.
-    fn hash(&self) -> StateHash;
+    /// The column's subhash, as a plain column's: a kept value untaken panics, naming `name`.
+    fn hash(&self, name: &str) -> StateHash;
     /// The bytes it reserves.
     fn buffer_bytes(&self) -> u64;
 }
@@ -327,7 +342,8 @@ impl<R: Relation + Canonical + Clone> RelationSteps for RelationColumn<R> {
         })
     }
 
-    fn hash(&self) -> StateHash {
+    fn hash(&self, name: &str) -> StateHash {
+        self.column.assert_taken(name);
         crate::canon::column_hash(&self.column)
     }
 

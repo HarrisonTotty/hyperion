@@ -40,6 +40,10 @@ impl EntityId {
     }
 }
 
+/// The highest counter restore accepts, 2⁶³: as many numbers are left above it as play could take
+/// in 2.9 × 10⁸ years at 10³ a second, so a restored counter cannot run out either.
+pub(crate) const LAST_COUNTER: u64 = 1 << 63;
+
 /// The counter IDs come from: increasing, never repeated, and saved, so a restored world resumes
 /// above every ID it handed out (G02 Design note 2).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -110,10 +114,10 @@ impl KindId {
         KindId(n)
     }
 
-    /// The kind's number, for the hash.
+    /// The kind's number, as `world!` gives it and a save holds it.
     #[inline]
     #[must_use]
-    pub(crate) const fn get(self) -> u16 {
+    pub const fn get(self) -> u16 {
         self.0
     }
 }
@@ -280,6 +284,9 @@ impl Entities {
         declared: &[KindId],
     ) -> Result<(), RestoreError> {
         self.rows.check("entities", None)?;
+        if counter.next().get() > LAST_COUNTER {
+            return Err(RestoreError::new("entities", Invariant::Counter, None));
+        }
         if let Some(&last) = self.rows.ids.last()
             && last >= counter.next()
         {
@@ -323,14 +330,14 @@ impl Entities {
     /// Whether `id` is live.
     #[inline]
     #[must_use]
-    pub fn is_live(&self, id: EntityId) -> bool {
+    pub fn is_live(&self, id: impl Into<EntityId>) -> bool {
         self.rows.contains(id)
     }
 
     /// The kind of `id`, if it is live.
     #[inline]
     #[must_use]
-    pub fn kind_of(&self, id: EntityId) -> Option<KindId> {
+    pub fn kind_of(&self, id: impl Into<EntityId>) -> Option<KindId> {
         self.rows.get(id).copied()
     }
 

@@ -8,7 +8,9 @@ use crate::world::__private::ColumnSet;
 /// `Commands::spawn` before `Init::queue`, so a later insert of the spawner's overrides them.
 ///
 /// A group line `field: Group for [Ship, …]` in `world!` needs an impl for each kind named, and
-/// `for set` the blanket impl `impl<K: Kind> Attach<K> for Group`.
+/// `for set` the blanket impl `impl<K: Kind> Attach<K> for Group`. The line decides: an impl for a
+/// kind it doesn't name compiles and is never called, so a new kind joins the list of every group it
+/// starts with.
 ///
 /// ```
 /// /// A hull's armour, mm.
@@ -70,6 +72,11 @@ use crate::world::__private::ColumnSet;
 ///     groups { hulls: Hulls for [Ship] }
 /// }
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` gives no starting values for `{K}`",
+    label = "`world!` attaches `{Self}` to `{K}`",
+    note = "write `impl Attach<{K}> for {Self}`, or take `{K}` out of the group's `for` list; a group attached to a set needs `impl<K: Kind> Attach<K>`"
+)]
 pub trait Attach<K: Kind>: ColumnSet {
     /// Queues the starting values of the new entity `id`.
     fn attach(batch: &mut Self::Batch, id: Id<K>);

@@ -197,3 +197,34 @@ mod pinned {
         );
     }
 }
+
+#[test]
+fn an_enum_hashes_its_variants_number_then_its_fields() {
+    enum Order {
+        Halt,
+        Turn(i32),
+        Aim {
+            at: u64,
+            beat: Option<std::num::NonZeroU64>,
+        },
+    }
+    crate::canonical! {
+        enum Order { Halt = 0, Turn(rate) = 1, Aim { at, beat => beat.map(std::num::NonZeroU64::get) } = 2 }
+    }
+    let words = |words: &[u64]| {
+        let mut c = Canonicaliser::new();
+        for &w in words {
+            c.word(w);
+        }
+        c.finish()
+    };
+    let hash = |order: Order| {
+        let mut c = Canonicaliser::new();
+        order.canon(&mut c);
+        c.finish()
+    };
+    assert_eq!(hash(Order::Halt), words(&[0]));
+    assert_eq!(hash(Order::Turn(-1)), words(&[1, u64::MAX]));
+    let beat = std::num::NonZeroU64::new(5);
+    assert_eq!(hash(Order::Aim { at: 7, beat }), words(&[2, 7, 1, 5]));
+}

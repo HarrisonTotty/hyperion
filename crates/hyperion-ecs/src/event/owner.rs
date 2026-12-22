@@ -6,7 +6,8 @@ use crate::entity::EntityId;
 impl<K: Ord + Copy, E> EventQueue<K, E> {
     /// Cancels every live event `owner` owns, through the owner index, in O(m log n); returns how
     /// many it removed. G03 calls it for each despawned entity after a sync (R2.7).
-    pub fn cancel_owned(&mut self, owner: EntityId) -> u64 {
+    pub fn cancel_owned(&mut self, owner: impl Into<EntityId>) -> u64 {
+        let owner = owner.into();
         let range = (owner, EventSeq(0))..=(owner, EventSeq(u64::MAX));
         let mut cancelled = 0;
         while let Some((&key, &at)) = self.by_owner.range(range.clone()).next() {

@@ -1090,6 +1090,28 @@ fn a_snapshot_with_kept_values_panics() {
 }
 
 #[test]
+#[should_panic(expected = "Records.log: a kept value is untaken")]
+fn a_hash_with_kept_values_panics() {
+    let mut world = logged();
+    world.commands.despawn(EntityId::new(1).unwrap());
+    world.sync();
+    let _ = state_hash(&world);
+}
+
+#[test]
+fn restore_refuses_a_counter_that_could_run_out() {
+    let mut snapshot = fleet().0.snapshot();
+    snapshot.entities.next = EntityId::new((1 << 63) + 1).unwrap();
+    let error = World::restore(snapshot.clone(), Tick::new(2)).unwrap_err();
+    assert_eq!(
+        (error.column(), error.invariant(), error.id()),
+        ("entities", Invariant::Counter, None)
+    );
+    snapshot.entities.next = EntityId::new(1 << 63).unwrap();
+    assert!(World::restore(snapshot, Tick::new(2)).is_ok());
+}
+
+#[test]
 #[should_panic(expected = "take_despawned on a column not marked keep")]
 fn take_despawned_panics_on_a_column_not_kept() {
     let (mut world, _) = fleet();
@@ -1188,4 +1210,30 @@ fn column_hashes_name_the_column_that_differs() {
     assert_ne!(state_hash(&world), state_hash(&other));
     let names: Vec<&str> = world.column_hashes().map(|(name, _)| name).collect();
     assert_eq!(&names[..3], ["entities", "Hulls.heat", "Hulls.armour"]);
+}
+
+/// The design review's finding 1: the macros expand in the game's crate, whose `clippy.toml` bans
+/// `Column::buffer_bytes`, the change readers and the collections' `capacity` (R4.28), so their
+/// bodies call none of them by method; `__private`'s forwarders reach them from inside the store.
+#[test]
+fn the_macros_call_no_method_the_game_bans() {
+    for (file, text) in [
+        ("world.rs", include_str!("../world.rs")),
+        ("world/groups.rs", include_str!("groups.rs")),
+        ("world/attach.rs", include_str!("attach.rs")),
+    ] {
+        let start = text
+            .find("macro_rules!")
+            .expect("each file declares a macro");
+        let bodies = &text[start..];
+        for banned in [
+            ".buffer_bytes()",
+            ".changed_since(",
+            ".removed_since(",
+            ".untouched_since(",
+            ".capacity()",
+        ] {
+            assert!(!bodies.contains(banned), "{file}'s macros call {banned}");
+        }
+    }
 }
