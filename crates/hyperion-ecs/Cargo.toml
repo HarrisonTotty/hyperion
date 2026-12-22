@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-# The library has no benchmarks yet, and libtest's harness rejects Criterion's arguments.
+# The library's own harness has no benchmarks: `benches/store.rs` is Criterion's, and libtest's
+# harness rejects Criterion's arguments.
 bench = false
 
 [features]
@@ -19,6 +20,7 @@ serde = ["dep:serde"]
 serde = { workspace = true, optional = true }
 
 [dev-dependencies]
+criterion.workspace = true
 hyperion-testkit.workspace = true
 serde_json.workspace = true
 
@@ -26,6 +28,11 @@ serde_json.workspace = true
 # profiled allocation (G01's K5), so the test and its allocator are native alone.
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 dhat.workspace = true
+
+# The churn-load bench (G02.T7): one Criterion group, `store`.
+[[bench]]
+name = "store"
+harness = false
 
 [lints]
 workspace = true

@@ -756,6 +756,7 @@ dependencies = [
 name = "hyperion-ecs"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "dhat",
  "hyperion-testkit",
  "serde",

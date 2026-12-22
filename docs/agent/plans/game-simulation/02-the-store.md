@@ -802,7 +802,8 @@ plan's Risks, as built.
 - Accept: `just bench -- store/` runs every case on a pod, its figures recorded with the pod's CPU
   model and load (provisional, R1.10); the ECS
   design review of M1 (README, Conventions) has the figures, and its findings are recorded in
-  Risks.
+  Risks. _The bench built 2026-12-22 on the held branch (L10.2, part 1), run once untimed; its
+  figures and M1's design review wait (parts 2 and 3)._
 
 ### G02.T8 Joins
 
@@ -986,3 +987,7 @@ G05 pins.
   lines in `event.rs`, and `cancel_owned` sits in `src/event/owner.rs`, as the cut has it.
   `tests/allocations.rs` adds the queue: at most one block per 5 of its map inserts (B − 1 at
   B = 6), measured one per 6, its live blocks steady.
+- **T7 as built** (L10.2): `benches/store.rs`'s eight cases run on a ten-column world of 9,000
+  durable and 1,000 brief entities, with neutral test values; T8's `store/join/` cases and T10's
+  `store/sync/refit` and `store/sync/oldest/*` take worlds of their own (10⁴ items; 200 owners of 49
+  members, indexed and not), so the churn world keeps its ten columns.

@@ -1,0 +1,218 @@
+//! The store's churn-load bench (plan G02, T7; Design notes 1, 8, 9, 13, 15 and 16): one Criterion
+//! group `store` over a bench world of its own, ten columns of 24-byte values over 10⁴ entities,
+//! 1,000 of them short-lived, churning at 10³ a second.
+//!
+//! A regression is a finding to raise, not a CI failure: CI compiles this and never runs it.
+//! `just bench -- store/` times every case; `cargo bench -p hyperion-ecs --bench store -- --test`
+//! runs each once, untimed.
+
+use std::collections::VecDeque;
+use std::hint::black_box;
+use std::marker::PhantomData;
+
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use hyperion_ecs::{Canonical, Canonicaliser, EntityId, EventQueue, Id, Init, Kind, Tick};
+/// The bench world's durable entities.
+const DURABLE: u32 = 9_000;
+/// Its brief ones: with the durable, 10⁴ entities and 10⁵ rows (Design note 1).
+const BRIEF: u32 = 1_000;
+/// The brief entities spawned and despawned a tick: 10³ a second at 64 Hz (Design note 1).
+const CHURN: u32 = 16;
+/// The event queue's live events.
+const EVENTS: u32 = 10_000;
+
+/// Declares test value types of three words, 24 bytes each, with their `Canonical`.
+macro_rules! values {
+    ($( $name:ident ),+ $(,)?) => {$(
+        #[doc = concat!("A test value of three words, `", stringify!($name), "`.")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name(pub [u64; 3]);
+        hyperion_ecs::canonical! { $name(words) }
+    )+};
+}
+
+values!(
+    Alpha, Beta, Gamma, Delta, Epsilon, Zeta, Eta, Theta, Iota, Kappa
+);
+
+hyperion_ecs::columns! {
+    /// The first five columns.
+    pub struct Left {
+        batch LeftBatch;
+        snapshot LeftSnapshot;
+        columns { alpha: Alpha, beta: Beta, gamma: Gamma, delta: Delta, epsilon: Epsilon }
+    }
+}
+
+hyperion_ecs::columns! {
+    /// The other five.
+    pub struct Right {
+        batch RightBatch;
+        snapshot RightSnapshot;
+        columns { zeta: Zeta, eta: Eta, theta: Theta, iota: Iota, kappa: Kappa }
+    }
+}
+
+/// A durable entity.
+enum Durable {}
+/// A brief one.
+enum Brief {}
+
+hyperion_ecs::world! {
+    /// The bench world.
+    pub struct World;
+    /// Its commands.
+    commands Commands;
+    /// Its snapshot.
+    snapshot WorldSnapshot;
+    kinds { Durable = 1, Brief = 2 }
+    groups { left: Left, right: Right }
+}
+
+/// An entity of kind `K`, its ten values from one number.
+struct Values<K>(u64, PhantomData<K>);
+
+impl<K: Kind> Init<Commands> for Values<K> {
+    type Kind = K;
+
+    fn queue(self, id: Id<K>, commands: &mut Commands) {
+        let w = [self.0, self.0 + 1, self.0 + 2];
+        let left = commands.left();
+        left.alpha.insert(id, Alpha(w));
+        left.beta.insert(id, Beta(w));
+        left.gamma.insert(id, Gamma(w));
+        left.delta.insert(id, Delta(w));
+        left.epsilon.insert(id, Epsilon(w));
+        let right = commands.right();
+        right.zeta.insert(id, Zeta(w));
+        right.eta.insert(id, Eta(w));
+        right.theta.insert(id, Theta(w));
+        right.iota.insert(id, Iota(w));
+        right.kappa.insert(id, Kappa(w));
+    }
+}
+
+/// The churn load at tick 1, synced: the durable entities, then the brief, whose handles are oldest
+/// first.
+fn churn_world() -> (World, VecDeque<Id<Brief>>) {
+    let mut world = World::new();
+    world.begin_tick(Tick::new(1));
+    for i in 0..DURABLE {
+        world
+            .commands
+            .spawn(Values::<Durable>(u64::from(i), PhantomData));
+    }
+    let brief = (0..BRIEF)
+        .map(|i| {
+            world
+                .commands
+                .spawn(Values::<Brief>(u64::from(i), PhantomData))
+        })
+        .collect();
+    world.sync();
+    (world, brief)
+}
+
+/// The world a snapshot saved, to change and sync once.
+fn restored(snapshot: &WorldSnapshot) -> World {
+    World::restore(snapshot.clone(), Tick::new(2)).expect("the bench's own snapshot restores")
+}
+
+/// The syncs (Design notes 8 and 9), the hash (note 16), the snapshot and restore (note 15).
+fn store(c: &mut Criterion) {
+    let mut group = c.benchmark_group("store");
+    let (mut world, mut brief) = churn_world();
+    group.bench_function("sync/empty", |b| b.iter(|| black_box(world.sync())));
+    let mut tick = 1;
+    group.bench_function("sync/churn", |b| {
+        b.iter(|| {
+            tick += 1;
+            world.begin_tick(Tick::new(tick));
+            for _ in 0..CHURN {
+                let new = world.commands.spawn(Values::<Brief>(0, PhantomData));
+                brief.push_back(new);
+            }
+            for _ in 0..CHURN {
+                let oldest = brief.pop_front().expect("1,000 brief entities live");
+                world.commands.despawn(oldest);
+            }
+            black_box(world.sync())
+        });
+    });
+    let snapshot = world.snapshot();
+    // The oldest entity's rows, first in every column: each of the ten columns moves its tail.
+    let oldest = EntityId::new(1).expect("1 is an ID");
+    group.bench_function("sync/oldest", |b| {
+        b.iter_batched(
+            || restored(&snapshot),
+            |mut world| {
+                world.commands.despawn(oldest);
+                black_box(world.sync());
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
+    // Four old entities, spread over the table, each despawned at a sync of its own (R4.6).
+    let old: Vec<EntityId> = (0..4)
+        .map(|i| EntityId::new(1 + 2_000 * i).expect("an ID above 0"))
+        .collect();
+    group.bench_function("sync/battle", |b| {
+        b.iter_batched(
+            || restored(&snapshot),
+            |mut world| {
+                for &id in &old {
+                    world.commands.despawn(id);
+                    black_box(world.sync());
+                }
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
+    group.bench_function("hash/churn", |b| {
+        b.iter(|| {
+            let mut c = Canonicaliser::new();
+            world.canon(&mut c);
+            black_box(c.finish())
+        });
+    });
+    group.bench_function("snapshot/churn", |b| b.iter(|| black_box(world.snapshot())));
+    group.bench_function("restore/churn", |b| {
+        b.iter_batched(
+            || snapshot.clone(),
+            |snapshot| World::restore(snapshot, Tick::new(2)).expect("the bench's own snapshot"),
+            BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
+
+/// The event queue at 10⁴ live events (Design note 13): an event replanned, cancelled and scheduled
+/// again later, then the first due popped and its slot scheduled again, so the live size stays.
+fn queue(c: &mut Criterion) {
+    let mut group = c.benchmark_group("store");
+    let mut queue: EventQueue<u64, u32> = EventQueue::new();
+    let mut handles: Vec<_> = (0..EVENTS)
+        .map(|slot| queue.schedule(u64::from(slot), None, slot))
+        .collect();
+    let (mut next, mut k) = (u64::from(EVENTS), 0_usize);
+    group.bench_function("queue/replan", |b| {
+        b.iter(|| {
+            let slot = (k * 7_919) % handles.len();
+            k += 1;
+            assert!(queue.cancel(handles[slot]), "the slot's event is live");
+            let slot_id = u32::try_from(slot).expect("10⁴ slots fit a u32");
+            handles[slot] = queue.schedule(next, None, slot_id);
+            let due = queue.pop_due(u64::MAX).expect("10⁴ events live");
+            let popped = usize::try_from(due.event).expect("a slot fits a usize");
+            handles[popped] = queue.schedule(next + 1, None, due.event);
+            next += 2;
+            black_box(queue.len())
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, store, queue);
+criterion_main!(benches);
