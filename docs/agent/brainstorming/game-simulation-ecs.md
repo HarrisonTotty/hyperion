@@ -744,6 +744,21 @@ conditions stay: "Drop all line gates"):
     variant the spike tries is taken on its speed alone. The spike still counts lines and reports
     them as figures only.
 
+The owner's rulings on what this series builds, 2026-12-22 ("Now recall that this should just be
+building out an ECS skaffolding - we shouldn't be baking in a lot of game logic yet"; then "Yeah the
+way I see it is that we should only be building the ECS itself in this series of plans, one we're
+done with that then later we'd add the physics engine, then gameplay elements, etc."):
+
+11. **This series builds the ECS alone, and ends with the game's skeleton.** Asked where it ends,
+    the owner chose "Store + world and tick": "G02 and G03. A complete ECS: data, systems, schedule,
+    events, commands, snapshots and exact replay, proven with plain test components instead of
+    moving ships. The server, save files, views and network messages become a later series." The
+    physics engine comes after the ECS and gameplay after that, each a series of its own. So steps 1
+    and 2 of [Suggested order of attack](#suggested-order-of-attack) are this series', with step 4's
+    load identity in memory; steps 3 to 10 are later series', whose plans stay as written and are
+    re-validated when their series opens. Decision 4 stands, narrowed by this one: motion, frames
+    and every other model of physics are out of the scaffolding, as gameplay is.
+
 ## Open questions
 
 None. The design reviews left four smaller gaps for the plan writers to settle:
@@ -755,7 +770,10 @@ None. The design reviews left four smaller gaps for the plan writers to settle:
 
 ## Suggested order of attack
 
-Each item ends with its acceptance check.
+Each item ends with its acceptance check. By Decision 11 the ECS series is steps 1 and 2, with step
+4's load identity taken in memory, and plain test components stand in for step 2's trivial craft on
+rails. Steps 3 to 10 belong to later series: the physics engine, then gameplay, with the server,
+save files, views and messages a series of their own.
 
 1. **The spike**, on a pod and not landed. One slice in three variants: a first cut of our store,
    bevy_ecs 0.20 (no default features, one thread, `debug` in tests), and ID-ordered typed arenas.

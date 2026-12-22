@@ -1,5 +1,8 @@
 # Plan G06: Views and diffs
 
+- **Status:** a later series, the server's (Decision 11, 2026-12-22; L12.11). The plan is kept as
+  written and no task of it starts until that series opens. What it says of G02 and G03 is of before
+  that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Step:** 5 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G03](03-the-game-skeleton.md) and [G04](04-the-session-host.md) as built, and
@@ -552,3 +555,20 @@ kinds; R6.1's `ship_segment` shares it), `ViewModeDto` (closed: `knowledge`, `gr
 - **R07.T25's per-tick push.** R07.T25 names `CRAFT_PUSH_INTERVAL` as the flown camera's cadence
   (`rendering-and-planets/07-lit-bodies-styles-and-main-screen.md:3037-3039`). It reads G04's
   `SessionHandle::presentation()` watch, published every tick, in its place: for its re-validation.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **What G03 no longer gives:** `Ship`, the `Core` group's `motion` column, `Motion`, `Segment`,
+  `State` and `FramePosition` (G08, "Taken from G03"); `NoGeneration`; and `Scenario::edit`, which
+  T3's tests use to change the world: a `TestCommand` or a test system does it now, so that the log
+  alone replays the scenario (L12.9). The bench's loads are of `TestUnit` and `TestPiece`.
+- **The generic half needs no craft.** Collections, `diff` and deltas (T1), the rebuild by change
+  ticks (T3) and its bench (T4) can be proven over a view of G03's test components. The craft view,
+  its filter by Knowledge, the scene topic and ground truth (T2, T5 to T7) wait for the physics
+  engine's motion.
+- **G02.T9's readers** (`changed_since`, `removed_since`, `untouched_since`) are built, with G02.

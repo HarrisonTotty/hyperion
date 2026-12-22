@@ -1,5 +1,8 @@
 # Plan G10: Materialisation and deltas
 
+- **Status:** a later series, gameplay's (Decision 11, 2026-12-22; L12.11). The plan is kept as
+  written and no task of it starts until that series opens. What it says of G02 and G03 is of before
+  that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Milestone:** none: step 10 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G05](05-saves-and-replays.md) (the snapshot, its strict schema, the save writer,
@@ -530,3 +533,21 @@ two events, `SessionState.content`, `deltas/content.v1.<n>.jsonl` and `SessionMa
 - **The band's cost.** T6's figure is provisional (R1.10), the scratch spawns of its demotions in.
 - **Light from content.** G09's `ReceivedLight` keys sources by `EntityId`, so light from content
   arrives under a new ID after a return until the sensors plan keys it by `DurableRef`.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **G02.T11, rows and patches, comes first.** It was deferred with this plan, its only consumer
+  (L12.2): build it, with `out_of_rows { }` on the columns G08 and G09 name, before T4.a.
+- **What G03 no longer gives:** `Motion`, `LinearSegment` and `SegmentEnd` (G08, "Taken from G03");
+  `spawn.rs`, so the wrapper after each sync is where content reacts to a despawn (L12.9);
+  `SessionState` (G04) and `map_as_pairs` (G05); and the server's `testing` dev-dependency (G04).
+- **The test kinds' numbers.** G03 takes `0xF000` for `TestUnit` and `0xF001` for `TestPiece`; the
+  kinds here take the next ones up, or reuse G03's where a plain unit would do.
+- **Generated data** (L12.6): G03.T8's commit has landed with the first plan that read the
+  generator, or lands here.
+- **The figures of the band and the `ContentCheck` interval** are tuned for play; rule on them anew.

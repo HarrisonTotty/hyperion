@@ -1,5 +1,8 @@
 # Plan G07: The session and command protocol
 
+- **Status:** a later series, the server's (Decision 11, 2026-12-22; L12.11). The plan is kept as
+  written and no task of it starts until that series opens. What it says of G02 and G03 is of before
+  that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Milestone:** none: step 6 of the specification's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G04](04-the-session-host.md) as built (`join`, `SessionClient`, `submit`,
@@ -445,3 +448,17 @@ reasons `not_held`, `taken`, `not_permitted`, `rate_changed` and `at_window_end`
   on `role`; Design note 6 adds the crate's skip and TypeScript option so that nothing sent today
   changes. For R07.T22's re-validation; neither is a brainstorm correction.
 - **Brainstorm corrections:** none.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **All of it stands on G04,** which is deferred too: re-validate G04 first, then T1, T2 and T4 with
+  its stations and roles.
+- **`SetRate`.** G03's command is `SetRate { to }`. `from` and `RateChanged` are G04's to add
+  (L12.5), and T4's and T5's forms follow them; if G04 drops them, so do these.
+- **What is generic:** the command envelope, `pending` then the outcome, and the input stream name
+  no ship; a test command can prove them before a station exists.

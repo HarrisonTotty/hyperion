@@ -2,47 +2,55 @@
 
 - **Milestone:** none: the second half of step 2 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
-  whose acceptance is this plan's Verification.
-- **Depends on:** [G02](02-the-store.md)'s M1 (G02.T1.a to T7) for T6.b, T7 and T9 on, G02.T8
-  (joins) before T9.b and G02.T10 (relations) before T10. T1 to T5, T6.a, T8 and T13 need nothing of
-  G02 and land before it (L1.1, L10.5, L11.1); T2.a adds only the game's plumbing entries, and
-  G02.T1.a adds the store's beside them.
+  whose acceptance is this plan's Verification, with step 4's load identity, in memory. It ends this
+  series ([Decision 11](../../brainstorming/game-simulation-ecs.md#decisions)).
+- **Depends on:** [G02](02-the-store.md)'s T1.a to T10, which land together on G01's report (L10.1,
+  L10.4), for T6, T7 and T9.a on. T1 to T5 and T13 needed nothing of G02 and have landed (L1.1).
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "Crates and
-  boundaries", `hyperion-game`'s row, its determinism rules, lints and `serde`; "Entities and the
-  generator's IDs", the kinds, "Generated objects stay generated" and "Randomness"; of "The store",
-  the `World` declared, "The schedule" and `PartOf`; "The schedule and the tick" through "Rails
-  between events", Rails alone of the tiers; "The inbox", commands, validation, generated data and
-  the tick budget; `PLAY_VERSION` of "Saves and replays"; "The test harness", `hyperion-game`'s
-  determinism, golden replays and bench; step 2; the gap "when a command takes effect after a cut
-  tick". Every ruling of R1.1 to R7.4 and O1 that names G03 binds it.
+  boundaries", `hyperion-game`'s row, its determinism rules and lints; "Entities and the
+  generator's IDs", "Randomness"; of "The store", the `World` declared, "The schedule" and a
+  relation; "The schedule and the tick" to "One tick, in order"; "The inbox", commands and the tick
+  budget; `PLAY_VERSION` of "Saves and replays"; "The test harness", `hyperion-game`'s determinism,
+  golden replays, load identity and bench; step 2; the gap "when a command takes effect after a cut
+  tick". Every ruling of R1.1 to R7.4 and O1 that names G03 binds it, as Decision 11 and L12.1 to
+  L12.12 narrow it.
 
 ## Goal
 
 When this plan is done `hyperion-game` is a pure crate, versioned by `PLAY_VERSION` and checked
-natively and on `wasm32-wasip1`, holding a session's world over G02's store: `Ship` and `Module`,
-a craft on Rails as a linear segment with its `valid_until` event, `PartOf`, and play's one spawn
-and one despawn path. `Game` runs the tick contract as two calls: logged, typed commands in
-`(tick, seq)` order, validated and answered; then events at their exact times and the stepped
-points of G through the schedule's two phases, with syncs at points of game time, a rate drop or
-the clock window's end cutting the tick, and a state hash every 64 ticks. Session streams have a
-scope, key and open path in base. Scenarios run twice equal and replay to golden hashes on both
-targets, a tick bench records both loads for the owner's run, and `Simulation` is gone. No
-gameplay system exists.
+natively and on `wasm32-wasip1`, that makes a running world of G02's store. `Game` holds a declared
+`World`, the clock, the rate and the event queue, and runs the tick contract as two calls: logged,
+typed commands in `(tick, seq)` order, validated and answered; then events at their exact times and
+the stepped points of G through the schedule's two phases, with syncs at points of game time, a rate
+drop or the clock window's end cutting the tick, and a state hash every 64 ticks. A whole game
+snapshots in memory and restores to one that plays on alike. Session streams have a scope, key and
+open path in base. Scenarios run twice equal, replay from their log alone and match golden hashes on
+both targets; a tick bench records both loads for the owner's run; and `Simulation` is gone.
+
+Everything is proven on plain test components: no motion, ship, seat, planet, save file or message
+exists. A later series adds its kinds, systems, commands and events by note 19's steps.
 
 ## Scope and non-goals
 
 In scope: the README's "Scope by plan" list for G03, the plumbing it gives G03, and the homes of
 the always-compiled test fixtures (R3.23).
 
-Not here: the store (G02); the session host, seats, crew and placement (G04); saves (G05); views
-(G06, R1.8); the wire (G07); Coarse, Fine, `set_motion` and other segments (G08); proper time
-(G09); materialisation (G10); every gameplay system and policy (Decision 4).
+Not here, each a later series' (Decision 11; README, "What belongs in this series"):
+
+- the physics engine: motion, frames, segments, a craft on Rails, Coarse and Fine (G08), proper time
+  and history (G09);
+- gameplay: every kind, component, system and rule with a meaning in the game, seats and the crew,
+  who may set the rate and when a stale raise is refused, materialised content (G10);
+- the server, save files, views and messages (G04 to G07), and with them `serde` in this crate;
+- reads of the generator: T8, built and held.
+
+The store is G02's.
 
 ## Provides
 
-Sketches; every public type derives what `rust-dev.md` asks, every saved one serde, a saved `u64`
-as 16 lowercase hex digits (R4.13).
+Sketches; every public type derives what `rust-dev.md` asks. None derives serde: the save files'
+plan adds it, with the forms it saves.
 
 ```rust
 // crates/hyperion-base/src/rng/{mod,domain_tag,session,stream}.rs (T1); math.rs (T2.b)
@@ -60,46 +68,48 @@ impl GoldenWriter { pub fn play_header(&mut self, generator: u32, play: u32); } 
 pub struct PlayVersion(u32);                  // new, get, Display; Copy, Eq, Ord, Hash
 pub const PLAY_VERSION: PlayVersion;          // PlayVersion::new(1)
 domain_tags! { PLAY_SELFTEST: Session = "play.selftest"; }   // moment: a lattice index at G
-// tick.rs, lattice.rs (T5; T6 adds the re-export and TimeRate's serde)
+// tick.rs, lattice.rs (T5; T6 adds the re-export)
 pub use hyperion_ecs::Tick;                   // T6
-pub struct TimeRate(u32);   // 0 or 10ⁿ to 100,000; PAUSED, MAX, new, get, tick_span; serde (T6)
+pub struct TimeRate(u32);   // 0 or 10ⁿ to 100,000; PAUSED, MAX, new, get, tick_span
 impl TryFrom<u32> for TimeRate { type Error = BuildTimeRateError; }
 pub const TICK_SLOT: Span;                    // 15,625,000 ns
 pub struct TickSpan(u64);                     // a tick's dt, whole ns; nanos(), span()
 pub const GRID_G: Span;                       // 1 s
 pub struct LatticeLevel(u8);                  // G = 0, MAX = 9; step() = 1 s ÷ 2^k
 pub struct Lattice;   // index_at_or_before, point, next_after, points_in(level, after, through),
-                      // moment (T11)
-// kinds.rs, components.rs, relations.rs, world.rs, motion/{mod,segment}.rs (T6, T10)
-pub enum Ship {}  pub enum Module {}          // KindId 1 and 2; 0xF000.. reserved for test kinds
-world! { /* World, Commands, WorldSnapshot, Row, RowPatch; kinds { Ship = 1, Module = 2 }
-             sets { craft: [Ship] } groups { core: Core } — Core attaches to no kind (R7.3) */ }
-columns! { /* Core, its batch, snapshot, row and patch; { motion: Motion, held_at: HeldAt }
-             relations { part_of: PartOf } */ }
-pub struct ShipInit { pub motion: Motion }  pub struct ModuleInit { pub part_of: PartOf }
-    // each holds only what its spawner chooses; kind-wide defaults come by Attach (O1)
-pub struct HeldAt(pub UniverseTime);          // stepped at points of G; its state's time
-pub struct PartOf(pub Id<Ship>);              // Relation, OnTargetDespawn::Cascade
-pub use hyperion_sim::coords::Frame;
-pub enum Motion { Rails(Segment) }            // G08 adds Coarse and Fine
-pub enum Segment { Linear(LinearSegment) }    // G08 adds its kinds;
-    // state_at, frame, start, valid_until
-pub enum FramePosition { Galactic(GalacticPosition), System { system: SystemId,
-    offset: SystemPosition }, Body { body: BodyId, offset: BodyPosition } }   // ShipPosition's
-pub struct State { pub at: UniverseTime, pub position: FramePosition, pub velocity_m_s: [f64; 3] }
-pub struct LinearSegment { start: State, valid_until: Option<UniverseTime> }   // Clone, PartialEq
-// LinearSegment::new(start, valid_until) -> Result<_, BuildSegmentError> (finite, below c,
-// valid_until after start, ≤ ClockWindow::END); state_at(t) -> State; renewed() -> Option<Self>;
-// start() -> UniverseTime (the start state's `at`); start_state() -> &State (R5.1)
-// command.rs, seat.rs (T7)
-pub enum Command { SetRate { to: TimeRate, from: TimeRate }, Test(TestCommand) }   // growing
-pub enum TestCommand { Schedule { after_ns: u64, event: TestEvent } }  // Server only; growing
-pub struct CommandSeq(u64);  pub struct SeatId(u32);  pub struct SourceId(u32);  // SeatId: G04.T1
-pub enum Origin { Seat(SeatId), External(SourceId), Server }                      // reshapes it
+                      // moment (T9.b)
+// world.rs (T6): the frame's own group, and the world
+pub struct HeldAt(pub UniverseTime);          // stepped at points of G; its stepped state's time
+columns! { /* Core { held_at: HeldAt }, attached to no kind */ }
+world! { /* World, Commands, WorldSnapshot
+             kinds { TestUnit = 0xF000, TestPiece = 0xF001 }
+             groups { core: Core, test: TestColumns for [TestUnit, TestPiece] } */ }
+// fixtures.rs (T6 the types; T7 the commands' and events'; T9.a and T9.b what they do): test items,
+// always compiled, inert in play (note 12)
+pub enum TestUnit {}  pub enum TestPiece {}
+pub struct TestLevel(pub f64);                // stepped by a test system; 0 at spawn, by Attach
+pub struct TestSlope(pub i32);                // its change a second, the spawner's
+pub struct TestBeats { pub count: u64, pub last: UniverseTime }    // changed at events alone
+pub struct TestPieceOf(pub Id<TestUnit>);     // Relation, OnTargetDespawn::Cascade
+columns! { /* TestColumns { level, slope, beats } relations { piece_of: TestPieceOf } */ }
+pub struct TestUnitInit { pub slope: i32 }    // the two kinds' Inits
+pub struct TestPieceInit { pub piece_of: Id<TestUnit>, pub slope: i32 }
+pub struct TestUnitSpec { pub slope: i32, pub stepped: bool, pub pieces: u32,
+    pub beat: Option<NonZeroU64> }            // T7: what to spawn; ns between beats; Copy, Eq
+pub fn spawn_test_unit(commands: &mut Commands, cx: &mut TickContext<'_>, spec: TestUnitSpec)
+    -> Id<TestUnit>;                          // T9.a: with its pieces, HeldAt and first beat
+pub enum TestCommand { SpawnUnit(TestUnitSpec), AddPiece { unit: EntityId }, Despawn(EntityId),
+    Schedule { after_ns: u64, owner: Option<EntityId>, event: TestEvent } }    // Server only
+pub enum TestEvent { SpawnUnit(TestUnitSpec), Despawn(EntityId), DropRate(TimeRate),
+    Beat { unit: Id<TestUnit>, every: NonZeroU64 } }
+// command.rs (T7)
+pub enum Command { SetRate { to: TimeRate }, Test(TestCommand) }       // growing
+pub struct CommandSeq(u64);  pub struct SourceId(u32);
+pub enum Origin { Server, External(SourceId) }                         // growing
 pub struct Stamped { pub tick: Tick, pub seq: CommandSeq, pub origin: Origin, pub command: Command }
 pub struct Stamper { next: CommandSeq }       // new, resume_at, next, stamp(tick, origin, command)
 pub enum CommandOutcome { Applied, Rejected(Rejection) }
-pub enum Rejection { NotPermitted, AtWindowEnd, RateChanged { current: TimeRate } }  // growing
+pub enum Rejection { NotPermitted, AtWindowEnd, NoSuchEntity }         // growing
 // log.rs (T7)
 pub const HASH_INTERVAL: u64 = 64;
 pub struct Applied { pub command: Stamped, pub outcome: CommandOutcome }
@@ -108,112 +118,107 @@ pub struct TickRecord { pub tick: Tick, pub start: UniverseTime, pub dt: TickSpa
     pub rate: TimeRate, pub cut: Option<Cut>, pub applied: Vec<Applied>, pub events: u64,
     pub hash: Option<StateHash> }             // rate: the next tick's
 pub struct CommandLog { records: Vec<TickRecord> }   // the caller's: push, records, commands_at
-// event.rs (T7's types; T9.b the dispatch and TestEvent's handlers; T9.c SegmentEnd)
-pub struct EventTime(UniverseTime);           // the queue's key: Ord, Copy, Canonical, serde
-pub enum GameEvent { SegmentEnd(EntityId), Test(TestEvent) }      // growing; owned by its subject
-pub enum TestEvent { Spawn, DropRate(TimeRate), ReadSystem(SystemId) }   // growing
-// generated.rs (T8): GeneratedData::system(&self, SystemId) -> Result<SystemRecord,
-// ResolveSystemError>; DirectGeneration<'g>::new(&'g Galaxy), the sim uncached
-// game.rs, schedule.rs (T9.a, T9.b)
+// event.rs (T7's types; T9.b the dispatch)
+pub struct EventTime(UniverseTime);           // the queue's key: Ord, Copy, Canonical
+pub enum GameEvent { Test(TestEvent) }        // growing
+// game.rs, game/walk.rs, schedule.rs (T9.a, T9.b)
 pub struct GameStart { pub session_seed: Seed, pub now: UniverseTime, pub rate: TimeRate }
-pub struct SessionState {}                    // Game's other saved state; serde, Canonical (R4.14)
 impl Game { pub fn new(start: GameStart) -> Result<Self, StartGameError>;  // and getters
-    // tick, now, rate, session_seed, world, events (the queue), session and state_hash
-    pub fn begin_tick(&mut self, commands: Vec<Stamped>, generated: &dyn GeneratedData)
-        -> &[Applied];                                                    // step 1
-    pub fn finish_tick(&mut self, generated: &dyn GeneratedData) -> TickRecord; } // steps 3, 4
-impl TickContext<'_> {   // and tick(), now(), generated(), session(), session_mut()
+    // tick, now, rate, session_seed, world, events (the queue) and state_hash
+    pub fn begin_tick(&mut self, commands: Vec<Stamped>) -> &[Applied];    // step 1
+    pub fn finish_tick(&mut self) -> TickRecord; }                         // steps 3 and 4
+impl TickContext<'_> {   // and tick(), now()
     pub fn schedule(&mut self, at: UniverseTime, owner: Option<EntityId>, event: GameEvent)
         -> EventHandle<EventTime>;            // panics for an `at` before now; cancel(handle)
-    pub fn drop_rate(&mut self, to: TimeRate);
+    pub fn drop_rate(&mut self, to: TimeRate);                             // T9.b
     pub fn stream(&self, tag: DomainTag, entity: Option<EntityId>, moment: u64) -> Stream; }
 pub type SystemFn = fn(&mut World, &mut TickContext<'_>);
 pub enum Phase { Systems, Thresholds }
-impl Schedule { pub fn standard() -> Self; pub fn with_system(self, Phase, SystemFn) -> Self; }
-// spawn.rs (T9.b; T9.c adds SegmentEnd): play's only callers of Commands::spawn and despawn
-pub fn spawn_ship(commands: &mut Commands, ctx: &mut TickContext<'_>, init: ShipInit) -> Id<Ship>;
-pub fn spawn_module(commands: &mut Commands, ctx: &mut TickContext<'_>, init: ModuleInit)
-    -> Id<Module>;                            // T10
-pub fn despawn(commands: &mut Commands, id: EntityId);   // play's one Commands::despawn caller
-// serde_forms.rs (T6): the sim's types' forms, and map_as_pairs for a saved map whose key is
-// not a JSON string: [key, value] pairs in key order, a key out of order or repeated refused (R6.3)
-// testing/{mod,scenarios}.rs, `#[cfg(any(test, feature = "testing"))]` (T9.b declares it; T11)
-impl Game { pub fn with_schedule(self, schedule: Schedule) -> Self;
-    pub fn begin_tick_with(&mut self, commands: Vec<Stamped>, generated: &dyn GeneratedData,
-        edit: &dyn Fn(&mut World, &mut TickContext<'_>)) -> &[Applied]; }  // before step 1's sync
-impl Scenario { pub fn new(start: GameStart) -> Self;  // with_schedule, command(tick, Origin,
-    // Command) and edit(tick, impl Fn(&mut World, &mut TickContext<'_>)) build it
+impl Schedule { pub fn standard() -> Self;    // the systems play runs: none in this series
+    pub fn with_system(self, Phase, SystemFn) -> Self; }
+// game/saved.rs (T14.a)
+pub struct GameSnapshot { /* tick, now, rate, session_seed, world: WorldSnapshot,
+    events: EventQueueSnapshot<EventTime, GameEvent> */ }   // private fields; Clone, PartialEq
+pub enum RestoreGameError { World(RestoreError), Events(RestoreError) }
+impl Game { pub fn snapshot(&self) -> GameSnapshot;   // panics inside a tick
+    pub fn restore(snapshot: GameSnapshot) -> Result<Self, RestoreGameError>; }
+// testing/{mod,scenarios,systems}.rs, `#[cfg(any(test, feature = "testing"))]` (T9.b declares the
+// feature and adds systems; T11 the scenarios; T14.b the last assertion)
+impl Game { pub fn with_schedule(self, schedule: Schedule) -> Self; }
+// systems.rs, each over the groups it touches (note 18): `drift` (Systems) adds slope × (p − held)
+// to each stepped level; `jitter` (Systems) adds it a draw of PLAY_SELFTEST; `trip` (Thresholds)
+// drops the rate to 1× when a level passes TRIP_LEVEL, and zeroes that row's slope
+impl Scenario { pub fn new(start: GameStart) -> Self;  // with_schedule and command(tick, Origin,
+    // Command) build it
     pub fn schedule(&self) -> Schedule; pub fn start(&self) -> Game; pub fn run(&self, ticks: u64)
         -> (Game, CommandLog); pub fn step(&self, game: &mut Game) -> TickRecord; } // restored too
 pub fn assert_runs_agree(scenario: &Scenario, ticks: u64);
-pub struct NoGeneration;                      // a GeneratedData that panics naming the read
+pub fn assert_log_replays(scenario: &Scenario, ticks: u64);
+pub fn assert_load_identity(name: &str, scenario: &Scenario, ticks: u64, at: &[u64]);    // T14.b
 pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); each plan adds
 ```
 
 ## Consumes
 
-- **G02, as drafted:** `Tick`, `EntityId`, `Id<K>`, `Kind`, `KindId`, `Entities`, `Column`,
-  `Mut`, `join2` to `join4`; `Commands::spawn` and `despawn`, the group accessors
-  (`commands.core()`), `Init`, `Attach<K>`, `columns!` (with `=> keep` and `scratch { }`),
-  `world!` (with `sets { }`), `canonical!`, `Scratch`; `World::begin_tick`, `sync`, `despawned`,
-  `spawned`; `Column::take_despawned`; `Relation`, `OnTargetDespawn::Cascade`,
-  `RelationColumn::sources_of`; `EventQueue` (`schedule`, `cancel`, `cancel_owned`, `next_time`,
-  `pop_due`), `EventSeq`, `DueEvent`; `Canonical`, `Canonicaliser`, `StateHash`; under `serde`,
-  `EventHandle<K>` and `EventQueueSnapshot<K, E>` serde bounded on `K` and `E`,
-  `impl<K: Canonical> Canonical for EventHandle<K>` and `StateHash` serde (R2.2, R4.13).
+- **G02, as built:** `Tick`, `EntityId`, `Id<K>` with `Id::check`, `Kind`, `KindId`, `Entities`,
+  `Column`, `Mut`, `join2` to `join4`; `Commands::spawn` and `despawn`, the group accessors
+  (`commands.core()`), `Init`, `Attach<K>`, `columns!`, `world!`, `canonical!`; `World::begin_tick`,
+  `sync`, `despawned`, `snapshot`, `restore`, `column_hashes`; `Relation`,
+  `OnTargetDespawn::Cascade`, `RelationColumn::sources_of`; `EventQueue` (`schedule`, `cancel`,
+  `cancel_owned`, `next_time`, `pop_due`, `snapshot`, `restore`), `EventHandle`, `EventSeq`,
+  `DueEvent`, `EventQueueSnapshot`; `Canonical`, `Canonicaliser`, `StateHash`; `RestoreError`. Not
+  its `serde` feature.
 - **On `main`:** base's `Stream`, `DomainTag`, `domain_tags!`,
   `assert_registries_disjoint`, `RawEventKey`'s two steps (`rng/raw_event.rs:15-46`); the sim's
-  `UniverseTime`, `Span`, `ClockWindow`, `Frame` and positions (`coords/frames.rs:49-57`),
-  `SystemId`, `BodyId`, `Galaxy`, `galaxy::placement::resolve`; `GoldenWriter`, `golden!`;
+  `UniverseTime`, `Span`, `ClockWindow`; `GoldenWriter`, `golden!`;
   `hyperion_surface::num::{min, max}` (`num.rs:19-48`); the server's `TimeRate`
   (`crates/hyperion-server/src/scene/clock.rs:27-81`).
 
 ## Design notes
 
-1. **The crate.** It depends on `hyperion-ecs` (with `serde`, R2.2), `hyperion-sim`,
-   `hyperion-base` and `serde`, each added by the first task using it (`unused_dependencies`,
-   `Cargo.toml:88-89`); not on `hyperion-surface`, whose registry the sim's `REGISTRIES` brings
-   (spec:424-427). Its `clippy.toml` holds base's bans, float bits with no exception (floats are
-   hashed through `Canonicaliser::f64` alone, G02 note 16), and bans `f64::min` and `f64::max`
-   (`hyperion_base::math`'s are exact at a signed zero, R4.29); `alloc::vec::Vec::capacity` from
-   T2.a, since capacity is not state and a reloaded `Scratch` starts at another;
-   `Column::buffer_bytes`, `World::buffer_bytes`, `Column::changed_since`, `removed_since` and
-   `untouched_since` (capacity again; only `Views::rebuild` reads stamps, R2.4), each from the
-   first task after the store has it (R4.28); `Commands::spawn` and `despawn` outside `spawn.rs`
-   (R3.34). Each ban is checked once on a pod by a deliberate call.
+1. **The crate.** It depends on `hyperion-ecs` (without `serde`), `hyperion-sim` (its clock and its
+   tag registries) and `hyperion-base`, each added by the first task using it
+   (`unused_dependencies`, `Cargo.toml:88-89`); not on `hyperion-surface`, whose registry the sim's
+   `REGISTRIES` brings (spec:424-427). Its `clippy.toml` holds base's bans, float bits with no
+   exception (floats are hashed through `Canonicaliser::f64` alone, G02 note 16), and bans
+   `f64::min` and `f64::max` (`hyperion_base::math`'s are exact at a signed zero, R4.29);
+   `alloc::vec::Vec::capacity` from T2.a, since capacity is not state and a reloaded `Scratch`
+   starts at another; `Column::buffer_bytes`, `World::buffer_bytes`, `Column::changed_since`,
+   `removed_since` and `untouched_since` from T6 (capacity again; the readers are for views outside
+   the tick, R2.4, R4.28). Each ban is checked once on a pod by a deliberate call.
 2. **The game keeps no log.** `begin_tick` returns the outcomes and `finish_tick` the record, kept
-   by the caller (G04's thread, G05's `ReplayBatch`, the harness's `CommandLog`): a game holding
-   them would grow 64 records a second for ever. The `seq` counter is the `Stamper`'s, owned by the
-   session thread, since a hashed counter raised on receipt would make a hash depend on what arrived
-   during a tick; G05 saves its next value in `SessionMarks` and G04 resumes it (R3.32).
+   by the caller (the harness's `CommandLog`; later a session's thread): a game holding them would
+   grow 64 records a second for ever. The `seq` counter is the `Stamper`'s, owned by the caller,
+   since a hashed counter raised on receipt would make a hash depend on what arrived during a tick;
+   its next value is saved beside the game, never in it (R3.32).
 3. **The contract** (spec:485-502). Between ticks the state is the last finished tick `n` (0 at the
-   start), `now`, the rate, the session seed, the world, the queue and `SessionState`, the one home
-   of `Game`'s other saved state, which G04, G09 and G10 fill and the context lends (R4.14).
-   `begin_tick` (step 1) calls `World::begin_tick(n + 1)` (the stamping tick; the removal logs
-   cleared, R2.3), applies each command, stamped for `n + 1` in increasing `seq` (else a panic),
-   validated, applied or rejected, then syncs; the span `(now, now + rate.tick_span()]` is fixed
-   after the commands, so a rate command never cuts its tick (spec:471-474). `finish_tick` (steps 3
-   and 4) walks the span (note 4), syncs and returns the record, hashed at a multiple of
-   `HASH_INTERVAL`. Between the calls the state is whole, for G04's presentation step; the view
-   rebuild is a third call (R1.8). Syncs come after step 1, each handler, each stepped point and in
-   step 4 (R2.8), through one wrapper in `game.rs`: `World::sync`; `cancel_owned` over
-   `despawned()` (R2.7); then the after-sync calls, over `spawned()` and the `keep` columns'
-   `take_despawned()`: G10's content step, then G09's `after_sync(world, ctx, despawned)`, taking
-   G10's despawned pairs as its argument (R7.4); none in G03.
-   Nothing inside the two calls reads a stamp, a summary or a removal log (R2.4).
+   start), `now`, the rate, the session seed, the world and the queue: the whole of what the hash
+   walks and the snapshot holds. `begin_tick` (step 1) calls `World::begin_tick(n + 1)` (the
+   stamping tick; the removal logs cleared, R2.3), applies each command, stamped for `n + 1` in
+   increasing `seq` (else a panic), validated, applied or rejected, then syncs; so a command sees
+   the world as the last tick left it, an entity spawned by an earlier command of its tick not
+   among it. The span `(now, now + rate.tick_span()]` is fixed after the commands, so a rate
+   command never cuts its tick (spec:471-474). `finish_tick` (steps 3 and 4) walks the span (note
+   4), syncs and returns the record, hashed at a multiple of `HASH_INTERVAL`. Between the calls the
+   state is whole, for a server's step there (spec:488-490); the pair is called in turn, else a
+   panic. Syncs come after step 1, each handler, each stepped point and in step 4 (R2.8), through
+   one wrapper in `game.rs`: `World::sync`, then `cancel_owned` over `despawned()`, cascades
+   included (R2.7). A later series' reactions to a spawn or a despawn join that wrapper, over
+   `spawned()` and its `keep` columns (R7.4); there are none here. Nothing inside the two calls
+   reads a stamp, a summary or a removal log (R2.4).
 4. **The walk.** Instants in time order: the due events' times and the stepped points in the span,
    and `now` for an event scheduled at it in step 1. At an instant `t`: if `t` is a point of G and
    something is stepped (note 5), the `Systems` phase, then `Thresholds`, then every `HeldAt` set
    to `t`, then a sync; then each event due at or before `t` in `(time, seq)` order, a sync after
    each handler, those scheduled at `t` included. Steps come first, so a handler at `t` sees the
    state held there. A drop ends the tick once its instant is finished, the next span `(t, …]`
-   excluding `t`. Splitting a step at an event is G08's (spec:481-482).
+   excluding `t`. Splitting a step at an event is the physics engine's (spec:481-482).
 5. **What is stepped.** `HeldAt(t)` marks an entity stepped at points of G and holds its stepped
    state's time. The walk visits points of G only while `HeldAt` has a row and the schedule a
    system, else it goes from event to event (spec:533). A spawner that steps its entity inserts
-   `HeldAt(ctx.now())` through `commands.core().held_at`, so its first step is `p − t`
-   (spec:437-438): a system reads `p − held` per entity, never G. No level registry: G08 extends
-   this walk in G08.T2.a (Fine) and T8.a (Coarse), and G10's band is an event (R4.22, R3.28).
+   `HeldAt(cx.now())` through `commands.core().held_at`, so its first step is `p − t`
+   (spec:437-438): a system reads `p − held` per entity, never G. No level registry: a finer level
+   extends this walk with the first system that needs one (R4.22).
 6. **Rate drops and the window's end.** `drop_rate(to)` lowers the rate to the lesser of the two,
    from the instant it cuts. The clock window's end, which the server enforces
    (single-player-experience.md:139-141), is a drop to `PAUSED` at `ClockWindow::END`
@@ -222,30 +227,30 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
 7. **When a command takes effect after a cut tick** (spec:724). At the next tick's step 1, whose
    `now` is the cut instant `t_c`, at the rate the drop left, before any event or point after
    `t_c`, and validated against the state there. A cut tick still ends a real-time slot, so a
-   command received during it is stamped for the next tick (G04's pacing). No command moves to
-   the uncut end, waits a tick or applies retroactively, and a promotion by command takes its state
-   at `t_c` (G08 note 5). A raise sent before the crew saw the drop is refused (note 8, R3.7).
-8. **The rate and its command.** `TimeRate` moves from the server, with `TryFrom<u32>` (G07), and
+   command received during it is stamped for the next tick. No command moves to the uncut end, waits
+   a tick or applies retroactively.
+8. **The rate and its command.** `TimeRate` moves from the server, with `TryFrom<u32>`, and
    the scene keeps its name by re-export (`scene/mod.rs:27`). `dt` is rate × 15,625,000 ns, whole
-   at every rate and at most 1.5625 × 10¹² ns. `SetRate { to, from }`'s checks run in this order
-   (R3.7): authority, `Server` and any seat now, `External` never (`NotPermitted`; G04 adds the
-   Captain or single player and pause in single-player only, spec:467-469); the window's end
-   (`AtWindowEnd`); staleness, `RateChanged { current }` when `from` is not the rate and `to` is
-   above it, so a stale lowering applies and the current rate is a no-op; G08's ceiling. `SeatId`
-   and `Origin::Seat` are provisional, reshaped by G04.T1.
-9. **The lattice.** Levels of 1 s ÷ 2ᵏ from the epoch, k ≤ 9, the finest step whole in
-   nanoseconds (2⁹ divides 10⁹, 2¹⁰ does not), so Fine's 15.625 ms ÷ 2ᵐ is level 6 + m, m ≤ 3
-   (G08 note 3). A point's index is the floor of `(t − epoch) ÷ step`, an `i64` (at most
-   1.6 × 10¹³ inside the window at k = 9). At 100,000× a tick holds 1,562 or 1,563 points of G.
+   at every rate and at most 1.5625 × 10¹² ns. `SetRate { to }` is the contract's one command of its
+   own, since the rate is the clock's. Who may set it, pausing, and the refusal of a raise sent
+   before a drop was seen (R3.7's `from` and `RateChanged`) are not settled here: it applies from
+   every origin until the plan that brings clients adds them. A command's checks run in one order:
+   permission (`NotPermitted`: a `Test` command from any origin but `Server`), the window's end
+   (`AtWindowEnd`), then the entities it names, each a raw `EntityId` found live by `Id::check` or
+   `is_live` (`NoSuchEntity`). A later check joins that order, and an outcome is output: logged,
+   answered and in the record.
+9. **The lattice.** Levels of 1 s ÷ 2ᵏ from the epoch, k ≤ 9, the finest step whole in nanoseconds
+   (2⁹ divides 10⁹, 2¹⁰ does not), so a sub-step of 15.625 ms ÷ 2ᵐ is level 6 + m, m ≤ 3. A point's
+   index is the floor of `(t − epoch) ÷ step`, an `i64` (at most 1.6 × 10¹³ inside the window at k
+   = 9). At 100,000× a tick holds 1,562 or 1,563 points of G.
 10. **The hash.** `HASH_INTERVAL` = 64, a real second at 64 Hz: fine enough to place a divergence,
-    with G02's four-lane hash over some 4 MB paid once in 64 ticks. It walks the envelope's play
-    fields (tick, `now`, rate, session seed), then `World`, the queue and `SessionState`, each
-    through `Canonical` (R3.32, R4.14). The queue's key is `EventTime`, a newtype over
-    `UniverseTime` hashed as seconds then nanoseconds and serialised in G05's time form, so the
-    queue, its snapshot and every saved `EventHandle<EventTime>` take the store's derives (R3.31,
-    R4.13). Each tick's `dt`, cut and outcomes are in its record, compared whole by the harness and
-    G05's check: by rate independence (spec:483) the state at a hash point does not depend on how
-    ticks cut time, so a hashed `dt` would add nothing.
+    with G02's four-lane hash over some 4 MB paid once in 64 ticks. It walks the clock's fields
+    (tick, `now`, rate, session seed), then `World` and the queue, each through `Canonical` (R3.32).
+    The queue's key is `EventTime`, a newtype over `UniverseTime` hashed as seconds then nanoseconds
+    (R3.31). An enum's `Canonical` is written by hand, its variant's number first. Each tick's `dt`,
+    cut and outcomes are in its record, compared whole by the harness: by rate independence
+    (spec:483) the state at a hash point does not depend on how ticks cut time, so a hashed `dt`
+    would add nothing.
 11. **Session streams** (spec:424-427; R4.30). Base gains `SessionKey { entity, moment }`, entity 0
     for the session, and `Stream::open_session`, deriving in two steps as `RawEventKey` does: one
     block, key `(seed, tag)` and counter `(entity, moment)`, keys a stream counting `(0, block)`;
@@ -253,34 +258,30 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     untouched and no golden moves. The seed is `GameStart::session_seed`. Each tag states its moment
     in the registry: a command's `seq`, a handler's `EventSeq`, or a lattice index at a named level;
     never the tick in a handler or a stepped system, since tick boundaries move with the rate.
-12. **The world.** Kinds `Ship = 1` and `Module = 2`, numbers saved for ever (G02 note 3), and
-    `0xF000` up reserved for test kinds (R3.23); one group, `Core`: `Motion`, `HeldAt` and
-    `PartOf`, `Cascade` (spec:457-458), whose sources are modules. A kind's starting components
-    come from the groups attached to it on their `world!` lines (`Attach<K>`, O1), never from an
-    `Init` or the spawn path: `ShipInit` holds only the spawner's `Motion`. `world!` declares the
-    kind set `sets { craft: [Ship] }`, so G08's and G09's groups reach every craft `for craft` and
-    G10 adds its test courier to the set alone (R7.3). `Core` attaches to no kind. `ControlledBy` is
-    G04's. `Frame` is the sim's, re-exported. Each component type is the game's, giving
-    `Canonical` and serde (orphan rules, G02 note 14), its size pinned by a `const` assertion; the
-    sim's types in it go through `serde_forms.rs` (a time as `{seconds, nanos}`, IDs as 16 hex
-    digits, positions as metres, the galactic cell as integers), which G05 pins (R2.2), and a
-    saved map whose key is not a JSON string through its `map_as_pairs` (R6.3).
-13. **The craft on Rails and the two paths** (R3.34). `FramePosition` mirrors the stand-in's
-    `ShipPosition` (`scene/ship.rs:19-36`), velocity in m/s along the galactic axes, so G04 reads
-    a session's ship as the scene reads the stand-in. `state_at(t)` is the start's position plus
-    `v × (t − at)` in `Span::as_seconds_f64` seconds, x, y, z in order. `spawn_ship` takes the ID
-    from `Commands::spawn` and, for a segment with a `valid_until`, schedules `SegmentEnd(id)`
-    owned by it, whose handler renews the line for the same span from its exact state there; so a
-    despawn cancels it, it lands at its exact time at every rate, and G06 sees the change. The
-    spawn path inserts nothing a kind starts with, which `Attach` does (note 12), and takes
-    `&mut Commands`, so a system over its groups can spawn; `despawn(commands, id)` queues, its
-    reactions running in the sync wrapper (note 3), a despawned value a plan keeps reaching it
-    through a `keep` column, cascades included. G08.T2.a routes the paths' `Motion` writes through
-    `set_motion`, and G10 extends the `SegmentEnd` handler for content movers (R6.5).
-14. **Generated data.** One read now, `system(id)`, `placement::resolve`'s answer; G04 and G08 add
-    their own. It comes per call as `&dyn GeneratedData`, carried by the context since a `SystemFn`
-    cannot be generic, and the game holds none. From G09.T2 `DirectGeneration` takes a galaxy with
-    its full potential grid and the scenarios move onto G09's `FixedField` (R4.16).
+12. **The world, and its test components** (L12.4). `World` is one concrete type, declared once by
+    `world!`; `Game`, `TickContext` and `SystemFn` name it, and nothing is generic over it. Its own
+    group is `Core`, holding `HeldAt` alone and attached to no kind. No game kind exists yet, so its
+    kinds are the test's, `TestUnit = 0xF000` and `TestPiece = 0xF001`, from the block R3.23
+    reserves; play's take 1 up, and a number is saved for ever (G02 note 3). `TestColumns` holds one
+    column for each way state changes: `TestLevel` stepped on the lattice, `TestBeats` changed at
+    events alone, `TestSlope` set at spawn, and `TestPieceOf` a relation whose target's despawn
+    cascades (spec:457-458). Both kinds take their level of 0 by `Attach`, never from an `Init` or a
+    spawn function (O1). The level is an `f64`, so that arithmetic order and float hashing are
+    proven on both targets; a command's own fields are integers, so none carries a NaN. The names
+    say nothing of the game on purpose. Each component's size is pinned by a `const` assertion.
+13. **Spawning.** Any code holding `Commands` spawns with an `Init` and despawns by ID. A kind whose
+    spawn needs the time or an event has a function of its own beside it, as `spawn_test_unit` is:
+    it takes the ID from `Commands::spawn`, inserts `HeldAt(cx.now())` if the unit is stepped,
+    spawns its pieces with the typed handle, each with its slope and stepped as it is, and schedules
+    `Beat`, owned by the unit, whose handler counts it, notes its time and schedules the next at
+    `now + every`; so a despawn cancels it and it lands at its exact time at every rate. R3.34's one
+    spawn path and one despawn path, with the ban on `Commands::spawn` and `despawn` elsewhere, are
+    dropped (L12.9): they were to route steps of G08 and G09, which now join note 3's wrapper
+    (R7.4).
+14. **Generated data: held** (T8). The tick takes no reader of the generator: the two calls have no
+    such argument, and no test component needs one (L12.6). The first plan whose systems read a
+    system or a body lands T8's commit and adds `generated: &dyn GeneratedData` to both calls and to
+    `TickContext`, given per call since a `SystemFn` cannot be generic, the game holding none.
 15. **Goldens with both versions.** `play_header` writes `# generator_version = <g>` and
     `# play_version = <p>`; `check` compares both, naming `PLAY_VERSION` for the second.
     `golden_diff.py` strips the play line (`split_header`, `golden_diff.py:102-112`), reads
@@ -288,35 +289,55 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
     versions on every golden under `crates/hyperion-game/tests/golden/`, makes a moved play golden
     with neither bump a problem, and a play rise of more than one, or with nothing moved, a check.
 16. **Test fixtures and the harness** (R3.23, R3.37, R4.11, R4.12). No kind, group, column,
-    relation, field or variant of a saved, hashed or logged type is behind `cfg` or a feature: test
-    fixtures are always compiled, inert in play and `Server`-only, at `Command::Test`,
-    `GameEvent::Test` and the test kinds' numbers. The `testing` feature gates harness code alone,
-    none of it using the testkit (a dev-dependency): `Scenario`, `assert_runs_agree`,
-    `NoGeneration`, `scenarios()` (the one list, which each plan extends and which feeds two runs,
-    the replay goldens and G05's load identity), `Game::with_schedule` and `begin_tick_with`, whose
-    edit runs before step 1's sync as a `Server` command's would, so G06's rebuild sees it. Every
-    game suite is a `#[cfg(test)]` module under `src/`, run by `cargo test -p hyperion-game` and
-    the wasip1 run (`-p` crates, no features); each plan's scenario suite sits beside
-    `src/testing/replays.rs`. No doc text or doctest links to or uses a `testing` item, since
-    the wasip1 doctest run builds the game without the feature. The server dev-depends on the
-    game with `testing`, as on the sim's (`crates/hyperion-server/Cargo.toml:35`).
-17. **The bench** (spec:664-665). G01's loads (G01 note 2) in the game's kinds: design, 10 ships
-    of 50 modules; churn, 17 times that, Rails craft standing for rounds (1,000 spawned every 64
-    ticks, each despawned 32 ticks later) and the lowest-ID module replaced each tick, through the
-    two paths. Every module is `HeldAt` under one empty system at G, so every point is visited;
-    later plans add their groups (G06's `view_`, G08's, G09's, G10's). Each load's mean tick over
-    640 ticks and its worst (a point of G and a hash) are recorded with the pod's CPU model and
-    load, against 4 ms (R1.10).
-18. **Systems take the groups they touch** (R4.10): `fn heat(ship: &mut ShipSystems, core: &Core,
-commands: &mut Commands, cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
-    `|w, cx| heat(&mut w.ship, &w.core, &mut w.commands, cx)`, that coerces to `SystemFn`, in the
-    spec's order (spec:496-499). A system's temporaries live in its group's `scratch { }` section
+    relation, field or variant of a saved, hashed or logged type is behind `cfg` or a feature: the
+    fixtures of `fixtures.rs` are always compiled, inert in play and `Server`-only, at
+    `Command::Test`, `GameEvent::Test` and the test kinds' numbers. The `testing` feature gates
+    harness code alone, none of it using the testkit (a dev-dependency): the test systems, which are
+    code and no state, `Scenario`, the assertions, `scenarios()` (the one list, which each plan
+    extends and which feeds two runs, the log's replay, the goldens and load identity) and
+    `Game::with_schedule`. A scenario is a start, a schedule and commands, with no other way into
+    the world, so its log replays it (Decision 6). Every game suite is a `#[cfg(test)]` module under
+    `src/`, run by `cargo test -p hyperion-game` and the wasip1 run (`-p` crates, no features); each
+    plan's scenario suite sits beside `src/testing/replays.rs`. No doc text or doctest links to or
+    uses a `testing` item, since the wasip1 doctest run builds the game without the feature.
+17. **The bench** (spec:664-665). G01's loads (G01 note 2) in the test kinds: design, 10 units of 50
+    pieces; churn, 17 times that, with 1,000 bare units spawned every 64 ticks, each despawned 32
+    ticks later, and the lowest-ID piece replaced each tick, all by `Test` commands. Every unit and
+    piece is `HeldAt`, but the churning ones, under `drift` at G, so every point is visited and
+    every row stepped. Each load's mean tick over 640 ticks and its worst (a point of G and a hash)
+    are recorded with the pod's CPU model and load, against 4 ms (R1.10): the frame's own cost, to
+    which later series add their systems and views.
+18. **Systems take the groups they touch** (R4.10): `fn drift(test: &mut TestColumns, core: &Core,
+cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
+    `|w, cx| drift(&mut w.test, &w.core, cx)`, that coerces to `SystemFn`, in the spec's order
+    (spec:496-499). A system's temporaries live in its group's `scratch { }` section
     (`ship.flows.cleared()`, a `Scratch<HeatFlow>`), cleared at each use, so nothing persists
     between runs (O1); never a `static` or a value kept elsewhere.
+19. **Adding to the game**, for a later plan. (a) In a file of its own: the kind's marker
+    (`pub enum Drone {}`), its component types with `canonical!` and a pinned size, their group by
+    `columns!`, `Attach<Drone>` for what every one starts with, an `Init` for what its spawner
+    chooses, and a spawn function if that needs the time or an event. (b) In `world.rs`: the kind at
+    the next number from 1, for ever, and one line for the group. (c) As it needs them: a system in
+    `Schedule::standard()`, a `Command` variant with its checks (note 8) and effect, a `GameEvent`
+    variant with its arm in the dispatch, a tag stating its moment. (d) A scenario in `scenarios()`,
+    which gives it the two runs, the log's replay, a golden and load identity. A new group moves the
+    world's walk and so every replay golden: one `PLAY_VERSION` bump, re-blessed by test name in the
+    same commit. Nothing in `Game`, the walk or the harness changes.
+20. **The snapshot, in memory** (Decision 11: "snapshots and exact replay"; L12.8). `GameSnapshot`
+    is plain data: the clock's fields and the store's snapshots of the world and the queue (G02
+    notes 13 and 15), with no stamp, log, index or schedule. `Game::snapshot` and `Game::restore`
+    destructure `Game` with no `..`, so a field a later plan adds fails to compile until it is saved
+    or marked derived (R4.14). It is taken between ticks. Restore stamps every row with the
+    snapshot's tick, rebuilds the indexes and runs the store's checks, so its errors are the
+    store's; its fields are private, so no other source of one exists. The file, its versions, its
+    migrations and its form are the save files' plan's, which wraps this one; that the store's part
+    serialises is G02's `a_world_snapshot_round_trips_through_json`.
 
 ## Tasks
 
-Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill; T13 may land at any point.
+Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T5 and T13 are built;
+T6, T7, T9.a, T9.b and T11 follow in that order, T14.a beside T9.b, T12 and T14.b beside each other
+last.
 
 ### G03.T1 Session streams in base
 
@@ -416,138 +437,125 @@ drops its `TimeRate` and its test, and `scene/mod.rs:27` re-exports the game's.
 - Accept: `cargo test -p hyperion-game tick` and `cargo test -p hyperion-game lattice` pass; the
   server's `scene` tests pass unchanged; `just ci` passes. _Built 2026-12-15._
 
-### G03.T6 The world, the ship and its motion
+### G03.T6 The world and its test components
 
-Two parts (L11.1): the motion and the saved forms, which name no store type, then the world.
+Size M; after G02.T10. `src/world.rs` (`HeldAt`, `Core`, `world!`), `src/fixtures.rs`, a `pub mod`
+(the two kinds, the four components, `TestColumns` with its `Attach`, the two `Init`s), their
+`Canonical` impls and pinned sizes (notes 5, 12); `tick.rs`'s `pub use hyperion_ecs::Tick`; the
+dependency `hyperion-ecs`; `clippy.toml`'s five bans of note 1, each added to `clippy_bans.rs`'s
+`GAME_BANS`. "Play state" in `.claude/skills/sim-determinism/SKILL.md` loses its bullet "One spawn
+path and one despawn path" (note 13). Re-validates G02's names as built first.
 
-#### G03.T6.a The motion and the saved forms
-
-Size M; needs nothing of G02. `motion/{mod,segment}.rs`: `State`, `FramePosition`, `LinearSegment`,
-`Segment::Linear`, `Motion::Rails`, `Frame`'s re-export (with `Segment::start`,
-`LinearSegment::{start, start_state}`, R5.1) and the pinned sizes; `serde_forms.rs`; `TimeRate`'s
-serde; the dependency `serde`, and `serde_json` as a dev-dependency for the forms' tests (notes 12,
-13).
-
-- Tests: `segment.rs`: `state_at_its_start_is_the_start`, `start_is_the_start_state_s_time`,
-  `the_line_holds_in_each_frame`, `renewed_continues_from_its_exact_end`,
-  `a_valid_until_past_the_window_is_refused`, `linear_states_are_pinned` (golden `motion/linear`).
-  `serde_forms.rs`: `map_as_pairs_round_trips_in_key_order`,
-  `map_as_pairs_refuses_a_key_out_of_order_or_repeated`.
-- Accept: `cargo test -p hyperion-game motion` and `cargo test -p hyperion-game serde_forms` pass,
-  natively and on wasip1; `just ci` passes.
-
-#### G03.T6.b The world and the ship
-
-Size M; after G02's M1. `kinds.rs`, `components.rs` (`Core` without `part_of`), `world.rs`
-(`world!`); every `Canonical` impl, T6.a's types' included (notes 12, 13); `tick.rs`'s
-`pub use hyperion_ecs::Tick`; the dependency `hyperion-ecs` (`serde`); `clippy.toml` bans
-`buffer_bytes` and each stamp reader the store has by then (note 1). Re-validates G02's names as
-built first.
-
-- Tests: `world.rs`: `a_spawned_ship_holds_its_motion_from_the_next_sync`,
-  `a_ship_hashes_by_its_motion`.
-- Accept: `cargo test -p hyperion-game world` passes;
+- Tests: `fixtures.rs`: `the_test_kinds_keep_their_numbers`,
+  `a_spawned_unit_holds_its_columns_from_the_next_sync` (its level the attached 0),
+  `a_unit_s_despawn_takes_its_pieces`, `pieces_are_sources_in_id_order`. `world.rs`:
+  `the_world_hashes_by_its_columns`.
+- Accept: `cargo test -p hyperion-game world` and `cargo test -p hyperion-game fixtures` pass;
   `cargo clippy -p hyperion-game --all-targets -- -D warnings` passes, and fails on a scratch call
   of each banned method (dropped); `just ci` passes.
 
+First planned as T6.a, the motion and the saved forms, and T6.b, the world and the ship: the motion
+went to the physics engine (G08, "Taken from G03") and the saved forms to the save files (G05,
+"Taken from G03") (L12.3).
+
 ### G03.T7 Commands, origins and the log's records
 
-Size S. `command.rs` (`TestCommand` included), `seat.rs` (`SeatId`), `log.rs`, and `event.rs`
-with its types alone: `EventTime` (note 10), `TestEvent` and `GameEvent { Test(TestEvent) }`;
-validation as a pure function of the command, its origin and the game's rate and time, in note 8's
-order; serde and `Canonical` on every type, `CommandSeq` and `TickSpan` as 16 hex digits.
+Size S. `command.rs`, `log.rs`, `event.rs` with its types alone (`EventTime`, `GameEvent`), and
+`fixtures.rs`'s `TestUnitSpec`, `TestCommand` and `TestEvent`; validation as a pure function of the
+command, its origin, `now` and the live table, in note 8's order; `Canonical` on every type.
 
-- Tests: `command.rs`: `the_stamper_counts_every_command`, `an_external_source_may_not_set_rate`,
-  `a_stale_raise_is_rejected_naming_the_rate`, `a_stale_lowering_applies`,
-  `the_current_rate_applies_as_a_no_op`, `no_rate_is_set_at_the_window_s_end`,
-  `the_checks_run_in_the_ruled_order`, `a_test_command_is_the_server_s_alone`. `log.rs`:
-  `commands_at_keeps_seq_order`, `a_record_hashes_its_dt_cut_and_outcomes`.
+- Tests: `command.rs`: `the_stamper_counts_every_command`, `a_test_command_is_the_server_s_alone`,
+  `no_rate_is_set_at_the_window_s_end`, `a_command_naming_no_live_entity_is_rejected`,
+  `the_checks_run_in_the_ruled_order`. `log.rs`: `commands_at_keeps_seq_order`,
+  `a_record_hashes_its_dt_cut_and_outcomes`.
 - Accept: `cargo test -p hyperion-game command` and `cargo test -p hyperion-game log` pass;
   `just ci` passes.
 
 ### G03.T8 Generated data
 
-Size S. `generated.rs`: `GeneratedData`, `DirectGeneration` (note 14). Tests:
-`direct_generation_answers_as_resolve` (one `Galaxy::new`, two IDs). Accept:
-`cargo test -p hyperion-game generated` passes; `just ci` passes.
+**Held, not landed** (Decision 11; L12.6): no test component reads the generator. Built 2026-12-22
+and gated in one commit, `feat(game): G03.T8 Generated data` (`generated.rs`: `GeneratedData` with
+one read, `system(id)`, `placement::resolve`'s answer, and `DirectGeneration`, the sim uncached;
+`fmt::Debug` is the trait's supertrait), kept on a branch of its own. The first plan whose systems
+read a system or a body lands it (note 14).
 
 ### G03.T9 The tick contract
 
 #### G03.T9.a The game, step 1 and step 4
 
-Size M. `game.rs`: `GameStart`, `SessionState`, `Game::new`, `begin_tick`, `finish_tick` without
-events or points (the span, the window's end, the record, the hash), the syncs of step 1 and step 4
-with their owned events cancelled, `state_hash`; `TickContext` (notes 3, 6, 10).
+Size M. `game.rs`: `GameStart`, `Game::new`, `begin_tick`, `finish_tick` without events or points
+(the span, the window's end, the record, the hash), the sync wrapper of note 3, `state_hash`;
+`TickContext` with `tick`, `now`, `schedule`, `cancel` and `stream`; the test commands' effects and
+`spawn_test_unit` in `fixtures.rs` (notes 3, 6, 10, 11, 13).
 
 - Tests: `game.rs`: `a_rate_command_applies_at_its_tick_s_start`, `dt_is_the_rate_s_span`,
-  `outcomes_return_in_seq_order`, `a_command_for_another_tick_panics`,
-  `the_hash_comes_every_64_ticks`, `the_window_s_end_cuts_the_tick_and_pauses`,
-  `begin_tick_sets_the_world_s_tick` (a second `World::begin_tick` at the game's tick panics,
-  G02 note 20), `a_start_outside_the_window_is_refused`.
+  `commands_apply_in_seq_order` (two rates in one tick, both ways round),
+  `outcomes_return_in_seq_order`, `a_command_sees_no_entity_spawned_in_its_own_tick`,
+  `a_command_for_another_tick_panics`, `the_hash_comes_every_64_ticks`,
+  `the_window_s_end_cuts_the_tick_and_pauses`, `begin_tick_sets_the_world_s_tick` (a second
+  `World::begin_tick` at the game's tick panics, G02 note 20), `the_two_calls_alternate`,
+  `a_start_outside_the_window_is_refused`, `scheduling_before_now_panics`.
 - Accept: `cargo test -p hyperion-game game` passes; `just ci` passes.
 
 #### G03.T9.b The walk, events and the schedule
 
-Size L, a day; after G02.T8. `event.rs`: `TestEvent`'s handlers and the dispatch; `schedule.rs`
-(`Schedule`, `Phase`, `SystemFn`); `spawn.rs`'s `spawn_ship` and `despawn`; the walk in
-`game/walk.rs` (L11.2) with its syncs through note 3's wrapper, `HeldAt`'s stepping and `drop_rate`;
-`TickContext::{schedule, cancel, stream, generated, session}`; `[features] testing = []` and
-`Game::{with_schedule, begin_tick_with}` (notes 4 to 7, 10, 11, 13, 16).
+Size L, a day; after T9.a. `game/walk.rs` (L11.2), with its syncs through note 3's wrapper,
+`HeldAt`'s stepping and `drop_rate`; `event.rs`'s dispatch and `fixtures.rs`'s handlers;
+`schedule.rs` (`Schedule`, `Phase`, `SystemFn`); `[features] testing = []`,
+`Game::with_schedule`, `testing/systems.rs` and `Lattice::moment` for `jitter` (L3.3; notes 4 to 7,
+11, 13, 16, 18).
 
-- Tests: `game.rs` (test events scheduled by `TestCommand::Schedule`):
+- Tests: `game/walk.rs` (events scheduled by `TestCommand::Schedule`):
   `events_run_in_time_and_seq_order_at_their_exact_times`, `a_point_s_steps_run_before_its_events`,
   `points_are_visited_only_while_something_is_stepped`,
   `a_spawn_in_a_handler_is_seen_by_the_next_event_at_its_instant`,
-  `a_drop_ends_the_tick_after_its_instant`, `the_next_tick_starts_at_the_cut_at_the_new_rate`,
-  `a_command_after_a_cut_applies_at_the_cut`, `scheduling_before_now_panics`,
-  `a_spawn_s_first_step_is_from_its_spawn_time`, `a_despawn_cancels_the_events_it_owns`.
-- Accept: `cargo test -p hyperion-game game` passes; `just ci` passes.
+  `a_drop_ends_the_tick_after_its_instant`, `a_threshold_s_drop_ends_the_tick_at_its_point`,
+  `the_next_tick_starts_at_the_cut_at_the_new_rate`, `a_command_after_a_cut_applies_at_the_cut`,
+  `a_spawn_s_first_step_is_from_its_spawn_time`, `a_despawn_cancels_the_events_it_owns`,
+  `a_cascade_cancels_every_despawned_entity_s_events`,
+  `a_beat_lands_at_its_exact_time_at_1x_and_1000x`. `lattice.rs`:
+  `a_lattice_moment_is_the_indexs_twos_complement_bits`.
+- Accept: `cargo test -p hyperion-game game` and `cargo test -p hyperion-game lattice` pass;
+  `just ci` passes.
 
-#### G03.T9.c The craft on Rails and the two paths
-
-Size S. `GameEvent::SegmentEnd`; `spawn_ship` schedules it, and its handler renews the segment
-(note 13); `clippy.toml` bans `Commands::spawn` and `despawn` outside `spawn.rs` where Clippy can
-name them, the "Play state" rule covering the rest (note 1); T6's world test moves onto
-`spawn_ship`.
-
-- Tests: `motion/mod.rs`: `a_craft_s_segment_renews_at_its_valid_until`,
-  `a_segment_end_lands_at_its_time_at_1x_and_1000x`, `a_craft_without_valid_until_owns_no_event`,
-  `a_despawned_craft_s_segment_end_is_cancelled`.
-- Accept: `cargo test -p hyperion-game motion` passes; Clippy fails on a scratch
-  `Commands::spawn` outside `spawn.rs` (dropped); `just ci` passes.
-
-### G03.T10 Modules and `PartOf`
-
-Size S; after G02.T10. The `Module` kind, `ModuleInit`, `spawn_module`, `PartOf` as `Core`'s
-relation (note 12).
-
-- Tests: `relations.rs`: `a_ship_s_despawn_takes_its_modules`,
-  `a_cascade_cancels_every_despawned_entity_s_events`, `modules_are_sources_in_id_order`.
-- Accept: `cargo test -p hyperion-game relations` passes; `just ci` passes.
+T9.c, the craft on Rails and the two paths, went to the physics engine (G08, "Taken from G03"), and
+T10, modules and `PartOf`, into T6 and T9.b as the test relation (L12.3, L12.9). Neither number is
+used again.
 
 ### G03.T11 Scenarios, two runs and the golden replays
 
-Size M. `src/testing/{mod,scenarios}.rs` fill the `testing` feature (note 16): `Scenario`,
-`assert_runs_agree`, `NoGeneration`, `scenarios()` (coast, rates, cut, window end, mid-tick spawn,
-despawn); `src/testing/replays.rs`, a `#[cfg(test)]` module holding `replay_golden` and the
-goldens under `crates/hyperion-game/tests/golden/replay/`; `crates/hyperion-server/Cargo.toml`'s
-dev-dependency `hyperion-game = { workspace = true, features = ["testing"] }`.
+Size M; after T9.b. `src/testing/{mod,scenarios}.rs` fill the `testing` feature (note 16):
+`Scenario`, `assert_runs_agree`, `assert_log_replays`, `scenarios()`; `src/testing/replays.rs`, a
+`#[cfg(test)]` module holding `replay_golden` and the goldens under
+`crates/hyperion-game/tests/golden/replay/`. The scenarios, 640 ticks each:
 
-- Tests: `replays.rs`: `two_runs_agree_for_every_scenario` (640 ticks each),
-  `replay_hashes_are_pinned_for_every_scenario` (one golden a scenario, a line a K: the state hash
-  and a digest of the window's records), `stepping_is_the_same_at_1x_and_1000x` (a craft spawned
-  at 15.625 s and one by `TestEvent::Spawn` at 100.3 s, stepped by a test system at G that drifts
-  its line by a draw keyed by `Lattice::moment` of its lattice index; world, queue and session
-  hashes equal at 1,000 s), `a_handler_reads_the_generator_through_the_context`.
+| Name             | What it proves                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `idle`           | an empty world: the clock, the records and the hash alone                                   |
+| `stepped`        | units and pieces stepped at G by `drift` and `jitter`, at 1,000×                            |
+| `beats`          | owned events renewed at exact times off the lattice, nothing stepped                        |
+| `rates`          | rate commands from paused to 100,000× and back, two in one tick                             |
+| `cut`            | a drop by an event between points and one by `trip` at a point, each then raised by command |
+| `window_end`     | the clock window's end, and a rate refused after it                                         |
+| `mid_tick_spawn` | a stepped unit with pieces spawned by an event between points                               |
+| `despawn`        | units with pieces and beats despawned by command and mid-tick; a piece added to an old unit |
+
+- Tests: `replays.rs`: `two_runs_agree_for_every_scenario`, `a_log_replays_every_scenario` (a new
+  `Game` from the scenario's start and schedule, fed the first run's `CommandLog` alone, gives its
+  records), `replay_hashes_are_pinned_for_every_scenario` (one golden a scenario, a line a K: the
+  state hash and a digest of the window's records), `stepping_is_the_same_at_1x_and_1000x` (a
+  stepped unit spawned at 15.625 s and one by an event at 100.3 s, under `drift` and `jitter`; world
+  and queue hashes equal at 1,000 s).
 - Accept: `cargo test -p hyperion-game replay` and `just _wasip1 nextest run --target
 wasm32-wasip1 -p hyperion-game -E 'test(/replay/)'` pass; `just ci` passes.
 
 ### G03.T12 The tick bench
 
-Size S. `crates/hyperion-game/benches/tick.rs`; `Cargo.toml`: `[lib] bench = false`, `criterion`
-a dev-dependency, `[[bench]] name = "tick"`, `harness = false`, `required-features =
-["testing"]`; groups `tick/{design,churn}` and `worst_tick/{design,churn}` (note 17); the figures
-in this plan's Risks as built, and the ask in the README's "Awaiting the owner".
+Size S; after T11, beside T14.b. `crates/hyperion-game/benches/tick.rs`; `Cargo.toml`:
+`[lib] bench = false`, `criterion` a dev-dependency, `[[bench]] name = "tick"`, `harness = false`,
+`required-features = ["testing"]`; groups `tick/{design,churn}` and `worst_tick/{design,churn}`
+(note 17); the figures in this plan's Risks as built, and the ask in the README's "Awaiting the
+owner".
 
 - Accept: `cargo bench -p hyperion-game --features testing --bench tick -- tick` runs on a pod,
   its figures recorded with the pod's CPU model and load against 4 ms; `just ci` passes, its
@@ -562,14 +570,47 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
 - Accept: `git grep -n "Simulation::" crates` finds nothing; `just ci` passes. No test is added;
   the sim's determinism tests stand (`rust-dev.md:183-184`). _Built 2026-12-15._
 
+### G03.T14 Snapshots in memory and load identity
+
+G05.T1's and T2's halves that need no file (note 20; L12.8).
+
+#### G03.T14.a Snapshot and restore
+
+Size S; after T9.a, beside T9.b. `game/saved.rs` (L11.2): `GameSnapshot`, `RestoreGameError`,
+`Game::snapshot`, `Game::restore`.
+
+- Tests: `saved.rs`: `a_restored_game_hashes_as_its_original`,
+  `a_snapshot_restores_to_an_equal_snapshot`, `a_restored_game_plays_on_with_the_next_id_and_seq`,
+  `an_owned_event_is_cancelled_after_a_restore`, `a_restore_stamps_every_row_with_its_tick`,
+  `a_snapshot_inside_a_tick_panics`.
+- Accept: `cargo test -p hyperion-game saved` passes, and on wasip1 by
+  `just _wasip1 nextest run --target wasm32-wasip1 -p hyperion-game -E 'test(/saved/)'`; `just ci`
+  passes.
+
+#### G03.T14.b Load identity
+
+Size S; after T11 and T14.a. `testing::assert_load_identity`: run N ticks; apart, run k, snapshot,
+restore with the scenario's schedule put back, and run N − k; the snapshots, every record after k
+and the final hash agree, a difference naming the column by `World::column_hashes`.
+`src/testing/load_identity.rs`, a `#[cfg(test)]` module over every `scenarios()` entry.
+
+- Tests: `load_identity_holds_for_every_scenario` (k ∈ {1, N/2, N − 1}, N = 640),
+  `load_identity_names_the_column_that_differs` (a snapshot with one level changed).
+- Accept: `cargo test -p hyperion-game load_identity` and `just _wasip1 nextest run --target
+wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passes.
+
 ## Verification
 
 - Step 2's acceptance (spec:743-749): T11's two runs and golden replays, in `just ci` natively and
-  on wasip1. Rate independence: T9.c's and T11's tests at 1× and 1,000×.
+  on wasip1, on test components in place of its craft on Rails (Decision 11). Step 4's load identity
+  at k ∈ {1, N/2, N − 1}: T14.b's, both targets, in memory. Rate independence: T9.b's and T11's
+  tests at 1× and 1,000×.
 - `TagScope::Session` moves no golden: T1's `golden_diff.py` report; base's and the sim's goldens
   pass unchanged through T13.
 - The budget: T12's pod figures, and the owner's one run of the same bench on the i7-8665U by hand
   (R1.10), whose ratio to the pod's then scales later pod figures.
+- **The series is done** when T12 and T14.b have landed, `just ci` passes and nothing under Provides
+  is unbuilt but T8.
 
 ## Generator and play versions
 
@@ -578,27 +619,26 @@ in `mod tests`. `rust-dev.md`'s example link (`:159`) names `Game::begin_tick`.
 - **`PLAY_VERSION`:** 1 from T2.a. Every G03 golden is created at 1 by the task that writes it, and
   the replay goldens come last (T11), after all the play code, so no G03 task bumps. From then a
   task that changes a replay's hashes, a command's effect or a snapshot's contents bumps it once
-  and re-blesses with `just bless` (README, Conventions); base's `rng/session_streams` is play's
-  too (L3.5).
-- **Reserved:** the tag `play.selftest`; kinds `Ship = 1` and `Module = 2`, and `KindId` `0xF000`
-  and above for test kinds; the events `SegmentEnd` and `Test`; the commands `SetRate` and `Test`;
-  the rejections `NotPermitted`, `AtWindowEnd` and `RateChanged`; the group `Core`; goldens
-  `rng/tags`, `motion/linear` and `replay/<scenario>` under `crates/hyperion-game/tests/golden/`,
+  and re-blesses the game's goldens by test name (README, Conventions); base's
+  `rng/session_streams` is play's too (L3.5).
+- **Reserved:** the tag `play.selftest`; `KindId` `0xF000` and above for test kinds, `TestUnit` and
+  `TestPiece` the first two, with 1 up for play's; the event `Test`; the commands `SetRate` and
+  `Test`; the rejections `NotPermitted`, `AtWindowEnd` and `NoSuchEntity`; the groups `core` and
+  `test`; goldens `rng/tags` and `replay/<scenario>` under `crates/hyperion-game/tests/golden/`,
   and base's `rng/session_streams`.
 
 ## Risks and open points
 
 - **Decision 6.** No task pays a cost for exact replay alone: ordered commands, the hash every K
   and the session key are the spec's own, and the game keeps no log (note 2).
-- **Provisional.** G02's names as drafted, which T6 re-validates as built; note 12's serde forms,
-  first pinned by G05's wire-form test; note 8's rule for seats and `SeatId`'s shape, to G04.T1.
-- **Clippy and generated methods.** Whether `disallowed-methods` can name `Commands::spawn`, a
-  method `world!` writes in this crate, is checked by T9.c's scratch call; where it cannot, the
-  auditor's "Play state" rule is the check (R3.34).
+- **Provisional.** G02's names as drafted, which T6 re-validates as built.
+- **The fixtures stay.** The test kinds and columns are always compiled, so a play world carries a
+  few empty columns and a subhash each (R3.23); a later migration may remove them once play's own
+  kinds prove the same things.
 - **The bench.** Pod figures are provisional; a miss is a finding, not a failed task (R1.10).
 - **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
 &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
-  store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`, spawns through the spawn path.
+  store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`.
 - **Brainstorm correction: "Entities and the generator's IDs", Randomness** (spec:427). "Keyed by
   entity, tick and purpose" makes a handler's or a stepped system's draws move with the rate. Fix:
   keyed by entity, moment and purpose, the moment a command's `seq`, an event's `seq` or a

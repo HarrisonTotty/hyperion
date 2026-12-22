@@ -1,10 +1,10 @@
 # Plan G02: The store, `hyperion-ecs`
 
-- **Milestones:** M1, G02.T1.a to G02.T7: the store G03's first tasks consume, after which the
-  choice is not reopened (spec:354-355), with its ECS design review on T7's figures. M2,
-  G02.T8 to G02.T11, runs beside G03, each task landing before the plan that consumes it (T8
-  before G03's first system and G08, T9 before G06, T10 before G03's `PartOf`, T11 before G08
-  (R6.2), T10 and T11 before G10).
+- **Milestones:** M1, G02.T1.a to G02.T7, after which the choice is not reopened (spec:354-355),
+  with its ECS design review on T7's figures. M2, G02.T8 to G02.T10: joins, change detection and
+  relations. Both land together on G01's report (L10.1, L10.4), before G03.T6. G02.T11, rows and
+  patches, is a later series' (Decision 11, L12.2), so the store that lands is the spike's
+  cut and adds nothing to it.
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5): at once if it meets no reopening
   condition, otherwise once the owner has decided. Nothing else in this set.
 - **Specification sections covered** (in
@@ -20,19 +20,18 @@
 ## Goal
 
 When this plan is done `hyperion-ecs` is a workspace crate in safe Rust with no dependency but its
-optional `serde`, holding the session's world for `hyperion-game`: `EntityId`s from 1, never
-reused, and their saved counter; typed handles and a live entity table; columns of split arrays in
-`EntityId` order, the only order anything iterates; structural changes deferred to named sync
-points and applied in place, by drained runs or a run-wise tail merge; leapfrog joins with
-galloping seeks, optional and excluding terms; per-row change stamps and a one-tick removal log
-for the view rebuild, outside the saved and hashed state; relations with a sorted index and a
-policy for their target's despawn; an exactly cancelling event queue over an `Ord` key; `columns!`
-and `world!`, so that a gameplay plan adds its group of columns in a file of its own and one line,
-its kinds' starting values through `Attach`, its despawned values through `keep` columns and its
-systems' temporaries in `Scratch`; snapshot and checked restore; each entity's row and the exact
-patch between two rows; and the canonicaliser, a four-lane 64-bit state hash with per-column
-subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`, and a churn-load
-bench records its costs.
+optional `serde`, holding the session's world for `hyperion-game`: `EntityId`s from 1, never reused,
+and their saved counter; typed handles and a live entity table; columns of split arrays in
+`EntityId` order, the only order anything iterates; structural changes deferred to named sync points
+and applied in place, by drained runs or a run-wise tail merge; leapfrog joins with galloping seeks,
+optional and excluding terms; per-row change stamps and a one-tick removal log for the view rebuild,
+outside the saved and hashed state; relations with a sorted index and a policy for their target's
+despawn; an exactly cancelling event queue over an `Ord` key; `columns!` and `world!`, so that a
+gameplay plan adds its group of columns in a file of its own and one line, its kinds' starting
+values through `Attach`, its despawned values through `keep` columns and its systems' temporaries in
+`Scratch`; snapshot and checked restore; and the canonicaliser, a four-lane 64-bit state hash with
+per-column subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`, and
+a churn-load bench records its costs.
 
 ## Scope and non-goals
 
@@ -48,6 +47,10 @@ Not here:
 - The spec's "Not built": dynamic components, archetypes, parallel execution, reflection,
   observers and hooks, a query language. The README's: the fork-join on the pool (`Column::ids`
   and `values` are the rows a kernel would map) and ballistic rounds as event records.
+- Rows and patches (T11, note 23), with `out_of_rows { }`, `World::row`, `links_outside`,
+  `apply_patch`, `Row`, `RowPatch` and the canonicaliser's `recording` and `into_words`: they serve
+  G10's deltas alone, and G08's and G09's columns kept out of them, so the series that takes G10 up
+  builds them (Decision 11, L12.2). Everything marked T11 below is that series'.
 - A `Cursor` (note 22); the research's "leave" verdicts, and the alternatives of its "measure"
   verdicts but those note 21's rules take.
 
@@ -574,20 +577,20 @@ impl<R: Relation> RelationColumn<R> {
     sizes are the component author's (note 4). The fork-join's rows are `ids()` and `values()`
     alone. The log is cleared by `begin_tick`, not the view call (R2.3), and the stamp is `Tick`,
     not a `Stamp` (R1.4).
-23. **Rows and patches** (R3.5; G10's demotion deltas). Only `world!` knows every column, so a delta
-    written per kind by hand would silently lose a column added later. `World::row` clones an
-    entity's value from every rowed column: each column but those a group's `out_of_rows { }`
-    section names (G08's `MotionEvents`, every column of G09's `relativity` group, each declared
-    there by the task that adds it, R6.2), the relations and `Scratch`. `Row`'s fields are public
-    `Option<T>` with `Default`, so a content definition builds one. `patch_from` compares each
-    column's value with the base's by their canonical words exactly, through `__private`'s
-    `Canonicaliser::recording` into two `Vec<u64>`s (R6.7), on demotion's cold path, so a float's
-    bits decide, −0.0 differs from +0.0 and no collision hides a change (note 16). A changed or
-    added column is set, a removed one cleared, an equal one left; `RowPatch` takes the caller's
-    attributes (serde) and has `Canonical`. `apply_patch` queues the inserts and removals, applied
-    at the next sync. `links_outside(set)`, over a sorted set and every relation column, names the
-    first relation row, in declaration then ID order, that links a member to or from an entity
-    outside it. Rows read and queue only: they move no hash.
+23. **Rows and patches** (a later series', with T11, L12.2; R3.5; G10's demotion deltas). Only
+    `world!` knows every column, so a delta written per kind by hand would silently lose a column
+    added later. `World::row` clones an entity's value from every rowed column: each column but
+    those a group's `out_of_rows { }` section names (G08's `MotionEvents`, every column of G09's
+    `relativity` group, each declared there by the task that adds it, R6.2), the relations and
+    `Scratch`. `Row`'s fields are public `Option<T>` with `Default`, so a content definition builds
+    one. `patch_from` compares each column's value with the base's by their canonical words exactly,
+    through `__private`'s `Canonicaliser::recording` into two `Vec<u64>`s (R6.7), on demotion's cold
+    path, so a float's bits decide, −0.0 differs from +0.0 and no collision hides a change (note
+    16). A changed or added column is set, a removed one cleared, an equal one left; `RowPatch`
+    takes the caller's attributes (serde) and has `Canonical`. `apply_patch` queues the inserts and
+    removals, applied at the next sync. `links_outside(set)`, over a sorted set and every relation
+    column, names the first relation row, in declaration then ID order, that links a member to or
+    from an entity outside it. Rows read and queue only: they move no hash.
 
 ## Tasks
 
@@ -708,7 +711,7 @@ reviewed dev-dependency, in `[workspace.dependencies]` and gated as note 18 says
 
 ### G02.T4.c Attached groups, kept columns and scratch
 
-Size M. For G03's kinds and spawn path, G09's retired histories and the gameplay plans' systems
+Size M. For G03's kinds, G09's retired histories and the gameplay plans' systems
 (O1), in G01's files (R7.3). `src/world/attach.rs`: `Attach<K>`, `world!`'s `for [Kind, …]` and
 `for set` on a group's line and each group's kind dispatch, the kind sets, `Commands::spawn`
 attaching before `Init::queue`, `World::spawned` and its emptying at every sync and `begin_tick`.
@@ -778,7 +781,7 @@ plan's Risks, as built.
 
 ### G02.T8 Joins
 
-Size M. For G03's systems and G08's stepping over `Motion`, and G06's records. `src/join.rs`
+Size M. For G03's test systems, and later G08's stepping and G06's records. `src/join.rs`
 (`Term`, `Required`, `Write`, `Opt`, `Not`, the gallop, `join2` to `join4` from one macro; the
 equal-ids path if rule c takes it), `src/column.rs` (`write`; `rows_mut` if rule c takes it;
 `position_from` if rule f does), `store/join/` bench cases (notes 12, 21).
@@ -794,8 +797,8 @@ equal-ids path if rule c takes it), `src/column.rs` (`write`; `rows_mut` if rule
 
 ### G02.T9 Change detection for the views
 
-Size S. For G06's rebuild. `changed_since`, `removed_since`, `untouched_since` and `Mut::set` in
-`src/column.rs` (notes 6, 7).
+Size S. For the later views, G06's rebuild; in the cut already. `changed_since`, `removed_since`,
+`untouched_since` and `Mut::set` in `src/column.rs` (notes 6, 7).
 
 - Tests: `column.rs`: `changed_since_yields_rows_stamped_after_its_tick`,
   `an_untouched_column_answers_in_one_comparison`, `removed_since_is_the_last_ticks_removals`,
@@ -805,10 +808,10 @@ Size S. For G06's rebuild. `changed_since`, `removed_since`, `untouched_since` a
 
 ### G02.T10 Relations
 
-Size M. For G03's `PartOf` and G10's demotion. `src/relation.rs`; `columns!`' `relations` section;
-the index's appends and middle inserts by note 8's merge; the cascade closure and `Unlink` in
-`sync`; I5 and I7 in `check` and restore; a `store/sync/refit` bench case, a module replaced on
-an old ship, which times the index's middle insert (note 11).
+Size M. For G03's `TestPieceOf`, and later G08's `PartOf` and G10's demotion. `src/relation.rs`;
+`columns!`' `relations` section; the index's appends and middle inserts by note 8's merge; the
+cascade closure and `Unlink` in `sync`; I5 and I7 in `check` and restore; a `store/sync/refit` bench
+case, a module replaced on an old ship, which times the index's middle insert (note 11).
 
 - Tests: `relation.rs`: `sources_of_is_one_slice_in_id_order`,
   `a_cascade_closes_in_sorted_order_before_any_column_applies`,
@@ -823,6 +826,9 @@ an old ship, which times the index's middle insert (note 11).
   its figure recorded; `just smart-ci` passes.
 
 ### G02.T11 Rows and patches
+
+**A later series'** (Decision 11, L12.2): not built in this one; the series that takes G10 up builds
+it first, after re-validating it against the store as built.
 
 Size M. For G10's demotion deltas (R3.5). `columns!`' `out_of_rows` section and its row and patch
 structs; `world!`'s `Row`, `RowPatch`, `World::row`, `World::links_outside`, `Row::patch_from`,
@@ -841,11 +847,12 @@ R6.7).
 
 ## Verification
 
-Every task's acceptance passes, and `just ci` with it. The model-based suites (columns, worlds with
-a cascading relation, the queue), the join references and the known answers pass natively and on
-wasip1, with and without `serde`. T7's figures, and T8's, are recorded with the pod's CPU; a miss of
-a figure note 21 or the research gives is a finding (R1.10), not a failed task. The ECS design
-review of M1 runs on T7's figures (README, Conventions), beside the plan review of this plan.
+The acceptance of T1.a to T10 passes, and `just ci` with it. The model-based suites (columns, worlds
+with a cascading relation, the queue), the join references and the known answers pass natively and
+on wasip1, with and without `serde`, which nothing but the suite enables in this series (L12.7).
+T7's figures, and T8's, are recorded with the pod's CPU; a miss of a figure note 21 or the research
+gives is a finding (R1.10), not a failed task. The ECS design review of M1 runs on T7's figures
+(README, Conventions), beside the plan review of this plan.
 
 ## Generator and play versions
 

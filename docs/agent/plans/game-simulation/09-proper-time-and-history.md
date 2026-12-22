@@ -1,5 +1,8 @@
 # Plan G09: Proper time and trajectory history
 
+- **Status:** a later series, the physics engine's (Decision 11, 2026-12-22; L12.11). The plan is
+  kept as written and no task of it starts until that series opens. What it says of G02 and G03 is
+  of before that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Step:** 9 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G05](05-saves-and-replays.md) (the snapshot, `Migrations`, load identity) and
@@ -586,3 +589,22 @@ No tag (nothing here draws), command or name in a universe's directory.
   it; T6 records a year's pieces and bytes a craft, and a size that weighs on G05's save or the tick
   budget is a finding (R3.25). Each fold sums `system_potential` at four nodes, over every star and
   body of the system; T10 records its share of the 100,000× tick, a miss of the budget a finding.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **G08 first,** with its own "Re-validate first". `Consumes` above names `spawn.rs`,
+  `SessionState`, `NoGeneration`, `serde_forms` and `sets { craft: [Ship] }` as G03's: the set comes
+  with G08, the rest with the plans the README's "Shared names" gives.
+- **After each sync.** G03's wrapper calls `World::sync` and then `cancel_owned` over `despawned()`,
+  and nothing else. This plan adds the after-sync call and its argument (R7.4), and with it any rule
+  on who may spawn or despawn (L12.9).
+- **`out_of_rows { }`** is G02.T11's, not built (L12.2): the `relativity` group's columns need the
+  mark only once G10 consumes rows.
+- **The full potential.** `FixedField` and `DirectGeneration` over a galaxy built
+  `with_full_potential` (R4.16) hold already for any replay or check of a cached reader that comes
+  before T2 (G04 and G05, "Re-validate first").

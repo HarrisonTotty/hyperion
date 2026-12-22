@@ -1,5 +1,8 @@
 # Plan G05: Saves and replays
 
+- **Status:** a later series, the server's (Decision 11, 2026-12-22; L12.11). The plan is kept as
+  written and no task of it starts until that series opens. What it says of G02 and G03 is of before
+  that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Milestone:** none: step 4 of the brainstorm's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G03](03-the-game-skeleton.md) (the `Game`, its tick contract, log and scenario
@@ -606,3 +609,41 @@ names under `replay/<nnnn>/`, and `photos/` in a universe's directory; `Control:
 - **The draft's open points, ruled (2026-12-14).** R3.13 (a strict schema), R3.14 (the first and
   the newest eight keyframes) and R3.15 (a differing hash begins a segment) ruled as the draft
   leaned; notes 3, 13 and 4 carry them.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **The snapshot and load identity exist in memory** (L12.8). G03.T14.a builds `Game::snapshot`,
+  `Game::restore`, `GameSnapshot` and `RestoreGameError`, and G03.T14.b `assert_load_identity` over
+  every scenario, natively and on wasip1. T1 shrinks to the envelope, the format and the serialised
+  form around `GameSnapshot`, and T2 to load identity through that form.
+- **What G03 no longer gives:** `serde` and `serde_forms` (below), `SessionState` (G04), the
+  server's `testing` dev-dependency (G04), and the `generated` argument, which T11's `check_segment`
+  takes when G03.T8's commit lands (L12.6).
+- **T11 needs the full potential** (G03.T8's lane). `placement::resolve` answers feature members and
+  systems near the centre differently on a galaxy without its kinematic tables, so a replay's
+  `DirectGeneration` is over a galaxy built `with_full_potential`, as the server's is, before
+  G09.T2 asserts it too.
+- **The store's own forms are pinned already** by G02's `a_world_snapshot_round_trips_through_json`
+  and its `serde` feature, which this plan is the first to enable.
+- **What needs no ship:** all but the crew, Knowledge and presentation marks can be built on G03's
+  test kinds.
+
+### Taken from G03
+
+G03 kept the saved forms until Decision 11 (its old T6.a; L12.3, L12.7). They open this plan, size
+S, before T1:
+
+- The dependency `serde`, `hyperion-ecs`'s `serde` feature, and `serde_json` as a dev-dependency.
+- Serde on every saved, hashed or logged type of the game, a saved `u64` as 16 lowercase hex digits
+  (R4.13), `CommandSeq` and `TickSpan` among them, and on `TimeRate` through `TryFrom<u32>`.
+- `serde_forms.rs`: the forms of the sim's types that components hold (a time as `{seconds, nanos}`,
+  IDs as 16 hex digits, positions as metres, the galactic cell as integers; R2.2), and
+  `map_as_pairs`, for a saved map whose key is not a JSON string: `[key, value]` pairs in key order,
+  whose parse refuses a key out of order or repeated (R6.3).
+- Tests: `map_as_pairs_round_trips_in_key_order`,
+  `map_as_pairs_refuses_a_key_out_of_order_or_repeated`.

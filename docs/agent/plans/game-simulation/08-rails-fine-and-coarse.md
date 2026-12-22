@@ -1,5 +1,8 @@
 # Plan G08: Rails, Fine and Coarse, with promotion
 
+- **Status:** a later series, the physics engine's (Decision 11, 2026-12-22; L12.11). The plan is
+  kept as written and no task of it starts until that series opens. What it says of G02 and G03 is
+  of before that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Milestones:** two, each separable into a plan of its own (R1.2): **G08-M1**, Rails, Fine and
   promotion (T1–T7), with step 7's acceptance, then **G08-M2**, Coarse (T8–T9), with step 8's, of
   the spec's
@@ -622,3 +625,74 @@ stream, so it reserves no tag.
   `PLAN_STEP_LIMIT` and the ceilings, whose cost under n-body the benches record (R1.10).
 - **Decision 6:** no task pays a large cost for exact replay alone. No open point remains (R3.22
   to R3.24 closed them). T1.a first reconciles its names with G03 and G04 as built.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **G03 holds no motion** (L12.3, L12.4). This plan opens with "Taken from G03" below, on G03 as
+  built: its walk, `HeldAt`, sync wrapper, events and note 19's steps for adding a kind, a system
+  and an event. `Consumes` above names `Ship`, `Motion`, `spawn_ship`, `despawn(commands, id)`,
+  `SessionState` and the `generated` argument, none of which G03 gives.
+- **No rule for spawning** (L12.9). G03 has no `spawn.rs`, and no Clippy ban on `Commands::spawn`:
+  what a craft always starts with comes by `Attach`, and its events by a spawn function of this
+  plan's. R3.34's one path returns only if this plan needs it.
+- **`out_of_rows { }`** is G02.T11's, not built (L12.2). While nothing consumes rows, T2.a's
+  `MotionEvents` needs no mark; whoever builds G02.T11 for G10 marks it then.
+- **Generated data** (L12.6). The first task that reads a body lands G03.T8's held commit, and the
+  argument and context method with it (G04, "Re-validate first").
+- **The physics engine comes before gameplay, and perhaps before the server's series.** T1.b, T2.b,
+  T3, T4.a.ii and T6 reach the wire and the client, `T2.b`'s ceiling reaches `SetRate`, and T8.a's
+  "being crewed" is a rule of play. Split what needs G04 to G07 from the tiers, the integrator and
+  the segments, which need only G03; load identity in memory is there from G03.T14.b, and the
+  format steps begin when G05 freezes a format.
+- **Tuned values.** Ceilings of 10× and 1,000×, the close-action radius and the dwell are this
+  plan's own provisional figures: rule on them anew.
+
+### Taken from G03
+
+G03 held the first motion until Decision 11 (its old T6.a, T9.c and T10, notes 12 and 13). It opens
+this plan as three tasks, sizes M, S and S.
+
+**The motion**, before T1.a. `Frame` is the sim's, re-exported. `FramePosition` mirrors the
+stand-in's `ShipPosition` (`scene/ship.rs`), velocity in m/s along the galactic axes, so that a
+session's ship reads as the scene's stand-in does. `state_at(t)` is the start's position plus
+`v × (t − at)` in `Span::as_seconds_f64` seconds, x, y, z in order.
+
+```rust
+// motion/{mod,segment}.rs
+pub enum Motion { Rails(Segment) }            // T2.a adds Coarse and Fine
+pub enum Segment { Linear(LinearSegment) }    // state_at, frame, start, valid_until
+pub enum FramePosition { Galactic(GalacticPosition), System { system: SystemId,
+    offset: SystemPosition }, Body { body: BodyId, offset: BodyPosition } }
+pub struct State { pub at: UniverseTime, pub position: FramePosition, pub velocity_m_s: [f64; 3] }
+pub struct LinearSegment { start: State, valid_until: Option<UniverseTime> }   // Clone, PartialEq
+// LinearSegment::new(start, valid_until) -> Result<_, BuildSegmentError> (finite, below c,
+// valid_until after start, ≤ ClockWindow::END); state_at(t) -> State; renewed() -> Option<Self>;
+// start() -> UniverseTime (the start state's `at`); start_state() -> &State (R5.1)
+```
+
+- Tests: `state_at_its_start_is_the_start`, `start_is_the_start_state_s_time`,
+  `the_line_holds_in_each_frame`, `renewed_continues_from_its_exact_end`,
+  `a_valid_until_past_the_window_is_refused`, `linear_states_are_pinned` (golden `motion/linear`).
+
+**The ship on Rails.** The kind `Ship = 1`, its number saved for ever; the kind set
+`sets { craft: [Ship] }`, so that this plan's and G09's groups reach every craft `for craft` and
+G10 adds its test courier to the set alone (R7.3); `ShipInit { motion: Motion }`, which holds only
+what the spawner chooses; and `GameEvent::SegmentEnd(EntityId)`. A segment with a `valid_until`
+schedules `SegmentEnd(id)`, owned by the craft, whose handler renews the line for the same span from
+its exact state there: a despawn cancels it, it lands at its exact time at every rate, and a view
+sees the change.
+
+- Tests: `a_craft_s_segment_renews_at_its_valid_until`,
+  `a_segment_end_lands_at_its_time_at_1x_and_1000x`, `a_craft_without_valid_until_owns_no_event`,
+  `a_despawned_craft_s_segment_end_is_cancelled`, `a_ship_hashes_by_its_motion`.
+
+**Modules**, if this series needs parts; otherwise gameplay's. `Module = 2` and
+`PartOf(Id<Ship>)`, a `Cascade` relation (spec:457-458). G03 proves the relation itself on
+`TestPieceOf`.
+
+- Tests: `a_ship_s_despawn_takes_its_modules`, `modules_are_sources_in_id_order`.

@@ -1,5 +1,8 @@
 # Plan G04: The session host
 
+- **Status:** a later series, the server's (Decision 11, 2026-12-22; L12.11). The plan is kept as
+  written and no task of it starts until that series opens. What it says of G02 and G03 is of before
+  that decision: [Re-validate first](#re-validate-first), at the end, lists what changed.
 - **Milestone:** none: step 3 of the specification's
   [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack).
 - **Depends on:** [G03](03-the-game-skeleton.md) as built (`Game`, the tick contract, commands and
@@ -718,3 +721,42 @@ rejections and test commands listed under Provides; in `SessionState`, `Crew` wi
 - **G03 as drafted.** This plan reshapes G03's `SeatId`, `Origin::Seat` and `Applied`, fills its
   `SessionState`, and adds to `GameStart`, `TickContext`, `TickRecord`, `TestCommand` and
   `GeneratedData` (handoff). T1 re-validates against G03 as built.
+
+### Re-validate first
+
+Decision 11 (2026-12-22) ended the first series with the ECS, G01 to G03. Before a task of this plan
+starts, run the `revalidate-plan` skill over it against the ECS as built, and ask of each task
+whether it belongs to the series then open, as the README's "What belongs in this series" asks it of
+the ECS. Known already:
+
+- **What G03 no longer gives.** It has test kinds and components alone: no `Ship`, `Motion`,
+  `spawn_ship` or `despawn(commands, id)` (G08, "Taken from G03"); no `SessionState`, `session` or
+  `session_mut`; no `SeatId`, `seat.rs` or `Origin::Seat`; no `serde`; no `generated` argument or
+  `TickContext::generated`; no `NoGeneration`, `begin_tick_with` or `Scenario::edit`. `Consumes`
+  above names each. T1 therefore adds `SeatId` and `Origin::Seat { seat, client }` rather than
+  reshaping them, and `SessionState`, one saved, hashed value after the queue (R4.14), which joins
+  `GameSnapshot` through its patterns with no `..`.
+- **The rate's rules come here** (L12.5). G03's command is `SetRate { to }`, which applies from
+  every origin and is refused at the clock window's end alone. T2 adds R3.7's `from` and
+  `Rejection::RateChanged { current }`, so that a stale raise is refused, a stale lowering applies
+  and the current rate is a no-op; that `External` never sets it; the Captain's authority; and who
+  may pause.
+- **The session is generic without a ship.** Of these tasks only T1, T2, T7 and T9 name a ship, a
+  seat or a system; the thread, its inbox, the pacer, the overload law, shutdown and outside sources
+  (T3 to T6, T8, but T3's crew watch) can be built and tested on G03's test kinds, so a server's
+  series that opens before the physics engine starts with them.
+- **Generated data** (L12.6). G03.T8 is built and held on a branch of its own, not landed. The first
+  plan that reads the generator lands it, with the `&dyn GeneratedData` argument of `begin_tick` and
+  `finish_tick`, `TickContext::generated` and a reader that panics for scenarios that read nothing.
+- **T7.a.i's lazy list breaks a rule as written** (G03.T8's lane). The sim-determinism skill, "Order
+  independence", allows a value computed on first read only if it draws on no RNG stream and leaves
+  `Debug` and `PartialEq` alone, and `GlobalList::build` draws the galaxy's debris from keyed
+  streams. Either `DirectGeneration`'s constructor takes a built list, which needs no exception, or
+  the skill's text is widened first; if it stays lazy it is a `OnceLock`, with a hand-written
+  `Debug` and a bit-exact test.
+- **T7.b's checks need the full potential** (the same lane). `placement::resolve` answers feature
+  members and systems near the centre differently on a galaxy without its kinematic tables, so
+  `cached_generation_answers_as_direct_generation`, and every other check of a cached reader,
+  builds its galaxy `with_full_potential`, as the server's is, and not only from G09.T2.
+- **The server's `testing` dev-dependency** on the game (R6.7) is this plan's to add; G03.T11 no
+  longer does.

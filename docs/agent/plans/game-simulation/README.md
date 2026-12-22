@@ -1,64 +1,90 @@
 # The Game Simulation: Roadmap
 
-Action plans for the scaffolding that
-[the game simulation brainstorm](../../brainstorming/game-simulation-ecs.md) designs: an ECS of
-our own in safe Rust, the session's world over it with the hybrid time model, the session host,
-saves and exact replays, views for the TypeScript client, and the motion tiers, proper time and
-materialisation beneath gameplay. This file is the index: the plans' scope, order, shared names
-and conventions. The brainstorm is the specification: a plan says how to build a part of it, never
-what to build, and where they disagree the brainstorm wins until it is revised. Its
-[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 10) and the rulings
-(`.git/hyperion-records/ecs-plans/rulings.md`, R1.1 to R7.4 and the owner's O1 and O2, cited by
-ID) bind every plan; by Decision 4, nothing here sets gameplay, AI or LLM behaviour.
+Action plans for the scaffolding that [the game simulation
+brainstorm](../../brainstorming/game-simulation-ecs.md) designs. **This series builds the ECS alone,
+G01 to G03** (Decision 11, the owner, 2026-12-22): an ECS of our own in safe Rust and a session's
+world over it, with its schedule, events, commands, snapshots and exact replay, proven on plain test
+components. G04 to G10 (the server, saves, views and messages; the motion tiers, proper time and
+materialisation) are later series': their plans stay as written, each marked so, and none starts
+until its series opens. This file is the index: the plans' scope, order, shared names and
+conventions. The brainstorm is the specification: a plan says how to build a part of it, never what
+to build, and where they disagree the brainstorm wins until it is revised. Its
+[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 11) and the rulings
+(`.git/hyperion-records/ecs-plans/rulings.md`, R1.1 to R7.4 and the owner's O1 and O2, cited by ID,
+and those made while building, L1.1 on) bind every plan; by Decisions 4 and 11, nothing in this
+series sets physics, gameplay, AI or LLM behaviour.
 
 ## Outcome
 
-- Each open universe holds one session on a thread of its own, released at 64 Hz by a tokio task,
-  at 0 or powers of ten up to 100,000×, slowing under overload and never skipping a tick. Its world
-  is a store of our own (`hyperion-ecs`) under the game's rules (`hyperion-game`), versioned by
-  `PLAY_VERSION`, and replays bit for bit, natively and on `wasm32-wasip1`.
-- Commands are stamped, logged and answered closed-loop. Sessions save, reopen as left and open
-  under a newer `PLAY_VERSION`. Views reach clients as keyed records and deltas. Craft move on
-  Rails, Coarse or Fine with proper time and history; generated content materialises and demotes.
-- The spike's report has gone to the owner. No gameplay is built.
+- `hyperion-ecs` is the store: entities, columns, structural changes at syncs, joins, change stamps,
+  relations, events, snapshot and restore, and the state hash.
+- `hyperion-game` is a session's world over it, versioned by `PLAY_VERSION`: a declared `World`, the
+  schedule, the tick contract in game time at rates of 0 (paused) to 100,000×, logged commands and
+  events at their exact times. A game replays bit for bit from its start and its log, and a snapshot
+  taken in memory restores to one that plays on alike, natively and on `wasm32-wasip1`.
+- All of it is proven on two plain test kinds, three test components and a relation. A later
+  series adds a kind, a system, a command or an event by the steps in note 19 of
+  [G03](03-the-game-skeleton.md).
+- The spike's report has gone to the owner. No motion, ship, seat, server thread, save file, view,
+  message or gameplay is built.
 
 The server works at the end of every plan. No plan leaves `just ci` failing.
 
+## What belongs in this series
+
+One question decides it (Decision 11; L12.1): **would the thing make sense, with the same name and
+the same text, in a world that holds no ship, no seat and no planet?** If so it is the ECS and
+belongs here. If its name or its text needs a word of physics (position, velocity, frame, mass,
+orbit, thrust) or of play (ship, crew, seat, contact, a command that means something in the game),
+it belongs to a later series, and a plain test component stands in its place here. Anything that
+touches a file, a thread, a socket or a wire form is the server's, and later too. A number or a rule
+belongs here only if the tick contract cannot run without it: the 64 Hz tick, the rates, the lattice
+and the hash's interval do; a rate ceiling, who may set the rate and a tier's threshold do not.
+
 ## Plans
 
-| Plan                                    | Title                                  | Depends on                                                                                                      |
-| --------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                                               |
-| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5)                                                                                       |
-| [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing of G02 for T1–T5, T6.a, T8 and T13; G02's M1 for T6.b, T7 and T9 on; G02.T8 before T9.b, T10 before T10 |
-| [G04](04-the-session-host.md)           | The session host                       | nothing for T1.a and T5.a.i; G03.T8 for T7.a.i; G03.T9.a for T3 and T4; G03.T11 for the rest                    |
-| [G05](05-saves-and-replays.md)          | Saves and replays                      | nothing for T3.a, T4.a, T5 and T6; G04.T8.a and T9.a.i for the rest                                             |
-| [G06](06-views-and-diffs.md)            | Views and diffs                        | nothing for T1.a and T5; G03.T11 for T1.b to T4, with G02.T9 before T3; G04.T9.c for T6 and T7                  |
-| [G07](07-the-session-protocol.md)       | The session and command protocol       | nothing for T1, T2, T4, T6.a.i and T6.b; G04.T9.c for the rest; G05.T10 before T7                               |
-| [G08](08-rails-fine-and-coarse.md)      | Rails, Fine and Coarse, with promotion | G03.T6.a for T1.a and T4.a.i; G06.T6.b and G05.T4.b for the rest; G02.T11 before T2.a, G07.T5.a before T2.b     |
-| [G09](09-proper-time-and-history.md)    | Proper time and trajectory history     | nothing for T1; G08's M1 for the rest; G08.T8.b before T4                                                       |
-| [G10](10-materialisation-and-deltas.md) | Materialisation and deltas             | nothing for T1.a; G08.T2.a for the rest; G05.T10 before T7; G09.T9 before T8                                    |
+| Plan                                    | Title                                  | Depends on                                                                                                                |
+| --------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [G01](01-the-spike.md)                  | The spike: three stores on one slice   | none; G01.T1 lands with the plans                                                                                         |
+| [G02](02-the-store.md)                  | The store, `hyperion-ecs`              | G01's report (Decision 5)                                                                                                 |
+| [G03](03-the-game-skeleton.md)          | The game's skeleton, `hyperion-game`   | nothing for T1 to T5 and T13; G02.T10 for T6 and the rest; T8 is held for a later series                                  |
+| [G04](04-the-session-host.md)           | The session host                       | later series: nothing for T1.a and T5.a.i; G03.T8 for T7.a.i; G03.T9.a for T3 and T4; G03.T11 for the rest                |
+| [G05](05-saves-and-replays.md)          | Saves and replays                      | later series: nothing for T3.a, T4.a, T5 and T6; G04.T8.a and T9.a.i for the rest                                         |
+| [G06](06-views-and-diffs.md)            | Views and diffs                        | later series: nothing for T1.a and T5; G03.T11 for T1.b to T4, with G02.T9 before T3; G04.T9.c for T6 and T7              |
+| [G07](07-the-session-protocol.md)       | The session and command protocol       | later series: nothing for T1, T2, T4, T6.a.i and T6.b; G04.T9.c for the rest; G05.T10 before T7                           |
+| [G08](08-rails-fine-and-coarse.md)      | Rails, Fine and Coarse, with promotion | later series: G03.T6.a for T1.a and T4.a.i; G06.T6.b and G05.T4.b for the rest; G02.T11 before T2.a, G07.T5.a before T2.b |
+| [G09](09-proper-time-and-history.md)    | Proper time and trajectory history     | later series: nothing for T1; G08's M1 for the rest; G08.T8.b before T4                                                   |
+| [G10](10-materialisation-and-deltas.md) | Materialisation and deltas             | later series: nothing for T1.a; G08.T2.a for the rest; G05.T10 before T7; G09.T9 before T8                                |
 
 The plans follow the brainstorm's
 [Suggested order of attack](../../brainstorming/game-simulation-ecs.md#suggested-order-of-attack),
 one plan to a step, but step 2 is G02 and G03 (R1.1) and steps 7 and 8 are G08's milestones, M1
-(T1.a–T7) and M2 (T8.a–T9) (R1.2). Written from 2026-12-11 against `0271f7e57`; fixed 2026-12-14.
+(T1.a–T7) and M2 (T8.a–T9) (R1.2). Written from 2026-12-11 against `0271f7e57`; fixed 2026-12-14;
+cut to the ECS on 2026-12-22 (Decision 11).
 
-G01.T1, the `G` prefix, lands with the plans or just before them (R1.3); the rest of G01 runs on a
-pod and lands its report alone. G02 lands on the report (Decision 5; Awaiting the owner); its T1.a
-to T10 may be built, timed and reviewed before it on a held branch (L1.1, L10.1, L10.2). G02's M1
-(T1.a–T7, its ECS design review on T7's figures) is what G03.T6.b, T7 and T9 on consume; its M2
-(T8–T11) runs beside G03, each task before its consumer, T11 before G08 (R6.2). G03.T1 to T5, T6.a,
-T8 and T13 need nothing of G02 (L1.1, L10.5, L11.1). From G04 on a plan's dependencies are read task
-by task (L11.1): the table says what opens each, and a task's entry what it waits for. G05, G06 and
-G07 run side by side; G08 follows G06.T6.b and G05.T4.b; G10 runs beside G08 from G08.T2.a, and G09
-follows G08's M1. Of any two lanes with `SNAPSHOT_FORMAT` steps, the later to land renumbers its
-steps and kept formats onto the earlier's (R4.31).
+G01.T1, the `G` prefix, landed with the plans (R1.3); the rest of G01 runs on a pod and lands its
+report alone. **The critical path** is G01.T11's run and G01.T13's report; G02, built, timed and
+reviewed on a held branch before the report and landed on it as one stack, T1.a to T10 (Decision 5;
+L10.1, L10.2, L10.4); then G03.T6, T7, T9.a, T9.b, T11 and T14.b. G03.T14.a runs beside T9.b, and
+T12 beside T14.b; T1 to T5 and T13 have landed. Before the report, G03.T6 and then T7 may stack on
+the held branch once its review's changes are validated (L10.5). The series ends when G03.T12 and
+T14.b have landed.
+
+**The later series** (Decision 11). The physics engine comes next: G08 and G09, with G03's own
+motion, which G08's "Taken from G03" keeps. Gameplay follows, G10 opening its content. The series of
+the server, save files, views and messages is G04 to G07; where it falls among them is the owner's,
+and as written G08 needs it (G06.T6.b, G05.T4.b). A series opens by re-validating its plans (the
+`revalidate-plan` skill) against the ECS as built, from each plan's "Re-validate first", and by
+applying the question above anew. Among themselves its tasks wait as the table says (L11.1), and
+L11.2's homes and L11.3's format freeze stand. Of any two lanes with `SNAPSHOT_FORMAT` steps, the
+later to land renumbers its steps and kept formats onto the earlier's (R4.31).
 
 ### The rendering plans' asks this set meets
 
-[The rendering roadmap](../rendering-and-planets/README.md#of-the-sessions-plan-and-later-plans-not-written)
-asked them of "the sessions plan", which these plans are; Phase C re-validates against them.
+[The rendering
+roadmap](../rendering-and-planets/README.md#of-the-sessions-plan-and-later-plans-not-written) asked
+them of "the sessions plan", which G04 to G08 are; none is met in this series, and Phase C waits for
+theirs and re-validates against them as built.
 
 | Ask                                                                     | Asked by                    | Met by                                                                                           |
 | ----------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -77,7 +103,8 @@ asked them of "the sessions plan", which these plans are; Phase C re-validates a
 ## Scope by plan
 
 Each item of the brainstorm's "The scaffolding" and "Suggested order of attack" is built in
-exactly one plan; where two touch one thing, the first builds it and the later extends it.
+exactly one plan; where two touch one thing, the first builds it and the later extends it. This
+series holds G01 to G03; the items below them are the later plans' scope as written.
 "Settles" places a gap of
 [Open questions](../../brainstorming/game-simulation-ecs.md#open-questions).
 
@@ -95,26 +122,28 @@ exactly one plan; where two touch one thing, the first builds it and the later e
   batches applied in place at the syncs (T3; R2.8, R4.5), `columns!`, `world!`, spawn, despawn and
   sync (T4.a), snapshot and restore (T4.b, R2.10), attached groups, kept columns and scratch (T4.c,
   O1), the canonicaliser (T5), the event queue, cancelling exactly by handle and by owner (T6,
-  R2.7), and the churn-load bench with M1's review (T7). M2 is joins (T8), change detection (T9),
-  relations (T10, R2.9) and rows and patches (T11, R3.5). Its crate's plumbing: `clippy.toml` (float
-  bits, `f64::min` and `max`, the canonicaliser's one `#[expect]`), `wasip1_crates`, `checks.md`,
+  R2.7), and the churn-load bench with M1's review (T7). M2 is joins (T8), change detection (T9) and
+  relations (T10, R2.9). Rows and patches (T11, R3.5) are a later series', for G10's deltas alone
+  (L12.2). Its crate's plumbing: `clippy.toml` (float bits, `f64::min` and `max`, the
+  canonicaliser's one `#[expect]`), `wasip1_crates`, `checks.md`,
   `NO_TARGET_FEATURE_CRATES`, smart-ci's `RUST_READERS`, the dev opt-level, `rust-dev.md`'s lists,
   the skill's `paths:`, the auditor, `review-changes` and `validate`'s `DETERMINISM_CRATES`.
 - **G03** (the game's skeleton): session streams in base (T1, R4.30); the crate with no
   dependency, `PLAY_VERSION`, the game's plumbing entries (G02.T1.a adds the store's beside them),
-  its `clippy.toml`'s bans (R3.34, R4.28, R4.29) and the auditor's routing of `session/` (T2.a;
+  its `clippy.toml`'s bans (R4.28, R4.29) and the auditor's routing of `session/` (T2.a;
   L1.1); `min` and `max` moved to base (T2.b); goldens with both versions, the `PLAY_VERSION` rule
   and "Play state" (T3); the tag registry and the sim's `REGISTRIES` (T4); `TimeRate` moved out of
-  the server, the tick's span and the lattice (T5); the world, the ship, `HeldAt`, `Motion::Rails`
-  on a linear segment, kinds' defaults by `Attach`, `serde_forms::map_as_pairs`, and
-  `hyperion-ecs` and `serde` as dependencies (T6; O1, R6.3, L1.1); commands, origins and the log's
-  records, `SetRate`'s checks (T7, R3.7); `GeneratedData` (T8); the tick contract (the two calls,
-  `SessionState`, syncs at points of game time, the rate drop's cut, events by `EventTime`, the
-  schedule, the test fixtures' homes, play's one spawn path and `despawn(commands, id)`, the sync
-  wrapper with its after-sync call: T9.a–T9.c; R2.8, R3.23, R3.31, R3.34, R4.14, R6.7); `Module`
-  and `PartOf` (T10); `scenarios()`, two runs, golden replays and the server's `testing`
-  dev-dependency (T11; R4.12, R6.7); the tick bench (T12); `Simulation` removed (T13). Settles when
-  a command takes effect after a cut tick.
+  the server, the tick's span and the lattice (T5); the world on test kinds and components, spawned
+  through `Init`, `Attach` and a cascading relation, and `hyperion-ecs` as a dependency (T6; O1,
+  L12.3, L12.4); commands, origins and the log's records, `SetRate`'s checks (T7, L12.5);
+  `GeneratedData`, held for a later series (T8, L12.6); the tick contract: the schedule, the two
+  calls, sync points and the cut (T9.a), events by `EventTime`, the walk and syncs at points of game
+  time (T9.b; R2.8, R3.23, R3.31); `scenarios()`, two runs and golden replays (T11, R4.12); the tick
+  bench (T12); `Simulation` removed (T13); snapshot and restore in memory (T14.a) and load identity
+  (T14.b; L12.8). Settles when a command takes effect after a cut tick.
+
+**Later series', as written before Decision 11:**
+
 - **G04** (the session host): a session per universe from its first need to shutdown (R3.9);
   clients, seats and the ship's name (T1); grants, control of entities and the rate's authority
   (T2); the thread and its inbox, probed after the presentation step and the post-tick call (T3);
@@ -177,10 +206,11 @@ exactly one plan; where two touch one thing, the first builds it and the later e
   history across Seed with G09 (T8, R3.35). A placement's clock is refused backward or past a wake,
   the check re-anchored (R6.4).
 
-Not built here: the pool's fork-join (unless a bench misses the budget), ballistic rounds as
-event records, `CarriedBy` and its policy and closest-approach events (R4.27), an idle session's
-stop (R3.9), frame changes between a system and the galactic frame (R3.22), anchors in play
-(R3.29), the prediction crate, the developer's inspector, gameplay systems, modes and ship alerts.
+Built by none of these plans: the pool's fork-join (unless a bench misses the budget), ballistic
+rounds as event records, `CarriedBy` and its policy and closest-approach events (R4.27), an idle
+session's stop (R3.9), frame changes between a system and the galactic frame (R3.22), anchors in
+play (R3.29), the prediction crate, the developer's inspector, gameplay systems, modes and ship
+alerts.
 
 ## Shared names
 
@@ -189,56 +219,57 @@ that adds a shared name adds it here. A file named as a home may become a direct
 that lanes running side by side don't edit one file (L11.2): `game/{walk,saved,detached}.rs` in the
 game; `subscriptions/session.rs`, `convert/session/{craft,rejection}.rs` and
 `session/seams/{clock,ship,craft,knowledge}.rs` in the server; `scene/craft.rs` in the protocol.
-Names two plans still disagree on are listed in
-`.git/hyperion-records/ecs-plans/readme-conflicts.md`.
+This series builds `hyperion-ecs`'s names but those marked T11, `hyperion-game`'s that G03 owns, and
+the last table's of G02 and G03. A name that only G04 to G10 own or extend is a later series', and
+so is any extension of theirs: it stands as written until its series re-validates it. Names two
+plans still disagree on are listed in `.git/hyperion-records/ecs-plans/readme-conflicts.md`.
 
 ### `hyperion-ecs` (under `crates/hyperion-ecs/src/`; the layout behind the names is G02's)
 
-| Name                                                                                                                                                                                                                                    | Home                                 | Owner, then extended by                                                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------- |
-| `Tick` (hex under `serde`)                                                                                                                                                                                                              | `tick.rs`                            | G02; G03 re-exports it                                                     |
-| `EntityId(NonZeroU64)`, `EntityAllocator`, `KindId`, `Kind`, `Entities`, `EntitiesSnapshot`                                                                                                                                             | `entity.rs`                          | G02; G03 (the kinds, test kinds from `0xF000`)                             |
-| `Id<K>`, minted by spawn, `Id::check` and restore (R2.10); `Id::raw`                                                                                                                                                                    | `entity.rs`                          | G02                                                                        |
-| `Column<T>`, `Mut<'_, T>`, `Write`, `ColumnSnapshot<T>`; `take_despawned` (a `keep` column's); `changed_since`, `removed_since`, `untouched_since`, `buffer_bytes` (banned in the game, R4.28)                                          | `column.rs`, `column/keep.rs` (R7.3) | G02 (stamps T9); G06 reads them; G09, G10 take kept values                 |
-| `StructuralBatch<T>`, `SyncStats`                                                                                                                                                                                                       | `batch.rs`                           | G02                                                                        |
-| `Scratch<T>` (`cleared()`), a group's temporary                                                                                                                                                                                         | `scratch.rs`                         | G02 (T4.c); G08, G10                                                       |
-| `columns!` (columns, `=> keep`, `relations { }`, `out_of_rows { }`, `scratch { }`), `world!` (`World`, `Commands`, `WorldSnapshot`, `Row`, `RowPatch`; kind sets `sets { }`, a group line `for` a set or kinds), `Init<C>`, `Attach<K>` | `world.rs`, `world/attach.rs` (R7.3) | G02 (`Attach`, sets, T4.c); G03 declares `World`; each plan adds its group |
-| `World::{begin_tick, sync, despawned, spawned, snapshot, restore, column_hashes, row, links_outside}`; `Commands::{spawn, despawn, apply_patch}`; `Row::patch_from`                                                                     | `world.rs`                           | G02 (rows T11); G03, G05, G09, G10                                         |
-| `join2` to `join4`, `Required`, `Term`, `Opt`, `Not`; no `Cursor`; `Column::rows_mut` and `position_from` if rules c and f take them                                                                                                    | `join.rs`, `column.rs`               | G02                                                                        |
-| `Relation`, `RelationColumn<R>`, `OnTargetDespawn { Cascade, Unlink, Forbid }`                                                                                                                                                          | `relation.rs`                        | G02; G03 (`PartOf`), G10                                                   |
-| `EventQueue<K, E>`, `EventHandle<K>`, `EventSeq`, `DueEvent`, `EventQueueSnapshot<K, E>`                                                                                                                                                | `event.rs`, `event/serde.rs` (R5.2)  | G02; G03 keys it by `EventTime`                                            |
-| `Canonical`, `Canonicaliser`, `StateHash`, `canonical!`                                                                                                                                                                                 | `canon.rs`, `canon/serde.rs` (R5.2)  | G02                                                                        |
-| `RestoreError`, `Invariant`                                                                                                                                                                                                             | `error.rs`                           | G02; G05 wraps them                                                        |
+| Name                                                                                                                                                                                                                                    | Home                                 | Owner, then extended by                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `Tick` (hex under `serde`)                                                                                                                                                                                                              | `tick.rs`                            | G02; G03 re-exports it                                                                    |
+| `EntityId(NonZeroU64)`, `EntityAllocator`, `KindId`, `Kind`, `Entities`, `EntitiesSnapshot`                                                                                                                                             | `entity.rs`                          | G02; G03 (the kinds, test kinds from `0xF000`)                                            |
+| `Id<K>`, minted by spawn, `Id::check` and restore (R2.10); `Id::raw`                                                                                                                                                                    | `entity.rs`                          | G02                                                                                       |
+| `Column<T>`, `Mut<'_, T>`, `Write`, `ColumnSnapshot<T>`; `take_despawned` (a `keep` column's); `changed_since`, `removed_since`, `untouched_since`, `buffer_bytes` (banned in the game, R4.28)                                          | `column.rs`, `column/keep.rs` (R7.3) | G02 (stamps T9); G06 reads them; G09, G10 take kept values                                |
+| `StructuralBatch<T>`, `SyncStats`                                                                                                                                                                                                       | `batch.rs`                           | G02                                                                                       |
+| `Scratch<T>` (`cleared()`), a group's temporary                                                                                                                                                                                         | `scratch.rs`                         | G02 (T4.c); G08, G10                                                                      |
+| `columns!` (columns, `=> keep`, `relations { }`, `out_of_rows { }`, `scratch { }`), `world!` (`World`, `Commands`, `WorldSnapshot`, `Row`, `RowPatch`; kind sets `sets { }`, a group line `for` a set or kinds), `Init<C>`, `Attach<K>` | `world.rs`, `world/attach.rs` (R7.3) | G02 (`Attach`, sets, T4.c); G03 declares `World`; each plan adds its group                |
+| `World::{begin_tick, sync, despawned, spawned, snapshot, restore, column_hashes, row, links_outside}`; `Commands::{spawn, despawn, apply_patch}`; `Row::patch_from`                                                                     | `world.rs`                           | G02 (`row`, `links_outside`, `apply_patch`, `patch_from`: T11, later); G03, G05, G09, G10 |
+| `join2` to `join4`, `Required`, `Term`, `Opt`, `Not`; no `Cursor`; `Column::rows_mut` and `position_from` if rules c and f take them                                                                                                    | `join.rs`, `column.rs`               | G02                                                                                       |
+| `Relation`, `RelationColumn<R>`, `OnTargetDespawn { Cascade, Unlink, Forbid }`                                                                                                                                                          | `relation.rs`                        | G02; G03 (`TestPieceOf`), G10                                                             |
+| `EventQueue<K, E>`, `EventHandle<K>`, `EventSeq`, `DueEvent`, `EventQueueSnapshot<K, E>`                                                                                                                                                | `event.rs`, `event/serde.rs` (R5.2)  | G02; G03 keys it by `EventTime`                                                           |
+| `Canonical`, `Canonicaliser`, `StateHash`, `canonical!`                                                                                                                                                                                 | `canon.rs`, `canon/serde.rs` (R5.2)  | G02                                                                                       |
+| `RestoreError`, `Invariant`                                                                                                                                                                                                             | `error.rs`                           | G02; G03 and G05 wrap them                                                                |
 
 ### `hyperion-game` (under `crates/hyperion-game/src/`)
 
-| Name                                                                                                                                                                                                        | Home                                    | Owner, then extended by                                                                                                                         |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PLAY_VERSION`, `PlayVersion`                                                                                                                                                                               | `version.rs`                            | G03; each task that changes play                                                                                                                |
-| `Game` (`new`, `begin_tick` → `&[Applied]`, `finish_tick` → `TickRecord`, `state_hash`), `GameStart`, `StartGameError`                                                                                      | `game.rs`                               | G03; G04 (`crew: CrewStart`), G05 (`snapshot`, `restore`), G10 (`content_index`, `scratch_rows`)                                                |
-| `SessionState` (R4.14)                                                                                                                                                                                      | `game.rs`                               | G03; G04 (crew, readiness, asks, `sources`, counters), G09, G10                                                                                 |
-| `TickContext` (`schedule`, `cancel`, `drop_rate`, `stream`, `generated`, `session`, `session_mut`); the sync wrapper and its after-sync call                                                                | `game.rs`                               | G03; G04 (`want`, `ask`), G09 (`relativity::after_sync`), G10 (`content_index_mut`, `detached`, `Detached`, its index)                          |
-| `World` with the kind set `craft: [Ship]` (R7.3); `Ship`, `Module`; `Core`, `HeldAt`, `ShipInit`, `ModuleInit`; `Frame` (the sim's, re-exported); kinds' defaults by `Attach` (O1)                          | `world.rs`, `kinds.rs`, `components.rs` | G03; G04, G08, G09, G10 (`TestCourier` in `craft`)                                                                                              |
-| `spawn_ship`, `spawn_module`, `despawn(commands, id)`: play's only spawn and despawn (R3.34, R6.7)                                                                                                          | `spawn.rs`                              | G03; G04, G08, G09, G10 (its test spawns)                                                                                                       |
-| `serde_forms` (`Seed`, `UniverseTime`, `map_as_pairs`, R6.3)                                                                                                                                                | `serde_forms.rs`                        | G03; G04 (`Crew.seats`), G05, G10 (`RetiredHistories`)                                                                                          |
-| `PartOf(Id<Ship>)`                                                                                                                                                                                          | `relations.rs`                          | G03                                                                                                                                             |
-| `TimeRate`, `TICK_SLOT`, `TickSpan`; `GRID_G`, `LatticeLevel`, `Lattice`                                                                                                                                    | `tick.rs`, `lattice.rs`                 | G03; G08 (`FineLevel`, the walk's levels)                                                                                                       |
-| `Schedule`, `Phase`, `SystemFn`                                                                                                                                                                             | `schedule.rs`                           | G03                                                                                                                                             |
-| `Command`, `TestCommand`, `Stamped`, `Stamper`, `CommandSeq`, `Origin`, `SourceId`, `CommandOutcome`, `Effect`, `Rejection`                                                                                 | `command.rs`                            | G03; G04 (`Origin::Seat { seat, client }`, `Effect`, `NoSuchSource`, `FrameUnavailable`), G08, G09 and G10 (`ClockBackward`, `FasterThanLight`) |
-| `TickRecord`, `Applied`, `Cut`, `CommandLog`, `HASH_INTERVAL`                                                                                                                                               | `log.rs`                                | G03; G04 (`requests`), G05                                                                                                                      |
-| `EventTime`, `GameEvent`, `TestEvent`                                                                                                                                                                       | `event.rs`                              | G03; G08, G09, G10                                                                                                                              |
-| The game's `domain_tags!` registry                                                                                                                                                                          | `tags.rs`                               | G03; each plan opening a stream                                                                                                                 |
-| `GeneratedData`, `DirectGeneration`                                                                                                                                                                         | `generated.rs`                          | G03; G04 (`planetary_system`), G08, G09, G10                                                                                                    |
-| `Motion` (`Rails(Segment)`, `Coarse(Stepped)`, `Fine(Stepped, FineLevel)`), `Segment` (`Linear`, `Kepler`, `Integrated`; `start`), `State`, `FramePosition`, `LinearSegment` (`start`, `start_state`, R5.1) | `motion/`                               | G03 (`Rails`, `Linear`); G08                                                                                                                    |
-| `set_motion`, `after_step`, `system_position`, `planned_path`; `TestField`, `ForceModel`; the group `motion_tiers: MotionTiers for craft`                                                                   | `motion/`                               | G08; G09, G10                                                                                                                                   |
-| `ClientId`, `ClientRole`, `Station`, `SeatId`, `SessionMode`, `Crew`, `Grants`, `GrantKey`, `ControlledBy`                                                                                                  | `seat.rs`                               | G03 (`SeatId`, provisional); G04                                                                                                                |
-| `ContentKey`, `Readiness`, `GameRequest`, `AskId`, `Ask`, `Answer`                                                                                                                                          | `request.rs`                            | G04                                                                                                                                             |
-| `Placement`, `PlacedCraft`                                                                                                                                                                                  | `place.rs`                              | G04; G08 (through `set_motion`)                                                                                                                 |
-| `SessionSnapshot`, `SnapshotEnvelope`, `GameState { world, events, session }`, `SNAPSHOT_FORMAT`, `RestoreGameError`, `Tree`, `Migrations`, `MigrationStep`                                                 | `snapshot/`                             | G05; each schema change, G10 (`RestoreGameError::Content`)                                                                                      |
-| `View`, `ViewDelta`, `diff`, `ViewRecord`, `Collection`; `InterestGroup`, `ViewScope`, `ViewMode`; `KnowledgeReader`, `ContactRef`; `CraftKey`, `CraftRecord`; `Views`                                      | `view/`                                 | G06; G08 (`planned_path`, tiers), G10 (`craft_contact` by `DurableRef`)                                                                         |
-| `ProperTime`, `Lag`, `Potential`, `fold_window`, `TrajectoryHistory`, `HistoryPiece`, `RetiredHistories`, `Retired`, `after_sync`, `reception_time`, `Receiver`, `ReceivedLight`                            | `relativity/`                           | G09; G10 (keyed by `DurableRef`, `after_sync`'s despawned pairs, T8; R7.4)                                                                      |
-| `GenKey`, `Source`, `Anchor`, `ContentDef`, `ContentState`, `Delta`, `MaterialisationIndex`, `ContentCx`, `scratch_rows`, `DurableRef`                                                                      | `content/`                              | G10                                                                                                                                             |
-| `testing` (feature `testing`): `Scenario`, `scenarios()`, `assert_runs_agree`, `NoGeneration`; `assert_load_identity`; `EveryCraftContact`; `FixedField`; `WithTestContent`                                 | `testing/`                              | G03; G05, G06, G09, G10                                                                                                                         |
+| Name                                                                                                                                                                                                        | Home                                       | Owner, then extended by                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PLAY_VERSION`, `PlayVersion`                                                                                                                                                                               | `version.rs`                               | G03; each task that changes play                                                                                                                                               |
+| `Game` (`new`, `begin_tick` → `&[Applied]`, `finish_tick` → `TickRecord`, `state_hash`, `snapshot`, `restore`), `GameStart`, `StartGameError`; `GameSnapshot`, `RestoreGameError`                           | `game.rs`, `game/saved.rs`                 | G03; G04 (`crew: CrewStart`), G05 (the saved form), G10 (`content_index`, `scratch_rows`)                                                                                      |
+| `SessionState` (R4.14)                                                                                                                                                                                      | `game.rs`                                  | G04 (crew, readiness, asks, `sources`, counters; L12.7); G09, G10                                                                                                              |
+| `TickContext` (`schedule`, `cancel`, `drop_rate`, `stream`); the sync wrapper                                                                                                                               | `game.rs`                                  | G03; G04 (`generated`, `session`, `want`, `ask`), G09 (`relativity::after_sync`), G10 (`content_index_mut`, `detached`, `Detached`, its index)                                 |
+| `World`, `Core`, `HeldAt`; the fixtures `TestUnit`, `TestPiece`, `TestLevel`, `TestSlope`, `TestBeats`, `TestPieceOf`                                                                                       | `world.rs`, `components.rs`, `fixtures.rs` | G03 (L12.4); each later plan its kinds, sets and groups                                                                                                                        |
+| `serde_forms` (`Seed`, `UniverseTime`, `map_as_pairs`, R6.3)                                                                                                                                                | `serde_forms.rs`                           | G05 (L12.7); G04 (`Crew.seats`), G10 (`RetiredHistories`)                                                                                                                      |
+| `Ship`, `Module`, `PartOf(Id<Ship>)`, the set `craft`; `Frame` (the sim's, re-exported)                                                                                                                     | `kinds.rs`, `relations.rs`                 | G08 (Taken from G03)                                                                                                                                                           |
+| `TimeRate`, `TICK_SLOT`, `TickSpan`; `GRID_G`, `LatticeLevel`, `Lattice`                                                                                                                                    | `tick.rs`, `lattice.rs`                    | G03; G08 (`FineLevel`, the walk's levels)                                                                                                                                      |
+| `Schedule`, `Phase`, `SystemFn`                                                                                                                                                                             | `schedule.rs`                              | G03                                                                                                                                                                            |
+| `Command`, `TestCommand`, `Stamped`, `Stamper`, `CommandSeq`, `Origin`, `SourceId`, `CommandOutcome`, `Effect`, `Rejection`                                                                                 | `command.rs`                               | G03 (`Origin::{Server, External}`); G04 (`Origin::Seat { seat, client }`, `Effect`, `NoSuchSource`, `FrameUnavailable`), G08, G09 and G10 (`ClockBackward`, `FasterThanLight`) |
+| `TickRecord`, `Applied`, `Cut`, `CommandLog`, `HASH_INTERVAL`                                                                                                                                               | `log.rs`                                   | G03; G04 (`requests`), G05                                                                                                                                                     |
+| `EventTime`, `GameEvent`, `TestEvent`                                                                                                                                                                       | `event.rs`                                 | G03; G08, G09, G10                                                                                                                                                             |
+| The game's `domain_tags!` registry                                                                                                                                                                          | `tags.rs`                                  | G03; each plan opening a stream                                                                                                                                                |
+| `GeneratedData`, `DirectGeneration`                                                                                                                                                                         | `generated.rs`                             | G03.T8, held (L12.6); G04 (`planetary_system`), G08, G09, G10                                                                                                                  |
+| `Motion` (`Rails(Segment)`, `Coarse(Stepped)`, `Fine(Stepped, FineLevel)`), `Segment` (`Linear`, `Kepler`, `Integrated`; `start`), `State`, `FramePosition`, `LinearSegment` (`start`, `start_state`, R5.1) | `motion/`                                  | G08                                                                                                                                                                            |
+| `set_motion`, `after_step`, `system_position`, `planned_path`; `TestField`, `ForceModel`; the group `motion_tiers: MotionTiers for craft`                                                                   | `motion/`                                  | G08; G09, G10                                                                                                                                                                  |
+| `ClientId`, `ClientRole`, `Station`, `SeatId`, `SessionMode`, `Crew`, `Grants`, `GrantKey`, `ControlledBy`                                                                                                  | `seat.rs`                                  | G04                                                                                                                                                                            |
+| `ContentKey`, `Readiness`, `GameRequest`, `AskId`, `Ask`, `Answer`                                                                                                                                          | `request.rs`                               | G04                                                                                                                                                                            |
+| `Placement`, `PlacedCraft`                                                                                                                                                                                  | `place.rs`                                 | G04; G08 (through `set_motion`)                                                                                                                                                |
+| `SessionSnapshot`, `SnapshotEnvelope`, `GameState { world, events, session }`, `SNAPSHOT_FORMAT`, `Tree`, `Migrations`, `MigrationStep`                                                                     | `snapshot/`                                | G05; each schema change, G10 (`RestoreGameError::Content`)                                                                                                                     |
+| `View`, `ViewDelta`, `diff`, `ViewRecord`, `Collection`; `InterestGroup`, `ViewScope`, `ViewMode`; `KnowledgeReader`, `ContactRef`; `CraftKey`, `CraftRecord`; `Views`                                      | `view/`                                    | G06; G08 (`planned_path`, tiers), G10 (`craft_contact` by `DurableRef`)                                                                                                        |
+| `ProperTime`, `Lag`, `Potential`, `fold_window`, `TrajectoryHistory`, `HistoryPiece`, `RetiredHistories`, `Retired`, `after_sync`, `reception_time`, `Receiver`, `ReceivedLight`                            | `relativity/`                              | G09; G10 (keyed by `DurableRef`, `after_sync`'s despawned pairs, T8; R7.4)                                                                                                     |
+| `GenKey`, `Source`, `Anchor`, `ContentDef`, `ContentState`, `Delta`, `MaterialisationIndex`, `ContentCx`, `scratch_rows`, `DurableRef`                                                                      | `content/`                                 | G10                                                                                                                                                                            |
+| `testing` (feature `testing`): `Scenario`, `scenarios()`, `assert_runs_agree`, `assert_load_identity`; `EveryCraftContact`; `FixedField`; `WithTestContent`                                                 | `testing/`                                 | G03; G06, G09, G10                                                                                                                                                             |
 
 ### `hyperion-server` (under `crates/hyperion-server/src/`)
 
@@ -306,21 +337,21 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   `review-changes`' prefix lists and the `plan-conformance-reviewer`; the later branch resolves the
   conflict. A G task's brief needs its milestone and `plan:G0n` label first.
 - **Two crates join the workspace.** `hyperion-ecs` depends on nothing but its optional `serde`,
-  which the game alone enables, and its suite runs both ways, natively and on wasip1 (R2.2).
-  `hyperion-game` depends on it, the sim, base and `serde`; the sim depends on neither, and the
-  server on the game from G03.T5. No store type is in the protocol or the server's API, and the
-  saves hold only its IDs and snapshot plain data, in the form G05's wire test pins.
+  which nothing enables until the saves' series (L12.7), and its suite runs both ways, natively and
+  on wasip1 (R2.2). `hyperion-game` depends on it, the sim and base; the sim depends on neither, and
+  the server on the game from G03.T5. No store type is in the protocol or the server's API.
 - **The store** (R1.5, R2.3–R2.10). Iteration in `EntityId` order alone; `u64` IDs from 1, never
   reused, saved; exact `changed_since` and `removed_since`; structural changes applied at syncs, at
   points of game time from step 1 on (R2.8); safe Rust, no `RefCell`, `Any` or `TypeId`. Stamps,
   summaries, removal logs and derived indexes stay out of the snapshot and the hash, and nothing
   inside `begin_tick` or `finish_tick` reads one (R2.4): the game's `clippy.toml` bans the stamp
-  readers and `buffer_bytes` but in `Views::rebuild` (R4.28). A gameplay plan adds its components as
+  readers and `buffer_bytes` but in `Views::rebuild` (R4.28). A later plan adds its components as
   a group of its own, one line in `world!` (R2.11), with no `cfg` (R3.23). By O1, a kind's starting
   components come by `Attach<K>` on its groups' `world!` lines, never an `Init`; a system takes the
   groups it touches (R4.10) and keeps its temporaries in their `Scratch`; a value needed after its
   entity's despawn is a `keep` column's. A column rebuilt or carried apart at a return (handles,
-  histories, lags) goes in its group's `out_of_rows { }`, declared by the task that adds it (R6.2).
+  histories, lags) goes in its group's `out_of_rows { }`, declared by the task that adds it (R6.2),
+  once G02.T11 is built.
   Lines of code gate nothing (Decision 10): the store has no line budget, and its scope is its
   feature list (R1.1).
 - **Determinism in the two crates.** Neither does I/O, reads a clock, spawns a thread or has async
@@ -328,20 +359,22 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   "Streams and draws", "Arithmetic whose form is output" and "Hazards across targets"; its streams
   are keyed by entity, moment and purpose through `Stream::open_session` (R4.30). `f64::min` and
   `max` are banned in both crates for `hyperion_base::math::{min, max}` (R4.29).
-- **Saved state** (R3.31, R4.13, R4.14). `Game`'s state beyond the world and the queue is one
-  `SessionState`, hashed after the envelope's play fields, the world and the queue;
-  `Game::snapshot` and `Game::restore` destructure `Game` with no `..`. Every saved handle is an
-  `EventHandle<EventTime>`, restored as IDs are; every saved `u64` is 16 lowercase hex digits. A
-  saved map whose key is not a JSON string is written as `[key, value]` pairs in key order through
-  `serde_forms::map_as_pairs`, whose parse refuses a key out of order or repeated (R6.3).
-- **Knowledge** (R1.6, R1.8) stays the server's, outside the world, its hash and its replay; only
-  the views' rebuild reads it, through `KnowledgeReader`. It joins the world with the sensors plan.
+- **The game's state** (R3.31, L12.8). `Game::snapshot` and `Game::restore` copy it as plain data
+  and destructure `Game` with no `..`; the hash takes the envelope's play fields, the world and the
+  queue. Every held handle is an `EventHandle<EventTime>`, restored as IDs are. For the later
+  series: what `Game` holds beyond the world and the queue is one `SessionState`, hashed after them
+  (R4.14); every saved `u64` is 16 lowercase hex digits (R4.13); and a saved map whose key is not a
+  JSON string is `[key, value]` pairs in key order through `serde_forms::map_as_pairs`, whose parse
+  refuses a key out of order or repeated (R6.3).
+- **Knowledge** (R1.6, R1.8; the later series') stays the server's, outside the world, its hash and
+  its replay; only the views' rebuild reads it, through `KnowledgeReader`. It joins the world with
+  the sensors plan.
 - **Generator and play versions.** No plan moves generated output. A task that changes play output
-  bumps `PLAY_VERSION` once and re-blesses the game's goldens in the same commit. The snapshot's
-  schema is strict: each landed task that changes it, an added component or group included, bumps
-  `SNAPSHOT_FORMAT` once with a migration step and a kept `format-<n>.json` (R3.13), from G05.T4.b,
-  which freezes format 1 (L11.3); of any two lanes with format steps the later renumbers (R4.31).
-  Each plan lists what it reserves.
+  bumps `PLAY_VERSION` once and re-blesses the game's goldens in the same commit. In the saves'
+  series the snapshot's schema is strict: each landed task that changes it, an added component or
+  group included, bumps `SNAPSHOT_FORMAT` once with a migration step and a kept `format-<n>.json`
+  (R3.13), from G05.T4.b, which freezes format 1 (L11.3); of any two lanes with format steps the
+  later renumbers (R4.31). Each plan lists what it reserves.
 - **Tests and `testing`** (R3.23, R3.37, R4.11, R4.12). No saved, hashed or logged type sits behind
   a `cfg` or a feature: test fixtures are always compiled and inert in play, under `Command::Test`
   and `GameEvent::Test`, and `testing` gates harness code alone. Every game suite run on wasip1 is a
@@ -349,26 +382,31 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
   `just _wasip1 nextest run --target wasm32-wasip1 -p hyperion-game -E 'test(/<filter>/)'`. The tick
   bench runs as `cargo bench -p hyperion-game --features testing --bench tick -- <group>`. No doc
   text or doctest links to or uses a `testing` item (R6.7). Every scenario joins G03's
-  `scenarios()`, which feeds the two runs, the replay goldens and load identity.
-- **Generation, benches and server tests.** From G09.T2, `DirectGeneration` and `CachedGeneration`
-  take a galaxy built `with_full_potential` and never fall back, and scenarios run over
-  `testing::FixedField` (R4.16). A bench's pass line is 4 ms at the design load (ten ships of 50
-  modules with drones and missiles, R3.39) on the minimum machine; a pod's figures are provisional,
-  recorded with its CPU model and load, and a miss is a finding (R1.10). G04's standalone sessions
-  run under `tokio::time::pause`; WebSocket session tests run on the wall clock with `patiently`
-  bounds, and a test needing a `Server`-origin command is a server unit test (R4.24).
-- **The wire** (R3.11, R4.19, R4.25, R4.32). `PROTOCOL_VERSION` becomes 4 at G04.T9.c and no later
-  plan bumps it; the paragraphs G06 and G07 add to its comment carry no number. A task that adds a
-  request kind, a client message or a subscription arm updates the client's exhaustive switches
-  and the server's matches in the same commit; one that adds a `Rejection` adds its
-  `convert/session.rs` arm (R4.26, R6.7); one that adds a `Motion` or `Segment` variant ships its
-  wire arm, golden, `SessionShip` evaluation and the client's `poseAt` with it.
-- **The developer clock** (R3.10, R6.4). `Place` with a clock is refused `ClockBackward` before
-  `now`, `ClockPastEvent` past an event that is a happening (another owner's, a `Reception`, a
-  `ContentWake`) and `ClockWhileStepped` while a craft is stepped; a cadence (`FoldProperTime`,
-  `PruneRetired`, `ContentCheck`) is re-anchored. A plan whose state holds a time says which.
-- **A craft's frame always resolves** (R7.2): `Place` resolves it through `planetary_system` at its
-  tick and is refused `FrameUnavailable` when it cannot, so later reads of the frame never fail.
+  `scenarios()`, which feeds the two runs, the replay goldens and load identity. A scenario is a
+  start, a schedule and commands, with no edit of the world between ticks, so its log alone replays
+  it (L12.9).
+- **Generation, benches and server tests** (the bench is this series'; the rest is later). From
+  G09.T2, `DirectGeneration` and `CachedGeneration` take a galaxy built `with_full_potential` and
+  never fall back, and scenarios run over `testing::FixedField` (R4.16). A bench's pass line is 4 ms
+  at the design load (ten ships of 50 modules with drones and missiles, R3.39) on the minimum
+  machine; a pod's figures are provisional, recorded with its CPU model and load, and a miss is a
+  finding (R1.10). G04's standalone sessions run under `tokio::time::pause`; WebSocket session tests
+  run on the wall clock with `patiently` bounds, and a test needing a `Server`-origin command is a
+  server unit test (R4.24).
+- **The wire** (the later series'; R3.11, R4.19, R4.25, R4.32). `PROTOCOL_VERSION` becomes 4 at
+  G04.T9.c and no later plan bumps it; the paragraphs G06 and G07 add to its comment carry no
+  number. A task that adds a request kind, a client message or a subscription arm updates the
+  client's exhaustive switches and the server's matches in the same commit; one that adds a
+  `Rejection` adds its `convert/session.rs` arm (R4.26, R6.7); one that adds a `Motion` or `Segment`
+  variant ships its wire arm, golden, `SessionShip` evaluation and the client's `poseAt` with it.
+- **The developer clock** (the later series'; R3.10, R6.4). `Place` with a clock is refused
+  `ClockBackward` before `now`, `ClockPastEvent` past an event that is a happening (another owner's,
+  a `Reception`, a `ContentWake`) and `ClockWhileStepped` while a craft is stepped; a cadence
+  (`FoldProperTime`, `PruneRetired`, `ContentCheck`) is re-anchored. A plan whose state holds a time
+  says which.
+- **A craft's frame always resolves** (the later series'; R7.2): `Place` resolves it through
+  `planetary_system` at its tick and is refused `FrameUnavailable` when it cannot, so later reads of
+  the frame never fail.
 - **The store's design is reviewed** (the owner, 2026-12-11). G02 and G01's primary cut had an ECS
   design review in two rounds, the second leading to the owner's budget ruling (O1, O2), and G02's
   M1 gets another on T7's figures. The layout
@@ -391,6 +429,7 @@ Nothing awaits the owner now. These are the owner's, and no plan rules on them:
   were retired by the owner on 2026-12-16 (Decision 10), with the store's line budget and Decision
   9's limit (L4.7, unwound by decide-6): the report gives the line counts as figures only.
 - **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
+- **When each later series opens**, and where the server's, G04 to G07, falls (Decision 11).
 
 ## Brainstorm corrections
 
@@ -407,7 +446,8 @@ Each plan states its own in full under its Risks; they are collected here for on
   (R2.10); a four-lane hash with per-column subhashes; `columns!` groups under `world!`; one generic
   `Commands::spawn` over `Init` types and attached groups (R1.5, O1); model-based tests against
   `BTreeMap` references; one optional `serde` feature (R2.2).
-- **G03:** systems take `&mut TickContext<'_>` (spec:454-455); streams are keyed by entity, moment
+- **G03:** step 2's "one trivial craft on rails" is a plain test component (spec:743-749, Decision
+  11); systems take `&mut TickContext<'_>` (spec:454-455); streams are keyed by entity, moment
   and purpose, never the tick (spec:427); `dt` is in each tick's record, compared whole, and the
   hash covers state (spec:465-466); syncs at points of game time from step 1 on (spec:501, R2.8).
 - **G04:** the origin is `Seat { seat, client }`, the holder checked at the tick, and seat and
