@@ -598,7 +598,8 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
     | 19   | No line budget       | None                    | S10: never; a figure (Decision 10) | a figure                       |
 
     Only rule c would have changed the store: read again with C2's loop, its equal-ids path was
-    built and then dropped by its keep test (L13.1; Risks). No trigger fired, so T12 built nothing.
+    built and then left out by its keep test (L13.1, L15.1; Risks). No trigger fired, so T12 built
+    nothing.
 
     The rules are G01's note 6's: a (S1, linear seeks below the crossover if galloping takes
     over 1.1 times linear at k = 10⁴), b (S5, the heap if the map costs over twice it and over
@@ -1074,9 +1075,12 @@ G05 pins.
   25.7% and `join/related` (its `hull`) 16.2%, and the spike's slice, its store patched alike, ran a
   churn tick in 174.1 µs against 203.7 and a battle tick in 234.2 against 275.6, its syncs in 31.0
   and 94.8 against 36.3 and 112.8 (medians of five interleaved runs).
-- **Rule c, read again** (L13.1): with C2's loop, `store/join/dense` took 30.15 µs (29.86 to 30.89)
-  and `store/join/zip` 14.44 (14.15 to 17.19), medians of five passes: 2.088 against 1.5, so the
-  equal-ids path and `rows_mut` were built. With them `dense` took 17.79 µs, 41.0% lower, but
-  `store/join/zip` rose 17.3% (16.94 µs), so neither is built. The zip runs none of the store's
-  code, and its passes fall at 14.1 to 14.7 µs or 15.7 to 17.2 in every set of five. Pod, 32 vCPU,
-  AMD EPYC 7R13 Processor, load 0.7 to 4.9; `crates/hyperion-ecs` at tree 97bc0bc339.
+- **Rule c, read again** (L13.1, L15.1): with C2's loop, `store/join/dense` took 30.15 µs (29.86 to
+  30.89) and `store/join/zip` 14.44 (14.15 to 17.19), medians of five passes: 2.088 against 1.5, so
+  the equal-ids path and `rows_mut` were built and timed. `dense` fell 41.0%, to 17.79 µs, and none of
+  the store's other joins rose by more than 1.4%. The keep test's words, "no other `store/join/` case",
+  also cover the zip, which rose 17.3%, so neither is kept. The rise is not the path's: the zip runs
+  none of the store's code, and its passes fall at 14.1 to 14.7 µs or 15.7 to 17.2 with the path or
+  without it. A system that joins two or more required terms with equal IDs reopens the rule, timed on
+  that system, with the zip as its floor and not among the cases that mustn't rise. Pod, 32 vCPU, AMD
+  EPYC 7R13 Processor, load 0.7 to 4.9; `crates/hyperion-ecs` at tree 97bc0bc339.

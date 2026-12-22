@@ -12,7 +12,7 @@ This is its report, for [plan G01](../../agent/plans/game-simulation/01-the-spik
   0.118 in `bevy_ecs` and 0.101 in the arenas.
 - **G02 builds the cut as it stands, with one addition:** the equal-ids join path (rule c). No other
   alternative is taken, and no trigger fired, so none was built. G02 has since read rule c again, on
-  a faster join: see [What G02 takes](#what-g02-takes).
+  a faster join, and left the path out: see [What G02 takes](#what-g02-takes).
 - **The margin to watch is at 1,000×.** The slice's six systems and syncs would take 3.05 ms of the
   4 ms tick on this pod's CPU, leaving 0.95 ms. `bevy_ecs` would leave 2.26 ms and the arenas 2.50.
 - **Ours' churn tick allocates nothing.** The slice has no event queue, so this says nothing of one.
@@ -284,9 +284,18 @@ The rules were fixed before the run. Only rule c changes the cut.
 **Rule c, read again on 2026-12-22.** The table gives the outcome at the measured commit. G02 then
 replaced the join's loop with a faster one, so it read the rule once more, with the same line, the
 same zip and the median of five passes (ruling L13.1). The join took 30.15 µs and the zip 14.44, a
-ratio of 2.088, so the equal-ids path was built, and then dropped, since with it the zip's own case
-rose 17.3%, past the 10% its keep test allows. Pod, 32 vCPU, AMD EPYC 7R13 Processor, load 0.7 to
-4.9. Nothing else in this report was changed.
+ratio of 2.088, so the equal-ids path was built and timed. The join fell to 17.79 µs, 41% lower, and
+none of the store's other joins rose by more than 1.4%.
+
+The path was still left out, by a test fixed before the timing: no other case in the bench's join
+group could rise by more than 10%. That group includes the zip, which rose 17.3%. The path can't have
+slowed it, since the zip is written by hand and runs none of the store's code. Its passes take either
+14.1 to 14.7 µs or 15.7 to 17.2, with the path or without it, so its median depends on how many fall
+in each group; it had already read 16.71 µs before the path was built. The test should have left the
+zip out. Its outcome was kept (ruling L15.1), because a test changed after its figures are seen
+decides nothing, and because no system is known to gain from the path (finding 6 below). A later
+series can take it up for a system that joins two or more columns with equal IDs. Pod, 32 vCPU, AMD
+EPYC 7R13 Processor, load 0.7 to 4.9. Nothing else in this report was changed.
 
 The triggers, trigger by trigger:
 
