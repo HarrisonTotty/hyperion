@@ -599,14 +599,15 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
     The rules are G01's note 6's: a (S1, linear seeks below the crossover if galloping takes
     over 1.1 times linear at k = 10⁴), b (S5, the heap if the map costs over twice it and over
     0.2 ms a tick), c (the dense case: the equal-ids path if the leapfrog `join3` takes over 1.5
-    times a zip, R4.7), d (S2: the p99 of a tick's syncs summed over 0.4 ms on the battle case,
-    tombstones compacted in step 4's sync, R4.6), e (S6: the median run's mean snapshot over
-    1 ms) and f (S3: over 0.4 ms a tick, `Column::position_from`, the joins' gallop from a position
-    the caller holds, if `spike-alt` shows it saving over 0.2 ms on S3's phases, R6.7). A triggered
-    variant is taken only if lower by more than 10% (R3.3), on its speed alone (Decision 10); it
-    replaces the primary in its note, S2 and S6 both if both are taken, a store file both replace
-    merged at this re-validation and the two timed together by T7's bench; a finding goes to the
-    Risks.
+    times a zip, R4.7; 1.970 on the cut, and read once more on the store as built if the design
+    review's C2 replaces the loop, L13.1), d (S2: the p99 of a tick's syncs summed over 0.4 ms on
+    the battle case, tombstones compacted in step 4's sync, R4.6), e (S6: the median run's mean
+    snapshot over 1 ms) and f (S3: over 0.4 ms a tick, `Column::position_from`, the joins' gallop
+    from a position the caller holds, if `spike-alt` shows it saving over 0.2 ms on S3's phases,
+    R6.7). A triggered variant is taken only if lower by more than 10% (R3.3), on its speed alone
+    (Decision 10); it replaces the primary in its note, S2 and S6 both if both are taken, a store
+    file both replace merged at this re-validation and the two timed together by T7's bench; a
+    finding goes to the Risks.
 
 22. **Adopt verdicts taken in another form, or left.** The tuple `Join` up to arity six becomes
     `join2` to `join4` (the README's names; R3.6): no plan of G03 to G10 joins five terms, and a
@@ -1017,7 +1018,10 @@ G05 pins.
 - **T7 as built** (L10.2): `benches/store.rs`'s eight cases run on a ten-column world of 9,000
   durable and 1,000 brief entities, with neutral test values; T8's `store/join/` cases and T10's
   `store/sync/refit` and `store/sync/oldest/*` take worlds of their own (10⁴ items; 200 owners of 49
-  members, indexed and not), so the churn world keeps its ten columns.
+  members, indexed and not), so the churn world keeps its ten columns. Step 6 (L13.1) adds
+  `store/sync/scattered` (eight old rows apart in one sync, the review's C1), `store/join/related`
+  (a relation's column on 83% of the join world's items against a value on all, C2's) and
+  `store/join/zip` (the spike's `S1-dense/zip`, rule c's).
 - **T8 as built** (L10.1): a `Term` carries a hidden `Seek` (`type Seek`, `fn start`), the
   leapfrog's seek, exclusion and take; `Rows`, `OptSeek` and `NotSeek` are hidden public types; and
   `Write`'s fields and `Mut::new` are crate-private.

@@ -173,6 +173,24 @@ fn store(c: &mut Criterion) {
             BatchSize::LargeInput,
         );
     });
+    // Eight old entities, spread over the table, despawned at one sync: eight removed runs in each
+    // column (the design review's C1).
+    let scattered: Vec<EntityId> = (0..8)
+        .map(|i| EntityId::new(1 + 1_125 * i).expect("an ID above 0"))
+        .collect();
+    group.bench_function("sync/scattered", |b| {
+        b.iter_batched(
+            || restored(&snapshot),
+            |mut world| {
+                for &id in &scattered {
+                    world.commands.despawn(id);
+                }
+                black_box(world.sync());
+                world
+            },
+            BatchSize::LargeInput,
+        );
+    });
     group.bench_function("hash/churn", |b| {
         b.iter(|| {
             let mut c = Canonicaliser::new();
@@ -218,7 +236,28 @@ fn queue(c: &mut Criterion) {
 }
 
 /// An item of the join cases.
-enum Item {}
+#[derive(Debug)]
+pub enum Item {}
+
+/// The item leading an item's run, by relation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Near(pub Id<Item>);
+
+impl Relation for Near {
+    type Target = Item;
+    const ON_TARGET_DESPAWN: OnTargetDespawn = OnTargetDespawn::Unlink;
+
+    fn target(self) -> Id<Item> {
+        self.0
+    }
+}
+
+hyperion_ecs::canonical! { Near(item) }
+
+/// Items a run: its lead, then the items that name it, then the rest.
+const RUN: u32 = 60;
+/// The items of a run that name its lead: 83% of the items, in runs of 50.
+const NEAR: u32 = 50;
 
 hyperion_ecs::columns! {
     /// The join cases' terms over 10⁴ items, each column on its share of them.
@@ -241,6 +280,10 @@ hyperion_ecs::columns! {
             /// On one in 500.
             rare: Eta,
         }
+        relations {
+            /// On 83%, in runs of 50, each naming its run's lead.
+            near: Near,
+        }
     }
 }
 
@@ -255,16 +298,20 @@ hyperion_ecs::world! {
     groups { terms: Terms }
 }
 
-/// The `n`th item, with its values on the columns whose shares take it.
-struct ItemInit(u32);
+/// The `n`th item, with its values on the columns whose shares take it, and its run's lead if it
+/// names one.
+struct ItemInit(u32, Option<Id<Item>>);
 
 impl Init<JoinCommands> for ItemInit {
     type Kind = Item;
 
     fn queue(self, id: Id<Item>, commands: &mut JoinCommands) {
-        let n = self.0;
+        let ItemInit(n, lead) = self;
         let w = [u64::from(n); 3];
         let terms = commands.terms();
+        if let Some(lead) = lead {
+            terms.near.insert(id, Near(lead));
+        }
         terms.every.insert(id, Alpha(w));
         terms.all.insert(id, Beta(w));
         terms.each.insert(id, Gamma(w));
@@ -284,15 +331,21 @@ impl Init<JoinCommands> for ItemInit {
 }
 
 /// The joins (Design note 12; the spike's findings 6 and 7): a 20-row term against 10⁴ rows, which
-/// gallops; three 10⁴-row terms with equal `ids`, which the leapfrog walks as a merge; a written
-/// term with an optional one on 88% of its rows and one on 2%; and 1,000 rows against 10⁴, where a
-/// gallop loses most to a linear step.
+/// gallops; three 10⁴-row terms with equal `ids`, which the leapfrog walks as a merge, and the zip
+/// that rule c sets it against (L13.1); a written term with an optional one on 88% of its rows and
+/// one on 2%; 1,000 rows against 10⁴, where a gallop loses most to a linear step; and a relation's
+/// column on 83% of the rows against a value on all (the design review's C2).
 fn joins(c: &mut Criterion) {
     let mut group = c.benchmark_group("store");
     let mut world = JoinWorld::new();
     world.begin_tick(Tick::new(1));
+    let mut lead = None;
     for n in 0..DURABLE + BRIEF {
-        world.commands.spawn(ItemInit(n));
+        let near = (1..=NEAR).contains(&(n % RUN)).then_some(lead).flatten();
+        let id = world.commands.spawn(ItemInit(n, near));
+        if n.is_multiple_of(RUN) {
+            lead = Some(id);
+        }
     }
     world.sync();
     group.bench_function("join/sparse", |b| {
@@ -308,6 +361,30 @@ fn joins(c: &mut Criterion) {
         b.iter(|| {
             join3(&terms.every, &terms.all, &terms.each)
                 .map(|(_, x, y, z)| x.0[0] ^ y.0[1] ^ z.0[2])
+                .fold(0, u64::wrapping_add)
+        });
+    });
+    // The spike's `S1-dense/zip` over `dense`'s columns and fold: one comparison of the three
+    // `ids` slices, then a zip of the driver's `ids` with the three value slices (L13.1).
+    group.bench_function("join/zip", |b| {
+        let terms = &world.terms;
+        b.iter(|| {
+            let (every, all, each) = (
+                black_box(&terms.every),
+                black_box(&terms.all),
+                black_box(&terms.each),
+            );
+            assert!(
+                every.ids() == all.ids() && every.ids() == each.ids(),
+                "equal ids"
+            );
+            every
+                .ids()
+                .iter()
+                .zip(every.values())
+                .zip(all.values())
+                .zip(each.values())
+                .map(|(((_, x), y), z)| x.0[0] ^ y.0[1] ^ z.0[2])
                 .fold(0, u64::wrapping_add)
         });
     });
@@ -328,6 +405,14 @@ fn joins(c: &mut Criterion) {
                 let add = most.map_or(1, |m| m.0[0]) ^ few.map_or(0, |f| f.0[0]);
                 every.0[0] = every.0[0].wrapping_add(add);
             }
+        });
+    });
+    group.bench_function("join/related", |b| {
+        let terms = &world.terms;
+        b.iter(|| {
+            join2(terms.near.column(), &terms.every)
+                .map(|(_, near, every)| near.0.raw().get() ^ every.0[0])
+                .fold(0, u64::wrapping_add)
         });
     });
     group.finish();
