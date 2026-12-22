@@ -111,10 +111,10 @@ fn ops_on_dead_ids_are_dropped_and_counted() {
 #[test]
 fn a_removal_only_batch_takes_no_scratch() {
     let patterns: [(&[u64], &str); 4] = [
-        (&[3, 4, 5, 20, 21, 40], "three runs, drained"),
-        (&[3, 4, 10, 20, 30], "four runs, drained"),
-        (&[3, 10, 20, 30, 40], "five runs, extracted"),
-        (&[2, 4, 6, 8, 10, 12, 14], "seven runs, extracted"),
+        (&[3, 4, 5, 20, 21, 40], "three runs"),
+        (&[3, 4, 10, 20, 30], "four runs"),
+        (&[3, 10, 20, 30, 40], "five runs"),
+        (&[2, 4, 6, 8, 10, 12, 14], "seven runs"),
     ];
     for (pattern, runs) in patterns {
         let mut store = Store::new(100);

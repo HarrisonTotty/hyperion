@@ -803,7 +803,7 @@ fn steady_churn_reaches_a_buffer_plateau() {
             world.commands.despawn(drones.pop_front().unwrap());
         }
         if tick % 16 == 0 && drones.len() > 200 {
-            // Six drones apart, beside the oldest run: more than four runs, by `extract_if`.
+            // Six drones apart, beside the oldest run.
             for i in [200, 160, 120, 80, 40, 20] {
                 world.commands.despawn(drones.remove(i).unwrap());
             }
@@ -1004,8 +1004,7 @@ fn a_kept_column_hands_over_its_despawned_values() {
     world.commands.despawn(EntityId::new(2).unwrap());
     world.sync();
     assert_eq!(taken(&mut world), [(2, Log(20))]);
-    // Five runs, past the drains: six scattered despawns and a plain removal, through one
-    // `extract_if` an array.
+    // Five runs: six scattered despawns and a plain removal.
     let mut world = started();
     for heat in 1..=12 {
         let drone = world.commands.spawn(DroneInit { heat });

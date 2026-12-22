@@ -8,6 +8,7 @@ use crate::batch::{Op, StructuralBatch, SyncStats};
 use crate::entity::{Entities, EntityId};
 use crate::error::{Invariant, RestoreError};
 use crate::join::Write;
+use crate::join::seek::gallop;
 use crate::tick::Tick;
 
 /// One component's rows: `ids` strictly increasing, each row's stamp and value at the same index.
@@ -65,9 +66,6 @@ pub struct ColumnSnapshot<T> {
     /// The rows' values, aligned with `ids`.
     pub values: Vec<T>,
 }
-
-/// The removal runs drained one by one; more go by one `extract_if` an array (G02 note 8, R4.5).
-const MAX_RUNS: usize = 4;
 
 impl<T> Column<T> {
     /// An empty column.
@@ -299,7 +297,7 @@ impl<T> Column<T> {
 
     /// Applies one sync's batch and despawns (G02 Design note 8): the batch reduced to each ID's
     /// last op with the dead IDs' dropped, replacements written in place, removals (the batch's and
-    /// the despawns' rows) by drained runs, then new rows appended or merged in place from the back.
+    /// the despawns' rows) in one pass, then new rows appended or merged in place from the back.
     ///
     /// # Panics
     ///
@@ -367,75 +365,41 @@ impl<T> Column<T> {
     /// Removes the rows of the `candidates` that have one (sorted IDs, others skipped), logging
     /// their IDs in order and moving a `keep` column's despawned values into its buffer.
     ///
-    /// Each run goes by one `drain` of the three arrays for up to four runs, beyond that by one
-    /// `extract_if` an array from the first, keyed by a cursor over the candidates. No scratch
-    /// (R4.5). Returns the rows removed.
+    /// Each row above the first removed moves once, however many go: see [`close`] and
+    /// [`remove_sorted`]. No scratch (R4.5). Returns the rows removed.
     pub(crate) fn remove_rows(
         &mut self,
-        candidates: impl Iterator<Item = EntityId> + Clone,
+        candidates: impl Iterator<Item = EntityId>,
         despawned: &[EntityId],
     ) -> u64 {
-        let mut runs = [(0, 0); MAX_RUNS];
-        let (mut count, mut used, mut many, mut from) = (0_u64, 0, false, 0);
-        for id in candidates.clone() {
-            let Ok(i) = self.ids[from..].binary_search(&id).map(|i| i + from) else {
-                continue;
-            };
-            from = i + 1;
-            count += 1;
-            if used > 0 && runs[used - 1].1 == i {
-                runs[used - 1].1 = i + 1;
-            } else if used < MAX_RUNS {
-                runs[used] = (i, i + 1);
-                used += 1;
-            } else {
-                many = true;
+        let (logged, mut from) = (self.removed.len(), 0);
+        for id in candidates {
+            from = gallop(&self.ids, from, id);
+            if self.ids.get(from) == Some(&id) {
+                self.removed.push(id);
+                from += 1;
             }
         }
-        if count == 0 {
+        let gone = &self.removed[logged..];
+        if gone.is_empty() {
             return 0;
         }
-        if many {
-            let first = runs[0].0;
-            let n = self.ids.len();
-            assert_eq!((self.stamps.len(), self.values.len()), (n, n));
-            let ids = &self.ids;
-            let mut hits = Cursor::new(candidates.clone(), first);
-            let values = self.values.extract_if(first.., |_| hits.next_row(ids));
-            if self.kept.is_some() {
-                let present = candidates
-                    .clone()
-                    .filter(|id| ids.binary_search(id).is_ok());
-                for (value, id) in values.zip(present) {
-                    keep::keep_or_drop(&mut self.kept, despawned, id, value);
-                }
-            } else {
-                values.for_each(drop);
-            }
-            let mut hits = Cursor::new(candidates.clone(), first);
-            self.stamps
-                .extract_if(first.., |_| hits.next_row(ids))
-                .for_each(drop);
-            let mut hits = Cursor::new(candidates, first);
-            let removed = self.ids.extract_if(first.., |id| hits.hit(*id));
-            self.removed.extend(removed);
-        } else {
-            let mut gone = 0;
-            for &(start, end) in &runs[..used] {
-                let (start, end) = (start - gone, end - gone);
-                self.removed.extend_from_slice(&self.ids[start..end]);
-                for (id, value) in self.ids[start..end]
-                    .iter()
-                    .zip(self.values.drain(start..end))
-                {
-                    keep::keep_or_drop(&mut self.kept, despawned, *id, value);
-                }
-                self.stamps.drain(start..end);
-                self.ids.drain(start..end);
-                gone += end - start;
-            }
+        let ids = &self.ids;
+        let rows = || {
+            gone.iter().scan(0, |from, id| {
+                let at = gallop(ids, *from, *id);
+                *from = at + 1;
+                Some(at)
+            })
+        };
+        let left = close(&mut self.values, rows());
+        for (id, value) in gone.iter().zip(self.values.drain(left..)) {
+            keep::keep_or_drop(&mut self.kept, despawned, *id, value);
         }
-        count
+        close(&mut self.stamps, rows());
+        self.stamps.truncate(left);
+        remove_sorted(&mut self.ids, gone);
+        count(gone.len())
     }
 
     /// Appends rows above the last ID, each stamped `now`: a spawn's path.
@@ -645,32 +609,44 @@ impl<A: Iterator<Item = EntityId>, B: Iterator<Item = EntityId>> Iterator for Me
     }
 }
 
-/// A forward cursor over sorted candidate IDs, asked row by row whether a row is one of them.
-struct Cursor<I: Iterator<Item = EntityId>> {
-    candidates: std::iter::Peekable<I>,
-    row: usize,
+/// Moves the rows at `gone` (ascending) past the others, both in order, and returns where they
+/// start.
+///
+/// The rows gone so far travel up as one block, each stretch of kept rows below the next one
+/// rotated under it, so a kept row moves once, at a memmove's speed while the block is small.
+fn close<T>(rows: &mut [T], gone: impl Iterator<Item = usize>) -> usize {
+    let mut block = 0;
+    let mut end = 0;
+    for at in gone {
+        rows[end - block..at].rotate_left(block);
+        block += 1;
+        end = at + 1;
+    }
+    let left = rows.len() - block;
+    rows[end - block..].rotate_left(block);
+    left
 }
 
-impl<I: Iterator<Item = EntityId>> Cursor<I> {
-    #[must_use]
-    fn new(candidates: I, row: usize) -> Self {
-        Cursor {
-            candidates: candidates.peekable(),
-            row,
+/// Removes the sorted `gone`, each of which the sorted `rows` hold, moving each row above the
+/// first once.
+pub(crate) fn remove_sorted<T: Ord + Copy>(rows: &mut Vec<T>, gone: &[T]) {
+    let (mut write, mut read) = (0, 0);
+    for item in gone {
+        // Rows removed together usually lie together.
+        let at = if rows.get(read) == Some(item) {
+            read
+        } else {
+            read + rows[read..].partition_point(|row| row < item)
+        };
+        if read > 0 {
+            rows.copy_within(read..at, write);
         }
+        write += at - read;
+        read = at + 1;
     }
-
-    /// Whether `id`, the next row's, is a candidate.
-    fn hit(&mut self, id: EntityId) -> bool {
-        while self.candidates.next_if(|c| *c < id).is_some() {}
-        self.candidates.next_if_eq(&id).is_some()
-    }
-
-    /// Whether the next row of `ids` (counted from the cursor's start) is a candidate.
-    fn next_row(&mut self, ids: &[EntityId]) -> bool {
-        let id = ids[self.row];
-        self.row += 1;
-        self.hit(id)
+    if read > 0 {
+        rows.copy_within(read.., write);
+        rows.truncate(write + rows.len() - read);
     }
 }
 

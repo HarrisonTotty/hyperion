@@ -253,3 +253,47 @@ fn a_column_snapshot_refuses_an_unknown_field() {
         "{error}"
     );
 }
+
+/// The design review's C1: any set of rows removed in one pass, among candidates with no row, leaves
+/// the others in order with a stamp each, and a `keep` column's values in ID order.
+#[test]
+fn any_set_of_rows_removed_leaves_the_others_in_order() {
+    let mut x = 88_172_645_463_325_252_u64;
+    let mut draw = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    for round in 0..2_000_u64 {
+        let (rows, one_in) = (draw() % 400, 1 + draw() % (1 + round % 97));
+        let id = |i: u64| EntityId::new(2 * i + 1).unwrap();
+        let mut column = Column::keeping();
+        column.begin_tick(Tick::new(round + 1));
+        column.append(
+            (0..rows)
+                .map(|i| (id(i), i))
+                .collect::<Vec<_>>()
+                .into_iter(),
+        );
+        // Every other candidate has no row.
+        let gone: Vec<EntityId> = (1..=2 * rows + 4)
+            .filter(|_| draw() % one_in == 0)
+            .map(|i| EntityId::new(i).unwrap())
+            .collect();
+        let (mut left, mut kept) = (Vec::new(), Vec::new());
+        for i in 0..rows {
+            if gone.binary_search(&id(i)).is_ok() {
+                &mut kept
+            } else {
+                &mut left
+            }
+            .push((id(i), i));
+        }
+        let removed = column.remove_rows(gone.iter().copied(), &gone);
+        assert_eq!(removed, count(kept.len()));
+        assert!(column.iter().map(|(i, v)| (i, *v)).eq(left.iter().copied()));
+        assert_eq!(column.stamps.len(), left.len());
+        assert!(column.take_despawned().eq(kept));
+    }
+}

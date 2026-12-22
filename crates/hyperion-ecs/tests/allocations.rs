@@ -62,10 +62,9 @@ impl<K: hyperion_ecs::Kind> Init<Commands> for BodyInit<K> {
 type Queue = Option<EventQueue<u64, u8>>;
 
 /// One tick of the churn, as the store's plateau test runs it: eight drones spawned, the oldest
-/// beyond 256 despawned, six apart every 16th tick (more than four runs, by `extract_if`), and the
-/// ship's heat out and back in, a middle insert through the tail every other tick. With a queue,
-/// each drone schedules an event 16 ticks on, which pops, and one 64 ticks on, which its despawn
-/// cancels.
+/// beyond 256 despawned, six apart every 16th tick, and the ship's heat out and back in, a middle
+/// insert through the tail every other tick. With a queue, each drone schedules an event 16 ticks
+/// on, which pops, and one 64 ticks on, which its despawn cancels.
 fn churn(
     world: &mut World,
     ship: Id<Ship>,

@@ -3,7 +3,7 @@
 
 use crate::batch::{Op, StructuralBatch, SyncStats};
 use crate::canon::{Canonical, StateHash};
-use crate::column::{Column, ColumnSnapshot, bytes};
+use crate::column::{Column, ColumnSnapshot, bytes, remove_sorted};
 use crate::entity::{Entities, EntityId, Id, Kind};
 use crate::error::{Invariant, RestoreError};
 use crate::tick::Tick;
@@ -283,15 +283,8 @@ impl<R: Relation + Canonical + Clone> RelationSteps for RelationColumn<R> {
             }
         }
         self.unindexed.sort_unstable();
-        if let Some(first) = self.unindexed.first() {
-            // From the first pair removed, as the column's merge (note 8): no scan below it.
-            let from = self.index.partition_point(|pair| pair < first);
-            let mut gone = self.unindexed.iter().peekable();
-            self.index
-                .extract_if(from.., |pair| gone.next_if_eq(&&*pair).is_some())
-                .for_each(drop);
-            self.unindexed.clear();
-        }
+        remove_sorted(&mut self.index, &self.unindexed);
+        self.unindexed.clear();
         self.indexed.sort_unstable();
         merge_into(&mut self.index, &mut self.indexed);
         self.column.apply(batch, despawned, live, stats, name);

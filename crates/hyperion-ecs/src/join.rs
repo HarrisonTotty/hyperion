@@ -1,7 +1,7 @@
 //! Joins: rows that hold every required term, in `EntityId` order, by leapfrog with galloping
 //! seeks (G02 Design note 12; research Change 5).
 
-mod seek;
+pub(crate) mod seek;
 
 use std::slice::IterMut;
 

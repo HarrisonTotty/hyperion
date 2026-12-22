@@ -342,10 +342,11 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
       entities; the sync's despawns join as removals; a replacement is written in place;
    3. if every remaining op inserts above the last ID, push (spawns always take this path);
    4. otherwise, from `p = ids.partition_point(|id| *id < first)`: (a) removals, as every
-      despawn's are, go first: each maximal run of removed rows by one `drain(i..j)` on the three
-      arrays, for up to four runs, beyond that by one `extract_if(p.., …)` an array keyed by a
-      cursor over the sorted removals (Rust 1.87; in place, yielding what it removes, so a `keep`
-      column's values reach `kept`, note 10); (b) then middle inserts, moving each unchanged row
+      despawn's are, go first, in one pass however many runs they make, each kept row above the
+      first moving once: `values` and `stamps` by `rotate_left`, each stretch of kept rows rotated
+      under the block removed so far, which then leaves by one `drain` (so a `keep` column's
+      values reach `kept` in ID order, note 10), and `ids` and a relation's index by `copy_within`
+      (the design review's C1); (b) then middle inserts, moving each unchanged row
       once: the `Copy` arrays (`ids`, `stamps`, a relation's index, `Entities`' kinds) in place from
       the back (`resize` by the inserts, then `copy_within` each run to its final place, highest
       first, the inserts written between), and `values` through its tail, drained once
@@ -354,7 +355,8 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
       11, R6.7). Inserted rows take the stamp `now`; removed IDs go to the log.
 
    Cost: one branch for a sync with nothing pending (note 9), O(b) for appends, otherwise
-   O(log n + (n − p) + b), one memmove of the tail a removal run, no scratch but `values`' tail.
+   O(log n + (n − p) + b), each kept row moved once and the removed block once a removal, no
+   scratch but `values`' tail.
    IDs only grow, so short-lived entities sit at each column's tail and churn moves only them; the
    worst case, the oldest entity of a 10⁴-row column despawned, moves its 400 KB once, in place.
    Tombstones are G01's S2 (note 21), measured on a battle case of four old-row despawns at four
@@ -581,7 +583,7 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
 
     | Note | Primary              | Alternative             | G01's figure: taken if             | The report                     |
     | ---- | -------------------- | ----------------------- | ---------------------------------- | ------------------------------ |
-    | 8    | Drains and run merge | Tombstones              | S2: rule d                         | not fired: 0.145 ms of 0.4     |
+    | 8    | Removal pass, merge  | Tombstones              | S2: rule d                         | not fired: 0.145 ms of 0.4     |
     | 15   | Clone snapshots      | `Arc` copy-on-write     | S6: rule e                         | not fired: 0.277 ms of 1       |
     | 12   | Galloping seeks      | Linear seeks            | S1: rule a                         | not taken: 1.024, its line 1.1 |
     | 12   | Leapfrog alone       | The equal-ids path      | S1's dense case: rule c            | **taken**: 1.970, its line 1.5 |
