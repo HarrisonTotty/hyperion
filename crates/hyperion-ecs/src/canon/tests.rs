@@ -99,3 +99,101 @@ fn a_length_separates_adjacent_slices() {
     (1_i32, -1_i64).canon(&mut pair);
     assert_eq!(pair.finish().get(), hash(&[1, u64::MAX]));
 }
+
+/// The spike's finding 9 for T5: a fixture world's hash, pinned natively and on wasip1, so that a
+/// change to the walk's words or their order moves it (G02 Design note 16).
+#[expect(
+    dead_code,
+    reason = "world! writes the whole world; these tests use part of it"
+)]
+mod pinned {
+    use std::marker::PhantomData;
+
+    use crate::{Canonical, Canonicaliser, Id, Init, Kind, Tick};
+
+    /// A test value of one word.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Word(pub u64);
+
+    crate::canonical! { Word(word) }
+
+    /// A test value of a count and a share.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Mixed {
+        pub count: i64,
+        pub share: f64,
+    }
+
+    crate::canonical! { Mixed { count, share } }
+
+    crate::columns! {
+        /// The fixture's columns.
+        pub struct Values {
+            batch ValuesBatch;
+            snapshot ValuesSnapshot;
+            columns { word: Word, mixed: Mixed }
+        }
+    }
+
+    /// The fixture's first kind.
+    pub enum First {}
+    /// Its second.
+    pub enum Second {}
+
+    crate::world! {
+        /// The fixture's world.
+        pub struct World;
+        /// Its commands.
+        commands Commands;
+        /// Its snapshot.
+        snapshot WorldSnapshot;
+        kinds { First = 1, Second = 2 }
+        groups { values: Values }
+    }
+
+    /// An entity of kind `K` with its word, and a mixed value when given.
+    struct Valued<K>(u64, Option<Mixed>, PhantomData<K>);
+
+    impl<K: Kind> Init<Commands> for Valued<K> {
+        type Kind = K;
+
+        fn queue(self, id: Id<K>, commands: &mut Commands) {
+            let Valued(word, mixed, _) = self;
+            commands.values().word.insert(id, Word(word));
+            if let Some(mixed) = mixed {
+                commands.values().mixed.insert(id, mixed);
+            }
+        }
+    }
+
+    #[test]
+    fn a_fixture_worlds_hash_is_pinned() {
+        let mut world = World::new();
+        world.begin_tick(Tick::new(1));
+        let share = |count, share| Some(Mixed { count, share });
+        world
+            .commands
+            .spawn(Valued::<First>(7, share(-3, -0.0), PhantomData));
+        let gone = world.commands.spawn(Valued::<First>(8, None, PhantomData));
+        world
+            .commands
+            .spawn(Valued::<Second>(9, share(4, 0.25), PhantomData));
+        world.commands.spawn(Valued::<Second>(
+            u64::MAX,
+            share(i64::MIN, f64::NAN),
+            PhantomData,
+        ));
+        world.sync();
+        world.commands.despawn(gone);
+        world.sync();
+        let mut c = Canonicaliser::new();
+        world.canon(&mut c);
+        let names: Vec<_> = world.column_hashes().map(|(name, _)| name).collect();
+        assert_eq!(names, ["entities", "Values.word", "Values.mixed"]);
+        assert_eq!(
+            c.finish().get(),
+            0x243e_68c0_ff9a_2529,
+            "the walk's words or their order moved"
+        );
+    }
+}
