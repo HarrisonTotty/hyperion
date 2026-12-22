@@ -25,15 +25,15 @@ When this plan is done `hyperion-ecs` is a workspace crate in safe Rust with no 
 optional `serde`, holding the session's world for `hyperion-game`: `EntityId`s from 1, never reused,
 and their saved counter; typed handles and a live entity table; columns of split arrays in
 `EntityId` order, the only order anything iterates; structural changes deferred to named sync points
-and applied in place, by drained runs or a run-wise tail merge; leapfrog joins with galloping seeks,
-optional and excluding terms; per-row change stamps and a one-tick removal log for the view rebuild,
-outside the saved and hashed state; relations with a sorted index and a policy for their target's
-despawn; an exactly cancelling event queue over an `Ord` key; `columns!` and `world!`, so that a
-gameplay plan adds its group of columns in a file of its own and one line, its kinds' starting
-values through `Attach`, its despawned values through `keep` columns and its systems' temporaries in
-`Scratch`; snapshot and checked restore; and the canonicaliser, a four-lane 64-bit state hash with
-per-column subhashes. Its suite runs natively and on `wasm32-wasip1`, with and without `serde`, and
-a churn-load bench records its costs.
+and applied in place, by one removal pass or a run-wise tail merge; leapfrog joins with galloping
+seeks, optional and excluding terms; per-row change stamps and a one-tick removal log for the view
+rebuild, outside the saved and hashed state; relations with a sorted index and a policy for their
+target's despawn; an exactly cancelling event queue over an `Ord` key; `columns!` and `world!`, so
+that a gameplay plan adds its group of columns in a file of its own and one line, its kinds'
+starting values through `Attach`, its despawned values through `keep` columns and its systems'
+temporaries in `Scratch`; snapshot and checked restore; and the canonicaliser, a four-lane 64-bit
+state hash with per-column subhashes. Its suite runs natively and on `wasm32-wasip1`, with and
+without `serde`, and a churn-load bench records its costs.
 
 ## Scope and non-goals
 
@@ -339,18 +339,20 @@ for `Attach`, `mint`, `keep`, the despawn closure, `distinct` for the kinds' num
       spawns is dropped and counted in `SyncStats::dropped`, as flecs discards commands on deleted
       entities; the sync's despawns join as removals; a replacement is written in place;
    3. if every remaining op inserts above the last ID, push (spawns always take this path);
-   4. otherwise, from `p = ids.partition_point(|id| *id < first)`: (a) removals, as every
-      despawn's are, go first, in one pass however many runs they make, each kept row above the
-      first moving once: `values` and `stamps` by `rotate_left`, each stretch of kept rows rotated
-      under the block removed so far, which then leaves by one `drain` (so a `keep` column's
-      values reach `kept` in ID order, note 10), and `ids` and a relation's index by `copy_within`
-      (the design review's C1); (b) then middle inserts, moving each unchanged row
-      once: the `Copy` arrays (`ids`, `stamps`, a relation's index, `Entities`' kinds) in place from
-      the back (`resize` by the inserts, then `copy_within` each run to its final place, highest
-      first, the inserts written between), and `values` through its tail, drained once
-      (`let mut rest = tail.drain(..)`, each run `values.extend(rest.by_ref().take(len))`), since
-      a `Drain` dropped run by run would move the rest of the tail each time (review-ecs-design-r2
-      11, R6.7). Inserted rows take the stamp `now`; removed IDs go to the log.
+   4. otherwise, from `p = ids.partition_point(|id| *id < first)`: (a) removals, as every despawn's
+      are, go first, in one pass however many runs they make, each kept row above the first moving
+      once: `values` and `stamps` by `rotate_left`, each stretch of kept rows rotated under the
+      block removed so far, which then leaves by one `drain(i..j)`, so that the rows above it move
+      by that drain's one memmove and one removed run goes by the drain alone, as before C1 (so a
+      `keep` column's values reach `kept` in ID order, note 10), and `ids` and a relation's index by
+      `copy_within` (the design review's C1, with L15.2's fix); (b) then middle inserts, moving each
+      unchanged row once: the `Copy` arrays (`ids`, `stamps`, a relation's index, `Entities`' kinds)
+      in place from the back (`resize` by the inserts, then `copy_within` each run to its final
+      place, highest first, the inserts written between), and `values` through its tail, drained
+      once (`let mut rest = tail.drain(..)`, each run `values.extend(rest.by_ref().take(len))`),
+      since a `Drain` dropped run by run would move the rest of the tail each time
+      (review-ecs-design-r2 11, R6.7). Inserted rows take the stamp `now`; removed IDs go to the
+      log.
 
    Cost: one branch for a sync with nothing pending (note 9), O(b) for appends, otherwise
    O(log n + (n − p) + b), each kept row moved once and the removed block once a removal, no
@@ -710,8 +712,8 @@ hand impls and serde, `Entities`), `src/error.rs` (`RestoreError`, `Invariant`) 
 ### G02.T3 Structural batches, applied in place
 
 Size M. `src/batch.rs` (`StructuralBatch`, `SyncStats`, the sort, reduction and dropped ops),
-`src/column.rs` (the append path, removal runs by `drain` and `extract_if`, middle inserts in
-place from the back for the `Copy` arrays and through one drained tail for `values`, the removal
+`src/column.rs` (the append path, removals in one pass, their block by one `drain`, middle inserts
+in place from the back for the `Copy` arrays and through one drained tail for `values`, the removal
 log), `src/entity.rs` (`Entities` applied through the same merge); `hyperion-testkit` joins as a
 dev-dependency, for `Lcg` (notes 7, 8, 18). The merge needs no buffer from the world.
 
@@ -831,7 +833,7 @@ plan's Risks, as built.
   design review of M1 (README, Conventions) has the figures, and its findings are recorded in
   Risks. _The bench built 2026-12-22 on the held branch (L10.2, part 1), run once untimed, and M1's
   design review's FORM part taken; its figures taken 2026-12-22 in step 6, before and after the
-  review's COST changes C1 and C2, both taken (parts 2 and 3; Risks)._
+  review's COST changes C1 (with L15.2's fix) and C2, both taken (parts 2 and 3; Risks)._
 
 ### G02.T8 Joins
 
@@ -949,7 +951,7 @@ G05 pins.
   (notes 6, 7).
 - **Brainstorm correction: "The store", Structural changes** (R2.8, R4.5, R6.7). "Per phase" is
   undefined and one O(n + b) merge pass overstates. Fix: syncs at points of game time; appends,
-  drained removal runs, middle inserts merged in place (notes 8, 9).
+  removals and middle inserts in place (notes 8, 9).
 - **Brainstorm correction: "The store", Joins** (R2.11). A merge-walk "driven by the shortest"
   still reads every row of every term. Fix: leapfrog with galloping seeks (note 12).
 - **Brainstorm correction: "The store", The event queue** (R2.7). Lazy cancellation keeps every
@@ -1068,13 +1070,19 @@ G05 pins.
   `queue/replan` 0.22 and 0.22; `join/`: `sparse` 0.48 and 0.49, `dense` 32.7 and 30.2, `zip` 16.7
   and 14.4, `tenth` 11.9 and 12.3, `optional` 47.8 and 35.5, `related` 15.9 and 13.4. Provisional
   (R1.10).
-- **C1 and C2** (M1's design review, COST): both taken by their tests. C1: `sync/scattered` fell
-  89.7% and `sync/oldest` 0.6%; `sync/churn` rose 33% and `sync/refit/unindexed` by 0.29 µs, which
-  its test does not read: C1 alone gives both (17.3 to 23.1 µs and 0.30 to 0.60, five interleaved
-  runs apart), C2 neither, a finding for the review. C2: `join/optional` (the review's `heat`) fell
-  25.7% and `join/related` (its `hull`) 16.2%, and the spike's slice, its store patched alike, ran a
-  churn tick in 174.1 µs against 203.7 and a battle tick in 234.2 against 275.6, its syncs in 31.0
-  and 94.8 against 36.3 and 112.8 (medians of five interleaved runs).
+- **C1 and C2** (M1's design review, COST): C2 is taken by its test, and C1 is taken with a fix
+  (L15.2). C1 passed its own test (`sync/scattered` fell 89.7%, `sync/oldest` 0.6%) but raised
+  `sync/churn` 33% and `sync/refit/unindexed` by 0.29 µs, so its cost was read again, medians of
+  five interleaved rounds without C1, with it, and with its removed block going by one `drain` (a
+  profile put 41% of C1's churn sync in `std`'s chunked swap, rotating the block past the rows above
+  it): `tick/churn` 43.34, 32.86 and 32.28 µs; `sync/churn` 17.67, 23.20 and 16.73; `sync/scattered`
+  1,035, 106.5 and 106.3; `sync/oldest` 86.87, 87.15 and 86.88; `sync/refit/unindexed`, which
+  decides nothing, 0.31, 0.59 and 0.43. The fix passes, so it is taken. Pod, 32 vCPU, AMD EPYC 7R13
+  Processor, load 1.4 to 4.8; `crates/hyperion-ecs` at trees 70274cda41, 88a50bc397 and 430c61a79d.
+  C2: `join/optional` (the review's `heat`) fell 25.7% and `join/related` (its `hull`) 16.2%, and
+  the spike's slice, its store patched alike, ran a churn tick in 174.1 µs against 203.7 and a
+  battle tick in 234.2 against 275.6, its syncs in 31.0 and 94.8 against 36.3 and 112.8 (medians of
+  five interleaved runs).
 - **Rule c, read again** (L13.1, L15.1): with C2's loop, `store/join/dense` took 30.15 µs (29.86 to
   30.89) and `store/join/zip` 14.44 (14.15 to 17.19), medians of five passes: 2.088 against 1.5, so
   the equal-ids path and `rows_mut` were built and timed. `dense` fell 41.0%, to 17.79 µs, and none of

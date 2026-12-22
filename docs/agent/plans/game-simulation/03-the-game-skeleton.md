@@ -683,11 +683,13 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   and is hashed, and `worst_tick` is the mean of those. On a pod (16 vCPU, AMD EPYC 7R13, load 0.9
   to 1.3), against 4 ms: `tick/design` 0.13 µs, `tick/churn` 43 µs, `worst_tick/design` 6.0 µs,
   `worst_tick/churn` 145 µs. The churn load's mean tick is 92% `World::sync`, three quarters of that
-  closing the gaps the oldest rows leave in the columns and the relation's index. Timed once in
-  scratch at other rates, of which the bench now holds churn at 1,000× (L15.3): at 1,000×, a Coarse
-  craft's cap (G08 note 9), 0.05 ms at design and 0.89 ms at churn; over the line, churn at 10,000×
-  (8.4 ms) and 100,000× (85 ms) and design at 100,000× (5.1 ms), where the spec's own case steps
-  nothing (G08.T7).
+  closing the gaps the oldest rows leave in the columns and the relation's index. With the store's
+  C2, and C1 with its fix (G02 Risks, L15.2), `tick/churn` took 32.28 µs and `worst_tick/churn`
+  132.7, on a pod of 32 vCPU, AMD EPYC 7R13 Processor, load 0.9 to 4.8, and `tick/churn_1000x`
+  0.801 ms and `worst_tick/churn_1000x` 0.866 ms. Timed once in scratch at other rates, of which the
+  bench now holds churn at 1,000× (L15.3): at 1,000×, a Coarse craft's cap (G08 note 9), 0.05 ms at
+  design and 0.89 ms at churn; over the line, churn at 10,000× (8.4 ms) and 100,000× (85 ms) and
+  design at 100,000× (5.1 ms), where the spec's own case steps nothing (G08.T7).
 - **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
 &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
   store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`.

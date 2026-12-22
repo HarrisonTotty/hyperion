@@ -444,8 +444,8 @@ Each plan states its own in full under its Risks; they are collected here for on
   spike runs it uncapped, as a stress case.
 - **G02** ("The store" unless named): columns as split arrays, one `Tick` stamp a row and no
   `added`; stamps, logs and indexes outside the snapshot and hash, the removal log one tick long
-  (R2.3, R2.4); syncs at points of game time from step 1, removal runs drained and middle inserts
-  merged in place (R2.8, R4.5, R6.7); leapfrog joins with galloping seeks; exact cancellation by
+  (R2.3, R2.4); syncs at points of game time from step 1, removals and middle inserts
+  made in place (R2.8, R4.5, R6.7); leapfrog joins with galloping seeks; exact cancellation by
   handle and owner on a `BTreeMap` (R2.7); relations as immutable columns with a sorted index and a
   policy each (R2.9); `EntityId(NonZeroU64)` with a live table, minted by spawn, check and restore
   (R2.10); a four-lane hash with per-column subhashes; `columns!` groups under `world!`; one generic
