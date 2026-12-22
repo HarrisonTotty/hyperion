@@ -199,13 +199,24 @@ impl Game {
     /// the column.
     #[must_use]
     pub fn state_hash(&self) -> StateHash {
+        // No `..`: a field added later is hashed here, or named as no state.
+        let Game {
+            tick,
+            now,
+            rate,
+            session_seed,
+            world,
+            events,
+            schedule: _,
+            begun: _,
+        } = self;
         let mut c = Canonicaliser::new();
-        self.tick.canon(&mut c);
-        time_words(self.now).canon(&mut c);
-        self.rate.canon(&mut c);
-        self.session_seed.get().canon(&mut c);
-        self.world.canon(&mut c);
-        self.events.canon(&mut c);
+        tick.canon(&mut c);
+        time_words(*now).canon(&mut c);
+        rate.canon(&mut c);
+        session_seed.get().canon(&mut c);
+        world.canon(&mut c);
+        events.canon(&mut c);
         c.finish()
     }
 

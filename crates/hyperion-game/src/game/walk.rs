@@ -368,6 +368,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_event_scheduled_at_its_own_instant_runs_in_it_at_1x_and_1000x() {
+        // At 4 s the rate drops, if it was higher, and an event schedules a spawn for 4 s. A command
+        // at 4 s then spawns another, so the event's is the first by its ID, however time was cut.
+        let play = |at| {
+            let mut session = Session::new(at, Schedule::default());
+            session.tick([
+                after(4 * SECOND, TestEvent::DropRate(rate(1))),
+                after(4 * SECOND, TestEvent::AtOnce(Box::new(labelled(1)))),
+            ]);
+            session.until(time(4, 0));
+            assert!(session.game.events().is_empty(), "nothing is left at {at}×");
+            session.tick([TestCommand::SpawnUnit(TestUnitSpec {
+                slope: 2,
+                ..STEPPED
+            })]);
+            session
+        };
+        let (slow, fast) = (play(1), play(1_000));
+        assert_eq!((slow.game.tick().get(), fast.game.tick().get()), (257, 2));
+        let expected = [(1, time(4, 0)), (2, time(4, 0))];
+        assert_eq!(slow.held(), expected, "at 1×");
+        assert_eq!(fast.held(), expected, "at 1,000×");
+    }
+
     /// A session at 1,000× that has just been cut at 3.5 s, at which one unit was spawned after the
     /// drop to 10×, with another to come a nanosecond later.
     fn cut() -> (Session, TickRecord) {

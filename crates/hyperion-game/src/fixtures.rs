@@ -323,6 +323,8 @@ pub enum TestEvent {
         /// The game time to the next beat, ns.
         every: NonZeroU64,
     },
+    /// Schedules another event, which no one owns, for its own instant.
+    AtOnce(Box<TestEvent>),
 }
 
 hyperion_ecs::canonical! {
@@ -331,6 +333,7 @@ hyperion_ecs::canonical! {
         Despawn(id) = 1,
         DropRate(to) = 2,
         Beat { unit, every } = 3,
+        AtOnce(event => **event) = 4,
     }
 }
 
@@ -351,6 +354,9 @@ impl TestEvent {
                     schedule_beat(cx, unit, every);
                 }
             }
+            TestEvent::AtOnce(event) => {
+                cx.schedule(cx.now(), None, GameEvent::Test(*event));
+            }
         }
     }
 }
@@ -358,6 +364,7 @@ impl TestEvent {
 #[cfg(test)]
 mod tests {
     use hyperion_base::Seed;
+    use hyperion_ecs::{Canonical, Canonicaliser};
 
     use super::*;
     use crate::world::tests::tick;
@@ -381,6 +388,20 @@ mod tests {
         assert_eq!(
             (TestPiece::ID.get(), TestPiece::NAME),
             (0xF001, "TestPiece")
+        );
+    }
+
+    #[test]
+    fn an_event_scheduled_at_once_hashes_as_4_then_the_event() {
+        let words = |value: &dyn Canonical| {
+            let mut c = Canonicaliser::new();
+            value.canon(&mut c);
+            c.finish()
+        };
+        let drop = TestEvent::DropRate(TimeRate::PAUSED);
+        assert_eq!(
+            words(&TestEvent::AtOnce(Box::new(drop.clone()))),
+            words(&(4_u64, drop))
         );
     }
 

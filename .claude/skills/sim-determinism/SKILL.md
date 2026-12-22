@@ -187,6 +187,10 @@ above binds it, with these differences and additions:
   syncs. That wrapper alone reads `World::despawned` and `World::spawned`, banned elsewhere: a
   tick's start empties both, so inside a tick they move with the rate. Beyond the lint: play never
   reads a capacity, a `Scratch`'s included, since a reload resets it.
+- **A sort's key ends in the entity's ID**, so no two rows tie. An unstable sort leaves ties in
+  another order on wasm32 than natively, so `sort_unstable_by`, `sort_unstable_by_key` and the
+  `select_nth_unstable` family are banned in the game: `sort_by_key` on `(key, id)` serves. Plain
+  `sort_unstable` stays, for values whose ties are the same value.
 - **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
   starting components come from the groups attached to it on their `world!` lines, never an `Init`
   or the spawn path; a system's temporaries live in its group's `scratch { }` section, cleared at

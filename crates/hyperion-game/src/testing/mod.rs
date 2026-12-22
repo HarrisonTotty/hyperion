@@ -210,8 +210,9 @@ fn load_divergence(scenario: &Scenario, snapshot: GameSnapshot, ticks: u64) -> O
 struct Divergence {
     /// The last tick both had finished.
     tick: Tick,
-    /// What differs there: "record", what the tick did; "clock"; a column of the world, by its name;
-    /// "events", the queue; or, for a difference in none of these, "state hash" or "snapshot".
+    /// What differs there: "record", what the tick did; "clock"; a column of the world, by its name,
+    /// "entities" for the live ones; "ID counter", which gives the next entity its number; "events",
+    /// the queue; or, for a difference in none of these, "state hash" or "snapshot".
     parts: Vec<&'static str>,
 }
 
@@ -264,6 +265,10 @@ fn differing_parts(one: &Game, other: &Game) -> Vec<&'static str> {
         .column_hashes()
         .zip(other.world().column_hashes());
     parts.extend(columns.filter(|(a, b)| a != b).map(|(a, _)| a.0));
+    let counter = |game: &Game| game.world().commands.allocator().next();
+    if counter(one) != counter(other) {
+        parts.push("ID counter");
+    }
     if hash(one.events()) != hash(other.events()) {
         parts.push("events");
     }
@@ -333,7 +338,7 @@ mod tests {
         assert_eq!(
             between(&one, &scenario(0)).unwrap(),
             "after Tick(3) in record, entities, Core.held_at, TestColumns.level, \
-             TestColumns.slope, TestColumns.piece_of"
+             TestColumns.slope, TestColumns.piece_of, ID counter"
         );
         // Another seed differs before any tick is played.
         let mut reseeded = scenario(1);

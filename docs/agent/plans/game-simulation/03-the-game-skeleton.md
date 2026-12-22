@@ -101,7 +101,8 @@ pub fn spawn_test_unit(commands: &mut Commands, cx: &mut TickContext<'_>, spec: 
 pub enum TestCommand { SpawnUnit(TestUnitSpec), AddPiece { unit: EntityId }, Despawn(EntityId),
     Schedule { after_ns: u64, owner: Option<EntityId>, event: TestEvent } }    // Server only
 pub enum TestEvent { SpawnUnit(TestUnitSpec), Despawn(EntityId), DropRate(TimeRate),
-    Beat { unit: Id<TestUnit>, every: NonZeroU64 } }
+    Beat { unit: Id<TestUnit>, every: NonZeroU64 },
+    AtOnce(Box<TestEvent>) }                  // schedules the event for its own instant
 // command.rs (T7)
 pub enum Command { SetRate { to: TimeRate }, Test(TestCommand) }       // growing
 pub struct CommandSeq(u64);  pub struct SourceId(u32);
@@ -193,8 +194,10 @@ pub fn scenarios() -> Vec<(&'static str, Scenario)>;  // the one list (R4.12); e
    calls, each under one `#[expect]`: a system or a handler holds `&mut World`, and a sync of its own
    would skip note 3's wrapper and leave a dead entity's events queued; and `World::despawned` and
    `World::spawned` from T9.b, which the wrapper alone reads: a tick's start empties both as a sync
-   does, so what a system finds there would move with the rate. Each ban is checked once on a pod
-   by a deliberate call.
+   does, so what a system finds there would move with the rate. The slice's `sort_unstable_by`,
+   `sort_unstable_by_key` and `select_nth_unstable` family are banned too: they leave ties in
+   another order on wasip1 than natively, so a system that ranks rows sorts stably, on a key that
+   ends in the entity's ID. Each ban is checked once on a pod by a deliberate call.
 2. **The game keeps no log.** `begin_tick` returns the outcomes and `finish_tick` the record, kept
    by the caller (the harness's `CommandLog`; later a session's thread): a game holding them would
    grow 64 records a second for ever. The `seq` counter is the `Stamper`'s, owned by the caller,
@@ -346,17 +349,17 @@ cx: &mut TickContext<'_>)`, scheduled by a non-capturing closure,
 20. **The snapshot, in memory** (Decision 11: "snapshots and exact replay"; L12.8). `GameSnapshot`
     is plain data: the clock's fields and the store's snapshots of the world and the queue (G02
     notes 13 and 15), with no stamp, log, index or schedule. `Game::snapshot` and `Game::restore`
-    destructure `Game` with no `..`, so a field a later plan adds fails to compile until it is saved
-    or marked derived (R4.14). It is taken between ticks. Restore stamps every row with the
-    snapshot's tick, rebuilds the indexes and runs the store's checks, so its errors are the
-    store's; its fields are private, so no other source of one exists. The file, its versions, its
-    migrations and its form are the save files' plan's, which wraps this one; that the store's part
-    serialises is G02's `a_world_snapshot_round_trips_through_json`.
+    destructure `Game` with no `..`, as `Game::state_hash` does, so a field a later plan adds fails
+    to compile until it is saved and hashed, or marked derived (R4.14). It is taken between ticks.
+    Restore stamps every row with the snapshot's tick, rebuilds the indexes and runs the store's
+    checks, so its errors are the store's; its fields are private, so no other source of one exists.
+    The file, its versions, its migrations and its form are the save files' plan's, which wraps this
+    one; that the store's part serialises is G02's `a_world_snapshot_round_trips_through_json`.
 
 ## Tasks
 
-Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9,
-T11, T13 and T14 are built; T12 is left.
+Each obeys `.claude/rules/rust-dev.md` and the sim-determinism skill. T1 to T7, T9
+and T11 to T14 are built; T8 is held.
 
 ### G03.T1 Session streams in base
 
@@ -620,7 +623,7 @@ restore with the scenario's schedule put back, and run N − k; the snapshots, e
 and the final hash agree, a difference naming the column by `World::column_hashes`.
 `src/testing/load_identity.rs`, a `#[cfg(test)]` module over every `scenarios()` entry.
 
-- Tests: `load_identity_holds_for_every_scenario` (k ∈ {1, N/2, N − 1}, N = 640),
+- Tests: `load_identity_holds_for_every_scenario` (k ∈ {1, 9, N/2, N − 1}, N = 640),
   `load_identity_names_the_column_that_differs` (a snapshot with one level changed).
 - Accept: `cargo test -p hyperion-game load_identity` and `just _wasip1 nextest run --target
 wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passes. _Built
@@ -630,7 +633,7 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
 
 - Step 2's acceptance (spec:743-749): T11's two runs and golden replays, in `just ci` natively and
   on wasip1, on test components in place of its craft on Rails (Decision 11). Step 4's load identity
-  at k ∈ {1, N/2, N − 1}: T14.b's, both targets, in memory. Rate independence: T9.b's and T11's
+  at k ∈ {1, 9, N/2, N − 1}: T14.b's, both targets, in memory. Rate independence: T9.b's and T11's
   tests at 1× and 1,000×.
 - `TagScope::Session` moves no golden: T1's `golden_diff.py` report; base's and the sim's goldens
   pass unchanged through T13.
@@ -766,6 +769,8 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   one that was never saved and compares them as T11's assertions do, at the tick it was saved at and
   after every later one, so the snapshots and the hashes agree at each and not at the end alone. A
   difference that neither a column nor the hash shows is named "snapshot", in T11's assertions too.
+  A difference in the ID counter is named "ID counter". A save at tick 9 leaves a beat of `despawn`
+  waiting whose owner dies in tick 10, so the restored queue's owners are asked for.
   `GameSnapshot::world_mut` is `#[cfg(test)]`, for the test that changes a level. A NaN in a column
   would read as a "snapshot" difference between equal games, since `==` takes it for unequal and the
   hash folds it; no component holds one.

@@ -24,8 +24,7 @@ pub enum Command {
     /// Sets the clock's rate, from this tick's start: the tick's own span is at the new rate, so a
     /// rate command never cuts a tick.
     ///
-    /// Every origin may send it: who may set the rate is the plan's that brings clients (Design
-    /// note 8).
+    /// Every origin may send it (Design note 8).
     SetRate {
         /// The rate to run at, [`TimeRate::PAUSED`] included.
         to: TimeRate,
@@ -112,7 +111,7 @@ pub struct CommandSeq(u64);
 hyperion_ecs::canonical! { CommandSeq(seq) }
 
 impl CommandSeq {
-    /// The number `seq`, as a [`Stamper`] gave it and a save kept it.
+    /// The number `seq`, as a [`Stamper`] gave it.
     #[must_use]
     pub const fn new(seq: u64) -> Self {
         CommandSeq(seq)
@@ -285,7 +284,7 @@ impl Error for Rejection {}
 mod tests {
     use std::num::NonZeroU64;
 
-    use hyperion_ecs::EntityId;
+    use hyperion_ecs::{Canonical, Canonicaliser, EntityId};
 
     use super::*;
     use crate::World;
@@ -432,6 +431,22 @@ mod tests {
             rate(1).validate(OUTSIDE, ClockWindow::END, entities),
             Err(Rejection::AtWindowEnd)
         );
+    }
+
+    #[test]
+    fn a_rejection_hashes_as_its_own_number() {
+        let words = |value: &dyn Canonical| {
+            let mut c = Canonicaliser::new();
+            value.canon(&mut c);
+            c.finish()
+        };
+        for (why, number) in [
+            (Rejection::NotPermitted, 0_u64),
+            (Rejection::AtWindowEnd, 1),
+            (Rejection::NoSuchEntity, 2),
+        ] {
+            assert_eq!(words(&why), words(&number), "{why:?}");
+        }
     }
 
     #[test]

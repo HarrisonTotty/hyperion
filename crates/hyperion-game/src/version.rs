@@ -18,7 +18,7 @@ pub struct PlayVersion(u32);
 pub const PLAY_VERSION: PlayVersion = PlayVersion::new(1);
 
 impl PlayVersion {
-    /// Wraps a version number, for instance one read from a save or a replay.
+    /// Wraps a version number, for instance one read from a golden's header.
     #[must_use]
     pub const fn new(version: u32) -> Self {
         Self(version)

@@ -256,9 +256,10 @@ mod native_only {
     /// note 1): `min` and `max`, which are not exact at a signed zero (R4.29), the capacity readers,
     /// the store's among them, since capacity is not state, and the store's stamp readers, which are
     /// for views outside the tick (R2.4, R4.28), the world's own sync and start of a tick, which
-    /// `game.rs` alone calls, and its lists of what a sync spawned and despawned, which the game's
-    /// sync wrapper alone reads, since a tick's start empties them.
-    const GAME_BANS: [&str; 16] = [
+    /// `game.rs` alone calls, `World::despawned` and `World::spawned`, which the game's sync wrapper
+    /// alone reads, since a tick's start empties them, and the unstable sorts and selections by a key
+    /// or a comparison, whose ties fall in another order on wasm32 than natively.
+    const GAME_BANS: [&str; 21] = [
         "f64::min",
         "f64::max",
         "alloc::vec::Vec::capacity",
@@ -275,6 +276,11 @@ mod native_only {
         "hyperion_game::world::World::begin_tick",
         "hyperion_game::world::World::despawned",
         "hyperion_game::world::World::spawned",
+        "slice::sort_unstable_by",
+        "slice::sort_unstable_by_key",
+        "slice::select_nth_unstable",
+        "slice::select_nth_unstable_by",
+        "slice::select_nth_unstable_by_key",
     ];
 
     /// What the store's `clippy.toml` bans beyond the shared list and float bits (plan G02, Design
