@@ -424,10 +424,10 @@ in acceptance lines and results under `docs/measurements/`. Only what differs is
 
 Nothing awaits the owner now. These are the owner's, and no plan rules on them:
 
-- **G01's report** (Decision 5) leads with "To the owner" if C2 is met or its p99 reading differs
-  (R3.2); G02 then waits on the owner's decision. C1, C3 and C4, the spike's conditions on lines,
-  were retired by the owner on 2026-12-16 (Decision 10), with the store's line budget and Decision
-  9's limit (L4.7, unwound by decide-6): the report gives the line counts as figures only.
+- **G01's report** (Decision 5) is in, 2026-12-22: C2 is not met on the mean or the p99, so the
+  choice of an ECS of our own stands and nothing waits on the owner
+  ([the report](../../../measurements/ecs-spike/README.md)). The conditions on lines were retired on
+  2026-12-16 (Decision 10).
 - **The tick budget's run** on the minimum machine, by hand, once G03's bench exists (R1.10).
 - **When each later series opens**, and where the server's, G04 to G07, falls (Decision 11).
 

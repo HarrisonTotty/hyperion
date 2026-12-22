@@ -419,6 +419,11 @@ heap-usage testing: <https://docs.rs/dhat/latest/dhat/> (read for R4.8, 2026-12-
 T1 lands on `main` with the plans. T2 to T13 are commits on the lane, each passing `just ci` there
 alone; T11 measures the lane at its measured commit.
 
+_T2 to T13 built from 2026-12-15 to 2026-12-22 on the spike's branch `spike/ecs`, archived at
+`330865e943fc82ec3fde785d74e8b430aadaa29e` and never merged (README, "The spike's results"). Their
+record here is `docs/measurements/ecs-spike/README.md`: the primary cut as built with every forced
+change, each alternative's outcome, K5's outcome and the findings for G02._
+
 ### G01.T1 The plan tools read G task IDs
 
 Size S. Design note 16. At `0271f7e57`, in `.claude/skills/implement-task/scripts/plan_task.py`:
