@@ -758,5 +758,5 @@ the ECS. Known already:
   members and systems near the centre differently on a galaxy without its kinematic tables, so
   `cached_generation_answers_as_direct_generation`, and every other check of a cached reader,
   builds its galaxy `with_full_potential`, as the server's is, and not only from G09.T2.
-- **The server's `testing` dev-dependency** on the game (R6.7) is this plan's to add; G03.T11 no
-  longer does.
+- **The server's `testing` dev-dependency** on the game (R6.7) is there already: G03.T12 added it, so
+  that the workspace's Clippy and `just bench` build the tick bench.

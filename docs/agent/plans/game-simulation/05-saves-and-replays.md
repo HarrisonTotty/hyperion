@@ -621,16 +621,17 @@ the ECS. Known already:
   `Game::restore`, `GameSnapshot` and `RestoreGameError`, and G03.T14.b `assert_load_identity` over
   every scenario, natively and on wasip1. T1 shrinks to the envelope, the format and the serialised
   form around `GameSnapshot`, and T2 to load identity through that form.
-- **What G03 no longer gives:** `serde` and `serde_forms` (below), `SessionState` (G04), the
-  server's `testing` dev-dependency (G04), and the `generated` argument, which T11's `check_segment`
-  takes when G03.T8's commit lands (L12.6).
+- **What G03 no longer gives:** `serde` and `serde_forms` (below), `SessionState` (G04), and the
+  `generated` argument, which T11's `check_segment` takes when G03.T8's commit lands (L12.6).
 - **T11 needs the full potential** (G03.T8's lane). `placement::resolve` answers feature members and
   systems near the centre differently on a galaxy without its kinematic tables, so a replay's
   `DirectGeneration` is over a galaxy built `with_full_potential`, as the server's is, before
   G09.T2 asserts it too.
-- **A restored tick has no bound.** The store refuses an entity or an event counter past 2⁶³
-  (`Invariant::Counter`), but `World::restore` takes the tick as its caller gives it: the file's
-  parse refuses one that could run out.
+- **The clock a file gives is not checked.** The store refuses an entity or an event counter past
+  2⁶³ (`Invariant::Counter`), but `World::restore` takes the tick as its caller gives it, and
+  `Game::restore` the time, since in memory `Game::snapshot` is their only source. The file's parse
+  refuses a tick or a `next_command` that could run out, a `now` outside the clock window, whose
+  next tick would panic, and an event before `now`, which would run in the past.
 - **The store's own forms are pinned already** by G02's `a_world_snapshot_round_trips_through_json`
   and its `serde` feature, which this plan is the first to enable.
 - **What needs no ship:** all but the crew, Knowledge and presentation marks can be built on G03's
