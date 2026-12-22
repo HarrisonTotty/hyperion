@@ -228,6 +228,11 @@ pub mod __private {
         column.check(name, Some(live))
     }
 
+    /// Whether `id` is live or spawned in this span: a despawn of anything else names a dead ID.
+    fn live_or_spawned(entities: &Entities, spawns: &[(EntityId, KindId)], id: EntityId) -> bool {
+        entities.is_live(id) || spawns.binary_search_by_key(&id, |spawn| spawn.0).is_ok()
+    }
+
     /// The queued despawns sorted and deduplicated, their dead IDs (neither live nor spawned in
     /// this span) dropped and counted, before the set is closed, so a despawn of a stale ID takes
     /// nothing (G02 Design note 10; spec:403-404; decide-5).
@@ -240,9 +245,7 @@ pub mod __private {
         despawns.sort_unstable();
         despawns.dedup();
         let queued = despawns.len();
-        despawns.retain(|id| {
-            entities.is_live(*id) || spawns.binary_search_by_key(id, |spawn| spawn.0).is_ok()
-        });
+        despawns.retain(|&id| live_or_spawned(entities, spawns, id));
         stats.dropped += crate::column::count(queued - despawns.len());
     }
 
@@ -255,13 +258,18 @@ pub mod __private {
     ///
     /// # Panics
     ///
-    /// If `cascade` leaves `despawns` shorter than the round found it.
+    /// If `despawns` is not sorted and deduplicated, as `live_despawns` leaves it, or if `cascade`
+    /// leaves `despawns` shorter than the round found it.
     pub fn close_despawns(
         despawns: &mut Vec<EntityId>,
         entities: &Entities,
         spawns: &[(EntityId, KindId)],
         mut cascade: impl FnMut(&mut Vec<EntityId>, usize),
     ) {
+        assert!(
+            despawns.is_sorted_by(|a, b| a < b),
+            "close_despawns takes live_despawns' set, sorted and deduplicated"
+        );
         if despawns.is_empty() {
             return;
         }
@@ -269,10 +277,7 @@ pub mod __private {
             let before = despawns.len();
             cascade(despawns, before);
             despawns
-                .extract_if(before.., |id| {
-                    !entities.is_live(*id)
-                        && spawns.binary_search_by_key(id, |spawn| spawn.0).is_err()
-                })
+                .extract_if(before.., |id| !live_or_spawned(entities, spawns, *id))
                 .for_each(drop);
             despawns.sort_unstable();
             despawns.dedup();

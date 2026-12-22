@@ -491,3 +491,183 @@ fn a_kept_column_takes_cascaded_values() {
         "a kept relation too"
     );
 }
+
+/// The spike's finding 9 for T10, on a fixture of neutral names: items owned by owners and within
+/// other items (`Cascade`), and held by anchors (`Forbid`).
+#[expect(
+    dead_code,
+    reason = "world! writes the whole world; these tests use part of it"
+)]
+mod neutral {
+    use std::marker::PhantomData;
+
+    use hyperion_testkit::lcg::Lcg;
+
+    use crate::{EntityId, Id, Init, Kind, OnTargetDespawn, Relation, Tick};
+
+    /// An owner of items.
+    pub enum Owner {}
+    /// An anchor that holds items.
+    pub enum Anchor {}
+    /// An item.
+    pub enum Item {}
+
+    relation!(OwnedBy -> Owner, Cascade);
+    relation!(Within -> Item, Cascade);
+    relation!(HeldBy -> Anchor, Forbid);
+
+    crate::columns! {
+        /// The neutral fixture's ties.
+        pub struct Ties {
+            batch TiesBatch;
+            snapshot TiesSnapshot;
+            relations {
+                owned_by: OwnedBy,
+                within: Within,
+                held_by: HeldBy,
+            }
+        }
+    }
+
+    crate::world! {
+        /// The neutral fixture's world.
+        pub struct World;
+        /// Its commands.
+        commands Commands;
+        /// Its snapshot.
+        snapshot WorldSnapshot;
+        kinds { Owner = 1, Anchor = 2, Item = 3 }
+        groups { ties: Ties }
+    }
+
+    /// An entity of kind `K` with no values.
+    struct Bare<K>(PhantomData<K>);
+
+    impl<K: Kind> Init<Commands> for Bare<K> {
+        type Kind = K;
+
+        fn queue(self, _: Id<K>, _: &mut Commands) {}
+    }
+
+    fn spawn<K: Kind>(world: &mut World) -> Id<K> {
+        world.commands.spawn(Bare(PhantomData))
+    }
+
+    /// An owner (1), an anchor (2) and an item (3) that the anchor holds, synced at tick 1.
+    fn held() -> (World, Id<Owner>, Id<Anchor>, Id<Item>) {
+        let mut world = World::new();
+        world.begin_tick(Tick::new(1));
+        let owner = spawn::<Owner>(&mut world);
+        let anchor = spawn::<Anchor>(&mut world);
+        let item = spawn::<Item>(&mut world);
+        world.commands.ties().held_by.insert(item, HeldBy(anchor));
+        world.sync();
+        (world, owner, anchor, item)
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "Ties.held_by: 0000000000000003 names 0000000000000002, despawned against its Forbid policy"
+    )]
+    fn forbid_panics_for_a_source_its_span_never_touched() {
+        let (mut world, _, anchor, _) = held();
+        world.commands.despawn(anchor);
+        world.sync();
+    }
+
+    #[test]
+    fn forbid_spares_a_source_a_cascade_takes() {
+        let (mut world, owner, anchor, item) = held();
+        world.commands.ties().owned_by.insert(item, OwnedBy(owner));
+        world.sync();
+        world.commands.despawn(anchor);
+        world.commands.despawn(owner);
+        world.sync();
+        assert_eq!(world.despawned(), [owner.raw(), anchor.raw(), item.raw()]);
+        assert!(world.entities.is_empty(), "the cascade took the held item");
+        assert_eq!(world.check(), Ok(()));
+    }
+
+    /// One queued op of a span, as either world takes it.
+    #[derive(Clone, Copy)]
+    enum Op {
+        Despawn(EntityId),
+        Own(EntityId, Id<Owner>),
+        Nest(EntityId, Id<Item>),
+        Disown(EntityId),
+        Unnest(EntityId),
+    }
+
+    impl Op {
+        fn queue(self, world: &mut World) {
+            match self {
+                Op::Despawn(id) => world.commands.despawn(id),
+                Op::Own(id, owner) => world.commands.ties().owned_by.insert(id, OwnedBy(owner)),
+                Op::Nest(id, outer) => world.commands.ties().within.insert(id, Within(outer)),
+                Op::Disown(id) => world.commands.ties().owned_by.remove(id),
+                Op::Unnest(id) => world.commands.ties().within.remove(id),
+            }
+        }
+    }
+
+    /// The `i`th of `items`, picked by `lcg`.
+    fn pick<T: Copy>(lcg: &mut Lcg, items: &[T]) -> T {
+        items[usize::try_from(lcg.next_below(u64::try_from(items.len()).unwrap())).unwrap()]
+    }
+
+    #[test]
+    fn the_closed_set_ignores_the_spans_order_and_a_restore_before_it() {
+        for seed in 0..600 {
+            let mut lcg = Lcg::new(seed);
+            let mut world = World::new();
+            world.begin_tick(Tick::new(1));
+            let owners: Vec<Id<Owner>> = (0..3).map(|_| spawn(&mut world)).collect();
+            let mut items: Vec<Id<Item>> = (0..4).map(|_| spawn(&mut world)).collect();
+            world.sync();
+            for round in 0..25_u64 {
+                let tick = Tick::new(round + 2);
+                world.begin_tick(tick);
+                // The twin: the same state, restored just before the span.
+                let mut twin = World::restore(world.snapshot(), tick).unwrap();
+                for _ in 0..lcg.next_below(3) {
+                    let item = spawn::<Item>(&mut world);
+                    assert_eq!(spawn::<Item>(&mut twin), item, "the twins mint alike");
+                    items.push(item);
+                }
+                let ceiling = world.commands.allocator().next().get() + 2;
+                let ops: Vec<Op> = (0..lcg.next_below(9))
+                    .map(|_| {
+                        let any = EntityId::new(1 + lcg.next_below(ceiling)).unwrap();
+                        let source = pick(&mut lcg, &items).raw();
+                        match lcg.next_below(5) {
+                            0 => Op::Despawn(any),
+                            1 => Op::Own(source, pick(&mut lcg, &owners)),
+                            2 => Op::Nest(source, pick(&mut lcg, &items)),
+                            3 => Op::Disown(source),
+                            _ => Op::Unnest(source),
+                        }
+                    })
+                    .collect();
+                let mut order: Vec<usize> = (0..ops.len()).collect();
+                for i in (1..order.len()).rev() {
+                    let j = usize::try_from(lcg.next_below(u64::try_from(i + 1).unwrap())).unwrap();
+                    order.swap(i, j);
+                }
+                for &op in &ops {
+                    op.queue(&mut world);
+                }
+                for &i in &order {
+                    ops[i].queue(&mut twin);
+                }
+                world.sync();
+                twin.sync();
+                let context = format!("seed {seed}, round {round}");
+                assert_eq!(world.despawned(), twin.despawned(), "{context}");
+                let live = |w: &World| w.entities.iter().collect::<Vec<_>>();
+                assert_eq!(live(&world), live(&twin), "{context}");
+                assert_eq!(world.check(), Ok(()), "{context}");
+                assert_eq!(twin.check(), Ok(()), "{context}");
+            }
+        }
+    }
+}
