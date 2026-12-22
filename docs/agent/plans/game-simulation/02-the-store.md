@@ -5,9 +5,10 @@
   relations. Both land together on G01's report (L10.1, L10.4), before G03.T6. G02.T11, rows and
   patches, is a later series' (Decision 11, L12.2), so the store that lands is the spike's
   cut and adds nothing to it.
-- **Depends on:** [G01](01-the-spike.md)'s report (Decision 5): at once if it meets no reopening
-  condition, otherwise once the owner has decided. Nothing else in this set. T1.a to T6 may be
-  built before the report on a held branch, ported from the cut; none lands before it (L1.1).
+- **Depends on:** [G01](01-the-spike.md)'s report (Decision 5), which has landed
+  (`docs/measurements/ecs-spike/README.md`): C2 is not met, on the mean or the p99, so the choice
+  stands. Nothing else in this set. T1.a to T10 were built, and T7's bench run untimed, on a held
+  branch before the report; they land as one stack (L1.1, L10.1, L10.2, L12.2).
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "The store" but
   its schedule (G03's); "Entities and the generator's IDs", its first two bullets; "Crates and
@@ -168,7 +169,7 @@ impl World {
     pub fn sync(&mut self) -> SyncStats;       // applies `commands` at R2.8's points
     pub fn despawned(&self) -> &[EntityId];    // this sync's despawns, closed and sorted (R2.7)
     pub fn spawned(&self) -> &[(EntityId, KindId)];   // [T4.c, world/attach.rs] this sync's
-                                               // spawns, sorted; both
+                                               // spawns live after it, sorted; both
                                                // emptied by every sync and by `begin_tick`
     pub fn check(&self) -> Result<(), RestoreError>;          // every invariant restore checks
     pub fn snapshot(&self) -> WorldSnapshot;   // between ticks; panics if commands are pending
@@ -178,7 +179,7 @@ impl World {
     pub fn row(&self, id: EntityId) -> Row;    // [T11] every rowed column's value, cloned
     pub fn links_outside(&self, set: &[EntityId]) -> Option<(EntityId, EntityId)>;   // [T11]
 }
-impl Canonical for World;
+impl Canonical for World;                      // between ticks; panics if commands are pending
 pub struct WorldSnapshot { pub entities: EntitiesSnapshot, pub ship: ShipsSnapshot, /* … */ }
 pub struct Row { pub ship: ShipsRow, /* … */ }      // [T11] Default, Clone; a group's row has a
                                                     // `pub Option<T>` a rowed column
@@ -380,20 +381,24 @@ impl<R: Relation> RelationColumn<R> {
     `Commands::spawn` stands in for the spec's spawn function per kind (a brainstorm correction,
     Risks). `despawn` takes any `EntityId`, since joins yield untyped IDs; play's reactions to a
     despawn run after the sync, over `despawned()` and the `keep` columns (R7.4). At a sync the
-    despawn set is closed over the `Cascade` relations (note 11), sorted and deduplicated, its dead
-    IDs dropped and counted, removed from `Entities` and fed to every column as removals. A column
-    marked `=> keep` in `columns!` (`history: TrajectoryHistory => keep`) has that sync move each
-    despawned row's value, cascades included, into its `kept` buffer in ID order, which
-    `take_despawned` drains. A row despawned in a span is kept whatever else that span queued for
-    it: its value as the sync found it, the span's other ops on the dead ID being dropped (note 8).
-    A sync panics, naming the column, if a `keep` column still holds values when it starts: every
-    kept value is taken by G03's sync wrapper, after every sync and step 4's too, before the next
-    sync, so a missing reaction fails at once rather than at a save tick; `snapshot` panics likewise
-    while one holds a value. These are play state the sync made, read in the same span, neither
-    stamps nor the views' log, so R2.4 stands. `World::despawned` and `World::spawned` keep this
-    sync's closed sets in reused buffers (note 9), for G03's `cancel_owned` (R2.7), G10's keys and
-    G09's `LightJoin` after the sync. All of this is static code the macros write, not hooks or
-    observers (spec:459-460).
+    queued despawns are sorted and deduplicated, their dead IDs (neither live nor spawned in the
+    span) dropped and counted, and the rest closed over the `Cascade` relations (note 11), removed
+    from `Entities` and fed to every column as removals (decide-5). A column marked `=> keep` in
+    `columns!` (`history: TrajectoryHistory => keep`) has that sync move each despawned row's value,
+    cascades included, into its `kept` buffer in ID order, which `take_despawned` drains. A row
+    despawned in a span is kept whatever else that span queued for it: its value as the sync found
+    it, the span's other ops on the dead ID being dropped (note 8). A touched sync panics, naming
+    the column, if a `keep` column still holds values when it starts; an untouched one stays note
+    9's branch, so an untaken value is refused at the next touched sync or at `snapshot` (decide-4).
+    Every kept value is taken by G03's sync wrapper, after every sync and step 4's too, before the
+    next sync, so a missing reaction fails at once rather than at a save tick; `snapshot` panics
+    likewise while one holds a value. These are play state the sync made, read in the same span,
+    neither stamps nor the views' log, so R2.4 stands. `World::despawned` keeps this sync's closed
+    despawn set, its span's own spawns included, and `World::spawned` this sync's spawns live after
+    it, both in reused buffers (note 9), for G03's `cancel_owned` (R2.7), G10's keys and G09's
+    `LightJoin` after the sync; an entity spawned and despawned in one span is in `despawned()`
+    alone and leaves no kept value (decide-5). All of this is static code the macros write, not
+    hooks or observers (spec:459-460).
 11. **Relations** (R2.9; research §2.6). A relation is a component whose type implements `Relation`:
     its target kind, its `ON_TARGET_DESPAWN` policy and `target()`. It lives in a group's
     `relations { }` section as a `RelationColumn<R>`, which offers no `Mut` and no `Write`, so
@@ -402,12 +407,19 @@ impl<R: Relation> RelationColumn<R> {
     parts append, and a part on an old ship is a middle insert merged in place from the back;
     `sources_of` is a `partition_point` range, one slice in source order. Policies, as flecs's
     `OnDeleteTarget`: `Cascade` despawns the sources, closed in sorted order before any column
-    applies; `Unlink` removes the relation and keeps the source; `Forbid` panics naming both IDs.
-    The plan that declares a relation chooses its policy (R2.9); `PartOf`'s is `Cascade`
-    (spec:457-458); a cascaded craft's `keep` values reach `kept` as a despawned one's do (note 10).
-    The closure follows the index as the sync found it, and an insert whose target is not live after
-    the sync is dropped and counted. A relation column hashes and snapshots as a plain column; its
-    index is rebuilt on restore in O(n log n).
+    applies; `Unlink` removes the relation and keeps the source; `Forbid` panics naming both IDs if
+    a source outlives the sync: one despawned in the same sync is spared, one the span only unlinks
+    or re-targets is not, so a mooring is released a sync before its target goes (decide-5).
+    `Unlink` removes, after the last-op reduction, the relation of each live source with no op of
+    its own in the span, so a re-target queued in the span stands; restore accepts a dead target
+    below the counter as a stale handle (R2.10), whose later despawn is dropped (decide-5). The plan
+    that declares a relation chooses its policy (R2.9); `PartOf`'s is `Cascade` (spec:457-458); a
+    cascaded craft's `keep` values reach `kept` as a despawned one's do (note 10). The closure
+    follows the index as the sync found it and, each round, every insert the span queued into a
+    `Cascade` relation whose target is in the set, so a part spawned or re-targeted onto a ship
+    despawned in its span goes with it (spec:457-458; decide-5); any other insert whose target is
+    not live after the sync is dropped and counted before the last-op rule (L4.10). A relation
+    column hashes and snapshots as a plain column; its index is rebuilt on restore in O(n log n).
 12. **Joins** (Change 5, R2.11, R3.6, R4.7). Leapfrog over the required terms (Veldhuizen's
     leapfrog triejoin in one variable): the candidate is the largest head, each required term
     gallops to it, and when all agree the excluded terms are probed (a match skips the candidate),
@@ -422,44 +434,48 @@ impl<R: Relation> RelationColumn<R> {
     borrow checker. Order is strictly increasing `EntityId`. If rule c takes it (note 21), a join
     whose required terms' `ids` all equal the driver's (one slice comparison) zips the slices and
     probes only its `Opt` and `Not` terms, and `rows_mut` stamps every row by `stamps.fill(now)`.
-13. **The event queue** (R2.7, R3.31, R4.13). `entries` is a `BTreeMap` on `(at, seq)`; `by_owner`
-    a `BTreeMap` on `(owner, seq)` holding `at`, so `cancel_owned` is one range of it. `schedule`,
-    `cancel`, `pop_due` and `next_time` are O(log n) (`first_entry`, Rust 1.66); `cancel_owned`
-    O(m log n). A stale handle cancels nothing and returns `false`. Same-time events pop in `seq`
-    order, a saved counter, so the order is total. The snapshot is the live entries in key order
-    and `next_seq`; `by_owner` is rebuilt, and restore refuses an owner at or above the counter
-    (R2.10). The game keys the queue by its own `EventTime` (R3.31), so the snapshot and every
-    saved `EventHandle<EventTime>` take the store's serde and `Canonical`; a saved handle is
-    restored as IDs are, and a stale one cancels nothing. With exact removal the queue stays at its
-    live size. A B-tree node holds B − 1 to 2B − 1 entries ("we reduce the number of allocations by
-    a factor of B", <https://doc.rust-lang.org/std/collections/struct.BTreeMap.html>), so schedule
-    and cancel allocate and free a node now and then: the store's one allocation in steady state.
+13. **The event queue** (R2.7, R3.31, R4.13). `entries` is a `BTreeMap` on `(at, seq)`; `by_owner` a
+    `BTreeMap` on `(owner, seq)` holding `at`, so `cancel_owned` is one range of it. `schedule`,
+    `cancel`, `pop_due` and `next_time` are O(log n) (`first_entry`, Rust 1.66); `cancel_owned` O(m
+    log n). A stale handle cancels nothing and returns `false`. Same-time events pop in `seq` order,
+    a saved counter, so the order is total. The snapshot is the live entries in key order and
+    `next_seq`; `by_owner` is rebuilt, and restore refuses entries out of `(at, seq)` order or with
+    a repeated `seq` (`Order`), a `seq` at or above `next_seq` (`Counter`) and an owner at or above
+    the counter (`Counter`, naming it) (R2.10; decide-4). The game keys the queue by its own
+    `EventTime` (R3.31), so the snapshot and every saved `EventHandle<EventTime>` take the store's
+    serde and `Canonical`; a saved handle is restored as IDs are, and a stale one cancels nothing.
+    With exact removal the queue stays at its live size. A B-tree node holds B − 1 to 2B − 1 entries
+    ("we reduce the number of allocations by a factor of B",
+    <https://doc.rust-lang.org/std/collections/struct.BTreeMap.html>), so schedule and cancel
+    allocate and free a node now and then: the store's one allocation in steady state.
 14. **`columns!` and `world!`** (Change 8, R2.11, R4.10). `columns!` writes a group's struct of
     `Column` and `RelationColumn` fields, its batch, snapshot, row and patch structs, each named in
     the call (`macro_rules!` cannot make a name; the snapshot and patch take the caller's
     attributes, the game's serde derives), and its `__private::ColumnSet` impl, statically
-    dispatched. Its sections are the columns, `relations { }`, `out_of_rows { }` (note 23) and
-    `scratch { flows: Scratch<HeatFlow> }`; a column in any section may be marked `=> keep` (note
-    10). A group may hold a `scratch { }` section alone, so a system that only reads a group's
-    columns takes them by `&` and its temporaries' group by `&mut` (review-ecs-design-r3 17).
-    `Scratch::cleared` clears and keeps the capacity, so nothing survives from one use to the next
-    by construction and load identity holds; sync, snapshot, restore, `check`, rows and the hash
-    skip it, `buffer_bytes` counts it, and its capacity, like a column's, is not state (note 4; O1;
-    review-ecs-design 6). `world!` takes the five world names, the kinds and the groups, each with
-    an optional `for [Kind, …]` list (without one, no kind attaches the group: note 10), and writes
-    `World`, `Commands`, `WorldSnapshot`, `Row`, `RowPatch`, the `Kind` impls and the rest of
-    Provides, in declaration order, which is output (the hash's order). A gameplay plan owns a group
-    file and adds one line to `world!`, with no `cfg` on it (R3.23). A session-wide singleton is a
-    one-row column on an entity of a `Session` kind, as Bevy 0.19 made resources components
-    (spec:182-183), so no plan edits `Game` for one. A system takes the groups it touches, as the
-    fixture world's does: `fn heat(ship: &mut ShipSystems, core: &Core, commands: &mut Commands)`,
-    scheduled by a non-capturing closure (`|w| heat(&mut w.ship, &w.core, &mut w.commands)`) that
-    coerces to a function pointer; its temporaries are its group's `Scratch`, and the compiler
-    checks every borrow, with no `RefCell`, `Any` or `TypeId`. By the orphan rules the game cannot
-    give the sim's types `Canonical` or serde's traits, so a column's type is the game's, wrapping
-    or mapping a sim type (`canonical!`'s `=>`). Expanded in `hyperion-game`, the macros are
-    external and Clippy skips most lints, so the store's unit tests expand both over a fixture
-    world, local and linted. No proc-macro crate, no `syn`.
+    dispatched; a relation's steps sit behind `__private::RelationSteps`, a hidden trait called by
+    path, its bounds stated once, as `ColumnSet` (decide-4). Its sections are the columns,
+    `relations { }`, `out_of_rows { }` (note 23) and `scratch { flows: Scratch<HeatFlow> }`; a
+    column in any section may be marked `=> keep` (note 10). A group may hold a `scratch { }`
+    section alone, so a system that only reads a group's columns takes them by `&` and its
+    temporaries' group by `&mut` (review-ecs-design-r3 17). `Scratch::cleared` clears and keeps the
+    capacity, so nothing survives from one use to the next by construction and load identity holds;
+    sync, snapshot, restore, `check`, rows and the hash skip it, `buffer_bytes` counts it, and its
+    capacity, like a column's, is not state (note 4; O1; review-ecs-design 6). `world!` takes the
+    five world names, the kinds and the groups, each with an optional `for [Kind, …]` list (without
+    one, no kind attaches the group: note 10), and writes `World`, `Commands`, `WorldSnapshot`,
+    `Row`, `RowPatch`, the `Kind` impls and the rest of Provides, in declaration order, which is
+    output (the hash's order). A gameplay plan owns a group file and adds one line to `world!`, with
+    no `cfg` on it (R3.23). A session-wide singleton is a one-row column on an entity of a `Session`
+    kind, as Bevy 0.19 made resources components (spec:182-183), so no plan edits `Game` for one. A
+    system takes the groups it touches, as the fixture world's does:
+    `fn heat(ship: &mut ShipSystems, core: &Core, commands: &mut Commands)`, scheduled by a
+    non-capturing closure (`|w| heat(&mut w.ship, &w.core, &mut w.commands)`) that coerces to a
+    function pointer; its temporaries are its group's `Scratch`, and the compiler checks every
+    borrow, with no `RefCell`, `Any` or `TypeId`. By the orphan rules the game cannot give the sim's
+    types `Canonical` or serde's traits, so a column's type is the game's, wrapping or mapping a sim
+    type (`canonical!`'s `=>`). Expanded in `hyperion-game`, the macros are external and Clippy
+    skips most lints, so the store's unit tests expand both over a fixture world, local and linted.
+    No proc-macro crate, no `syn`.
 15. **Snapshot and restore** (R2.2, R2.3, R2.10, R4.13). `World::snapshot` copies each column's
     `ids` and `values` (a memcpy for `Copy` values: some 0.4 ms for 4 MB, an estimate), the entity
     table and the counter; no stamps, logs or indexes. The game's writer serialises it, never the
@@ -519,8 +535,9 @@ impl<R: Relation> RelationColumn<R> {
     dhat's `#[global_allocator]` building under `unsafe_code = "forbid"`, T4.b adds
     `tests/allocations.rs`, asserting no block allocated over 640 steady churn ticks outside the
     queue and the queue's under a stated bound, with dhat 0.3.3 in `[workspace.dependencies]`, and
-    the dev-dependency and the test under `cfg(not(target_family = "wasm"))` unless K5's wasip1
-    build passed (R6.7); if not, this blind spot stands, and G01's S8 (DHAT on a pod) is its
+    the dev-dependency and the test under `cfg(not(target_family = "wasm"))` unless K5's wasip1 run
+    passed (R6.7; it built there, but dhat 0.3.3 panics at its first profiled allocation, so the
+    gate stands: decide-4); if not, this blind spot stands, and G01's S8 (DHAT on a pod) is its
     check.
 
 19. **No line budget** (Decision 10, superseding Decisions 8 and 9 on the limit and O2;
@@ -534,10 +551,11 @@ impl<R: Relation> RelationColumn<R> {
     "events"), the `Invariant` and the ID; its `Display` is lowercase with no full stop. Panics are
     bugs, each stated under `# Panics`: `begin_tick` with a tick not after the last; `removed_since`
     for an older tick (R2.3); `snapshot` with commands pending or a `keep` column holding a value;
-    `sync` starting with a `keep` value undrained; `take_despawned` on a column not marked `keep`;
-    a `Forbid` relation's target despawned; `Tick::next` and `EntityAllocator::allocate` past
-    `u64::MAX`, unreachable (9 × 10⁹ years at 64 Hz; 5.8 × 10⁸ years at 10³ spawns a second), as
-    `expect`s.
+    the world's hash (`Canonical for World`) with commands pending, as `snapshot`; a touched `sync`
+    starting with a `keep` value undrained; `take_despawned` on a column not marked `keep`; a
+    `Forbid` relation's target despawned while a source that outlives the sync names it;
+    `Tick::next` and `EntityAllocator::allocate` past `u64::MAX`, unreachable (9 × 10⁹ years at 64
+    Hz; 5.8 × 10⁸ years at 10³ spawns a second), as `expect`s.
 21. **The measured choices** (R2.5, R2.6, R3.3, R4.6, R4.7, R6.7). G01's primary cut (its Design
     note 5) is notes 2 to 20 and 22, each "measure" verdict at its primary side. G02 departs from it
     only by G01's rules (its Design note 6), fixed before G01 measures and applied when this plan is
@@ -726,6 +744,7 @@ despawned values. `src/scratch.rs`: `Scratch` and `columns!`' `scratch { }` sect
   `a_group_without_a_for_list_attaches_to_no_kind`,
   `a_group_attached_to_a_set_fills_every_kind_in_it`,
   `spawned_holds_this_syncs_spawns_with_their_kinds`,
+  `spawned_leaves_out_an_entity_despawned_in_its_span`,
   `an_untouched_sync_empties_spawned_and_despawned`, `begin_tick_empties_spawned_and_despawned`,
   `a_kept_column_hands_over_its_despawned_values`, `an_explicit_remove_is_not_kept`,
   `a_row_removed_and_despawned_in_one_span_is_kept`,
@@ -747,10 +766,11 @@ and `src/canon/serde.rs` (`StateHash`'s serde, R4.13); `world!`'s walk, `Canonic
   `minus_zero_and_zero_differ_and_every_nan_hashes_alike`, `a_length_separates_adjacent_slices`.
   `canon/serde.rs` (feature): `a_state_hash_serialises_as_sixteen_hex_digits`. `world.rs`:
   `the_hash_survives_snapshot_and_restore`, `the_hash_ignores_stamps_logs_and_scratch`,
-  `column_hashes_name_the_column_that_differs`; doctest: `canonical_without_a_field_fails`
-  (`compile_fail`).
+  `column_hashes_name_the_column_that_differs`, `a_hash_with_pending_commands_panics`; doctest:
+  `canonical_without_a_field_fails` (`compile_fail`).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
-  `just smart-ci` passes, its wasip1 run of the known answers included. _Built 2026-12-15 on the held branch (L1.1)._
+  `just smart-ci` passes, its wasip1 run of the known answers included. _Built 2026-12-15 on the
+  held branch (L1.1)._
 
 ### G02.T6 The event queue
 
@@ -761,7 +781,8 @@ serde, `EventHandle`'s `Canonical` and the snapshot's serde (R4.13) (notes 13 an
   `cancel_removes_exactly_and_a_stale_handle_returns_false`,
   `cancel_owned_removes_every_event_of_its_owner`, `the_queue_agrees_with_a_sorted_vec` (64 seeds
   of schedule, cancel, `cancel_owned` and pops), `snapshot_restore_keeps_order_and_next_seq`,
-  `restore_refuses_an_owner_at_or_above_the_counter`, `the_hash_covers_the_live_entries_alone`.
+  `restore_refuses_an_owner_at_or_above_the_counter` (with the order, repeat and `next_seq`
+  refusals), `the_hash_covers_the_live_entries_alone`.
   `event/serde.rs`: `a_handle_hashes_its_key_then_its_seq`,
   `a_saved_handle_round_trips_and_a_stale_one_cancels_nothing` (feature).
 - Accept: `cargo test -p hyperion-ecs` and `cargo test -p hyperion-ecs --features serde` pass;
@@ -823,9 +844,12 @@ case, a module replaced on an old ship, which times the index's middle insert (n
   `an_insert_aimed_at_a_dead_target_is_dropped_and_counted`,
   `retargeting_is_a_remove_and_an_insert`, `the_index_is_rebuilt_on_restore`,
   `restore_refuses_a_live_target_of_another_kind`, `a_relation_hashes_as_a_plain_column`,
-  `a_part_on_an_old_ship_merges_into_the_index_in_place`, `a_kept_column_takes_cascaded_values`;
-  `world.rs`'s model suite gains a `Cascade` relation and parts added to old ships, I5 after
-  every sync.
+  `a_part_on_an_old_ship_merges_into_the_index_in_place`, `a_kept_column_takes_cascaded_values`,
+  `forbid_spares_a_source_despawned_with_its_target`,
+  `a_part_queued_onto_a_ship_despawned_in_its_span_goes_with_it`,
+  `a_despawn_of_a_dead_target_is_dropped_and_cascades_nothing`; `world.rs`'s model suite gains a
+  `Cascade` relation, parts added to old ships and to ships despawned in the span, I5 after every
+  sync.
 - Accept: `cargo test -p hyperion-ecs` passes; `just bench -- store/sync/refit` runs on a pod,
   its figure recorded; `just smart-ci` passes.
 
@@ -962,7 +986,3 @@ G05 pins.
   lines in `event.rs`, and `cancel_owned` sits in `src/event/owner.rs`, as the cut has it.
   `tests/allocations.rs` adds the queue: at most one block per 5 of its map inserts (B − 1 at
   B = 6), measured one per 6, its live blocks steady.
-- **Relations' steps** (L4.11, for T10): behind `__private::RelationSteps`, a hidden trait called
-  by path, its bounds stated once, as `ColumnSet` (decide-4).
-- **Dead targets** (L4.10, for T10): an insert aimed at a dead target is dropped before its ID's
-  run is reduced to the last op, so the span's other ops on that source stand (decide-4).
