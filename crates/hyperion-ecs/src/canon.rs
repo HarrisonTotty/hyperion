@@ -127,10 +127,13 @@ pub trait Canonical {
     fn canon(&self, c: &mut Canonicaliser);
 }
 
-/// Implements [`Canonical`] for a struct: each field in the order listed, which is output (the
-/// hash's order), or `field => expr` to map one (G02 Design note 16). Named fields `canonical! { Heat { kelvin => kelvin.value(),
-/// capacity } }`, tuple fields `canonical! { Power(watts) }` and a unit struct
-/// `canonical! { Flagship }`; the struct is destructured, so a forgotten field fails to compile.
+/// Implements [`Canonical`] for a struct, feeding each field in the order listed, which is the
+/// hash's order (G02 Design note 16).
+///
+/// A field may be mapped, `field => expr`. The call takes named fields,
+/// `canonical! { Heat { kelvin => kelvin.value(), capacity } }`, tuple fields,
+/// `canonical! { Power(watts) }`, and a unit struct, `canonical! { Flagship }`. The struct is
+/// destructured, so a forgotten field fails to compile.
 ///
 /// ```
 /// /// A temperature, K.
