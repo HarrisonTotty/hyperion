@@ -14,9 +14,10 @@ use std::num::NonZeroU64;
 use hyperion_ecs::{Attach, Entities, EntityId, Id, Init, Kind, OnTargetDespawn, Relation};
 use hyperion_sim::time::UniverseTime;
 
-use crate::TimeRate;
-use crate::tick::time_words;
-use crate::world::Commands;
+use crate::event::GameEvent;
+use crate::game::TickContext;
+use crate::tick::{TimeRate, nanos_span, time_words};
+use crate::world::{Commands, HeldAt, World};
 
 /// The kind of a unit, which may own [`TestPiece`]s: number `0xF000`.
 #[derive(Debug)]
@@ -147,6 +148,72 @@ pub struct TestUnitSpec {
 
 hyperion_ecs::canonical! { TestUnitSpec { slope, stepped, pieces, beat } }
 
+/// Spawns a unit with all that `spec` asks: its pieces, each with its slope and stepped as it is,
+/// and its first beat, one interval from now.
+///
+/// It is the one way to spawn a unit whole, for a command, a handler or a system. A stepped unit and
+/// its pieces are held at the present instant, so their first step is from the spawn; the unit owns
+/// its beat, so its despawn ends it.
+pub fn spawn_test_unit(
+    commands: &mut Commands,
+    cx: &mut TickContext<'_>,
+    spec: TestUnitSpec,
+) -> Id<TestUnit> {
+    let TestUnitSpec {
+        slope,
+        stepped,
+        pieces,
+        beat,
+    } = spec;
+    let unit = commands.spawn(TestUnitInit { slope });
+    if stepped {
+        commands.core().held_at.insert(unit, HeldAt(cx.now()));
+    }
+    let piece = TestPieceInit {
+        piece_of: unit,
+        slope,
+    };
+    for _ in 0..pieces {
+        spawn_test_piece(commands, cx, piece, stepped);
+    }
+    if let Some(every) = beat {
+        let beats = TestBeats {
+            count: 0,
+            last: cx.now(),
+        };
+        commands.test().beats.insert(unit, beats);
+        schedule_beat(cx, unit, every);
+    }
+    unit
+}
+
+/// Spawns a piece, held at the present instant if it is stepped.
+fn spawn_test_piece(
+    commands: &mut Commands,
+    cx: &TickContext<'_>,
+    piece: TestPieceInit,
+    stepped: bool,
+) {
+    let piece = commands.spawn(piece);
+    if stepped {
+        commands.core().held_at.insert(piece, HeldAt(cx.now()));
+    }
+}
+
+/// Schedules `unit`'s next beat, `every` ns from now, owned by the unit.
+fn schedule_beat(cx: &mut TickContext<'_>, unit: Id<TestUnit>, every: NonZeroU64) {
+    let beat = GameEvent::Test(TestEvent::Beat { unit, every });
+    cx.schedule(nanos_after(cx.now(), every.get()), Some(unit.raw()), beat);
+}
+
+/// The time `nanos` nanoseconds after `t`, a time in the clock window; it may lie past the window,
+/// where play never comes.
+#[must_use]
+fn nanos_after(t: UniverseTime, nanos: u64) -> UniverseTime {
+    t.checked_add(nanos_span(nanos))
+        .expect("the window's end and 584 years, a u64 of nanoseconds, are far inside an i64")
+}
+
 /// A command of the tests, taken from [`Origin::Server`](crate::Origin::Server) alone.
 ///
 /// Its fields are integers and IDs, so none carries a NaN.
@@ -183,6 +250,40 @@ hyperion_ecs::canonical! {
 }
 
 impl TestCommand {
+    /// Applies the command, found valid at this tick's start, to the world: every change it makes
+    /// is queued for the sync after the tick's commands.
+    pub(crate) fn apply(&self, world: &mut World, cx: &mut TickContext<'_>) {
+        match self {
+            TestCommand::SpawnUnit(spec) => {
+                spawn_test_unit(&mut world.commands, cx, *spec);
+            }
+            TestCommand::AddPiece { unit } => {
+                let unit = Id::<TestUnit>::check(*unit, &world.entities)
+                    .expect("the command was found to name a live unit, and no sync has run since");
+                let slope = world
+                    .test
+                    .slope
+                    .get(unit)
+                    .expect("a unit's Init gives it a slope, which nothing takes from it");
+                let piece = TestPieceInit {
+                    piece_of: unit,
+                    slope: slope.0,
+                };
+                let stepped = world.core.held_at.contains(unit);
+                spawn_test_piece(&mut world.commands, cx, piece, stepped);
+            }
+            TestCommand::Despawn(id) => world.commands.despawn(*id),
+            TestCommand::Schedule {
+                after_ns,
+                owner,
+                event,
+            } => {
+                let at = nanos_after(cx.now(), *after_ns);
+                cx.schedule(at, *owner, GameEvent::Test(event.clone()));
+            }
+        }
+    }
+
     /// Whether every entity the command names, its event's among them, is live and of the kind it
     /// asks for.
     pub(crate) fn names_live(&self, entities: &Entities) -> bool {
@@ -242,11 +343,11 @@ impl TestEvent {
 
 #[cfg(test)]
 mod tests {
-    use hyperion_ecs::EntityId;
+    use hyperion_base::Seed;
 
     use super::*;
-    use crate::World;
     use crate::world::tests::tick;
+    use crate::{Command, EventTime, Game, GameStart, Origin, Stamper};
 
     /// A unit of slope 7 with two pieces of slope 1, spawned at tick 1, in ID order.
     fn unit_with_pieces(world: &mut World) -> (Id<TestUnit>, [Id<TestPiece>; 2]) {
@@ -325,5 +426,79 @@ mod tests {
         assert_eq!((a.raw().get(), b.raw().get()), (2, 3));
         assert_eq!(of(unit), [2, 3, 6]);
         assert_eq!(of(second), [5]);
+    }
+
+    /// A paused game at 2.5 s that has taken each of `ticks`' commands in turn, all applied.
+    fn played(ticks: Vec<TestCommand>) -> Game {
+        let mut game = Game::new(GameStart {
+            session_seed: Seed::new(7),
+            now: UniverseTime::new(2, 500_000_000).unwrap(),
+            rate: TimeRate::PAUSED,
+        })
+        .unwrap();
+        let mut stamper = Stamper::new();
+        for command in ticks {
+            let next = game.tick().next();
+            let command = stamper.stamp(next, Origin::Server, Command::Test(command));
+            let outcome = game.begin_tick(vec![command])[0].outcome;
+            assert_eq!(outcome, crate::CommandOutcome::Applied);
+            game.finish_tick();
+        }
+        game.world().check().unwrap();
+        game
+    }
+
+    #[test]
+    fn a_unit_is_spawned_with_its_pieces_held_time_and_first_beat() {
+        let every = NonZeroU64::new(1_600_000_000).unwrap();
+        let game = played(vec![TestCommand::SpawnUnit(TestUnitSpec {
+            slope: -4,
+            stepped: true,
+            pieces: 2,
+            beat: Some(every),
+        })]);
+        let world = game.world();
+        let ids: Vec<u64> = world.entities.iter().map(|(id, _)| id.get()).collect();
+        assert_eq!(ids, [1, 2, 3], "the unit, then its pieces");
+        let unit = Id::<TestUnit>::check(EntityId::new(1).unwrap(), &world.entities).unwrap();
+        assert_eq!(world.test.piece_of.sources_of(unit).count(), 2);
+        assert_eq!(world.test.slope.values(), [TestSlope(-4); 3]);
+        assert_eq!(world.core.held_at.values(), [HeldAt(game.now()); 3]);
+        let none = TestBeats {
+            count: 0,
+            last: game.now(),
+        };
+        assert_eq!(
+            world.test.beats.iter().collect::<Vec<_>>(),
+            [(unit.raw(), &none)]
+        );
+        let events: Vec<_> = game.events().iter().collect();
+        let [(handle, owner, event)] = events[..] else {
+            panic!("one beat is to come: {events:?}");
+        };
+        let at = UniverseTime::new(4, 100_000_000).unwrap();
+        assert_eq!((handle.at(), owner), (EventTime::new(at), Some(unit.raw())));
+        assert_eq!(event, &GameEvent::Test(TestEvent::Beat { unit, every }));
+    }
+
+    #[test]
+    fn a_piece_added_is_sloped_and_stepped_as_its_unit() {
+        for stepped in [false, true] {
+            let game = played(vec![
+                TestCommand::SpawnUnit(TestUnitSpec {
+                    slope: 9,
+                    stepped,
+                    pieces: 0,
+                    beat: None,
+                }),
+                TestCommand::AddPiece {
+                    unit: EntityId::new(1).unwrap(),
+                },
+            ]);
+            let world = game.world();
+            assert_eq!(world.test.slope.values(), [TestSlope(9); 2]);
+            assert_eq!(world.core.held_at.len(), if stepped { 2 } else { 0 });
+            assert_eq!(world.test.beats.len(), 0);
+        }
     }
 }

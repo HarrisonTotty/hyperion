@@ -255,8 +255,9 @@ mod native_only {
     /// What the game's `clippy.toml` bans beyond the shared list and float bits (plan G03, Design
     /// note 1): `min` and `max`, which are not exact at a signed zero (R4.29), the capacity readers,
     /// the store's among them, since capacity is not state, and the store's stamp readers, which are
-    /// for views outside the tick (R2.4, R4.28).
-    const GAME_BANS: [&str; 12] = [
+    /// for views outside the tick (R2.4, R4.28), and the world's own sync and start of a tick, which
+    /// `game.rs` alone calls.
+    const GAME_BANS: [&str; 14] = [
         "f64::min",
         "f64::max",
         "alloc::vec::Vec::capacity",
@@ -269,6 +270,8 @@ mod native_only {
         "hyperion_ecs::Column::changed_since",
         "hyperion_ecs::Column::removed_since",
         "hyperion_ecs::Column::untouched_since",
+        "hyperion_game::world::World::sync",
+        "hyperion_game::world::World::begin_tick",
     ];
 
     /// What the store's `clippy.toml` bans beyond the shared list and float bits (plan G02, Design

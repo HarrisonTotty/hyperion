@@ -181,7 +181,10 @@ above binds it, with these differences and additions:
   `Canonicaliser::f64` alone hashes a float), `f64::min` and `f64::max` (use
   `hyperion_base::math::{min, max}`, exact at a signed zero; R4.29), `Vec::capacity`,
   `Column::buffer_bytes`, `World::buffer_bytes` and the stamp readers (`changed_since`,
-  `removed_since`, `untouched_since`; R4.28). Beyond the lint: play never reads a
+  `removed_since`, `untouched_since`; R4.28). It also bans `World::sync` and `World::begin_tick`
+  but at their one caller each in `game.rs`: every sync goes through the wrapper there, which
+  cancels the events the despawned owned, so a system or a handler queues its changes and never
+  syncs. Beyond the lint: play never reads a
   capacity, a `Scratch`'s included, since a reload resets it.
 - **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
   starting components come from the groups attached to it on their `world!` lines, never an `Init`

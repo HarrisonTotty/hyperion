@@ -125,12 +125,33 @@ impl TickSpan {
     /// Never: a `u64` of nanoseconds holds under 2⁶³ whole seconds.
     #[must_use]
     pub fn span(self) -> Span {
-        let per_second = u64::from(NANOS_PER_SECOND);
-        let seconds = i64::try_from(self.0 / per_second)
-            .expect("a u64 of nanoseconds holds under 2⁶³ whole seconds");
-        let nanos = u32::try_from(self.0 % per_second).expect("a remainder of 10⁹ fits a u32");
-        Span::new(seconds, nanos).expect("a remainder of 10⁹ is below 10⁹")
+        nanos_span(self.0)
     }
+
+    /// The span of a tick from `start` to `end`, exactly.
+    ///
+    /// # Panics
+    ///
+    /// Never for a tick: it ends no earlier than it starts, and at most 1,562.5 s later.
+    #[must_use]
+    pub(crate) fn between(start: UniverseTime, end: UniverseTime) -> Self {
+        let span = end
+            .checked_since(start)
+            .expect("two times in the clock window are far less than 2⁶³ s apart");
+        let seconds = u64::try_from(span.seconds()).expect("a tick ends no earlier than it starts");
+        // At most 1.5625 × 10¹² ns, far inside a u64.
+        TickSpan(seconds * u64::from(NANOS_PER_SECOND) + u64::from(span.subsec_nanos()))
+    }
+}
+
+/// `nanos` nanoseconds as a universe-clock [`Span`], exactly.
+#[must_use]
+pub(crate) fn nanos_span(nanos: u64) -> Span {
+    let per_second = u64::from(NANOS_PER_SECOND);
+    let seconds =
+        i64::try_from(nanos / per_second).expect("a u64 of nanoseconds holds under 2⁶³ seconds");
+    let subsec = u32::try_from(nanos % per_second).expect("a remainder of 10⁹ fits a u32");
+    Span::new(seconds, subsec).expect("a remainder of 10⁹ is below 10⁹")
 }
 
 /// A time's canonical words, its whole seconds then its nanoseconds (R3.31): how everything play
@@ -193,5 +214,14 @@ mod tests {
             TimeRate::MAX.tick_span().span(),
             Span::new(1_562, 500_000_000).unwrap()
         );
+    }
+
+    #[test]
+    fn a_tick_s_span_is_the_time_between_its_ends() {
+        let time = |seconds, nanos| UniverseTime::new(seconds, nanos).unwrap();
+        // −0.25 s to 1.5 s, across the epoch.
+        let span = TickSpan::between(time(-1, 750_000_000), time(1, 500_000_000));
+        assert_eq!(span.nanos(), 1_750_000_000);
+        assert_eq!(TickSpan::between(time(3, 7), time(3, 7)).nanos(), 0);
     }
 }

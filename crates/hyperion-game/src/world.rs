@@ -65,6 +65,10 @@ pub(crate) mod tests {
     use crate::fixtures::{TestLevel, TestPieceInit, TestUnitInit};
 
     /// Runs tick `n` of a bare world with no game around it: what `queue` queues, then a sync.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a bare world, with no game and so no events to cancel after its sync"
+    )]
     pub(crate) fn tick<R>(world: &mut World, n: u64, queue: impl FnOnce(&mut World) -> R) -> R {
         world.begin_tick(Tick::new(n));
         let queued = queue(world);

@@ -28,6 +28,10 @@
 # a stamp, a summary and a removal log are not state, since a restore stamps every row anew (rulings
 # R2.4 and R4.28). `World` is written by the store's `world!` in this crate, so its path is ours.
 #
+# `World::sync` and `World::begin_tick` are `game.rs`'s alone, each under one `#[expect]`: a system or
+# a handler holds `&mut World`, and a sync of its own would leave a dead entity's events queued. A
+# test that drives a bare world, with no game around it, has an `#[expect]` of its own.
+#
 # WebAssembly's relaxed-SIMD intrinsics are banned as base's file bans them (plan R04, Design
 # note 10), with `allow-invalid = true` because the host's Clippy cannot resolve
 # `core::arch::wasm32`: their NaN, signed-zero and rounding results are the engine's, and play is
@@ -115,6 +119,8 @@ disallowed-methods = [
     { path = "alloc::string::String::capacity", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
     { path = "hyperion_ecs::Column::buffer_bytes", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
     { path = "hyperion_game::world::World::buffer_bytes", reason = "capacity is not state: a reloaded session reserves another, so play never reads it (R4.28)" },
+    { path = "hyperion_game::world::World::sync", reason = "a sync goes through the game's one wrapper, which cancels the events of the despawned (plan G03, Design notes 1 and 3)" },
+    { path = "hyperion_game::world::World::begin_tick", reason = "the game alone starts the world's tick, once in begin_tick (plan G03, Design notes 1 and 3)" },
     { path = "hyperion_ecs::Column::changed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
     { path = "hyperion_ecs::Column::removed_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },
     { path = "hyperion_ecs::Column::untouched_since", reason = "a view's reader, for outside the tick: nothing inside begin_tick or finish_tick reads a stamp, a summary or a removal log (R2.4, R4.28)" },

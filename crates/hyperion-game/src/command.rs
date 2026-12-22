@@ -54,13 +54,6 @@ impl Command {
     /// - [`Rejection::AtWindowEnd`] for a [`Command::SetRate`] once `now` is at the window's end.
     /// - [`Rejection::NoSuchEntity`] if it names an entity that is not live, or is not of the kind
     ///   it asks for.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the tick's step 1 calls it, which G03.T9.a builds"
-        )
-    )]
     pub(crate) fn validate(
         &self,
         origin: Origin,

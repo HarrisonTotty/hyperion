@@ -13,6 +13,7 @@
 mod command;
 mod event;
 pub mod fixtures;
+mod game;
 mod lattice;
 mod log;
 pub mod tags;
@@ -24,6 +25,7 @@ pub use command::{
     Command, CommandOutcome, CommandSeq, Origin, Rejection, SourceId, Stamped, Stamper,
 };
 pub use event::{EventTime, GameEvent};
+pub use game::{Game, GameStart, StartGameError, TickContext};
 pub use lattice::{BuildLatticeLevelError, GRID_G, Lattice, LatticeLevel};
 pub use log::{Applied, CommandLog, Cut, HASH_INTERVAL, TickRecord};
 pub use tick::{BuildTimeRateError, TICK_SLOT, Tick, TickSpan, TimeRate};

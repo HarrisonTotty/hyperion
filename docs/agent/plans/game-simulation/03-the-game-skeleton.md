@@ -510,7 +510,7 @@ Size M. `game.rs`: `GameStart`, `Game::new`, `begin_tick`, `finish_tick` without
   `a_start_outside_the_window_is_refused`, `scheduling_before_now_panics`.
 - Accept: `cargo test -p hyperion-game game` and `cargo test -p hyperion-testkit --test clippy_bans`
   pass; Clippy fails on a scratch call of `World::sync` and of `World::begin_tick` in a handler
-  (dropped); `just ci` passes.
+  (dropped); `just ci` passes. _Built 2026-12-22._
 
 #### G03.T9.b The walk, events and the schedule
 
@@ -703,3 +703,9 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
   and `Rejection` is an `Error`. `CommandLog::commands_at` gives the `Stamped`s by reference, and
   `push` panics for a record out of turn. `Stamper` alone has no `Canonical`: it is in no hash (note
   2).
+- **T9.a as built:** `game` is a private module, its names re-exported; `Game`'s fields are `tick`,
+  `now`, `rate`, `session_seed`, `world`, `events` and `begun: Option<Begun>`, which is `Some` only
+  between the two calls (T14.a's assertion). `Game::context` lends the world and a `TickContext`
+  apart, and `Game::sync` is note 3's wrapper. `StartGameError::OutsideWindow { now }` is the one
+  refusal, both ends of the window being inside it. An added piece takes its unit's slope and is
+  stepped if the unit is.
