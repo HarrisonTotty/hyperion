@@ -147,10 +147,16 @@ describe("the keyboard move's preview (plan W07, W07.T5.b)", () => {
     });
 
     // An outline takes no room, where a border, a padding or a width would move the strip.
+    const tab = tabOf(dock.api, "test-pattern");
     expect([
-      tabOf(dock.api, "test-pattern").getAttribute("aria-description"),
+      tab.classList.contains("dock-move-source"),
+      tab.getAttribute("aria-description"),
       stylesheetRule(".dv-tab.dock-move-source").replaceAll(/\s+/gu, " ").trim(),
-    ]).toEqual(["MOVING", "outline: 0.125rem dashed var(--accent); outline-offset: -0.3125rem;"]);
+    ]).toEqual([
+      true,
+      "MOVING",
+      "outline: 0.125rem dashed var(--accent); outline-offset: -0.3125rem;",
+    ]);
   });
 
   it("goes when the move ends", async () => {

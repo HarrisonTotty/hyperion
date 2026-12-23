@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { StatusText } from "../components/StatusText";
 import { formatListPosition } from "../lib/format";
 
 /** One item of a {@link DockMenu}. */
@@ -21,6 +22,12 @@ export interface DockMenuItem {
   readonly keys: ReactNode | null;
   /** Where given, it is a `menuitemradio` (the TABS list), checked or not. */
   readonly checked?: boolean;
+  /**
+   * Where given, why it can't be done now (`NOT AVAILABLE: no group to take LIST TEST`): it keeps
+   * its place and the arrows reach it, held back, showing this in place of its keys and read as its
+   * description, and choosing it does nothing (the guide's rule for a disabled control).
+   */
+  readonly heldBack?: string;
   /** Does it, once the menu has closed and given the focus back to its anchor. */
   readonly run: () => void;
 }
@@ -88,20 +95,40 @@ interface DockMenuEntryProps {
   readonly onChoose: (item: DockMenuItem) => void;
 }
 
-/** One item, its keys its description. */
+/** One item, its keys its description, or, held back, why. */
 function DockMenuEntry({ item, onChoose }: DockMenuEntryProps) {
   const keysId = useId();
   const radio = item.checked !== undefined;
+  const { heldBack } = item;
+  let described: ReactNode = null;
+  if (heldBack !== undefined) {
+    described = (
+      <span id={keysId} className="dock-menu__reason" aria-hidden="true">
+        <StatusText text={heldBack} />
+      </span>
+    );
+  } else if (item.keys !== null) {
+    // Out of the item's name, and its description by reference.
+    described = (
+      <span id={keysId} className="dock-menu__keys control__key" aria-hidden="true">
+        {item.keys}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       role={radio ? "menuitemradio" : "menuitem"}
       aria-checked={item.checked}
-      aria-describedby={item.keys === null ? undefined : keysId}
+      // Held back rather than disabled, so that the arrows reach it and it can say why.
+      aria-disabled={heldBack === undefined ? undefined : "true"}
+      aria-describedby={described === null ? undefined : keysId}
       tabIndex={-1}
       className="dock-menu__item"
       onClick={() => {
-        onChoose(item);
+        if (heldBack === undefined) {
+          onChoose(item);
+        }
       }}
     >
       {radio ? (
@@ -110,12 +137,7 @@ function DockMenuEntry({ item, onChoose }: DockMenuEntryProps) {
         </span>
       ) : null}
       <span className="dock-menu__label">{item.label}</span>
-      {item.keys === null ? null : (
-        // Out of the item's name, and its description by reference.
-        <span id={keysId} className="dock-menu__keys control__key" aria-hidden="true">
-          {item.keys}
-        </span>
-      )}
+      {described}
     </button>
   );
 }
@@ -131,7 +153,8 @@ function DockMenuEntry({ item, onChoose }: DockMenuEntryProps) {
  * focus going back to the anchor; a pointer down outside it, on the anchor too unless the anchor
  * toggles it, and the focus leaving it by any other way (F6, Ctrl+]) close it, the focus going where
  * that puts it. Each item is a button at least 2rem high, its keys shown on it and read as its
- * description, out of its name. A list taller than its window, which it never runs past, scrolls,
+ * description, out of its name; one held back keeps its place, says why in place of its keys, and
+ * choosing it does nothing, the menu staying open. A list taller than its window, which it never runs past, scrolls,
  * the focused item kept in view, and shows the items in view and their total, `1-8 of 11`, as
  * every scrolling list does (`docs/frontend/ux-guidelines.md`, Layout).
  */

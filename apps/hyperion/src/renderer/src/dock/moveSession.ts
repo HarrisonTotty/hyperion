@@ -46,10 +46,18 @@ export interface MoveDeps {
   readonly platform: string;
 }
 
-/** A dock's move as its tabs' menus offer it (W07.T4's `tabMenuItems`): its start and its keys. */
+/**
+ * A dock's move as its tabs' menus offer it (W07.T4's `tabMenuItems`): its start, why it can't
+ * start, and its keys.
+ */
 export interface OfferedMove {
   /** Starts the move of `panel`, as {@link MoveSession.start} does. */
   readonly start: (panel: PanelInstanceId) => void;
+  /**
+   * Why `MOVE` is held back for `panel` (the val-stack-3 ruling 6): `NOT AVAILABLE: no group to
+   * take LIST TEST` where no group takes it, as Ctrl+M's refusal says, or `null` where it can start.
+   */
+  readonly heldBack: (panel: PanelInstanceId) => string | null;
   /** The platform the client runs on, for `MOVE`'s keys (`MoveKeys`). */
   readonly platform: string;
 }
@@ -64,6 +72,11 @@ const OFFERED = new Map<string, OfferedMove>();
 /** The move a tab's menu offers in the dock of `api`, or none while no move is attached to it. */
 export function offeredMove(api: Pick<DockviewApi, "id">): OfferedMove | null {
   return OFFERED.get(api.id) ?? null;
+}
+
+/** Why no move of the panel `title` starts: no group takes it, anywhere. */
+function notAvailable(title: string): string {
+  return `NOT AVAILABLE: no group to take ${title}`;
 }
 
 /** A move's hearing of one dock document's key presses, as a layout keys' chord. */
@@ -225,7 +238,7 @@ export function createMoveSession(): MoveSession {
     }
     const state = startMove(panel, moveOffer(deps.api, panel, deps.strips));
     if (state === null) {
-      say(`MOVE NOT AVAILABLE: no group to take ${title}`);
+      say(`MOVE ${notAvailable(title)}`);
       return;
     }
     set(state);
@@ -327,7 +340,14 @@ export function createMoveSession(): MoveSession {
     attach: (given) => {
       deps = given;
       const { api, lock } = given;
-      const offer: OfferedMove = { start, platform: given.platform };
+      const offer: OfferedMove = {
+        start,
+        heldBack: (panel) =>
+          startMove(panel, moveOffer(api, panel, given.strips)) === null
+            ? notAvailable(titleOf(panel))
+            : null,
+        platform: given.platform,
+      };
       const dock = api.id;
       OFFERED.set(dock, offer);
       const changed = STRUCTURAL.map((name) =>

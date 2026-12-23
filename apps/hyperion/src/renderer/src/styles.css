@@ -737,6 +737,27 @@ body {
   color: var(--text-muted);
 }
 
+/* Held back: kept in its place and focusable so that it can say why, muted, the pointer refused. */
+.dock-menu__item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.dock-menu__item[aria-disabled="true"]:hover,
+.dock-menu__item[aria-disabled="true"]:active {
+  background: none;
+}
+
+/*
+ * Why, in place of the keys: its sentence in its own case, as StatusText sets it, wrapping where
+ * the menu's window is too narrow for it, the item growing past its 2rem with room round its lines.
+ */
+.dock-menu__reason {
+  padding: 0.25rem 0;
+  text-transform: none;
+  white-space: normal;
+}
+
 /* `<n> TABS`' count, a number, in B612 Mono with tabular figures. */
 .dock-tabs__count {
   font-family: var(--font-mono);

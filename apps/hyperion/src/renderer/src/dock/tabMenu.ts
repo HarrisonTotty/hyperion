@@ -81,9 +81,12 @@ export function tabMenuItems(
   const move = offeredMove(api);
   const instance = instanceOf(panel.id);
   if (move !== null && instance !== null) {
+    // Held back, with why, where no group takes it (the val-stack-3 ruling 6).
+    const heldBack = move.heldBack(instance);
     items.push({
       label: "MOVE",
       keys: createElement(MoveKeys, { platform: move.platform }),
+      ...(heldBack === null ? {} : { heldBack }),
       // Chosen once the menu has closed and given the focus back to the tab.
       run: unlessLocked(() => {
         move.start(instance);

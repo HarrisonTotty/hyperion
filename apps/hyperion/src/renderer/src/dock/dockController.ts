@@ -47,7 +47,7 @@ import { defaultLayout } from "./defaultLayout";
 import { addDockDocumentSetup } from "./dockDocuments";
 import { rootRemPx } from "../lib/useElementSize";
 import type { DockCommand, MovePanelCommand, MoveTarget, ResizeDirection } from "./dockCommands";
-import { focusTab } from "./dockKeys";
+import { focusTab, handFocusOn } from "./dockKeys";
 import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
@@ -889,7 +889,8 @@ export class DockController {
    * (`_trackLocation`): the move's outcome is the dock's to speak (W07.T5.b).
    *
    * A move out of a popout into the main window has main raise it (W07.T5.c), as {@link focus}
-   * raises a popout, since the popout's window kept the focus and a page can't take it.
+   * raises a popout, since the popout's window kept the focus and a page can't take it. The window
+   * a panel leaves gives its focus to a tab there (`handFocusOn`).
    */
   #movePanel(instance: PanelInstanceId, target: MoveTarget): Promise<boolean> {
     const panel = this.#api.getPanel(instance);
@@ -914,11 +915,20 @@ export class DockController {
         const fromPopout = popoutNameOf(panel.group);
         const release = this.#announcer.hold();
         try {
-          panel.api.moveTo(
-            target.side === "center"
-              ? { group, position: "center", index: group.panels.length }
-              : { group, position: target.side },
-          );
+          const move = (): void => {
+            panel.api.moveTo(
+              target.side === "center"
+                ? { group, position: "center", index: group.panels.length }
+                : { group, position: target.side },
+            );
+          };
+          // A window the panel leaves keeps its focus on a tab there, not on its body (the third
+          // validation of W07.T5.b); in its own window, the panel's tab takes it.
+          if (group.element.ownerDocument === panel.group.element.ownerDocument) {
+            move();
+          } else {
+            handFocusOn(this.#api, panel, move);
+          }
           this.focus(instance);
         } finally {
           release();

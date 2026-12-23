@@ -285,6 +285,34 @@ describe("a tab's MOVE (plan W07, W07.T5.b)", () => {
     ]);
   });
 
+  it("holds MOVE back in its place, saying why, where no group takes the panel", async () => {
+    const { opened } = popoutWindows();
+    const { api, lock } = await movingDock();
+    const listTest = api.getPanel("list-test");
+    if (listTest === undefined) {
+      throw new Error("the default layout shows LIST TEST");
+    }
+    const offered = (): ReadonlyArray<readonly [string, string | undefined]> =>
+      tabMenuItems({ api, panel: listTest }, lock).map((each) => [each.label, each.heldBack]);
+    const before = offered();
+    // LIST TEST all its popout holds, which offers no POP OUT, and no group beside it anywhere.
+    await poppedOut(api, listTest.group, opened);
+    api.getPanel("test-pattern")?.api.close();
+
+    expect([before, offered()]).toEqual([
+      [
+        ["POP OUT", undefined],
+        ["MOVE", undefined],
+        ["HIDE", undefined],
+      ],
+      [
+        ["DOCK BACK", undefined],
+        ["MOVE", "NOT AVAILABLE: no group to take LIST TEST"],
+        ["HIDE", undefined],
+      ],
+    ]);
+  });
+
   it("starts no move from a menu opened before the lock came", async () => {
     const { api, lock, move } = await movingDock();
     const panel = api.getPanel("test-pattern");

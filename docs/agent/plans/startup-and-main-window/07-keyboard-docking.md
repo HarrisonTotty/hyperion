@@ -982,3 +982,7 @@ leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, it
 - **The second validation's fix in W07.T5.b (val-stack-3, 2026-12-23).** A held Enter or Escape acts
   once in a move: its repeats, the menu's held Enter that chose `MOVE` among them, do nothing. A
   held arrow steps on, and a held Ctrl+M still does nothing during a move.
+- **The third validation's fixes in W07.T5.b (val-stack-3, 2026-12-23).** `MOVE` with no group to
+  take the panel keeps its place, held back, reading `NOT AVAILABLE: no group to take <PANEL>`
+  (ruling 6): a later item held back takes `DockMenuItem.heldBack`. A move into another window
+  leaves the window it left focused on a tab there (`handFocusOn`).

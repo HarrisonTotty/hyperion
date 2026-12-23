@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DockviewApi, IDockviewPanel, LiveRegionEvent } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -16,7 +16,13 @@ import type {
 import { dockFixture, type DockFixtureOptions } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { announcements } from "../test/liveRegions";
-import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import {
+  focusIn,
+  nthPopout,
+  type OpenedPopout,
+  poppedOut,
+  popoutWindows,
+} from "../test/popoutWindows";
 import { helmPreset } from "../test/presetFixtures";
 import { draggedSplitter, splitterIn } from "../test/splitterDrag";
 import {
@@ -34,6 +40,7 @@ import {
 import type { PanelInstanceId } from "./catalogue";
 import type { MoveTarget } from "./dockCommands";
 import { openDockDocument } from "./dockDocuments";
+import { focusTab } from "./dockKeys";
 import { createPanelHost, fixedValue } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popoutWindowOf, watchPopouts } from "./popouts";
@@ -1563,15 +1570,16 @@ describe("the keyboard move's answer (plan W07, W07.T5.b)", () => {
         }),
     );
     let answered = false;
-    const answer = controller.movePanel({
-      kind: "move-panel",
-      panel: "test-pattern",
-      target: { kind: "pop-out" },
-    });
-    void answer.then((moved) => {
-      answered = true;
-      return moved;
-    });
+    const answer = controller
+      .movePanel({
+        kind: "move-panel",
+        panel: "test-pattern",
+        target: { kind: "pop-out" },
+      })
+      .then((moved) => {
+        answered = true;
+        return moved;
+      });
     await Promise.resolve();
     const before = answered;
     for (const open of opens) {
@@ -1845,6 +1853,37 @@ describe("raising the main window after a move (plan W07, W07.T5.c)", () => {
       "grid",
       1,
       1,
+    ]);
+  });
+
+  it("leaves the popout's focus on its next tab after a move out of it", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(fakeDock().api);
+    const { api } = fixture;
+    // LIST TEST's popout holds TEST PATTERN 2 too, so that it stays open after the move.
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "center",
+    });
+    await settled();
+    act(() => {
+      focusTab(panelOf(api, "list-test"));
+    });
+    const before = focusIn(popout);
+    move(controller, "list-test", {
+      kind: "group",
+      group: panelOf(api, "test-pattern").group.id,
+      side: "right",
+    });
+    await settled();
+
+    // Chromium gives the focus of a tab leaving its page to nothing, as jsdom does.
+    expect([before, standing(api, "list-test"), focusIn(popout)]).toEqual([
+      "tab LIST TEST",
+      "grid",
+      "tab TEST PATTERN 2",
     ]);
   });
 

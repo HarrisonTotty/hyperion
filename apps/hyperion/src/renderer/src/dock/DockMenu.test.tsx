@@ -193,6 +193,43 @@ describe("the dock's menu (plan W07, Design note 10)", () => {
     ]).toEqual([expect.any(Object), expect.any(Object), expect.any(Object)]);
   });
 
+  it("holds back an item with why, reached by the arrows, and does nothing as it is chosen", async () => {
+    const user = userEvent.setup();
+    const anchor = anchorIn(document);
+    const ran: string[] = [];
+    const items: ReadonlyArray<DockMenuItem> = [
+      { label: "POP OUT", keys: null, run: vi.fn<() => void>() },
+      {
+        label: "MOVE",
+        keys: "CTRL+M",
+        heldBack: "NOT AVAILABLE: no group to take LIST TEST",
+        run: () => {
+          ran.push("MOVE");
+        },
+      },
+    ];
+    render(<MenuHarness anchor={anchor} items={items} />);
+    await user.keyboard("{ArrowDown}");
+    const move = screen.getByRole("menuitem", { name: "MOVE" });
+    const reached = document.activeElement === move;
+    // Read by reference: testing-library's description drops the space StatusText's sentence
+    // part starts with.
+    const why = document.getElementById(move.getAttribute("aria-describedby") ?? "")?.textContent;
+
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    await user.click(move);
+
+    expect([
+      reached,
+      move.getAttribute("aria-disabled"),
+      why,
+      screen.queryByText("CTRL+M"),
+      ran,
+      screen.queryByRole("menu") === null,
+    ]).toEqual([true, "true", "NOT AVAILABLE: no group to take LIST TEST", null, [], false]);
+  });
+
   it("stands under its anchor, clamped into its window, above it where it can't fit below", () => {
     // The window 800 px by 600 px, set on the window the menu reads, its anchor's document's.
     for (const [name, value] of [
