@@ -100,8 +100,8 @@ records here.
 
 - [ ] View > Developer > Toggle Developer Tools; keep the console open.
 - [ ] View > Instrument Panels > Debug > `GPU TEST`, then New GPU TEST. Right-click `GPU TEST 2`'s
-      tab, `POP OUT`, and with the popout focused run `i3-msg move container to output right`.
-      Both copies draw the green marker.
+      tab and choose `POP OUT`. In a terminal run `sleep 3; i3-msg move container to output right`,
+      and click the popout before the three seconds are up. Both copies draw the green marker.
 - [ ] Each copy: `DISPLAY` names its window's display, `INTERVAL MEDIAN` and `WINDOW PERIOD` read
       its `DISPLAY PERIOD`, and `PACING` reads `PACED`. `NOT PACED` on the popout is a finding.
 - [ ] Note `GPU TEST 2`'s `VIEW`, and drag its tab between the windows ten times: `VIEW` rises by
