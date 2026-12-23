@@ -151,8 +151,11 @@ export interface LayoutFileIo<W> {
   writeAtomically(path: string, text: string): Promise<void>;
 }
 
-/** A file system error's cause in words, such as `access denied` for `EACCES`. */
-function causeOf(error: unknown): string {
+/**
+ * A file system error's cause in words, such as `access denied` for `EACCES`, for a reason the
+ * operator reads: the layout files' and the profile store's (the guide's causes in words).
+ */
+export function causeOf(error: unknown): string {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   // In words, never the error's own message, which may name the whole path (the UX review).
   switch (code) {

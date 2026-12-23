@@ -730,7 +730,7 @@ export class DockController {
   /**
    * Runs a wholesale change, then reports whether or not it changed anything (plan W06, Design
    * note 9), so that a radio item its click checked but the dock refused is put right in one round
-   * trip. A change that fails is told to the layout bar ({@link DockController.watchFailures}), or
+   * trip. A change that fails is told to the layout bar ({@link DockController.watchOutcomes}), or
    * logged where none watches, and one that breaks an invariant is logged as an error; once the dock
    * has closed, nothing is reported, told or logged.
    */

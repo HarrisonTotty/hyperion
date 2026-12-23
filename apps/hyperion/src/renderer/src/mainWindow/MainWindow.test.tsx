@@ -264,7 +264,10 @@ describe("MainWindow", () => {
     const main = fakeDock({
       presets: [helmPreset()],
       writePresets: () =>
-        Promise.resolve({ kind: "failed", reason: "presets.json could not be written: EACCES" }),
+        Promise.resolve({
+          kind: "failed",
+          reason: "presets.json could not be written: access denied",
+        }),
     });
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     const user = userEvent.setup();
@@ -282,7 +285,10 @@ describe("MainWindow", () => {
     expect([
       (await screen.findByText(/^LAYOUT NOT DELETED:/u)).closest("output")?.textContent,
       main.presetWrites,
-    ]).toEqual(["LAYOUT NOT DELETED: the profile's layouts could not be written: EACCES", [[]]]);
+    ]).toEqual([
+      "LAYOUT NOT DELETED: the profile's layouts could not be written: access denied",
+      [[]],
+    ]);
   });
 
   it("states an import that left a panel out in the layout bar", async () => {

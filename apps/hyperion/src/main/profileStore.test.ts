@@ -538,7 +538,7 @@ describe("writing at once and keeping a file aside (plan W06, W06.T2)", () => {
     const answer = store.writeNow("presets.json", { version: 1, presets: ["new"] });
 
     expect([answer, store.read("presets.json"), lines.length]).toEqual([
-      { kind: "failed", reason: "presets.json could not be written: EACCES" },
+      { kind: "failed", reason: "presets.json could not be written: access denied" },
       { version: 1, presets: [] },
       1,
     ]);

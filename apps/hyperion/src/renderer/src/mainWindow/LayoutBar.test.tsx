@@ -127,6 +127,11 @@ function nameField(): HTMLInputElement {
   return field;
 }
 
+/** The save bar's note, a status that a screen reader speaks as it changes. */
+function saveNote(): HTMLElement {
+  return within(screen.getByRole("form", { name: "SAVE LAYOUT AS" })).getByRole("status");
+}
+
 /** Writes the test answers, the oldest first, the answer let through to the bar. */
 function heldWrite(): {
   readonly write: Write;
@@ -161,11 +166,11 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
     await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
     await user.type(nameField(), "maße{Enter}");
 
-    expect([
-      nameField().value,
-      screen.getByText(/^NAME REJECTED:/u).closest("p")?.textContent,
-      writes,
-    ]).toEqual(["MAßE", "NAME REJECTED: use A–Z, 0–9, spaces and hyphens", []]);
+    expect([nameField().value, saveNote().textContent, writes]).toEqual([
+      "MAßE",
+      "NAME REJECTED: use A–Z, 0–9, spaces and hyphens",
+      [],
+    ]);
   });
 
   it("saves the layout under the name on Enter", async () => {
@@ -244,7 +249,7 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
     await user.type(nameField(), "helm");
 
     expect([
-      screen.getByText("REPLACES HELM").textContent,
+      saveNote().textContent,
       screen.getByRole("button", { name: "REPLACE" }).getAttribute("type"),
     ]).toEqual(["REPLACES HELM", "submit"]);
   });
@@ -254,11 +259,11 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
     await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
     await user.type(nameField(), "custom{Enter}");
 
-    expect([
-      screen.getByText(/^NAME REJECTED:/u).closest("p")?.textContent,
-      nameField().getAttribute("aria-invalid"),
-      writes,
-    ]).toEqual(["NAME REJECTED: CUSTOM names a changed layout; choose another", "true", []]);
+    expect([saveNote().textContent, nameField().getAttribute("aria-invalid"), writes]).toEqual([
+      "NAME REJECTED: CUSTOM names a changed layout; choose another",
+      "true",
+      [],
+    ]);
   });
 
   it("shows PENDING until the write is answered", async () => {
@@ -275,7 +280,7 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
   it("states LAYOUT NOT SAVED when the write fails", async () => {
     const dock = dockOf([]);
     const { user } = harnessed(dock, () =>
-      Promise.resolve({ kind: "failed", reason: "presets.json could not be written: ENOSPC" }),
+      Promise.resolve({ kind: "failed", reason: "presets.json could not be written: disk full" }),
     );
     await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
     await user.type(nameField(), "science{Enter}");
@@ -285,7 +290,7 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
       dock.station.get(),
       screen.getByRole("button", { name: "SAVE" }).getAttribute("aria-disabled"),
     ]).toEqual([
-      "LAYOUT NOT SAVED: the profile's layouts could not be written: ENOSPC",
+      "LAYOUT NOT SAVED: the profile's layouts could not be written: disk full",
       "DEFAULT",
       null,
     ]);
@@ -297,6 +302,14 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
     const field = nameField();
 
     expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["HELM", 0, 4]);
+  });
+
+  it("describes the name it offers by the preset it replaces", async () => {
+    const { user } = harnessed(dockOf([helmPreset()], true));
+    await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
+
+    // The note's status speaks no text it opened with, so the field's description carries it.
+    expect(nameField()).toHaveAccessibleDescription(/REPLACES HELM/u);
   });
 });
 
@@ -349,7 +362,10 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
   it("states LAYOUT NOT DELETED when the write fails", async () => {
     const dock = dockOf([helmPreset()]);
     const { user } = harnessed(dock, () =>
-      Promise.resolve({ kind: "failed", reason: "presets.json could not be written: EACCES" }),
+      Promise.resolve({
+        kind: "failed",
+        reason: "presets.json could not be written: access denied",
+      }),
     );
     await user.click(screen.getByRole("button", { name: "OPEN DELETE" }));
     await user.click(screen.getByRole("button", { name: "DELETE HELM" }));
@@ -358,7 +374,7 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
       (await screen.findByText(/^LAYOUT NOT DELETED:/u)).closest("output")?.textContent,
       dock.presets.map(({ name }) => name),
     ]).toEqual([
-      "LAYOUT NOT DELETED: the profile's layouts could not be written: EACCES",
+      "LAYOUT NOT DELETED: the profile's layouts could not be written: access denied",
       ["HELM"],
     ]);
   });
@@ -438,10 +454,10 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
     await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
     await user.type(nameField(), "science{Enter}");
     await user.click(screen.getByRole("button", { name: "OPEN DELETE" }));
-    await held.answer({ kind: "failed", reason: "presets.json could not be written: ENOSPC" });
+    await held.answer({ kind: "failed", reason: "presets.json could not be written: disk full" });
 
     expect(screen.getByText(/^LAYOUT NOT SAVED:/u).closest("output")?.textContent).toBe(
-      "LAYOUT NOT SAVED: the profile's layouts could not be written: ENOSPC",
+      "LAYOUT NOT SAVED: the profile's layouts could not be written: disk full",
     );
   });
 

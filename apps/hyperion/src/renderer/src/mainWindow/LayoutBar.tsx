@@ -288,14 +288,15 @@ function SaveLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartPro
             setState({ kind: "typing" });
           }}
         />
-        {/* One line kept for the note, so that the bar keeps its height as a name is typed. */}
-        <p className="layout-bar__note" id={noteId}>
+        {/* One line kept for the note, so that the bar keeps its height as a name is typed; a
+            status, so that the preset a name replaces, or why it is refused, is spoken. */}
+        <output className="layout-bar__note" id={noteId}>
           {state.kind === "rejected" ? (
             <StatusText text={`NAME REJECTED: ${state.reason}`} />
           ) : replaces === null ? null : (
             `REPLACES ${replaces}`
           )}
-        </p>
+        </output>
       </div>
       <div className="layout-bar__actions">
         <button

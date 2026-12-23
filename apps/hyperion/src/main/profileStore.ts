@@ -31,6 +31,7 @@ import {
 import { join } from "node:path";
 
 import type { DockviewLayoutJson, PanelPlace, PresetsWrite, PreviousLayout } from "../preload/api";
+import { causeOf } from "./dock/layoutFiles";
 import { describeLeftOut, type LayoutContext, parseSavedLayout } from "./dock/parseSavedLayout";
 import { parseSavedWindowBounds, type SavedWindowBounds } from "./windowBounds";
 
@@ -394,14 +395,6 @@ function readJson(
 type ValueWrite =
   { readonly kind: "written" } | { readonly kind: "failed"; readonly error: unknown };
 
-/** A failure's code, as Node's `EACCES`, for a reason short enough to show; else its message. */
-function failureCode(error: unknown): string {
-  if (error instanceof Error) {
-    return "code" in error && typeof error.code === "string" ? error.code : error.message;
-  }
-  return String(error);
-}
-
 /** A read's value, or `undefined` for a file missing or unusable. */
 function valueRead(read: FileRead): unknown {
   return read.kind === "json" ? read.value : undefined;
@@ -555,7 +548,8 @@ export function createProfileStore<L extends LayoutBase>(
       if (written.kind === "failed") {
         return {
           kind: "failed",
-          reason: `${file} could not be written: ${failureCode(written.error)}`,
+          // In words, as the layout bar shows it; the error itself is logged as it was met.
+          reason: `${file} could not be written: ${causeOf(written.error)}`,
         };
       }
       values.set(file, copy);

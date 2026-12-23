@@ -209,6 +209,7 @@ body {
 
 /* One line kept, empty or not, so that the bar keeps its height as a name is typed. */
 .layout-bar__note {
+  display: block;
   min-height: 1.25rem;
   margin: 0.25rem 0 0;
   letter-spacing: 0.15em;

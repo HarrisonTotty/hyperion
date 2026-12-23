@@ -777,6 +777,8 @@ None: the plan is client-only and moves no generated output.
     look at 1920×1080 and 1280×720 is the owner's to check. `just ci` was not run in the pod.
   - The validation's fixes (2026-12-23): a save reads the layout through the controller's
     `savedOnceOpen()` (after `popoutRestorationPromise`), and Delete Layout… opens on `CANCEL`.
+  - The second validation's fixes (val-stack-2): the store's failed write gives `causeOf`'s words
+    in place of W06.T2's code (`layoutFiles.ts` exports it), and the save bar's note is an `output`.
 - **Deviations in W06.T6, as built (2026-12-23).**
   - `layoutFiles.ts` also exports `importLayoutFile`/`exportLayoutFile` over `LayoutFileIo<W>`,
     `NODE_LAYOUT_FILES` (one non-blocking open, checked on its handle, read to 1 MiB + 1; a temp
