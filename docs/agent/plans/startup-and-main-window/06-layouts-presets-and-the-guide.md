@@ -769,3 +769,5 @@ None: the plan is client-only and moves no generated output.
     the active one going `CUSTOM` with its name still offered; `PENDING` until each write was
     answered; both items offered and working under the lock; a failed apply stated in the bar. The
     look at 1920×1080 and 1280×720 is the owner's to check. `just ci` was not run in the pod.
+  - The validation's fixes (2026-12-23): a save reads the layout through the controller's
+    `savedOnceOpen()` (after `popoutRestorationPromise`), and Delete Layout… opens on `CANCEL`.

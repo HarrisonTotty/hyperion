@@ -474,10 +474,8 @@ order.
     `CANCEL`. The one chosen reads `PENDING` while the file is written; then the bar closes, or it
     states `LAYOUT NOT DELETED: <why>` in `--status-caution`. It has no hazard striping, which is
     `ARM`'s. Deleting the station layout the title names leaves the title `CUSTOM`, and
-    `SAVE LAYOUT AS` still offers the name.
-    A station layout is the console's own arrangement, not the ship's state, so deleting one is
-    not a hazardous command: Delete Layout… and `DELETE <NAME>` are its two acts (needs the
-    owner's confirmation).
+    `SAVE LAYOUT AS` still offers the name. It opens with the focus on `CANCEL`, so that each
+    deletion is chosen.
   - A change that fails states `LAYOUT NOT APPLIED: <why>`, plain, a refusal, with `DISMISS`.
 - A width in `px` is in CSS pixels, and a size in `rem`. On a canvas, in an SVG and in a view,
   every line and casing is drawn at its width, and every dash at its length, times the larger of
@@ -690,6 +688,9 @@ Four classes, shared by the whole ship:
   to the right of or beneath `ARM`. An armed control is outlined with black-and-yellow
   hazard striping and disarms itself after a timeout. This striping is the only pattern
   fill in the interface.
+- Deleting or replacing a station layout is irreversible, but it changes only the console's own
+  arrangement, never the ship, so it takes no `ARM`: opening the layout bar, then `DELETE <NAME>`
+  or `REPLACE`, are its two actions (needs the owner's confirmation).
 - Before the operator overrides or shuts down an automated system, state the consequence.
 - Data entry fields show their expected format and unit, reject invalid input with a
   message that says what is valid, right-align numbers and left-align text. A field that enters

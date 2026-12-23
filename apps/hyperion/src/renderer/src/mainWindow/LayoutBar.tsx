@@ -23,7 +23,7 @@ export type LayoutBarContent =
 /** What the bar reads of the dock and asks of it: the presets, the base preset and the layout. */
 export type LayoutBarDock = Pick<
   DockController,
-  "presets" | "basePreset" | "saved" | "savedAs" | "writePresets"
+  "presets" | "basePreset" | "savedOnceOpen" | "savedAs" | "writePresets"
 >;
 
 /** Where the bar's writes go: the preload's `writePresets` (plan W06, W06.T2). */
@@ -126,6 +126,36 @@ type SaveState =
   | { readonly kind: "pending" }
   | { readonly kind: "failed"; readonly reason: string };
 
+/**
+ * The presets change Save Layout As… writes for `preset` (plan W06, W06.T5), built from the presets
+ * standing at the write's turn, which an earlier write may have changed: one more, the one of its
+ * name replaced, or refused, at the cap.
+ */
+function changeTo(preset: SavedPreset): PresetsChange {
+  return (presets) => {
+    const atTurn = presetNameEntry(preset.name, presets);
+    // Assigned in each case, so that a new kind of entry fails to compile here.
+    let made: ReturnType<PresetsChange>;
+    switch (atTurn.kind) {
+      case "new":
+        made = { kind: "write", presets: [...presets, preset] };
+        break;
+      case "replaces":
+        made = {
+          kind: "write",
+          presets: presets.map((each) => (each.name === preset.name ? preset : each)),
+        };
+        break;
+      case "rejected":
+        made = { kind: "refused", reason: atTurn.reason };
+        break;
+      case "empty":
+        throw new Error("layout bar: a name entered is never empty");
+    }
+    return made;
+  };
+}
+
 /** Save Layout As…: the name, offered from the base preset, and its outcome. */
 function SaveLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartProps) {
   const titleId = useId();
@@ -171,37 +201,15 @@ function SaveLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartPro
       return;
     }
     const { name } = entry;
-    const layout = dock.saved();
-    const preset: SavedPreset = {
-      name,
-      layout: { dockview: layout.dockview, hiddenPlaces: layout.hiddenPlaces },
-    };
-    // Built from the presets standing at the write's turn, which an earlier write may have changed.
-    const change: PresetsChange = (presets) => {
-      const atTurn = presetNameEntry(name, presets);
-      // Assigned in each case, so that a new kind of entry fails to compile here.
-      let made: ReturnType<PresetsChange>;
-      switch (atTurn.kind) {
-        case "new":
-          made = { kind: "write", presets: [...presets, preset] };
-          break;
-        case "replaces":
-          made = {
-            kind: "write",
-            presets: presets.map((each) => (each.name === name ? preset : each)),
-          };
-          break;
-        case "rejected":
-          made = { kind: "refused", reason: atTurn.reason };
-          break;
-        case "empty":
-          throw new Error("layout bar: a name entered is never empty");
-      }
-      return made;
-    };
     setState({ kind: "pending" });
     const write = async (): Promise<void> => {
-      const outcome = await dock.writePresets(change, writePresets);
+      // Read once the popouts a preset just applied is opening stand, so that none is lost.
+      const layout = await dock.savedOnceOpen();
+      const preset: SavedPreset = {
+        name,
+        layout: { dockview: layout.dockview, hiddenPlaces: layout.hiddenPlaces },
+      };
+      const outcome = await dock.writePresets(changeTo(preset), writePresets);
       switch (outcome.kind) {
         case "written":
           dock.savedAs(name, preset.layout.dockview);
@@ -233,7 +241,7 @@ function SaveLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartPro
           break;
       }
     };
-    write().catch((error: unknown) => {
+    void write().catch((error: unknown) => {
       console.error("dock: the preset could not be saved", error);
     });
   };
@@ -336,7 +344,7 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
   const consequenceId = useId();
   const buttonId = useId();
   const section = useRef<HTMLElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const standing = useStanding();
   const [state, setState] = useState<DeleteState>({ kind: "choosing" });
   const pending = state.kind === "pending";
@@ -346,8 +354,10 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
     }
   };
   useEscape(section, close);
+  // On CANCEL, so that an Enter still held from the menu item deletes nothing: each deletion is
+  // its own choice (the UX ruling of 2026-12-23).
   useEffect(() => {
-    first.current?.focus();
+    cancel.current?.focus();
   }, []);
   const names = dock.presets
     .map(({ name }) => name)
@@ -381,7 +391,7 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
         });
       }
     };
-    write().catch((error: unknown) => {
+    void write().catch((error: unknown) => {
       console.error("dock: the preset could not be deleted", error);
     });
   };
@@ -394,12 +404,11 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
         Deletes the layout from this profile; not undone
       </p>
       <div className="layout-bar__actions">
-        {names.map((name, index) => {
+        {names.map((name) => {
           const chosen = state.kind === "pending" && state.name === name;
           return (
             <button
               key={name}
-              ref={index === 0 ? first : undefined}
               id={idOf(name)}
               type="button"
               className="command"
@@ -419,6 +428,7 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
           );
         })}
         <button
+          ref={cancel}
           type="button"
           className="control"
           aria-disabled={pending ? "true" : undefined}

@@ -181,6 +181,45 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
     ]).toEqual([[["HELM", "SCIENCE"]], null, "SCIENCE", ["HELM", "SCIENCE"]]);
   });
 
+  it("writes the layout as it stands, its hidden places with it", async () => {
+    const dock = dockOf([]);
+    dock.hide("list-test");
+    const standing = dock.saved();
+    const { user, writes } = harnessed(dock);
+    await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
+    await user.type(nameField(), "solo{Enter}");
+
+    expect([writes, Object.keys(standing.hiddenPlaces)]).toEqual([
+      [
+        [
+          {
+            name: "SOLO",
+            layout: { dockview: standing.dockview, hiddenPlaces: standing.hiddenPlaces },
+          },
+        ],
+      ],
+      ["list-test"],
+    ]);
+  });
+
+  it("writes the layout as it stands over the preset it replaces", async () => {
+    const dock = dockOf([helmPreset()]);
+    const standing = dock.saved();
+    const { user, writes } = harnessed(dock);
+    await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
+    await user.type(nameField(), "helm");
+    await user.click(screen.getByRole("button", { name: "REPLACE" }));
+
+    expect(writes).toEqual([
+      [
+        {
+          name: "HELM",
+          layout: { dockview: standing.dockview, hiddenPlaces: standing.hiddenPlaces },
+        },
+      ],
+    ]);
+  });
+
   it("closes on Escape and saves nothing", async () => {
     const { user, writes } = harnessed(dockOf([]));
     await user.click(screen.getByRole("button", { name: "OPEN SAVE" }));
@@ -261,6 +300,21 @@ describe("the layout bar's Save Layout As (plan W06, W06.T5)", () => {
 });
 
 describe("the layout bar's Delete Layout (plan W06, W06.T5)", () => {
+  it("opens with the focus on CANCEL, so that a repeated Enter deletes nothing", async () => {
+    const dock = dockOf([helmPreset()]);
+    const { user, writes } = harnessed(dock);
+    await user.click(screen.getByRole("button", { name: "OPEN DELETE" }));
+    const focused = document.activeElement?.textContent;
+    // An Enter still held from the menu item.
+    await user.keyboard("{Enter}");
+
+    expect([focused, writes, dock.presets.map(({ name }) => name)]).toEqual([
+      "CANCEL",
+      [],
+      ["HELM"],
+    ]);
+  });
+
   it("offers a DELETE button for each of the user's presets", async () => {
     const alpha: SavedPreset = { ...helmPreset(), name: "ALPHA" };
     const { user } = harnessed(dockOf([helmPreset(), alpha]));
@@ -357,11 +411,11 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
     await user.type(nameField(), "science{Enter}");
     await user.click(screen.getByRole("button", { name: "CANCEL" }));
     await user.keyboard("{Escape}");
-    const standing = screen.queryByRole("form", { name: "SAVE LAYOUT AS" }) !== null;
+    const standing = screen.getByRole("form", { name: "SAVE LAYOUT AS" }).tagName;
     await held.answer({ kind: "written" });
 
     expect([standing, screen.queryByRole("form", { name: "SAVE LAYOUT AS" })]).toEqual([
-      true,
+      "FORM",
       null,
     ]);
   });

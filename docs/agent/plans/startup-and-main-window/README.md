@@ -240,7 +240,9 @@ checks by hand and no golden images bind them too. Only what differs is stated h
 
 ## Awaiting the owner
 
-Nothing awaits the owner now.
+- **Deleting or replacing a station layout takes no `ARM`** (W06.T5; the UX ruling of
+  2026-12-23): the guide's sentence beside the `ARM` rule, under "Controls and commanding", needs
+  the owner's confirmation.
 
 - **Keyboard docking: decided by the owner on 2026-12-10.** Dockview's keyboard navigation,
   keyboard docking (the brainstorm's Ctrl+M), multi-row tabs and layout history are in the

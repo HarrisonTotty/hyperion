@@ -2288,3 +2288,20 @@ describe("the keyboard's resize (plan W07, W07.T6)", () => {
     expect(lengthsOf(keptLayout(api.toJSON()).grid)).toEqual([600, 600]);
   });
 });
+
+describe("Save Layout As… while popouts open (W06.T5's validation)", () => {
+  it("reads the layout to save once the popouts still opening stand", async () => {
+    const { controller, fixture } = await defaultDock();
+    const opened: Array<() => void> = [];
+    const opening = new Promise<void>((resolve) => {
+      opened.push(resolve);
+    });
+    Object.defineProperty(fixture.api, "popoutRestorationPromise", { get: () => opening });
+    const read = controller.savedOnceOpen();
+    // A popout's group lands in the layout while the read waits, as a restored one does.
+    controller.hide("list-test");
+    opened[0]?.();
+
+    expect(Object.keys((await read).hiddenPlaces)).toEqual(["list-test"]);
+  });
+});

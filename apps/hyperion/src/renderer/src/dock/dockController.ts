@@ -591,6 +591,16 @@ export class DockController {
   }
 
   /**
+   * The layout as it stands once the popouts a load is opening stand (`popoutRestorationPromise`,
+   * plan W06, Design note 5): what Save Layout As… writes, so that a preset saved as its popouts
+   * still open keeps them all (W06.T5's validation).
+   */
+  async savedOnceOpen(): Promise<SavedLayout> {
+    await this.#api.popoutRestorationPromise;
+    return this.saved();
+  }
+
+  /**
    * Titles the layout with `name`, the preset Save Layout As… has just written as `dockview` (plan
    * W06, Design note 8): the base preset, the baseline the arrangement written, and the active
    * preset while the dock still stands as it was written, `CUSTOM` where it has changed since.
