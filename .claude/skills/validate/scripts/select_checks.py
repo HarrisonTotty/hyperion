@@ -26,9 +26,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# P for a galaxy plan task, R for a rendering plan task; plan_task.py picks the plan set by it. A
-# task (P02.T5), a subtask (P05.T1.a) or a sub-subtask (P14.T54.b.l).
-TASK_RE = re.compile(r"^([PR])(\d{2})\.T(\d+)((?:\.[a-z]+){0,2})$", re.IGNORECASE)
+# P for a galaxy plan task, R for a rendering plan task, G for a game simulation plan task;
+# plan_task.py picks the plan set by it. A task (P02.T5), a subtask (P05.T1.a) or a sub-subtask
+# (P14.T54.b.l).
+TASK_RE = re.compile(r"^([PRG])(\d{2})\.T(\d+)((?:\.[a-z]+){0,2})$", re.IGNORECASE)
 RUST_FILE = re.compile(r"(\.rs|Cargo\.(toml|lock)|clippy\.toml|rustfmt\.toml|rust-toolchain\.toml)$|^\.cargo/")
 TS_FILE = re.compile(
     r"(\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)|package\.json|tsconfig[^/]*\.json|pnpm-lock\.yaml|"
@@ -60,7 +61,8 @@ TWINS_PATHS = re.compile(r"^apps/hyperion/src/renderer/src/view/atmosphere/sourc
 # A test marked slow runs only under `just test-slow`, so a change that touches one runs those slow
 # tests by name beside the gate (never the whole slow suite, which is integration's `just ci-slow`).
 SLOW_MARK = re.compile(r'#\[ignore\s*=\s*"slow')
-DETERMINISM_CRATES = {"hyperion-sim", "hyperion-base", "hyperion-surface", "hyperion-testkit", "hyperion-fit"}
+DETERMINISM_CRATES = {"hyperion-sim", "hyperion-base", "hyperion-surface", "hyperion-testkit", "hyperion-fit",
+                      "hyperion-game", "hyperion-ecs"}
 # `cargo test` runs ts-rs's export tests, which rewrite the checked-in bindings through
 # TS_RS_EXPORT_DIR (.cargo/config.toml). An environment value takes precedence over that config,
 # so pointing it at a scratch directory keeps the tree untouched and `gen-protocol-check` honest.

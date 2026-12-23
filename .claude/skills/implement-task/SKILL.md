@@ -1,6 +1,6 @@
 ---
 name: implement-task
-description: Implements one task or subtask of a HYPERION action plan (IDs like P02.T5, P05.T1.a, R04.T3.c or P14.T54.b.l, plans under docs/agent/plans/) end to end. It gathers the task, the design notes it cites and the brainstorm sections it touches, builds the task under the project rules, validates, reviews, and records deviations in the plan's records (its Risks, or the task's record file once the plan is split). Use whenever the user asks to implement, start, continue or finish a plan task, a milestone step or "the next task", even if they give only the ID.
+description: Implements one task or subtask of a HYPERION action plan (IDs like P02.T5, P05.T1.a, R04.T3.c, G02.T4.c or P14.T54.b.l, plans under docs/agent/plans/) end to end. It gathers the task, the design notes it cites and the brainstorm sections it touches, builds the task under the project rules, validates, reviews, and records deviations in the plan's records (its Risks, or the task's record file once the plan is split). Use whenever the user asks to implement, start, continue or finish a plan task, a milestone step or "the next task", even if they give only the ID.
 argument-hint: "<task-id> [--feature <plan-set>]"
 ---
 
@@ -52,8 +52,8 @@ split, one file per task under `<plan-dir>/<plan-stem>/records/` (the roadmap's 
 built"). The extractor reads both alike.
 
 Plan numbers repeat across plan sets, and the ID's prefix picks the set: `P` for
-`galaxy-generation`, `R` for `rendering-and-planets`. For any other set, add
-`--feature <plan-set>` to every call, and pass it on to `validate` and `review-changes`.
+`galaxy-generation`, `R` for `rendering-and-planets`, `G` for `game-simulation`. For any other
+set, add `--feature <plan-set>` to every call, and pass it on to `validate` and `review-changes`.
 
 Then read:
 
@@ -110,8 +110,9 @@ matching files, and they override habits from other codebases. In addition:
 - Build the files, names and tests the task lists. Keep the names in Provides. If one must change,
   record why in step 7.
 - **Simulation code** (`crates/hyperion-sim`, `crates/hyperion-base`,
-  `crates/hyperion-surface`, `crates/hyperion-testkit`): load the
-  `sim-determinism` skill before writing generators, random draws, or anything a golden file pins.
+  `crates/hyperion-surface`, `crates/hyperion-testkit`, `crates/hyperion-game`,
+  `crates/hyperion-ecs`): load the `sim-determinism` skill before writing generators, random draws,
+  play, the store, or anything a golden file pins.
 - **Operator-facing UI** (`apps/hyperion/src/renderer`): load the `console-ux` skill before writing
   components, CSS, displayed strings or value formatting.
 - Both skills are gated by `paths`, so they may not be offered until you touch matching files. If

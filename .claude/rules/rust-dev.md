@@ -37,6 +37,15 @@ argue with its output.
   `cfg(all(target_arch = "wasm32", target_os = "unknown"))` only, for the client module's exports
   in `src/wasm.rs`; it compiles to `wasm32-unknown-unknown`, where `just gen-surface` builds it into
   the client's module, and never depends on the sim, which depends on it.
+- `hyperion-game` holds play: a session's world, its rules and the tick contract. It does no I/O,
+  reads no clocks, spawns no threads and has no async code, and the same snapshot and commands give
+  the same state bit for bit, natively and on `wasm32-wasip1`. A change to play output bumps
+  `PLAY_VERSION`, never `GENERATOR_VERSION`. It may depend on the store (`hyperion-ecs`), the sim,
+  `hyperion-base` and `serde`, never on `hyperion-surface`, and play never reads a capacity.
+- `hyperion-ecs` is the store beneath the game: entities and their component columns in `EntityId`
+  order, structural changes at named syncs, snapshots and the state hash. It does no I/O, reads no
+  clocks, spawns no threads and has no async code, depends on nothing but its optional `serde`,
+  and its suite runs natively and on `wasm32-wasip1`, with and without the feature.
 - `hyperion-protocol` holds only wire types and their serde/ts-rs derives, with no behaviour.
 - Binaries stay thin: `main.rs` parses configuration and calls into `lib.rs`, so integration tests
   can reach the logic.
@@ -47,9 +56,9 @@ argue with its output.
   errors, missing files. Panic only for a broken invariant, which is a bug.
 - No `unwrap()` outside tests. Use `expect("...")` only when failure is impossible, and have the
   message state why, for example `.expect("hardcoded address is valid")`.
-- Library crates (`hyperion-sim`, `hyperion-protocol`) define concrete error enums that implement
-  `std::error::Error` and are `Send + Sync + 'static`. Never use `()` or `String` as an error type.
-  `anyhow` is for the server binary's top level only.
+- Library crates (`hyperion-sim`, `hyperion-game`, `hyperion-ecs`, `hyperion-protocol`) define
+  concrete error enums that implement `std::error::Error` and are `Send + Sync + 'static`. Never use
+  `()` or `String` as an error type. `anyhow` is for the server binary's top level only.
 - `Display` text for errors is lowercase with no trailing punctuation. Name error types
   verb-object-error: `ParseSeedError`, not `SeedParseError`.
 - Propagate with `?` and add context at the boundary where it is known. Never discard an error
@@ -93,8 +102,9 @@ argue with its output.
   precision loss cannot occur.
 - Never compare floats with `==`. Compare against an explicit tolerance, or use `total_cmp` for
   ordering.
-- Code that runs both natively and as WebAssembly (`hyperion-base`, `hyperion-surface`) follows the
-  sim-determinism skill's "Hazards across targets": signed zeros in `min` and `max`, NaN signs,
+- Code that runs both natively and as WebAssembly (`hyperion-base`, `hyperion-surface`,
+  `hyperion-game`, whose play is hashed alike on both, and `hyperion-ecs`, which holds it) follows
+  the sim-determinism skill's "Hazards across targets": signed zeros in `min` and `max`, NaN signs,
   relaxed SIMD, `f32` and `usize` in the authoritative path.
 
 ## Unsafe
@@ -156,7 +166,7 @@ argue with its output.
   scaffolding with `#` lines and ending with `# Ok::<(), ErrorType>(())`.
 - Use `no_run` for examples needing a network or a long runtime, and `should_panic` or
   `compile_fail` when that is the point. Do not use `ignore`; mark non-Rust blocks as `text`.
-- Link related items with intra-doc links (``[`Simulation::step`]``) instead of bare names.
+- Link related items with intra-doc links (``[`Game::begin_tick`]``) instead of bare names.
 - State the unit, valid range and reference frame of every physical quantity, and cite the source
   of physical constants and astrophysical models.
 - Ordinary `//` comments explain why, never what. Do not leave commented-out code or a `TODO`

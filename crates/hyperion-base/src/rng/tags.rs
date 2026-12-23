@@ -1,9 +1,10 @@
 //! The foundation's registry of domain tags: the tags this crate itself opens.
 //!
-//! One of three registries (plan R04, Design note 4). This one holds only what the foundation
-//! opens, today the self-test stream its tests and goldens draw from; `hyperion_surface::tags`
-//! holds the `surface.*` tags; the sim's `rng::tags` holds every other stage's, and asserts all
-//! three disjoint, so the collision check still covers every tag. A tag belongs here only if code
+//! One of four registries (plan R04, Design note 4; plan G03, T4). This one holds only what the
+//! foundation opens, today the self-test stream its tests and goldens draw from;
+//! `hyperion_surface::tags` holds the `surface.*` tags; the sim's `rng::tags` holds every other
+//! stage's, and asserts the three disjoint; the game's `tags` holds play's, and asserts all four
+//! disjoint, so the collision check still covers every tag. A tag belongs here only if code
 //! in this crate opens it: a registry here would otherwise change, and re-run the client's checks,
 //! with every sim plan's tags.
 //!

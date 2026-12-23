@@ -7,6 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Play: the time rate the scene clock runs at (plan G03, T5), and from plan G04 the sessions.
+hyperion-game.workspace = true
 hyperion-protocol.workspace = true
 hyperion-sim.workspace = true
 # R09's coarse-field cells and resolution codes, for the survey coverage (R09.T18).
@@ -30,6 +32,9 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+# The game's own tick bench needs its harness, and Cargo skips a target whose features are off
+# without a word: asked for here, the workspace's Clippy and `just bench` build it (plan G03, T12).
+hyperion-game = { workspace = true, features = ["testing"] }
 # The coarse pass's reference worlds (`planetary::surface::reference`), which the surface
 # service's tests compute fields from (rendering plan R09, R09.T17).
 hyperion-sim = { workspace = true, features = ["testing"] }

@@ -1,12 +1,14 @@
 ---
 name: sim-determinism
-description: Keeps HYPERION's procedural generation bit-for-bit reproducible across runs, call orders, CPU architectures and WebAssembly. It covers random streams and domain tags, word consumption, iteration and summation order, integer widths, the hazards of code run natively and as WebAssembly (the shared terrain), golden files, GENERATOR_VERSION bumps and statistical-test seeds. Use whenever writing or changing generator code in crates/hyperion-sim, crates/hyperion-base, crates/hyperion-surface or crates/hyperion-testkit, or fitted tables in crates/hyperion-fit, adding random draws, when a golden test fails, or before bumping the generator version.
+description: Keeps HYPERION's procedural generation bit-for-bit reproducible across runs, call orders, CPU architectures and WebAssembly. It covers random streams and domain tags, word consumption, iteration and summation order, integer widths, the hazards of code run natively and as WebAssembly (the shared terrain), golden files, GENERATOR_VERSION bumps and statistical-test seeds. Use whenever writing or changing generator code in crates/hyperion-sim, crates/hyperion-base, crates/hyperion-surface or crates/hyperion-testkit, fitted tables in crates/hyperion-fit, or play code in crates/hyperion-game and the store beneath it in crates/hyperion-ecs, adding random draws, when a golden test fails, or before bumping the generator or play version.
 paths:
   - "crates/hyperion-sim/**"
   - "crates/hyperion-base/**"
   - "crates/hyperion-surface/**"
   - "crates/hyperion-testkit/**"
   - "crates/hyperion-fit/**"
+  - "crates/hyperion-game/**"
+  - "crates/hyperion-ecs/**"
 ---
 
 # Simulation determinism
@@ -19,8 +21,10 @@ the surface crate and the testkit (not the sim, which no browser loads) as the c
 `wasm32-unknown-unknown` under `wasm-bindgen-test` on Electron's V8, where `golden!` compares the
 golden files embedded at compile time (they are blessed natively); `just ci-slow` adds
 their slow suites there (`just test-wasm-slow`); a missing tool fails either gate, naming
-`just wasm-tools`; and nothing checks AArch64. Every determinism crate's own
-`clippy.toml` (the sim's, `hyperion-base`'s, `hyperion-surface`'s and `hyperion-fit`'s) already bans
+`just wasm-tools`; and nothing checks AArch64. The game's suite (`hyperion-game`) and the store's
+(`hyperion-ecs`) run natively and as `wasm32-wasip1` too. Every determinism crate's own
+`clippy.toml` (the sim's, `hyperion-base`'s, `hyperion-surface`'s, `hyperion-fit`'s,
+`hyperion-game`'s and `hyperion-ecs`'s) already bans
 platform maths (go through `hyperion_base::math`, which the sim re-exports as
 `hyperion_sim::math`), `f64::mul_add`, the `algebraic_*` methods and float `to_bits`. The exact
 `libm` pin in the root `Cargo.toml` is part of the output too: changing it is a generator-version
@@ -33,11 +37,14 @@ change. This skill covers what no lint can see.
   (`Stream::open` panics on an `Event`-scope tag). Each property group gets its own domain tag,
   declared inside `domain_tags!` under the plan's heading, as `NAME: <scope variant> = "a.b.c";`
   (for example `GALAXY_PARAMS_STELLAR_MASS: Galaxy = "galaxy.params.stellar_mass";`), by the task
-  that first opens it, in one of three registries: `crates/hyperion-sim/src/rng/tags.rs` for every
+  that first opens it, in one of four registries: `crates/hyperion-sim/src/rng/tags.rs` for every
   stage of the sim (event tags, `body.surface` and `body.surface.detail` included);
   `crates/hyperion-surface/src/tags.rs` for the `surface.*` tags the surface crate opens, and
   `selftest.surface.*` for its `SelfTest` tags; `crates/hyperion-base/src/rng/tags.rs` only for
-  what base itself opens (`selftest.stream`). The sim asserts the three disjoint at compile time.
+  what base itself opens (`selftest.stream`); and `crates/hyperion-game/src/tags.rs` for play's
+  `play.*` tags, every one of scope `Session`, opened only by `Stream::open_session` and stating its
+  moment ("Play state"). The sim asserts the first three disjoint at compile time, listed in its
+  `REGISTRIES`, and the game asserts all four; each registry's `rng/tags` golden pins it.
   An event tag also takes a number in `crates/hyperion-sim/src/id/event_tags.rs`, backed
   by an `Event`-scope domain tag.
 - A tag is never renamed or removed. Its name is hashed into every key it opens.
@@ -124,8 +131,10 @@ specific to code that runs on more than one target:
 - **`min` and `max` are not exact at a signed zero.** Rust's documentation says that when the
   inputs compare equal, such as `+0.0` and `-0.0`, "either input may be returned
   non-deterministically" (`f64::max`, rustc 1.98.1); constant folding orders −0 below +0 while the
-  x86-64 instruction returns the second operand. The height path uses its own sign-fixing `min`
-  and `max` until `f64::minimum` and `maximum` are stable (rust-lang/rust issue 91079).
+  x86-64 instruction returns the second operand. Where the sign of a zero can matter, use
+  `hyperion_base::math::{min, max}`, which fix it (the height path names them through
+  `hyperion_surface::num`), until `f64::minimum` and `maximum` are stable (rust-lang/rust issue
+  91079).
 - **A NaN's sign is not portable.** Rust does not guarantee a NaN's bit pattern across arithmetic,
   so `total_cmp`, `is_sign_positive`, `is_sign_negative` and `copysign` can differ between targets
   on a NaN (`f64::is_sign_positive`'s documentation). Assert heights finite before they are sorted,
@@ -146,6 +155,61 @@ specific to code that runs on more than one target:
   material the server also computes is `f64` end to end; an `f32` rounding in the middle differs
   from the GPU's and from nothing the server knows.
 
+## Play state
+
+`hyperion-game` plays a session: its state is the world, the event queue, the clock, the rate and
+the session's own state, saved, hashed every 64 ticks and replayed bit for bit, natively and on
+`wasm32-wasip1` (the game simulation brainstorm, "Crates and boundaries"; plan G03). Everything
+above binds it, with these differences and additions:
+
+- **A play change bumps `PLAY_VERSION`**, in `crates/hyperion-game/src/version.rs`, once per task,
+  never `GENERATOR_VERSION`: a change to a replay's hashes, a command's effect or a snapshot's
+  contents. Generated output never moves with it.
+- **Order independence binds the game's reads of the generator only.** Play's own state is
+  history by design; its counters (`EntityId`, `seq`, `Tick`) are saved, so they are state, not
+  hidden caches.
+- **Streams by entity, moment and purpose.** Play draws only from
+  `Stream::open_session(session_seed, TAG, SessionKey::new(entity, moment))` under a tag of scope
+  `Session` in the game's registry (`crates/hyperion-game/src/tags.rs`), whose entry states its
+  moment: a command's `seq`, a handler's `EventSeq`, or a lattice index at a named level. Never the
+  tick in a handler or a stepped system: tick boundaries move with the rate. Entity 0 is the
+  session. No stream state is saved.
+- **Nothing inside `begin_tick` or `finish_tick` reads a stamp, a summary or a removal log**
+  (ruling R2.4): not systems, handlers, threshold checks, validation, promotion, demotion or
+  materialisation. Only the views' rebuild does. A change play must remember is saved state.
+- **The lints.** The game's `clippy.toml` bans float bits with no exception (the store's
+  `Canonicaliser::f64` alone hashes a float), `f64::min` and `f64::max` (use
+  `hyperion_base::math::{min, max}`, exact at a signed zero; R4.29), `Vec::capacity`,
+  `Column::buffer_bytes`, `World::buffer_bytes` and the stamp readers (`changed_since`,
+  `removed_since`, `untouched_since`; R4.28). It also bans `World::sync` and `World::begin_tick`
+  but at their one caller each in `game.rs`: every sync goes through the wrapper there, which
+  cancels the events the despawned owned, so a system or a handler queues its changes and never
+  syncs. That wrapper alone reads `World::despawned` and `World::spawned`, banned elsewhere: a
+  tick's start empties both, so inside a tick they move with the rate. Beyond the lint: play never
+  reads a capacity, a `Scratch`'s included, since a reload resets it.
+- **A sort's key ends in the entity's ID**, so no two rows tie. An unstable sort leaves ties in
+  another order on wasm32 than natively, so `sort_unstable_by`, `sort_unstable_by_key` and the
+  `select_nth_unstable` family are banned in the game: `sort_by_key` on `(key, id)` serves. Plain
+  `sort_unstable` stays, for values whose ties are the same value.
+- **A kind's defaults come by `Attach`, a system's temporaries live in `Scratch`** (O1): a kind's
+  starting components come from the groups attached to it on their `world!` lines, never an `Init`
+  or the spawn path; a system's temporaries live in its group's `scratch { }` section, cleared at
+  each use, never in a `static` or a value kept elsewhere.
+- **No `cfg`'d saved state** (R3.23, G03 note 16): no kind, group, column, relation, field or
+  variant of a saved, hashed or logged type sits behind `cfg` or a feature. Test fixtures are
+  always compiled, inert in play and `Server`-only (`Command::Test`, `GameEvent::Test`, test kinds
+  from `KindId` `0xF000`); the `testing` feature gates harness code alone.
+- **Play goldens.** The game's goldens (`crates/hyperion-game/tests/golden/`) begin with
+  `GoldenWriter::play_header(GENERATOR_VERSION.get(), PLAY_VERSION.get())`, two lines, and
+  `golden!` compares both versions. A moved play golden needs a `PLAY_VERSION` bump, or a
+  generator bump that explains it, and the task re-blesses the game's goldens by test name
+  (`HYPERION_BLESS=1 cargo test -p hyperion-game <name>`) in the same commit. `golden_diff.py`
+  requires both current versions on every play golden, reports a moved one with neither bump as a
+  problem and one under a generator bump alone as a check, and holds the generator's goldens to
+  the generator's rules alone. Base's `rng/session_streams` pins the session keying under the
+  generator header alone, base lying beneath the game; `golden_diff.py` holds it to play's rules,
+  so a change to that keying bumps `PLAY_VERSION`.
+
 ## When a golden test fails
 
 Goldens (`crates/*/tests/golden/**/*.golden`) pin output as float bits, so a failure means output
@@ -159,7 +223,10 @@ moved.
    `assert_eq!(GENERATOR_VERSION.get(), N)` test in the same file. So that you don't bump twice,
    check whether the task already bumped, including in its earlier checkpoint commits:
    `golden_diff.py --base <commit before the task's first commit>` shows the rise. The task isn't
-   done until its bump and regenerated goldens are in.
+   done until its bump and regenerated goldens are in. A play golden, under
+   `crates/hyperion-game/tests/golden/`, that moved with no generator change takes a
+   `PLAY_VERSION` bump in `crates/hyperion-game/src/version.rs` instead, with its
+   `play_version_is_…` test, and is re-blessed by test name ("Play state").
 3. Run `just bless`. It refuses to run under `CI`.
 4. Account for every golden that moved (run from the repository root):
 

@@ -18,6 +18,7 @@
 //!   registry in `id/event_tags.rs` names by constant.
 
 use hyperion_base::domain_tags;
+use hyperion_base::rng::DomainTag;
 
 pub use hyperion_base::rng::tags::SELFTEST_STREAM;
 
@@ -1338,13 +1339,20 @@ domain_tags! {
     CLASS_XRB_ACTIVE: System = "class.xrb.active";
 }
 
-/// Fails compilation if a tag's name or hash is in two registries: the foundation's, the surface
-/// crate's and this one, in that order, the order the `rng/tags` golden prints them in.
-const _: () = super::assert_registries_disjoint(&[
+/// The registries beneath the game: the foundation's, the surface crate's and this one, in that
+/// order, the order the `rng/tags` golden prints them in.
+///
+/// The assertion below holds them disjoint, and the game's registry, the fourth, asserts itself
+/// disjoint from all three through this list (plan G03, T4), so a registry added beneath the game
+/// joins both checks at once.
+pub const REGISTRIES: [&[DomainTag]; 3] = [
     hyperion_base::rng::tags::ALL,
     hyperion_surface::tags::ALL,
     ALL,
-]);
+];
+
+/// Fails compilation if a tag's name or hash is in two of the [`REGISTRIES`].
+const _: () = super::assert_registries_disjoint(&REGISTRIES);
 
 #[cfg(test)]
 mod tests {

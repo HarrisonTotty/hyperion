@@ -1,0 +1,39 @@
+[package]
+name = "hyperion-ecs"
+description = "HYPERION's store: the session's world of entities and component columns in EntityId order, for hyperion-game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The library's own harness has no benchmarks: `benches/store.rs` is Criterion's, and libtest's
+# harness rejects Criterion's arguments.
+bench = false
+
+[features]
+# The store's IDs, ticks and snapshots as plain data for serde (G02 Design note 15, R2.2): every
+# `u64` as 16 lowercase hex digits, written by hand. Off by default; in this series nothing but
+# the store's own suite enables it (G02, L12.7).
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+criterion.workspace = true
+hyperion-testkit.workspace = true
+serde_json.workspace = true
+
+# `tests/allocations.rs` (G02 Design note 18): dhat builds for wasm but panics there at its first
+# profiled allocation (G01's K5), so the test and its allocator are native alone.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+dhat.workspace = true
+
+# The churn-load bench (G02.T7): one Criterion group, `store`.
+[[bench]]
+name = "store"
+harness = false
+
+[lints]
+workspace = true
