@@ -14,7 +14,7 @@ import type {
   SavedPreset,
   ScreenBox,
 } from "../../../preload/api";
-import { dockFixture, type DockFixtureOptions } from "../test/dockFixture";
+import { dockFixture, type DockFixtureOptions, FIXTURE_SIZE_PX } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
 import { announcements } from "../test/liveRegions";
 import {
@@ -47,6 +47,7 @@ import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popOut, popoutWindowOf, watchPopouts } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
+import type { DockSizePx } from "./gridSize";
 import { createWholesale, type WholesaleTarget } from "./wholesale";
 import { createViewLock, lockOptions, type ViewLock } from "./viewLock";
 
@@ -59,6 +60,10 @@ function controlled(
   bridge: DockBridge | null = null,
   options: DockFixtureOptions = {},
   presets?: ReadonlyArray<SavedPreset>,
+  dockSize: () => DockSizePx | null = () => ({
+    widthPx: FIXTURE_SIZE_PX.width,
+    heightPx: FIXTURE_SIZE_PX.height,
+  }),
 ): {
   readonly controller: DockController;
   readonly fixture: ReturnType<typeof dockFixture>;
@@ -74,6 +79,7 @@ function controlled(
     bridge,
     announcer: fixture.announcer,
     ...(presets === undefined ? {} : { presets }),
+    dockSize,
   });
   onTestFinished(() => {
     controller.dispose();
@@ -98,8 +104,9 @@ function gridShape(node: ReturnType<DockviewApi["toJSON"]>["grid"]["root"]): unk
 async function defaultDock(
   bridge: DockBridge | null = null,
   options: DockFixtureOptions = {},
+  dockSize?: () => DockSizePx | null,
 ): Promise<ReturnType<typeof controlled>> {
-  const dock = controlled(bridge, options);
+  const dock = controlled(bridge, options, undefined, dockSize);
   dock.controller.restore(dock.controller.defaultSaved());
   await Promise.resolve();
   return dock;
@@ -1836,6 +1843,109 @@ function popoutGroupsOf(api: DockviewApi): ReadonlyArray<unknown> {
     "grid" in popout ? leaves(popout.grid.root) : [[popout.data.views, popout.data.activeView]],
   );
 }
+
+/** How the main window's last shown panel goes, with its two others in popouts. */
+type LastPanelWay = "hidden" | "moved into a popout";
+
+/**
+ * The verdict's steps: from the default, `TEST PATTERN 2` below `LIST TEST`, both popped out by
+ * their tabs, and `TEST PATTERN` gone `way`, so that the main grid holds only the column of the
+ * two groups the popouts came from, hidden at 0 px.
+ */
+async function columnOfOrigins(
+  way: LastPanelWay,
+  dockSize?: () => DockSizePx | null,
+): Promise<{
+  readonly controller: DockController;
+  readonly api: DockviewApi;
+  readonly main: ReturnType<typeof fakeDock>;
+}> {
+  const main = fakeDock();
+  const { opened } = popoutWindows();
+  const { controller, fixture } = await defaultDock(main.api, {}, dockSize);
+  const { api } = fixture;
+  api.addPanel({ id: "test-pattern:2", component: "test-pattern", title: "TEST PATTERN 2" });
+  move(controller, "test-pattern:2", {
+    kind: "group",
+    group: panelOf(api, "list-test").group.id,
+    side: "bottom",
+  });
+  await poppedOut(api, panelOf(api, "list-test"), opened);
+  await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+  switch (way) {
+    case "hidden":
+      controller.hide("test-pattern");
+      break;
+    case "moved into a popout":
+      move(controller, "test-pattern", {
+        kind: "group",
+        group: panelOf(api, "list-test").group.id,
+        side: "center",
+      });
+      break;
+  }
+  await settled();
+  return { controller, api, main };
+}
+
+/**
+ * Whether `layout`'s main grid has a size main's parser takes: finite and more than 0 px, as
+ * `readGridFrame` in `main/dock/parseSavedLayout.ts` asks, which the renderer can't import.
+ */
+function sizedForMain(layout: DockviewLayoutJson): boolean {
+  const { width, height } = layout.grid;
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
+}
+
+describe("a main grid left with only its popouts' origins (plan W03, W03.T6; val-last2)", () => {
+  const ways: ReadonlyArray<LastPanelWay> = ["hidden", "moved into a popout"];
+
+  it.each(ways)("keeps the dock's size, and saves, once TEST PATTERN is %s", async (way) => {
+    const { controller, api, main } = await columnOfOrigins(way);
+    controller.flush();
+    const last = main.saved.at(-1);
+
+    expect([
+      [api.width, api.height],
+      last === undefined ? null : sizedForMain(last.dockview),
+    ]).toEqual([[FIXTURE_SIZE_PX.width, FIXTURE_SIZE_PX.height], true]);
+  });
+
+  it.each(ways)("docks a panel back where it is seen, once TEST PATTERN is %s", async (way) => {
+    const { api } = await columnOfOrigins(way);
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    await settled();
+
+    expect([
+      panelOf(api, "test-pattern:2").api.location.type,
+      panelOf(api, "test-pattern:2").group.api.width > 0,
+      sizedForMain(keptLayout(api.toJSON())),
+    ]).toEqual(["grid", true, true]);
+  });
+
+  it.each([
+    ["no element", null],
+    ["an element of 0 px", { widthPx: 0, heightPx: 0 }],
+  ] as const)("leaves the grid as it is where the dock has %s", async (_name, size) => {
+    const { api } = await columnOfOrigins("hidden", () => size);
+
+    expect(api.width).toBe(0);
+  });
+
+  it.each(ways)("resets to the default across the window once TEST PATTERN is %s", async (way) => {
+    const { controller, api } = await columnOfOrigins(way);
+    await createWholesale(controller, api)({ kind: "reset" });
+    await settled();
+    const widths = api.groups
+      .filter((group) => group.api.location.type === "grid" && group.api.isVisible)
+      .map((group) => group.api.width);
+
+    expect([widths.reduce((sum, width) => sum + width, 0), api.width]).toEqual([
+      FIXTURE_SIZE_PX.width,
+      FIXTURE_SIZE_PX.width,
+    ]);
+  });
+});
 
 describe("a popout that comes to hold the group it came from (plan W03, W03.T6; val-last)", () => {
   const ways: ReadonlyArray<BesideWay> = ["the keyboard", "a tab's drop", "a header's drop"];

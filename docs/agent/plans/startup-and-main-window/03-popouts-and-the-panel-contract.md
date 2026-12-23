@@ -869,6 +869,9 @@ None: the plan is client-only and moves no generated output.
     it came from, and its last panel's leaving recursed in `doRemoveGroup`. `keepOriginsOut`
     (`dock/popoutOrigins.ts`) hears `onDidMutateLayout` and moves such a group's tabs into a fresh
     group, every share and the active group kept, before the layout change reads it.
+  - The validation's fix (val-last2, 2026-12-23): a hide or a move into a popout could leave only a
+    column of hidden origins, made the root at 0 px, so main refused every save. `keepGridSized`
+    (`dock/gridSize.ts`) hears `onDidMutateLayout` and lays it out at `DockControllerOptions.dockSize`.
 - **Deviations in W03.T8, as built (2026-12-11).**
   - `PanelWindowPlace` is a union, its popout member `{ kind: "popout"; box: ScreenBox }`.
     `restoredBox` is on `hyperion:dock:restored-box`. `DockHandlerDeps` gains `restoredBox(box)`,

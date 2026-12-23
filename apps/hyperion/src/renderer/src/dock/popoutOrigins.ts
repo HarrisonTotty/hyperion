@@ -15,10 +15,11 @@
  * So after each change of the layout, a load's aside, each such group's tabs move, in their order
  * and with the one it showed, into a fresh group in its place, and it closes, each group of the
  * popout keeping its share of the window. The popout then names no group that stands, and its
- * groups dock back as a popout's whose origin has gone, into the main grid. The repair runs
- * inside the change's own call, before Dockview's layout change, which the dock reads once a
- * microtask later: no report, save or title reads the layout between the two, and Dockview's
- * live region says nothing of moves within a window.
+ * groups dock back as a popout's whose origin has gone, into the main grid. The repair runs as
+ * Dockview ends the change, before its layout change, which the dock reads once a microtask
+ * later: no report, save or title reads the layout between the two, and Dockview's live region
+ * says nothing of moves within a window. While another popout is opening, Dockview holds the
+ * change open, so the repair waits for that window.
  */
 
 import type { DockviewApi, IDockviewGroupPanel, SerializedDockview } from "dockview-react";

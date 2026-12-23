@@ -2,7 +2,7 @@ import { DockviewReact } from "dockview-react";
 import type { FramePacingName, SavedLayout, SavedPreset } from "../../../preload/api";
 import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
 import { createDockAnnouncer } from "./announcer";
@@ -22,6 +22,7 @@ import { DOCK_OPTIONS } from "./dockOptions";
 import { DockTab } from "./DockTab";
 import { DockWatermark } from "./DockWatermark";
 import { refuseFullDrops } from "./fullDrops";
+import { dockSizeOf } from "./gridSize";
 import { type HostFeeds, useHostValue } from "./panelHost";
 import { DockGpuProvider } from "./gpu/DockGpuProvider";
 import { DockViews } from "./gpu/dockViews";
@@ -135,6 +136,8 @@ export function Dock({
   );
   useEffect(() => addDockDocumentSetup(announcer.setup), [announcer]);
   const [api, setApi] = useState<DockviewApi | null>(null);
+  // The element Dockview lays the main grid out in, whose size a grid fallen to 0 px takes again.
+  const dockElement = useRef<HTMLDivElement>(null);
   const [standing, setStanding] = useState<DockController | null>(null);
   // The strips the controller made at the ready reads, which follow the effect's watcher below.
   const [handOff] = useState(stripsHandOff);
@@ -227,6 +230,7 @@ export function Dock({
       announcer,
       ...(presets === undefined ? {} : { presets }),
       strips: handOff.strips,
+      dockSize: () => dockSizeOf(dockElement.current),
     });
     controller.restore(layout ?? controller.defaultSaved());
     setApi(event.api);
@@ -240,6 +244,7 @@ export function Dock({
         <DockGpuProvider views={views} framePacing={framePacing} bridge={bridge}>
           <TabStripsContext value={handOff.strips}>
             <DockviewReact
+              ref={dockElement}
               className="dock"
               theme={HYPERION_DOCK_THEME}
               components={COMPONENTS}

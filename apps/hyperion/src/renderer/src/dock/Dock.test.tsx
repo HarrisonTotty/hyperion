@@ -281,6 +281,55 @@ describe("the dock's station title", () => {
   });
 });
 
+/** `panel` of `dock` popped out by its tab, the `index`th window of `opened` loaded. */
+async function poppedOutOf(
+  dock: DockReady,
+  panel: string,
+  opened: Parameters<typeof nthPopout>[0],
+  index: number,
+): Promise<void> {
+  let done: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    done = popOut(dock.api, panelOf(dock, panel));
+  });
+  const popout = nthPopout(opened, index);
+  vi.spyOn(popout.second.window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  await act(async () => {
+    popout.second.window.dispatchEvent(new Event("load"));
+    await done;
+  });
+}
+
+describe("the dock's main grid with only its popouts' origins (plan W03, W03.T6; val-last2)", () => {
+  it("lays it out again at the dock element's size once its last shown panel is hidden", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    // jsdom lays nothing out: every element, the one Dockview lays out in among them, is given
+    // the fixture's size.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(FIXTURE_SIZE_PX.width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(FIXTURE_SIZE_PX.height);
+    const { opened } = popoutWindows();
+    const dock = await strictDock();
+    act(() => {
+      dock.controller.newCopy("test-pattern");
+      dock.controller.run({
+        kind: "move-panel",
+        panel: "test-pattern:2",
+        target: { kind: "group", group: panelOf(dock, "list-test").group.id, side: "bottom" },
+      });
+    });
+    await poppedOutOf(dock, "list-test", opened, 0);
+    await poppedOutOf(dock, "test-pattern:2", opened, 1);
+    act(() => {
+      dock.controller.hide("test-pattern");
+    });
+
+    expect([dock.api.width, dock.api.height]).toEqual([
+      FIXTURE_SIZE_PX.width,
+      FIXTURE_SIZE_PX.height,
+    ]);
+  });
+});
+
 /** A development build's dock under `lock`, rendered and ready, its layout `layout`. */
 async function dockUnder(
   lock: ViewLock,

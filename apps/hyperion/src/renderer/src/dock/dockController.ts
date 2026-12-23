@@ -60,6 +60,7 @@ import {
   type ShownPanel,
   showPosition,
 } from "./placement";
+import { keepGridSized, type DockSizePx } from "./gridSize";
 import { keepOriginsOut } from "./popoutOrigins";
 import {
   notPoppedOut,
@@ -177,6 +178,11 @@ export interface DockControllerOptions {
    * its tab opens below the group or to its right. None: no strip is ever full.
    */
   readonly strips?: Pick<TabStrips, "full">;
+  /**
+   * The dock element's size now (plan W03, W03.T6), which a main grid fallen to 0 px is laid out
+   * at again; `null` where it has none. None: the grid is left as it is.
+   */
+  readonly dockSize?: () => DockSizePx | null;
 }
 
 /**
@@ -255,6 +261,8 @@ export class DockController {
   readonly #stopPopoutFailures: () => void;
   // No popout holds the group it came from, which a move can carry into it (W03.T6, val-last).
   readonly #stopOriginsOut: () => void;
+  // The main grid never stands at 0 px, as a hide or a move can leave it (W03.T6, val-last2).
+  readonly #stopGridSized: () => void;
   // Station Layouts' changes, one at a time (plan W06, W06.T3 and T4).
   readonly #wholesale: (target: WholesaleTarget) => Promise<WholesaleOutcome>;
   // The panels whose closed popout's box main is asked about, each shown once it answers (W03.T8).
@@ -318,6 +326,7 @@ export class DockController {
       }
     });
     this.#stopOriginsOut = keepOriginsOut(api);
+    this.#stopGridSized = keepGridSized(api, options.dockSize ?? (() => null));
     this.#wholesale = createWholesale(this, api);
   }
 
@@ -1263,6 +1272,7 @@ export class DockController {
     }
     this.#stopPopoutFailures();
     this.#stopOriginsOut();
+    this.#stopGridSized();
     this.#stationWatchers.clear();
     this.#cancelSave();
   }
