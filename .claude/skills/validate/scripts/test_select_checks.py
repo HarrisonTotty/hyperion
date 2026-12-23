@@ -34,6 +34,14 @@ class TaskIds(unittest.TestCase):
         task, base, feature, warnings = sc.parse_args(sc.repo_root(), ["W01.T4.a"])
         self.assertEqual((task, base, feature, warnings), ("W01.T4.a", "HEAD", None, []))
 
+    def test_a_g_task_id(self) -> None:
+        self.assertEqual(sc.normal_task("G01.T1"), "G01.T1")
+        self.assertEqual(sc.normal_task("g02.t4.C,"), "G02.T4.c")
+        self.assertEqual(sc.normal_task("G03.T9.a.b."), "G03.T9.a.b")
+        task, base, feature, warnings = sc.parse_args(sc.repo_root(), ["G02.T4.c", "--base", "HEAD~1"])
+        self.assertEqual((task, base, feature, warnings), ("G02.T4.c", "HEAD~1", None, []))
+        self.assertIsNone(sc.normal_task("G1.T2"))
+
     def test_what_is_not_a_task_id(self) -> None:
         for word in ("P14.T54.b.l.a", "P1.T2", "P14.54", "HEAD~1", "P14.T54.b-l"):
             self.assertIsNone(sc.normal_task(word), word)

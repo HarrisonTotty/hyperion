@@ -23,8 +23,9 @@ git -C ${CLAUDE_PROJECT_DIR} diff --stat HEAD
 
 Arguments: `$ARGUMENTS`.
 
-- A token like `P02.T5.a` (a galaxy plan), `R04.T3.c` (a rendering plan), `W01.T4.a` (a startup
-  and main window plan) or `P14.T54.b.l` (a sub-subtask) is the plan task under review, and
+- A token like `P02.T5.a` (a galaxy plan), `R04.T3.c` (a rendering plan), `G02.T4.c` (a game
+  simulation plan), `W01.T4.a` (a startup and main window plan) or `P14.T54.b.l` (a sub-subtask) is
+  the plan task under review, and
   `--feature <plan-set>` names its plan set if the prefix alone does not. If there is no task ID,
   take the task from the conversation, or, when the scope is a commit, from that commit's subject.
   If there is still none, skip the plan-conformance reviewer.
@@ -50,10 +51,12 @@ missing. For a committed range, tell the determinism auditor its first and last 
 Route to each reviewer whose area the change touches:
 
 - `rust-reviewer`: `*.rs`, `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`.
-- `determinism-auditor`: anything that could move generated output. That is
+- `determinism-auditor`: anything that could move generated output or play. That is
   `crates/hyperion-sim/`, `crates/hyperion-base/`, `crates/hyperion-surface/`,
-  `crates/hyperion-testkit/`, `crates/hyperion-fit/`, golden files, and the root `Cargo.toml` or
-  `Cargo.lock` (the `libm` pin).
+  `crates/hyperion-testkit/`, `crates/hyperion-fit/`, `crates/hyperion-game/`,
+  `crates/hyperion-ecs/` (the store, which holds play's state),
+  `crates/hyperion-server/src/session/` (the session host, which feeds play its commands), golden
+  files, and the root `Cargo.toml` or `Cargo.lock` (the `libm` pin).
 - `typescript-reviewer`: `*.ts`, `*.tsx`, `*.mts`, `*.cts`, `package.json`, `tsconfig*.json`,
   `.oxlintrc.json`, and `apps/hyperion/src/renderer/index.html` (the CSP). For regenerated bindings
   in `packages/protocol/src/generated/`, also pass the `crates/hyperion-protocol/` files that

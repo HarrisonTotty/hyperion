@@ -13,8 +13,10 @@
 //! pure-Rust `libm`, which is reproducible across platforms though not across its own versions.
 //! The version is therefore pinned with `=`, and golden tests pin function values.
 //!
-//! `f64::sqrt`, `abs`, `floor`, `ceil`, `round`, `trunc`, `min`, `max`, `copysign`, `rem_euclid`
-//! and the four operators are exact and are used directly.
+//! `f64::sqrt`, `abs`, `floor`, `ceil`, `round`, `trunc`, `copysign`, `rem_euclid` and the four
+//! operators are exact and are used directly. So are `f64::min` and `max` where the sign of a zero
+//! result cannot matter; where it can, [`min`] and [`max`] here fix it, −0 below +0, and refuse a
+//! NaN.
 //!
 //! A fused multiply-add goes through [`mul_add`] here, not `f64::mul_add`. Both are specified as
 //! the correctly rounded IEEE 754 `fusedMultiplyAdd`, but where the CPU has no FMA instruction
@@ -27,10 +29,10 @@
 //! Every function here is `#[inline]` and, for the wrappers, exactly `libm`'s result. The
 //! hand-written functions are [`powi`], [`powf_positive`] (`libm`'s `exp` of `libm`'s `log`, for
 //! the stellar formulae alone), [`normal_quantile`], which uses only the wrappers, the four
-//! operators and `sqrt`, and [`two_product`], Dekker's exact product error, which is bit for bit
-//! [`mul_add`]'s and falls back to it outside the range where Dekker's is exact. Some wrappers
-//! have no `f64` method to stand in for, such as [`erf`] and [`j0`], the Bessel function the
-//! rendering plans' terrain uncertainty needs.
+//! operators and `sqrt`, [`two_product`], Dekker's exact product error, which is bit for bit
+//! [`mul_add`]'s and falls back to it outside the range where Dekker's is exact, and [`min`] and
+//! [`max`], which only compare and select. Some wrappers have no `f64` method to stand in for,
+//! such as [`erf`] and [`j0`], the Bessel function the rendering plans' terrain uncertainty needs.
 //!
 //! [`PowBase`] raises one base to several real powers, each bit for bit [`powf`]'s, with `libm`'s
 //! logarithm of the base taken once: `libm`'s `pow` transcribed line for line and split where its
@@ -525,6 +527,52 @@ pub fn powi(x: f64, n: i32) -> f64 {
     if n < 0 { 1.0 / result } else { result }
 }
 
+/// The smaller of `a` and `b`, with −0 below +0.
+///
+/// Rust's `f64::min` and `f64::max` may return either input when the two compare equal, such as
+/// `+0.0` and `-0.0`, and constant folding orders −0 below +0 while the x86-64 instruction returns
+/// the second operand (`f64::max`'s documentation, rustc 1.98.1), so a value compared through
+/// them could differ in its sign bit between the server and the client, or between a native run
+/// and a WebAssembly one. This and [`max`] fix the sign: −0 is below +0, as IEEE 754-2019's
+/// `minimum` and `maximum` order them, until `f64::minimum` and `f64::maximum` are stable
+/// (rust-lang/rust issue 91079). A NaN's sign is not portable either, so they refuse one.
+///
+/// # Panics
+///
+/// If either is a NaN.
+#[must_use]
+#[inline]
+pub fn min(a: f64, b: f64) -> f64 {
+    assert!(!a.is_nan() && !b.is_nan(), "min of a NaN: {a}, {b}");
+    if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a.is_sign_negative() {
+        // Equal, so both are the same value or a pair of zeros; the negative one is the smaller.
+        a
+    } else {
+        b
+    }
+}
+
+/// The larger of `a` and `b`, with +0 above −0: [`min`]'s mirror.
+///
+/// # Panics
+///
+/// If either is a NaN.
+#[must_use]
+#[inline]
+pub fn max(a: f64, b: f64) -> f64 {
+    assert!(!a.is_nan() && !b.is_nan(), "max of a NaN: {a}, {b}");
+    // Equal and a negative zero first: the other is the larger or the same.
+    if a > b || (a >= b && !a.is_sign_negative()) {
+        a
+    } else {
+        b
+    }
+}
+
 /// √(2π), the reciprocal of the standard normal density's peak.
 const SQRT_TAU: f64 = 2.506_628_274_631_000_5;
 
@@ -715,6 +763,7 @@ fn halley(x: f64, u: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use hyperion_testkit::float::{assert_same_bits, bits, ulps_apart};
+    use std::hint::black_box;
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -1026,6 +1075,31 @@ mod tests {
         // 2⁻¹⁰²³ is subnormal and exact; 2⁻¹⁰²⁴ is too, but the positive power overflows first.
         assert_same_bits(powi(2.0, -1023), f64::MIN_POSITIVE / 2.0);
         assert_same_bits(powi(2.0, -1024), 0.0);
+    }
+
+    #[test]
+    fn min_puts_negative_zero_below_positive_zero_both_ways() {
+        assert_same_bits(min(0.0, -0.0), -0.0);
+        assert_same_bits(min(-0.0, 0.0), -0.0);
+        assert_same_bits(min(black_box(0.0), black_box(-0.0)), -0.0);
+        assert_same_bits(min(black_box(-0.0), black_box(0.0)), -0.0);
+    }
+
+    #[test]
+    fn max_puts_positive_zero_above_negative_zero_both_ways() {
+        assert_same_bits(max(0.0, -0.0), 0.0);
+        assert_same_bits(max(-0.0, 0.0), 0.0);
+        assert_same_bits(max(black_box(0.0), black_box(-0.0)), 0.0);
+        assert_same_bits(max(black_box(-0.0), black_box(0.0)), 0.0);
+    }
+
+    #[test]
+    fn min_and_max_order_ordinary_values() {
+        assert_same_bits(min(1.5, -2.0), -2.0);
+        assert_same_bits(max(1.5, -2.0), 1.5);
+        assert_same_bits(min(3.0, 3.0), 3.0);
+        assert_same_bits(max(f64::NEG_INFINITY, -1.0), -1.0);
+        assert_same_bits(min(black_box(-0.0), black_box(-0.0)), -0.0);
     }
 
     /// M. J. Wichura, "Algorithm AS 241: The percentage points of the normal distribution",

@@ -11,10 +11,10 @@
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
 use hyperion_base::Seed;
-use hyperion_base::math::normal_quantile;
+use hyperion_base::math::{self, normal_quantile};
 use hyperion_base::rng::{
-    DetailSeed, DomainTag, Mark, ObjectKey, RawEventKey, Stream, SurfaceSeed, TagScope, Threshold,
-    Thresholds, assert_registries_disjoint, assert_tag_names, tags,
+    DetailSeed, DomainTag, Mark, ObjectKey, RawEventKey, SessionKey, Stream, SurfaceSeed, TagScope,
+    Threshold, Thresholds, assert_registries_disjoint, assert_tag_names, tags,
 };
 
 /// A stream of `seed` under the self-test tag, for item `n` of the galaxy's lists.
@@ -40,6 +40,20 @@ fn normal_quantile_rejects_one_in_debug_builds() {
 #[should_panic(expected = "normal_quantile needs 0 < p < 1, got 0")]
 fn normal_quantile_rejects_zero_in_debug_builds() {
     let _ = normal_quantile(0.0);
+}
+
+// `math.rs`'s `min` and `max`, which moved from the surface crate's `num.rs` in plan G03, T2.b.
+
+#[test]
+#[should_panic(expected = "min of a NaN")]
+fn min_refuses_a_nan() {
+    let _ = math::min(f64::NAN, 1.0);
+}
+
+#[test]
+#[should_panic(expected = "max of a NaN")]
+fn max_refuses_a_nan() {
+    let _ = math::max(1.0, f64::NAN);
 }
 
 // `rng/stream.rs`.
@@ -147,6 +161,29 @@ fn a_detail_seed_never_opens_a_coarse_tag() {
 #[should_panic(expected = "has scope SelfTest, but a detail seed opens only SurfaceDetail tags")]
 fn a_detail_seed_never_opens_a_tag_of_another_scope() {
     let _ = DetailSeed::new(STREAM_SEED).stream(tags::SELFTEST_STREAM, ObjectKey::galaxy());
+}
+
+// `rng/session.rs`.
+
+/// A tag of scope `Session`, minted here: the game's registry holds the real ones, which this
+/// crate cannot see (plan G03, T1).
+const SESSION_TAG: DomainTag = DomainTag::registered("selftest.session", TagScope::Session);
+
+#[test]
+#[should_panic(
+    expected = "domain tag selftest.session has scope Session, which only Stream::open_session opens"
+)]
+fn open_refuses_a_session_tag() {
+    let _ = Stream::open(Seed::new(STREAM_SEED), SESSION_TAG, ObjectKey::galaxy());
+}
+
+#[test]
+#[should_panic(
+    expected = "domain tag selftest.body has scope Body, but a session stream opens only Session tags"
+)]
+fn open_session_refuses_a_body_tag() {
+    const BODY_TAG: DomainTag = DomainTag::registered("selftest.body", TagScope::Body);
+    let _ = Stream::open_session(Seed::new(STREAM_SEED), BODY_TAG, SessionKey::new(0, 0));
 }
 
 // `rng/raw_event.rs`.

@@ -232,6 +232,18 @@ class Split(unittest.TestCase):
         item = by_first(ps.split_text(path, marked, {}))["**Deviations in T1, under a su"]
         self.assertEqual((item.key, item.why), ("W07.T1", "a file mark"))
 
+    def test_a_g_plan_files_its_records_by_its_prefix(self) -> None:
+        path = Path("game-simulation") / "07-a-fixture.md"
+        text = PLAN.replace("P07.", "G07.").replace("decision-p07-", "decision-g07-")
+        result = ps.split_text(path, text, {}, assign=[("**An open point.**", "G07.T4.b")])
+        self.assertEqual(pt.plan_prefix(path), "G07")
+        self.assertEqual(sorted(result.records), ["G07.T1", "G07.T2.a", "G07.T2.b", "G07.T3.a", "G07.T4", "G07.T4.b"])
+        self.assertIsNone(by_first(result)["**P06.T3's seam, as built.** A"].key)  # still another plan's
+        self.assertIn("Records: [07-a-fixture/records/G07.T1.md](07-a-fixture/records/G07.T1.md).", result.text)
+        self.assertIn(pt.FILE_MARK.format(task="G07.T4.b"), result.records["G07.T4.b"])  # read back by FILE_MARK_RE
+        self.assertEqual(ps.recombine(result, result.text, result.records), text)
+        self.assertEqual(ps.check_layout(path, result.text, result.records), [])
+
 
 KEEP = "  " + pt.KEEP_MARK + "\n"
 

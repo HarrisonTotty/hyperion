@@ -89,101 +89,9 @@ pub mod words;
 pub use hyperion_base::{GENERATOR_VERSION, GeneratorVersion, math, units, version};
 pub use rng::Seed;
 
-use std::time::Duration;
-
-/// The mutable, stepped state of one session inside a universe: the ship, the clock, and later the
-/// deltas play makes.
-///
-/// A universe is the immutable `(seed, generator_version)` and is shared by every session in it;
-/// a `Simulation` is what one session changes. The first milestone has no session, so the server
-/// constructs none yet. The session clock runs on the universe clock: [`Simulation::now`] is the
-/// epoch plus the elapsed time, so that a session already knows "now" in the terms every query
-/// takes (plan 04, design note 20).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Simulation {
-    seed: u64,
-    tick: u64,
-    elapsed: Duration,
-}
-
-impl Simulation {
-    /// Creates a session in the universe whose seed is `seed`, at the epoch.
-    #[must_use]
-    pub fn new(seed: u64) -> Self {
-        Self {
-            seed,
-            tick: 0,
-            elapsed: Duration::ZERO,
-        }
-    }
-
-    /// Advances the simulation by one step of length `dt`.
-    pub fn step(&mut self, dt: Duration) {
-        self.tick += 1;
-        self.elapsed += dt;
-    }
-
-    /// The universe's seed: the seed its galaxy is generated from.
-    #[must_use]
-    pub fn seed(&self) -> u64 {
-        self.seed
-    }
-
-    /// Number of steps taken so far.
-    #[must_use]
-    pub fn tick(&self) -> u64 {
-        self.tick
-    }
-
-    /// Total simulated time.
-    #[must_use]
-    pub fn elapsed(&self) -> Duration {
-        self.elapsed
-    }
-
-    /// The session's present on the universe clock: the epoch plus [`Simulation::elapsed`].
-    ///
-    /// # Panics
-    ///
-    /// If more than 2⁶³ − 1 seconds (2.9 × 10¹¹ years) have elapsed, which the universe clock
-    /// cannot represent. No session comes near it.
-    #[must_use]
-    pub fn now(&self) -> time::UniverseTime {
-        let seconds = i64::try_from(self.elapsed.as_secs())
-            .expect("a session's elapsed time is below 2⁶³ seconds");
-        let elapsed = time::Span::new(seconds, self.elapsed.subsec_nanos())
-            .expect("a Duration's subsecond nanoseconds are below 10⁹");
-        time::UniverseTime::EPOCH
-            .checked_add(elapsed)
-            .expect("the epoch plus at most 2⁶³ − 1 seconds is a universe time")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn step_advances_tick_and_elapsed_time() {
-        let mut sim = Simulation::new(42);
-        for _ in 0..3 {
-            sim.step(Duration::from_millis(50));
-        }
-        assert_eq!(sim.tick(), 3);
-        assert_eq!(sim.elapsed(), Duration::from_millis(150));
-    }
-
-    #[test]
-    fn now_is_the_epoch_plus_the_elapsed_time() {
-        let mut sim = Simulation::new(42);
-        assert_eq!(sim.now(), time::UniverseTime::EPOCH);
-        for _ in 0..3 {
-            sim.step(Duration::from_millis(50));
-        }
-        assert_eq!(sim.now(), time::UniverseTime::new(0, 150_000_000).unwrap());
-        sim.step(Duration::from_secs(2));
-        assert_eq!(sim.now(), time::UniverseTime::new(2, 150_000_000).unwrap());
-    }
 
     /// The surface crate reports the generator version the sim generates with, so that the client's
     /// module and the server agree on which surfaces they compute (plan R04, T5).
@@ -193,15 +101,5 @@ mod tests {
             hyperion_surface::generator_version(),
             GENERATOR_VERSION.get()
         );
-    }
-
-    #[test]
-    fn identical_inputs_produce_identical_state() {
-        let run = || {
-            let mut sim = Simulation::new(7);
-            sim.step(Duration::from_millis(16));
-            sim
-        };
-        assert_eq!(run(), run());
     }
 }

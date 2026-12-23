@@ -1,0 +1,12 @@
+# generator_version = 36
+# play_version = 1
+tick[64] = state f162a663496ad2e3 records 63ef6e3380065024
+tick[128] = state 5b1a14c715317ad3 records 1be8a8d7bfdfdd40
+tick[192] = state 9ce6d4ad251aea3d records 1ae570fc52e95d80
+tick[256] = state 1ce9e8ce7c1dce31 records 1ec4c265c79272c0
+tick[320] = state 1191c3bf10a933a6 records 80afc5e0ae0773c6
+tick[384] = state 98e2fb6a4f3ed62e records 361837f01c980b21
+tick[448] = state 5b4073d5010e17a6 records 29c2f79ce012bc7f
+tick[512] = state 5a947a8037abf949 records 700956b574f43a84
+tick[576] = state 6d9d11a4a289a021 records 72632ad4bde2a3f6
+tick[640] = state 615b5d62c330a819 records 22c9bd8a444952f3

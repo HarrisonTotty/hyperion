@@ -15,8 +15,8 @@ use std::f64::consts::{FRAC_PI_4, LN_2, PI};
 use std::num::NonZeroU64;
 
 use hyperion_base::rng::{
-    DetailSeed, DomainTag, ObjectKey, PiecewiseLinear, PiecewisePowerLaw, PowerLaw, Stream,
-    SurfaceSeed, TagScope, Threshold, Thresholds, tags,
+    DetailSeed, DomainTag, ObjectKey, PiecewiseLinear, PiecewisePowerLaw, PowerLaw, SessionKey,
+    Stream, SurfaceSeed, TagScope, Threshold, Thresholds, tags,
 };
 use hyperion_base::{GENERATOR_VERSION, Seed, math};
 use hyperion_testkit::golden;
@@ -37,11 +37,12 @@ mod native_only {
     use hyperion_base::GENERATOR_VERSION;
 
     /// The golden files this suite writes, by name.
-    const FOUNDATION_GOLDENS: [&str; 4] = [
+    const FOUNDATION_GOLDENS: [&str; 5] = [
         "math/functions",
         "math/bessel",
         "rng/samplers",
         "rng/decisions",
+        "rng/session_streams",
     ];
 
     /// The crate's golden directory.
@@ -687,4 +688,30 @@ fn surface_streams_are_pinned() {
         }
     }
     golden!("rng/surface_streams", w.as_str());
+}
+
+/// Eight words of the session streams of twelve keys, under a session tag minted for the test
+/// (plan G03, T1): the session's own key and three entities', each at three moments, the last
+/// `u64::MAX`, lattice index −1's bits, so that the two-step keying of `Stream::open_session` is
+/// pinned on every target. The keying is play's, not the generator's: a change that moves it bumps
+/// `PLAY_VERSION` (the sim-determinism skill's "Play state"), though the file carries the generator
+/// header alone, base lying beneath the game.
+#[test]
+fn session_streams_are_pinned() {
+    const SESSION_TAG: DomainTag = DomainTag::registered("selftest.session", TagScope::Session);
+    let seed = Seed::new(0x5e55_0000_0000_0003);
+    let mut w = writer();
+    for entity in [0, 1, 0x0000_0000_0001_0000, u64::MAX] {
+        for moment in [0, 1, u64::MAX] {
+            let mut stream =
+                Stream::open_session(seed, SESSION_TAG, SessionKey::new(entity, moment));
+            for n in 0..8 {
+                w.u64_hex(
+                    &format!("entity {entity:016x} moment {moment:016x} word {n}"),
+                    stream.next_u64(),
+                );
+            }
+        }
+    }
+    golden!("rng/session_streams", w.as_str());
 }

@@ -218,7 +218,7 @@ mod native_only {
                 "{name} has a clippy.toml of its own"
             );
         }
-        // A sixth crate added without a file of its own is caught.
+        // A crate added without a file of its own is caught.
         let mut added = crates.clone();
         added.push(("hyperion-new".to_owned(), false));
         assert_eq!(
@@ -247,10 +247,56 @@ mod native_only {
     /// The crates the client ships as WebAssembly, which ban relaxed SIMD (Design note 10).
     const CLIENT_CRATES: [&str; 2] = ["hyperion-base", "hyperion-surface"];
 
-    /// The crates whose sources may carry no `target_feature` attribute: the client's two and the
-    /// sim, which links the surface crate.
-    const NO_TARGET_FEATURE_CRATES: [&str; 3] =
-        ["hyperion-base", "hyperion-surface", "hyperion-sim"];
+    /// The crates whose `clippy.toml` bans the relaxed-SIMD intrinsics: the client's two and the
+    /// game, whose file holds base's bans (plan G03, Design note 1).
+    const RELAXED_BANNING_CRATES: [&str; 3] =
+        ["hyperion-base", "hyperion-surface", "hyperion-game"];
+
+    /// What the game's `clippy.toml` bans beyond the shared list and float bits (plan G03, Design
+    /// note 1): `min` and `max`, which are not exact at a signed zero (R4.29), the capacity readers,
+    /// the store's among them, since capacity is not state, and the store's stamp readers, which are
+    /// for views outside the tick (R2.4, R4.28), the world's own sync and start of a tick, which
+    /// `game.rs` alone calls, `World::despawned` and `World::spawned`, which the game's sync wrapper
+    /// alone reads, since a tick's start empties them, and the unstable sorts and selections by a key
+    /// or a comparison, whose ties fall in another order on wasm32 than natively.
+    const GAME_BANS: [&str; 21] = [
+        "f64::min",
+        "f64::max",
+        "alloc::vec::Vec::capacity",
+        "alloc::vec::Vec::spare_capacity_mut",
+        "alloc::collections::vec_deque::VecDeque::capacity",
+        "alloc::collections::binary_heap::BinaryHeap::capacity",
+        "alloc::string::String::capacity",
+        "hyperion_ecs::Column::buffer_bytes",
+        "hyperion_game::world::World::buffer_bytes",
+        "hyperion_ecs::Column::changed_since",
+        "hyperion_ecs::Column::removed_since",
+        "hyperion_ecs::Column::untouched_since",
+        "hyperion_game::world::World::sync",
+        "hyperion_game::world::World::begin_tick",
+        "hyperion_game::world::World::despawned",
+        "hyperion_game::world::World::spawned",
+        "slice::sort_unstable_by",
+        "slice::sort_unstable_by_key",
+        "slice::select_nth_unstable",
+        "slice::select_nth_unstable_by",
+        "slice::select_nth_unstable_by_key",
+    ];
+
+    /// What the store's `clippy.toml` bans beyond the shared list and float bits (plan G02, Design
+    /// note 17): `min` and `max`, which are not exact at a signed zero (R4.29).
+    const STORE_BANS: [&str; 2] = ["f64::min", "f64::max"];
+
+    /// The crates whose sources may carry no `target_feature` attribute: the client's two, the
+    /// sim, which links the surface crate, the game, whose play hashes alike natively and on
+    /// wasip1 (plan G03, T2.a), and the store, which holds play's state (plan G02, Design note 17).
+    const NO_TARGET_FEATURE_CRATES: [&str; 5] = [
+        "hyperion-base",
+        "hyperion-surface",
+        "hyperion-sim",
+        "hyperion-game",
+        "hyperion-ecs",
+    ];
 
     /// The relaxed-SIMD intrinsics of `core::arch::wasm32` on rustc 1.98.1: safe functions, so
     /// callable without `unsafe`, whose NaN, signed-zero and rounding results the engine decides.
@@ -324,7 +370,7 @@ mod native_only {
     #[test]
     fn relaxed_intrinsics_are_banned() {
         let relaxed = relaxed_list();
-        for name in CLIENT_CRATES {
+        for name in RELAXED_BANNING_CRATES {
             let rel = format!("crates/{name}/clippy.toml");
             let text = read(&rel);
             assert_eq!(
@@ -345,6 +391,32 @@ mod native_only {
             }
             assert_each_deletion_is_caught(&rel, &text, &relaxed);
         }
+    }
+
+    #[test]
+    fn the_game_bans_min_max_and_capacity() {
+        let rel = "crates/hyperion-game/clippy.toml";
+        let text = read(rel);
+        let required: Vec<String> = GAME_BANS.iter().map(|path| (*path).to_owned()).collect();
+        assert_eq!(
+            missing(&text, &required),
+            Vec::<String>::new(),
+            "{rel} bans them"
+        );
+        assert_each_deletion_is_caught(rel, &text, &required);
+    }
+
+    #[test]
+    fn the_store_bans_min_and_max() {
+        let rel = "crates/hyperion-ecs/clippy.toml";
+        let text = read(rel);
+        let required: Vec<String> = STORE_BANS.iter().map(|path| (*path).to_owned()).collect();
+        assert_eq!(
+            missing(&text, &required),
+            Vec::<String>::new(),
+            "{rel} bans them"
+        );
+        assert_each_deletion_is_caught(rel, &text, &required);
     }
 
     #[test]

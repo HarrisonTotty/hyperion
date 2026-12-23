@@ -718,6 +718,135 @@ def run_in(root: Path, fn, *args) -> str:
     return out.getvalue()
 
 
+# The game simulation plans (G01.T1): a G02, a G03 citing G02's notes, and a rendering R02 numbered
+# alike, whose notes must never stand in for G02's.
+G02_PLAN = """\
+# Plan G02: The store
+
+## Design notes
+
+1. **The column.** G02's first note.
+
+2. **The tick.** G02's second note.
+
+## Tasks
+
+### G02.T1 The tick
+
+Size S. Design note 2.
+
+### G02.T4 The world
+
+- **G02.T4.c Attached groups.** After note 1.
+
+## Risks and open points
+
+- **T1, as built.** Its record.
+"""
+
+G03_PLAN = """\
+# Plan G03: The game
+
+## Design notes
+
+1. **The game.** G03's first note.
+
+2. **The schedule.** G03's second note.
+
+## Tasks
+
+### G03.T9 The tick contract
+
+#### G03.T9.a The game
+
+Its own Design note 1, G02's Design note 2 and G02 (its note 1), and R02's Design note 2;
+G02.T1 (Design note 2) is a task, so that note is this plan's.
+"""
+
+G_R02_PLAN = """\
+# Plan R02: Shaders
+
+## Design notes
+
+1. **The shader.** R02's first note.
+
+2. **The pass.** R02's second note.
+
+## Tasks
+
+### R02.T1 A shader
+
+Design note 1.
+"""
+
+
+def run_on_sets(fn, *args) -> str:
+    """fn's output on a repository holding G02 and G03 and the rendering plan R02."""
+    with tempfile.TemporaryDirectory() as tmp:
+        plans = Path(tmp) / "docs" / "agent" / "plans"
+        for plan_set, name, text in (
+            ("game-simulation", "02-the-store.md", G02_PLAN),
+            ("game-simulation", "03-the-game.md", G03_PLAN),
+            ("rendering-and-planets", "02-shaders.md", G_R02_PLAN),
+        ):
+            (plans / plan_set).mkdir(parents=True, exist_ok=True)
+            (plans / plan_set / name).write_text(text, encoding="utf-8")
+        out = io.StringIO()
+        with mock.patch.object(pt, "commit_subjects", return_value=""), contextlib.redirect_stdout(out):
+            fn(Path(tmp), *args)
+    return out.getvalue()
+
+
+class GameSimulationPlans(unittest.TestCase):
+    def test_a_g_id_names_the_game_simulation_plans(self) -> None:
+        self.assertEqual(pt.normalise_id("g02.t4.C"), "G02.T4.c")
+        self.assertEqual(pt.plan_prefix(Path("game-simulation") / "02-the-store.md"), "G02")
+        self.assertEqual(pt.PREFIX_SETS["G"], "game-simulation")
+        listing = run_on_sets(pt.show_list, "g02", None).splitlines()
+        self.assertEqual(listing[0], "## docs/agent/plans/game-simulation/02-the-store.md")
+        self.assertIn("G02.T1  The tick  [records]", listing)  # the Risks bullet filed under it
+        self.assertIn("  G02.T4.c  Attached groups", listing)
+        self.assertFalse(any("R02" in line for line in listing), listing)
+        task = run_on_sets(pt.show_task, "G02.T4.c", None)
+        self.assertIn("Plan: docs/agent/plans/game-simulation/02-the-store.md", task)
+        self.assertIn("G02's first note.", task)
+        self.assertNotIn("R02's", task)
+        rendering = run_on_sets(pt.show_list, "R02", None).splitlines()
+        self.assertEqual(rendering[:2], ["## docs/agent/plans/rendering-and-planets/02-shaders.md", "R02.T1  A shader"])
+        self.assertEqual(run_on_sets(pt.show_list, "2", None).count("## docs/agent/plans/"), 2)  # no prefix: both sets
+
+    def test_a_note_cited_beside_a_g_plan_is_looked_up_there(self) -> None:
+        text = "G02's Design note 2; Design note 3 of plan G02; G02 (its note 4); G02.T1 (note 5)"
+        self.assertEqual(pt.cited_notes(text, "G03"), [("G03", "5"), ("G02", "2"), ("G02", "3"), ("G02", "4")])
+        out = run_on_sets(pt.show_task, "G03.T9.a", None)
+        notes = out.split("## Design notes cited by the task", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("1. **The game.** G03's first note.", notes)
+        self.assertIn("2. **The schedule.** G03's second note.", notes)  # beside G02.T1, a task
+        self.assertIn("[G02's design note 1, game-simulation/02-the-store.md]\n1. **The column.**", notes)
+        self.assertIn("[G02's design note 2, game-simulation/02-the-store.md]\n2. **The tick.**", notes)
+        self.assertIn("[R02's design note 2, rendering-and-planets/02-shaders.md]\n2. **The pass.**", notes)
+        self.assertNotIn("R02's first note.", notes)
+
+    def test_the_grid_g_and_r07s_labels_name_no_plan(self) -> None:
+        # G01's lattice and G03's points ("a point of G", "G = 1 s") and R07's check labels (G10,
+        # G11) beside a citation: each note is the citing plan's own.
+        text = (
+            "At a point of G (Design note 3); the lattice with G = 1 s, Design note 4; G10's tolerance\n"
+            "(note 5); G11 for a 13 px disc (Design note 6); in G, notes 7 and 8."
+        )
+        self.assertEqual(pt.cited_notes(text, "R07"), [("R07", k) for k in ("3", "4", "5", "6", "7", "8")])
+        self.assertIsNone(pt.PLAN_NAME_RE.search("a point of G, G = 1 s"))
+        # No plan of another set cites a G plan's note.
+        cited = [
+            f"{plan.relative_to(REPO)}: {owner} note {key}"
+            for plan in sorted(PLANS.glob("*/[0-9][0-9]-*.md"))
+            if (prefix := pt.plan_prefix(plan)) and prefix[0] != "G"
+            for owner, key in pt.cited_notes(plan.read_text(encoding="utf-8"), prefix)
+            if owner[0] == "G"
+        ]
+        self.assertEqual(cited, [])
+
+
 REPO = Path(__file__).resolve().parents[4]
 PLANS = REPO / "docs" / "agent" / "plans"
 

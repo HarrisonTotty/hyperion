@@ -78,6 +78,10 @@ impl Stream {
     /// [`DetailSeed::stream`](super::DetailSeed::stream), never from the universe seed (plan R09,
     /// Design note 2).
     ///
+    /// If the tag's scope is [`TagScope::Session`]: a session tag keys play's streams by a
+    /// [`SessionKey`](super::SessionKey), and only [`Stream::open_session`] opens it (plan G03,
+    /// Design note 11).
+    ///
     /// If the key's scope is not the tag's (Design note 3 of the determinism plan): a tag fixes
     /// what its counter word names, which is what lets a cell's word equal its candidate 0's ID
     /// and body 0 share its system's word. A tag of scope [`TagScope::SelfTest`] accepts a key of
@@ -95,6 +99,11 @@ impl Stream {
             "domain tag {} has scope {:?}, which only a body's surface or detail seed opens",
             tag.name(),
             tag.scope(),
+        );
+        assert!(
+            tag.scope() != TagScope::Session,
+            "domain tag {} has scope Session, which only Stream::open_session opens",
+            tag.name(),
         );
         assert!(
             tag.scope() == object.scope() || tag.scope() == TagScope::SelfTest,

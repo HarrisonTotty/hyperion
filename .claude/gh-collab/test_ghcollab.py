@@ -168,6 +168,18 @@ class MarkerAndMetaTests(unittest.TestCase):
         self.assertEqual((meta["slug"], meta["base_commit"], meta["task"]), ("r10-t13", "be8f8a6f", "R10.T13"))
         self.assertEqual(gc.issue_lane(issue, cfg)[0], "lane/5-r10-t13")
 
+    def test_the_task_pattern_takes_a_g_id(self) -> None:
+        committed = gc.load_config(paths=[gc.REPO_CONFIG])
+        for cfg in (committed, fakes.make_config(Path("."))):
+            m = gc.re.fullmatch(cfg["task_id_pattern"], "G02.T4.c")
+            self.assertIsNotNone(m)
+            self.assertEqual(m.group("plan"), "G02")
+            self.assertEqual(cfg["plan_label"].format(plan=m.group("plan")), "plan:G02")
+            issue = gc.issue_from({"number": 6, "title": "G01.T1 The plan tools read G task IDs", "body": "",
+                                   "labels": [], "author": {"login": "owner"}, "state": "OPEN"})
+            self.assertEqual(gc.brief_meta(issue, cfg)["task"], "G01.T1")
+            self.assertIsNone(gc.re.fullmatch(cfg["task_id_pattern"], "G2.T4"))
+
     def test_a_slug_that_is_not_a_plain_branch_part_is_refused(self) -> None:
         cfg = fakes.make_config(Path("."))
         issue = gc.issue_from({"number": 5, "title": "x", "labels": [], "author": {}, "state": "OPEN",
