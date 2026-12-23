@@ -1,11 +1,13 @@
+import { act, within } from "@testing-library/react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { fakeDock } from "../test/fakeDock";
-import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { focusIn, nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { addDockDocumentSetup } from "./dockDocuments";
+import { focusTab } from "./dockKeys";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popOut, popoutReports, watchPopouts } from "./popouts";
@@ -335,6 +337,105 @@ describe("Pop Out and Dock Back", () => {
       true,
       [],
     ]);
+  });
+});
+
+/** A dock of three panels, `a`, `b` and `c`, the tabs of one group in that order. */
+function threeTabs(): {
+  readonly api: DockviewApi;
+  readonly a: IDockviewPanel;
+  readonly b: IDockviewPanel;
+  readonly c: IDockviewPanel;
+} {
+  const { api, a, b } = twoTabs();
+  const c = api.addPanel({ id: "c", component: "c", position: { referencePanel: a } });
+  return { api, a, b, c };
+}
+
+// Chromium gives the focus of a tab leaving its page to nothing, as jsdom does, and the popout
+// stays the focused window (plan W07, W07.T4, the third validation).
+describe("Dock Back's focus in its popout", () => {
+  it("gives it to the next tab as one tab of three docks back", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, b } = threeTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    act(() => {
+      focusTab(b);
+    });
+    const before = focusIn(popout);
+    act(() => {
+      dockBack(api, b);
+    });
+
+    expect([before, whereIs(b), focusIn(popout)]).toEqual(["tab list-test", "grid", "tab c"]);
+    expect(
+      within(popout.second.document.body)
+        .getByRole("tab", { name: "c" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  it("gives it to the tab before as the last of several docks back", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, c } = threeTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    act(() => {
+      focusTab(c);
+    });
+    act(() => {
+      dockBack(api, c);
+    });
+
+    expect(focusIn(popout)).toBe("tab list-test");
+  });
+
+  it("gives it to the next group's shown tab as a lone tab of a split popout docks back", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, b } = twoTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    // LIST TEST to the right of TEST PATTERN in the popout, each alone in its group.
+    act(() => {
+      b.api.moveTo({ group: a.group, position: "right" });
+      focusTab(a);
+    });
+    act(() => {
+      dockBack(api, a);
+    });
+
+    expect([whereIs(a), whereIs(b), focusIn(popout)]).toEqual(["grid", "popout", "tab list-test"]);
+  });
+
+  it("gives it to the group before's shown tab as a split popout's last group docks back", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, b } = twoTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    act(() => {
+      b.api.moveTo({ group: a.group, position: "right" });
+      focusTab(b);
+    });
+    act(() => {
+      dockBack(api, b.group);
+    });
+
+    expect([whereIs(a), whereIs(b), focusIn(popout)]).toEqual([
+      "popout",
+      "grid",
+      "tab test-pattern",
+    ]);
+  });
+
+  it("leaves it where it stands on a tab that stays", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, c } = threeTabs();
+    const popout = await poppedOut(api, a.group, opened);
+    act(() => {
+      focusTab(c);
+    });
+    act(() => {
+      dockBack(api, a);
+    });
+
+    expect([whereIs(a), focusIn(popout)]).toEqual(["grid", "tab c"]);
   });
 });
 

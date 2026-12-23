@@ -113,3 +113,15 @@ export async function poppedOut(
   expect(await done).toBe(true);
   return popout;
 }
+
+/**
+ * What holds the focus in `popout`'s document: a tab, by its name, else the element's tag, as
+ * `BODY` where the focus has gone to nothing. jest-dom's `toHaveFocus` takes no element of a second
+ * window.
+ */
+export function focusIn(popout: OpenedPopout): string {
+  const focused = popout.second.document.activeElement;
+  return focused?.getAttribute("role") === "tab"
+    ? `tab ${focused.getAttribute("aria-label") ?? ""}`
+    : (focused?.tagName ?? "nothing");
+}

@@ -4,7 +4,7 @@ import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 import { describe, expect, it, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
-import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { focusIn, nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { DockHeaderActions } from "./DockHeaderActions";
 import { popOut } from "./popouts";
@@ -80,6 +80,28 @@ describe("a group's header actions", () => {
       screen.getByRole("button", { name: "DOCK BACK" }).textContent,
       screen.queryByRole("button", { name: "POP OUT" }),
     ]).toEqual(["popout", "DOCK BACK", null]);
+  });
+
+  it("gives its popout's focus to the next group's shown tab at DOCK BACK of a split popout's group", async () => {
+    const user = userEvent.setup();
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const moved = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { referencePanel: panel },
+    });
+    const popout = await poppedOut(api, panel.group, opened);
+    // LIST TEST to the right of TEST PATTERN in the popout, a group of its own.
+    act(() => {
+      moved.api.moveTo({ group: panel.group, position: "right" });
+    });
+    renderActions(api, moved.group);
+
+    await user.click(screen.getByRole("button", { name: "DOCK BACK" }));
+
+    expect([moved.group.api.location.type, focusIn(popout)]).toEqual(["grid", "tab test-pattern"]);
   });
 
   it("reads PENDING, held back, until its window opens, and opens no second window", async () => {

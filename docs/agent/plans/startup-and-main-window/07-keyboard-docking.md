@@ -891,6 +891,16 @@ None: the plan is client-only and moves no generated output.
     the window's `blur`, which Chromium sends after it and which gives the focus back to the anchor;
     a press on what takes no focus has closed the menu at its `pointerdown`. `test/windowBlur.ts`
     sends a window's blur in Chromium's order.
+  - **The third validation's fixes (val-stack-3):** `dockKeys.ts` gains `handFocusOn(api, item,
+leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, item)`'s tab, read
+    before: the next tab, else the one before, else the shown tab of the next group in its document,
+    in F6's order (`groupsInOrder`), else of the one before. A focus `leave` doesn't drop stays.
+    `dockBack` runs its moves through it, for the menu's `DOCK BACK` and the header's alike: Chromium
+    gives the focus of a tab leaving its page to nothing, and the popout keeps the window's focus. A
+    whole popout's window closes as before. The menu's `HIDE` runs through it too, so that a lone
+    tab's gives the focus to the group beside; Delete, Dockview's own, still gives it to a tab of the
+    same group alone. `DockTab` keeps its open menu in a ref, which the lock's watcher reads, to focus
+    the anchor outside a render. `test/popoutWindows.ts` gains `focusIn`.
 
 - **Deviations in W07.T5.b, as built (2026-12-23).**
   - **`moveWords(state, panelTitle)`** gives `MoveWords` (`head`, `place`, `reason`), which

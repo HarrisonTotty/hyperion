@@ -293,6 +293,19 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     expect(screen.getByRole("tab", { name: "TEST PATTERN" })).toHaveFocus();
   });
 
+  it("gives the focus to the group beside's shown tab after the menu's HIDE of a lone tab", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
+
+    expect(screen.queryByRole("tab", { name: "LIST TEST" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "TEST PATTERN" })).toHaveFocus();
+  });
+
   it("opens its menu again once its panel has docked back from a popout", async () => {
     const { opened } = popoutWindows();
     const user = userEvent.setup();
@@ -377,5 +390,32 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     expect(inMenu).toBe(true);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
+  });
+
+  it("gives the focus back to its tab as the lock comes, not in a later render", async () => {
+    const user = userEvent.setup();
+    openedMain();
+    const lock = createViewLock(false);
+    render(
+      <ViewLockContext value={lock}>
+        <Dock developmentBuild onReady={() => undefined} />
+      </ViewLockContext>,
+    );
+    await act(async () => undefined);
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    const tab = screen.getByRole("tab", { name: "LIST TEST" });
+    // Within one `act` React renders nothing until it ends: the focus has moved at the lock itself.
+    const focusAtLock: Array<Element | null> = [];
+    act(() => {
+      lock.set(true);
+      focusAtLock.push(document.activeElement);
+    });
+
+    expect(focusAtLock).toEqual([tab]);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(tab).toHaveFocus();
   });
 });

@@ -15,11 +15,14 @@ import { focusedGroupIn } from "./groupFocus";
 
 /**
  * The groups standing in `document`, the main window's grid's or a popout's (plan W03, W03.T3), in
- * its order, left to right and top to bottom, as its grid nests them: a split view places each
+ * F6's order, left to right and top to bottom, as its grid nests them: a split view places each
  * view's element at its index. A group holding no panel, as the place a popped-out group leaves in
  * the main grid, is passed over.
  */
-function groupsIn(api: DockviewApi, document: Document): ReadonlyArray<DockviewGroupPanel> {
+export function groupsInOrder(
+  api: DockviewApi,
+  document: Document,
+): ReadonlyArray<DockviewGroupPanel> {
   return api.groups
     .filter((group) => group.element.ownerDocument === document && group.activePanel !== undefined)
     .toSorted((a, b) =>
@@ -47,6 +50,58 @@ export function focusTab(panel: IDockviewPanel): void {
   panel.api.setActive();
   const tab = panel.group.element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
   tab?.focus();
+}
+
+/**
+ * The tab to take the focus as `item`, a tab or a group, leaves its window's document, read before
+ * it goes (plan W07, W07.T4): for a tab, the next of its group, else the one before, as Delete
+ * gives it in the strip; else the shown tab of the next group there, in F6's order, else of the one
+ * before; `undefined` where no other group stands there.
+ */
+export function focusHeirOf(
+  api: DockviewApi,
+  item: IDockviewPanel | DockviewGroupPanel,
+): IDockviewPanel | undefined {
+  const group = "panels" in item ? item : item.group;
+  if (!("panels" in item)) {
+    const tabs = group.panels;
+    const at = tabs.indexOf(item);
+    const next = tabs[at + 1] ?? tabs[at - 1];
+    if (next !== undefined) {
+      return next;
+    }
+  }
+  const groups = groupsInOrder(api, group.element.ownerDocument);
+  const at = groups.indexOf(group);
+  return (groups[at + 1] ?? groups[at - 1])?.activePanel;
+}
+
+/**
+ * Runs `leave`, which takes `item`, a tab or a group, out of its window's document, and gives the
+ * focus it drops there to the tab {@link focusHeirOf} read before it went (plan W07, W07.T4).
+ *
+ * @remarks
+ * Chromium gives the focus of an element leaving its page to nothing, the body, while the window
+ * keeps the system's focus, so that the strip's keys would do nothing until F6. A focus `leave`
+ * doesn't drop, on another tab or in a panel's content, stays where it is.
+ *
+ * @example
+ * handFocusOn(api, panel, () => {
+ *   panel.api.moveTo({ group: api.addGroup({ direction: "right" }) });
+ * });
+ */
+export function handFocusOn(
+  api: DockviewApi,
+  item: IDockviewPanel | DockviewGroupPanel,
+  leave: () => void,
+): void {
+  const page = ("panels" in item ? item : item.group).element.ownerDocument;
+  const heir = focusHeirOf(api, item);
+  leave();
+  const { activeElement, body } = page;
+  if (heir !== undefined && (activeElement === null || activeElement === body)) {
+    focusTab(heir);
+  }
 }
 
 /** The entry `step` places from `current` in `entries`, wrapping. */
@@ -102,7 +157,7 @@ export function watchDockKeys(document: Document, api: DockviewApi): () => void 
     let target: IDockviewPanel | undefined;
     switch (step.of) {
       case "group":
-        target = stepped(groupsIn(api, document), current, step.step)?.activePanel;
+        target = stepped(groupsInOrder(api, document), current, step.step)?.activePanel;
         break;
       case "tab":
         target =

@@ -1,5 +1,5 @@
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { DockContext } from "./dockContext";
@@ -61,8 +61,14 @@ export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const openers = dock?.tabMenus ?? null;
   // The menu while it is open: the tab it stands under, Dockview's own tab element, which holds the
   // focus and takes the `contextmenu`; its items as they stood when it opened; and a count of its
-  // openings, so that a second opens it afresh, its focus on its first item again.
+  // openings, so that a second opens it afresh, its focus on its first item again. Its ref holds it
+  // as last set, for the lock's watcher, which moves the focus and so must not read it in a render.
   const [menu, setMenu] = useState<TabMenu | null>(null);
+  const openMenu = useRef<TabMenu | null>(null);
+  const showMenu = useCallback((next: TabMenu | null) => {
+    openMenu.current = next;
+    setMenu(next);
+  }, []);
 
   // Opened from the dock document's one listener, which finds the tab at the event: Dockview builds
   // a new tab element at each move between groups, a pop out and a dock back among them.
@@ -78,14 +84,14 @@ export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
           return;
         }
         const items = tabMenuItems({ api: containerApi, panel }, lock);
-        setMenu((open) => ({
+        showMenu({
           anchor: tab,
           group: panel.group,
           items,
-          opening: (open?.opening ?? 0) + 1,
-        }));
+          opening: (openMenu.current?.opening ?? 0) + 1,
+        });
       }),
-    [openers, api, containerApi, lock, announcer],
+    [openers, api, containerApi, lock, announcer, showMenu],
   );
 
   // A menu open as the lock comes closes, nothing on it may change the layout then; the focus in it
@@ -96,15 +102,14 @@ export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
         if (!lock.get()) {
           return;
         }
-        setMenu((open) => {
-          const focused = open?.anchor.ownerDocument.activeElement ?? null;
-          if (open !== null && (focused?.closest('[role="menu"]') ?? null) !== null) {
-            open.anchor.focus();
-          }
-          return null;
-        });
+        const open = openMenu.current;
+        const focused = open?.anchor.ownerDocument.activeElement ?? null;
+        if (open !== null && (focused?.closest('[role="menu"]') ?? null) !== null) {
+          open.anchor.focus();
+        }
+        showMenu(null);
       }),
-    [lock],
+    [lock, showMenu],
   );
 
   return (
@@ -119,7 +124,7 @@ export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
           label={title}
           items={menu.items}
           onClose={() => {
-            setMenu(null);
+            showMenu(null);
           }}
         />
       )}

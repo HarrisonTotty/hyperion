@@ -6,7 +6,7 @@ import type { IDockviewPanel } from "dockview-react";
 
 import { dockFixture } from "../test/dockFixture";
 import { movingDock } from "../test/movingDock";
-import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { focusIn, nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
@@ -183,7 +183,7 @@ describe("a tab's menu", () => {
     },
   );
 
-  it("keeps the focus in its popout after DOCK BACK of one tab of several", async () => {
+  it("gives its popout's focus to the next tab after DOCK BACK of one tab of several", async () => {
     const { opened } = popoutWindows();
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
@@ -195,21 +195,20 @@ describe("a tab's menu", () => {
     if (dockBackItem === undefined) {
       throw new Error("a tab of a popout offers DOCK BACK");
     }
-    // TEST PATTERN shown and its tab focused, so that the focus would go with the tab it docks back.
+    // TEST PATTERN shown and its tab focused, as the menu gives the focus back before its item runs.
     act(() => {
       focusTab(panel);
     });
-    const before = popout.second.document.activeElement?.textContent;
+    const before = focusIn(popout);
     act(() => {
       dockBackItem.run();
     });
 
-    expect(before).toContain("test-pattern");
-    expect([
-      panel.group.api.location.type,
-      popout.second.document.activeElement?.getAttribute("aria-label") ??
-        popout.second.document.activeElement?.textContent,
-    ]).toEqual(["grid", expect.stringContaining("list-test")]);
+    expect([before, panel.group.api.location.type, focusIn(popout)]).toEqual([
+      "tab test-pattern",
+      "grid",
+      "tab list-test",
+    ]);
   });
 });
 

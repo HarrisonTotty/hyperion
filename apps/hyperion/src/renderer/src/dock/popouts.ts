@@ -14,7 +14,7 @@ import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-r
 import type { DockApi, PopoutReport, ScreenBox } from "../../../preload/api";
 import { catalogueEntry, parseInstanceId } from "./catalogue";
 import { openDockDocument } from "./dockDocuments";
-import { focusTab } from "./dockKeys";
+import { focusTab, handFocusOn } from "./dockKeys";
 import type { DockViews } from "./gpu/dockViews";
 
 /**
@@ -191,6 +191,11 @@ function isWholePopout(api: DockviewApi, item: PopoutItem): boolean {
  * It docks nothing back while a popout from `item`'s group is opening, a tab of it popping out into
  * a window of its own, as the header's `DOCK BACK` then stands held back: else the whole popout,
  * the tab on its way out among it, would go back.
+ *
+ * A part docked back leaves its popout's focus on the next tab there, else on the next group's
+ * shown tab ({@link handFocusOn}): the popout stays the focused window, and Chromium gives the focus
+ * of a tab or a control leaving the page to nothing. A whole popout's window closes, and the main
+ * window's focus stands as it was.
  */
 export function dockBack(api: DockviewApi, item: PopoutItem): void {
   const popout = popoutWindowOf(groupOf(item));
@@ -199,11 +204,15 @@ export function dockBack(api: DockviewApi, item: PopoutItem): void {
   }
   if (isWholePopout(api, item)) {
     popout.close();
-  } else if (isGroup(item)) {
-    item.api.moveTo({ position: "right" });
-  } else {
-    item.api.moveTo({ group: api.addGroup({ direction: "right" }) });
+    return;
   }
+  handFocusOn(api, item, () => {
+    if (isGroup(item)) {
+      item.api.moveTo({ position: "right" });
+    } else {
+      item.api.moveTo({ group: api.addGroup({ direction: "right" }) });
+    }
+  });
 }
 
 /**
