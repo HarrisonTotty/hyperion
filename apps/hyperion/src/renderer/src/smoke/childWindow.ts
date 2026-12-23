@@ -50,6 +50,16 @@ export const CHILD_RESIZED = { width: 800, height: 600 } as const;
 /** The share of the run at which the opener moves `moved instrument` into the child (W05). */
 export const MOVE_AT = 0.8;
 
+/**
+ * How long before main's minimize ({@link ChildWindowRates.minimizeAtMs}) a `hidden` still counts
+ * as the spell, ms: main's clock starts at the child's creation, a little before the page's, so its
+ * minimize can reach the page early.
+ */
+export const SPELL_SLACK_MS = 500;
+
+/** The share of the frames its own rate gives in the spell that the child must draw there. */
+export const SPELL_SHARE = 0.5;
+
 /** The moved instrument's canvas, CSS px: a slot's, in the opener's top right, then the child's. */
 export const MOVED_SIZE = { width: 320, height: 240 } as const;
 
@@ -66,6 +76,11 @@ export interface ChildWindowRates {
   readonly childHz: number;
   /** An offscreen child on the opener's display: the harness's proof, paced offscreen. */
   readonly hidden: boolean;
+  /**
+   * When main minimizes a shown opener, ms from the child's opening (`openerSpellOf` in
+   * `src/smoke/childWindow.ts`); `null` in a hidden run, which never minimizes it.
+   */
+  readonly minimizeAtMs: number | null;
 }
 
 /**
@@ -220,14 +235,25 @@ export type OpenerSpell =
     };
 
 /**
- * Whether the child drew on while the opener was minimized: frames of the child's in the spell,
- * with the opener's beside them. A hidden run has no spell, and one the page never saw, where the
- * window manager ignores the minimize (i3), passes as `not measured` with its reason (Design
- * note 10): another machine's run owes the reading.
+ * Whether a `hidden` `elapsedMs` into the run is the minimized spell's start: not before main's
+ * minimize, less {@link SPELL_SLACK_MS}, and never in a hidden run.
+ */
+export function spellCounts(elapsedMs: number, minimizeAtMs: number | null): boolean {
+  return minimizeAtMs !== null && elapsedMs >= minimizeAtMs - SPELL_SLACK_MS;
+}
+
+/**
+ * Whether the child drew on while the opener was minimized: at least {@link SPELL_SHARE} of the
+ * frames its own rate gives in the spell, with the opener's frames beside them. A hidden run has
+ * no spell, and one the page never saw, where the window manager ignores the minimize (i3), passes
+ * as `not measured` with its reason (Design note 10): another machine's run owes the reading.
+ *
+ * @param childPeriodMs - The median of the child's frame intervals over the run, ms: its own rate.
  */
 export function spellReading(
   spell: OpenerSpell,
   hidden: boolean,
+  childPeriodMs: number,
 ): { readonly pass: boolean; readonly detail: string } {
   if (hidden) {
     return { pass: true, detail: "not measured: a hidden run never minimizes its opener" };
@@ -242,11 +268,18 @@ export function spellReading(
       };
       break;
     case "seen": {
-      const figures = `${String(spell.childFrames)} of the child's frames and ${String(spell.openerFrames)} of the opener's in the opener's ${spell.ms.toFixed(0)} ms hidden${spell.ended ? "" : ", never seen visible again"}`;
-      reading =
-        spell.childFrames > 0
-          ? { pass: true, detail: figures }
-          : { pass: false, detail: `the child drew no frame: ${figures}` };
+      const dueFrames = spell.ms / childPeriodMs;
+      const figures = `${String(spell.childFrames)} of the child's frames, of the ${dueFrames.toFixed(0)} its own p50 of ${childPeriodMs.toFixed(2)} ms gives, and ${String(spell.openerFrames)} of the opener's in the opener's ${spell.ms.toFixed(0)} ms hidden${spell.ended ? "" : ", never seen visible again"}`;
+      const drewOn =
+        Number.isFinite(dueFrames) &&
+        spell.childFrames > 0 &&
+        spell.childFrames >= SPELL_SHARE * dueFrames;
+      reading = drewOn
+        ? { pass: true, detail: figures }
+        : {
+            pass: false,
+            detail: `the child drew under ${String(SPELL_SHARE * 100)}% of its own rate's frames: ${figures}`,
+          };
       break;
     }
   }
@@ -442,11 +475,17 @@ export async function runChildWindow(
     childFrames: number;
   } = { startMs: null, endMs: null, openerFrames: 0, childFrames: 0 };
   const inSpell = (): boolean => spell.startMs !== null && spell.endMs === null;
+  const start = performance.now();
   const onVisibility = (): void => {
-    if (document.visibilityState === "hidden" && spell.startMs === null) {
-      spell.startMs = performance.now();
+    const nowMs = performance.now();
+    if (
+      document.visibilityState === "hidden" &&
+      spell.startMs === null &&
+      spellCounts(nowMs - start, rates.minimizeAtMs)
+    ) {
+      spell.startMs = nowMs;
     } else if (document.visibilityState === "visible" && inSpell()) {
-      spell.endMs = performance.now();
+      spell.endMs = nowMs;
     }
   };
   document.addEventListener("visibilitychange", onVisibility);
@@ -494,7 +533,6 @@ export async function runChildWindow(
   let sizesBeforeResize = 0;
   let closedAtMs: number | null = null;
   let framesAfterClose = 0;
-  const start = performance.now();
   await new Promise<void>((resolve) => {
     const tick = (nowMs: number): void => {
       if (last !== null) {
@@ -589,6 +627,7 @@ export async function runChildWindow(
           childFrames: spell.childFrames,
         },
     rates.hidden,
+    percentile(childIntervals, 0.5),
   );
   checks.check(SPELL_CHECK, minimized.pass, minimized.detail);
   openerViews.closing();

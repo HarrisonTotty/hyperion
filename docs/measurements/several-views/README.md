@@ -72,9 +72,10 @@ right into the child's. With one display it refuses (exit 2) and opens nothing. 
       child window under the Vulkan surface (R07's Risks, "Hidden-window resizes restart the GPU
       process").
 - [ ] While the main window is minimized, the child draws on: its ground keeps breathing. The
-      record's `W05 the child drew on while the opener was minimized` line counts both windows'
-      frames in the spell, or reads `not measured` where the window manager ignores the minimize
-      (i3), which another machine's run then owes.
+      record's `W05 the child drew on while the opener was minimized` line passes on at least half
+      the frames the child's own rate gives in the spell, and `W05 opener restore asked at` reads
+      `minimized until then: yes`. Where the window manager ignores the minimize (i3) they read
+      `not measured` and `no`, and another machine's run owes the reading.
 - [ ] At 48 s the small view leaves the main window and draws in the child's top right; the
       record's `W05 the moved view was released at the move and drew in the child` line passes.
 - [ ] The run ends with `child window check: exit 0`. Commit the record it names.

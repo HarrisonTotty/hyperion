@@ -1583,6 +1583,12 @@ async function soak(): Promise<Report> {
 /** R07.T21's child window instead of the checks, for `seconds`. */
 const childSeconds = Number(parameters.get("child") ?? "0");
 
+/** Main's minimize of a shown opener, ms, from its `childMinimizeMs`; `null` where it gives none. */
+function minimizeAtOf(text: string | null): number | null {
+  const ms = text === null || text.length === 0 ? Number.NaN : Number(text);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /** Runs the child-window scene and reports its figures. */
 async function childWindow(): Promise<Report> {
   const checks = new Checks();
@@ -1592,6 +1598,7 @@ async function childWindow(): Promise<Report> {
     mainHz: Number(parameters.get("mainHz") ?? "0"),
     childHz: Number(parameters.get("childHz") ?? "0"),
     hidden: parameters.get("childHidden") === "1",
+    minimizeAtMs: minimizeAtOf(parameters.get("childMinimizeMs")),
   });
   return {
     variant: "child-window",

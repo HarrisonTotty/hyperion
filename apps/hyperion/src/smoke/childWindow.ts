@@ -7,7 +7,7 @@
  * R01.T13's prototype was a scratch branch that no longer exists, so this harness rebuilds it in
  * the smoke harness, outside the client, whose every window stays denied: an opener whose full
  * window canvas stands for the main view, and a same-origin `window.open` child on another display
- * whose canvas is a view of the opener's engine, drawn from the opener's animation frames. The page
+ * whose canvas is a view of the opener's engine, drawn in the child's own animation frames. The page
  * keeps R01.T13's rule as R07.T21 amended it (it drops the child's view at the opener's `close()`
  * of it, or on the child's `pagehide` where the child closes otherwise) and records both windows'
  * frame intervals, each view's GPU time and what follows the child's closing. A hidden

@@ -628,5 +628,8 @@ None: the plan is client-only and moves no generated output.
   - Main's spell is `openerSpellOf` in `src/smoke/childWindow.ts`. It logs
     `W05 opener minimize asked at` and `W05 opener restore asked at`, and the record's by-eye list
     gains two W05 items.
+  - The spell counts from 500 ms before main's minimize, which main passes the page as
+    `childMinimizeMs`, and passes on half the frames the child's own p50 gives there. Main's restore line adds `minimized until then: yes` or `no`, and restores an
+    opener whose child closed in the spell (the validation, 2026-12-23).
   - Left undone: the RTX 3080's `just child-window-check --hidden --seconds 8`, the owner's. In the
     pod the script refuses with no X server; its by-hand headless run is in the lane's outbox.
