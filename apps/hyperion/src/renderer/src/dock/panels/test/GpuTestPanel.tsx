@@ -266,7 +266,7 @@ export function GpuTestPanel({ instance, host }: PanelProps) {
   // A move's window reads `—` until main reads its display.
   const display = displayOf?.window === hostWindow ? displayOf.reading : null;
   const displayHz = display?.refreshHz ?? null;
-  const pacing = pacingOf(readings.intervalsMs, displayHz);
+  const pacing = pacingOf(readings, displayHz, gpu.framePacing);
 
   return (
     <section className="gpu-test" aria-label="GPU test">

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   DisplayReading,
   DockApi,
+  FramePacingName,
   GraphicsLaunchMode,
   ScreenBox,
 } from "../../../../../preload/api";
@@ -80,6 +81,8 @@ interface DockOptions {
   readonly display?: DisplayReading;
   /** The bridge's `displayAt`, in place of fakeDock's. */
   readonly displayAt?: DockApi["displayAt"];
+  /** The launch's frame pacing: `display`, the default launch's, unless given. */
+  readonly framePacing?: FramePacingName;
 }
 
 /** The dock around a test's panels: a status store, the provider, the bridge to main. */
@@ -96,7 +99,12 @@ function dockAround(
     dock,
     wrap: (children) => (
       <GraphicsStatusContext value={store}>
-        <DockGpuProvider views={views} framePacing="display" source={source} bridge={bridge}>
+        <DockGpuProvider
+          views={views}
+          framePacing={options.framePacing ?? "display"}
+          source={source}
+          bridge={bridge}
+        >
           {children}
         </DockGpuProvider>
       </GraphicsStatusContext>
@@ -158,11 +166,11 @@ function frameAt(fake: FakePanelHost, timeMs: number): void {
   });
 }
 
-/** Runs the host's frames `count` times at 60 Hz after `fromMs`; the time of the last. */
-function framesAfter(fake: FakePanelHost, fromMs: number, count: number): number {
+/** Runs the host's frames `count` times at `hz` (60 unless given) after `fromMs`; the time of the last. */
+function framesAfter(fake: FakePanelHost, fromMs: number, count: number, hz = 60): number {
   let timeMs = fromMs;
   for (let n = 0; n < count; n += 1) {
-    timeMs += 1000 / 60;
+    timeMs += 1000 / hz;
     frameAt(fake, timeMs);
   }
   return timeMs;
@@ -454,6 +462,34 @@ describe("GPU TEST", () => {
       "—",
       ["16.67 ms", "PACED"],
       ["16.67 ms Sstale", "320 × 200 device px Sstale", "—", "SHOWN"],
+    ]);
+  });
+
+  it("is paced at each frame of a 120 Hz display under the default launch's display pacing", async () => {
+    vi.useFakeTimers();
+    const mount = await mounted({ display: { label: "", refreshHz: 120, scaleFactor: 1 } });
+    framesAfter(mount.fake, 0, 200, 120);
+    timersOn(500);
+    const shown = readings();
+
+    expect([shown["INTERVAL MEDIAN"], shown["PACING"]]).toEqual(["8.33 ms", "PACED"]);
+  });
+
+  it("is not paced under rate pacing where its window keeps another display's rate", async () => {
+    vi.useFakeTimers();
+    // A window at 120 Hz on a 60 Hz display: its 60 Hz draws fall every 16.67 ms all the same.
+    const mount = await mounted({
+      framePacing: "rate",
+      display: { label: "", refreshHz: 60, scaleFactor: 1 },
+    });
+    framesAfter(mount.fake, 0, 400, 120);
+    timersOn(500);
+    const shown = readings();
+
+    expect([shown["INTERVAL MEDIAN"], shown["WINDOW PERIOD"], shown["PACING"]]).toEqual([
+      "16.67 ms",
+      "8.33 ms",
+      "NOT PACED",
     ]);
   });
 

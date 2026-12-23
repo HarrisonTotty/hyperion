@@ -130,7 +130,11 @@ export function displayReadingOf(display: DisplayLike): DisplayReading;
 // apps/hyperion/src/renderer/src/dock/panels/test/ and the catalogue's `gpu-test`
 export function GpuTestPanel(props: PanelProps): JSX.Element; // `GPU TEST`
 export function gpuTestSceneOf(engine: RenderEngine): GpuTestScene; // one an engine, remade
-export function pacingOf(intervalsMs: readonly number[], displayHz: number | null): PacingReading;
+export function pacingOf(
+  readings: Pick<GpuTestReadings, "intervalsMs" | "windowPeriodMs">,
+  displayHz: number | null,
+  framePacing: FramePacingName, // the dock's, `DockGpu.framePacing`
+): PacingReading;
 ```
 
 ## Consumes
@@ -584,9 +588,10 @@ None: the plan is client-only and moves no generated output.
     `GPU TEST`'s intervals leave it out. `periodMs` reads `DEFAULT_VSYNC_MS` until 30 of a view's
     own intervals are seen, again after each move.
 - **Deviations in W05.T6, as built (2026-12-11).**
-  - `pacingOf` gives `{ kind: "none" }` before 30 intervals or with no rate, and holds the median to
-    the interval the 60 Hz draws are due at, `vsyncsPerDraw(60, P) × P`, not to P alone, which a
-    120 Hz display would read `NOT PACED` (the UX review).
+  - `pacingOf` takes the launch's `framePacing`. It gives `{ kind: "none" }` before 30 intervals, with
+    no rate, or under `rate` with no window period. The median is due at one period P under
+    `display`, which draws every frame; under `rate` at `vsyncsPerDraw(60, P) × P`, the window's
+    measured period also within 3% of P (the stack's validation, 2026-12-23).
   - `GpuSurface` takes a required `label`, its canvas's accessible name as a picture, `role="img"`
     (lean, 2026-12-11). `GpuFrame` is unchanged: `WINDOW PERIOD` reads `—` until the view has drawn
     30 intervals, as `periodMs` is `DEFAULT_VSYNC_MS` until then.

@@ -1,7 +1,8 @@
 /**
  * `GPU TEST`'s readings (plan W05, Design note 9): its frame intervals' median and 95th percentile
- * against the interval its display's period has its draws due at, paced or not within R07.T21's
- * tolerance, its window's measured period, its canvas, and its GPU time a draw.
+ * against the interval its draws are due at on its display under the launch's frame pacing, paced
+ * or not within R07.T21's tolerance, its window's measured period, its canvas, and its GPU time a
+ * draw.
  *
  * @remarks
  * Pure but for the keeper, which the panel's draw and the engine's pass times feed outside React,
@@ -14,6 +15,7 @@ import {
   VSYNC_WINDOW_FRAMES,
   vsyncsPerDraw,
 } from "../../../lib/vsyncPacing";
+import type { FramePacingName } from "../../../../../preload/api";
 import { passUnionNs } from "../../../view/engine/passSpans";
 import type { PassTimes, ViewSize } from "../../../view/engine/types";
 import type { GpuFrame } from "../gpu/GpuSurface";
@@ -22,9 +24,9 @@ import type { GpuFrame } from "../gpu/GpuSurface";
 export const GPU_TEST_RATE_HZ = 60;
 
 /**
- * A view's pacing: none before {@link VSYNC_SEEN_FRAMES} intervals or without its display's rate;
- * else its intervals' median and 95th percentile, its display's period, the interval its draws are
- * due at, and whether the median stands within {@link PACING_TOLERANCE} of that.
+ * A view's pacing: none before {@link VSYNC_SEEN_FRAMES} intervals, without its display's rate, or
+ * under `rate` without its window's measured period; else its intervals' median and 95th
+ * percentile, its display's period, the interval its draws are due at, and whether it is paced.
  */
 export type PacingReading =
   | { readonly kind: "none" }
@@ -34,10 +36,16 @@ export type PacingReading =
       readonly p95Ms: number;
       readonly displayPeriodMs: number;
       /**
-       * The interval a view at {@link GPU_TEST_RATE_HZ} draws at on that display, ms: a whole
-       * number of its periods ({@link vsyncsPerDraw}), one at 60 Hz, two at 120 Hz.
+       * The interval a view at {@link GPU_TEST_RATE_HZ} draws at on that display, ms: one period
+       * under `display`, which draws it in every animation frame; under `rate`, a whole number of
+       * its periods ({@link vsyncsPerDraw}), one at 60 Hz, two at 120 Hz.
        */
       readonly dueMs: number;
+      /**
+       * Whether the median stands within {@link PACING_TOLERANCE} of {@link dueMs}, and under
+       * `rate` its window's measured period within it of the display's too: a window paced by
+       * another display's rate draws at the due interval all the same.
+       */
       readonly paced: boolean;
     };
 
@@ -46,33 +54,59 @@ function percentileOf(sorted: ReadonlyArray<number>, share: number): number {
   return sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)] ?? Number.NaN;
 }
 
+/** Whether `ms` stands within {@link PACING_TOLERANCE} of `dueMs`. */
+function within(ms: number, dueMs: number): boolean {
+  return Math.abs(ms - dueMs) <= PACING_TOLERANCE * dueMs;
+}
+
 /**
- * The pacing `intervalsMs` read against a display at `displayHz`, for a view at
- * {@link GPU_TEST_RATE_HZ}.
+ * The pacing of a view at {@link GPU_TEST_RATE_HZ} drawn as `readings` say, on a display at
+ * `displayHz`, under the launch's `framePacing` (the dock's, `DockGpu.framePacing`).
  *
- * @param intervalsMs - Intervals between a view's draws, oldest first; a zero or a non-finite one is
- *   left out.
+ * @param readings - Its intervals, oldest first, a zero or a non-finite one left out; and its
+ *   window's period, as its view's pacer measures it.
  * @param displayHz - Its display's refresh rate, `null` where main reads none.
  */
 export function pacingOf(
-  intervalsMs: ReadonlyArray<number>,
+  readings: Pick<GpuTestReadings, "intervalsMs" | "windowPeriodMs">,
   displayHz: number | null,
+  framePacing: FramePacingName,
 ): PacingReading {
-  const seen = intervalsMs.filter((ms) => Number.isFinite(ms) && ms > 0);
-  if (displayHz === null || !(displayHz > 0) || seen.length < VSYNC_SEEN_FRAMES) {
+  const seen = readings.intervalsMs.filter((ms) => Number.isFinite(ms) && ms > 0);
+  const { windowPeriodMs } = readings;
+  if (
+    displayHz === null ||
+    !(displayHz > 0) ||
+    seen.length < VSYNC_SEEN_FRAMES ||
+    (framePacing === "rate" && windowPeriodMs === null)
+  ) {
     return { kind: "none" };
   }
   const sorted = seen.toSorted((a, b) => a - b);
   const medianMs = percentileOf(sorted, 0.5);
   const displayPeriodMs = 1000 / displayHz;
-  const dueMs = vsyncsPerDraw(GPU_TEST_RATE_HZ, displayPeriodMs) * displayPeriodMs;
+  let dueMs: number;
+  let paced: boolean;
+  switch (framePacing) {
+    case "display":
+      dueMs = displayPeriodMs;
+      paced = within(medianMs, dueMs);
+      break;
+    case "rate":
+      dueMs = vsyncsPerDraw(GPU_TEST_RATE_HZ, displayPeriodMs) * displayPeriodMs;
+      paced =
+        within(medianMs, dueMs) &&
+        windowPeriodMs !== null &&
+        within(windowPeriodMs, displayPeriodMs);
+      break;
+  }
   return {
     kind: "reading",
     medianMs,
     p95Ms: percentileOf(sorted, 0.95),
     displayPeriodMs,
     dueMs,
-    paced: Math.abs(medianMs - dueMs) <= PACING_TOLERANCE * dueMs,
+    paced,
   };
 }
 

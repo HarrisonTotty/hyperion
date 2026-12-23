@@ -6,12 +6,29 @@ import { GpuTestKeeper, pacingOf } from "./gpuTestReadings";
 /** `n` intervals at `ms` each. */
 const at = (ms: number, n = 40): number[] => Array.from({ length: n }, () => ms);
 
+/** A window at `hz`: its period, ms. */
+const periodAt = (hz: number): number => 1000 / hz;
+
+/** Readings of `intervalsMs` in a window measured at `windowHz`. */
+const drawnAt = (intervalsMs: number[], windowHz: number) => ({
+  intervalsMs,
+  windowPeriodMs: periodAt(windowHz),
+});
+
+/** Whether a reading is paced, and the interval it was due at. */
+const verdict = (reading: ReturnType<typeof pacingOf>): [number, boolean] | "none" =>
+  reading.kind === "none" ? "none" : [reading.dueMs, reading.paced];
+
 describe("GPU TEST's pacing", () => {
   it("is paced within 3% of its display's period", () => {
-    const period = 1000 / 60;
+    const period = periodAt(60);
     // The 95th percentile by nearest rank, the 38th of 40: among the four slow draws.
-    const within = pacingOf([...at(period * 1.029, 36), ...at(period * 1.5, 4)], 60);
-    const beyond = pacingOf(at(period * 1.031), 60);
+    const within = pacingOf(
+      drawnAt([...at(period * 1.029, 36), ...at(period * 1.5, 4)], 60),
+      60,
+      "display",
+    );
+    const beyond = pacingOf(drawnAt(at(period * 1.031), 60), 60, "display");
 
     expect([within, beyond.kind === "reading" && beyond.paced]).toEqual([
       {
@@ -26,19 +43,61 @@ describe("GPU TEST's pacing", () => {
     ]);
   });
 
-  it("is paced at every second period of a 120 Hz display, where its 60 Hz draws fall", () => {
-    const reading = pacingOf(at(1000 / 60), 120);
-
-    expect(reading.kind === "reading" && [reading.dueMs, reading.paced]).toEqual([1000 / 60, true]);
+  it("is due at each period of a 60 or a 120 Hz display under display pacing, which draws every frame", () => {
+    expect([
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 60), 60, "display")),
+      verdict(pacingOf(drawnAt(at(periodAt(120)), 120), 120, "display")),
+    ]).toEqual([
+      [periodAt(60), true],
+      [periodAt(120), true],
+    ]);
   });
 
-  it("has no reading before 30 intervals, or with no rate", () => {
+  it("is not paced under display pacing where its window keeps another display's rate", () => {
     expect([
-      pacingOf(at(1000 / 60, 29), 60),
-      pacingOf(at(1000 / 60), null),
-      pacingOf(at(1000 / 60), 0),
-      pacingOf([...at(1000 / 60, 29), 0, Number.NaN], 60),
-    ]).toEqual([{ kind: "none" }, { kind: "none" }, { kind: "none" }, { kind: "none" }]);
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 60), 120, "display")),
+      verdict(pacingOf(drawnAt(at(periodAt(120)), 120), 60, "display")),
+    ]).toEqual([
+      [periodAt(120), false],
+      [periodAt(60), false],
+    ]);
+  });
+
+  it("is due at every period of a 60 Hz display and every second of a 120 Hz one under rate pacing", () => {
+    expect([
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 60), 60, "rate")),
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 120), 120, "rate")),
+    ]).toEqual([
+      [periodAt(60), true],
+      [periodAt(60), true],
+    ]);
+  });
+
+  it("is not paced under rate pacing where its window's period is another display's", () => {
+    // Its 60 Hz draws fall at the due interval all the same: only its window's period tells.
+    expect([
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 60), 120, "rate")),
+      verdict(pacingOf(drawnAt(at(periodAt(60)), 120), 60, "rate")),
+    ]).toEqual([
+      [periodAt(60), false],
+      [periodAt(60), false],
+    ]);
+  });
+
+  it("has no reading before 30 intervals, with no rate, or under rate pacing before its window's period", () => {
+    expect([
+      pacingOf(drawnAt(at(periodAt(60), 29), 60), 60, "display"),
+      pacingOf(drawnAt(at(periodAt(60)), 60), null, "display"),
+      pacingOf(drawnAt(at(periodAt(60)), 60), 0, "display"),
+      pacingOf(drawnAt([...at(periodAt(60), 29), 0, Number.NaN], 60), 60, "display"),
+      pacingOf({ intervalsMs: at(periodAt(60)), windowPeriodMs: null }, 60, "rate"),
+    ]).toEqual([
+      { kind: "none" },
+      { kind: "none" },
+      { kind: "none" },
+      { kind: "none" },
+      { kind: "none" },
+    ]);
   });
 });
 
