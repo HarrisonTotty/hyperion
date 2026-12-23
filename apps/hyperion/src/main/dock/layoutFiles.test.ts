@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { SavedLayout } from "../../preload/api";
-import { SAVED } from "../fixtures/dockLayout";
+import { changed, SAVED } from "../fixtures/dockLayout";
 import {
   exportLayoutFile,
   importLayoutFile,
@@ -30,10 +30,24 @@ function fileOf(value: unknown): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(value));
 }
 
+/** A log that keeps nothing, for a read whose log no test reads. */
+function unlogged(): void {
+  // Nothing: the test reads the answer alone.
+}
+
 /** Why `bytes` is refused as a layout file, or `imported`. */
 function verdict(bytes: Uint8Array): string {
-  const read = readLayoutFile("helm.json", bytes, DEVELOPMENT);
+  const read = readLayoutFile("helm.json", bytes, DEVELOPMENT, unlogged);
   return read.kind === "refused" ? read.reason : read.kind;
+}
+
+/** Why `value` is refused as a layout file, with the lines it logged. */
+function refusedWithLog(value: unknown): { reason: string; logged: string[] } {
+  const logged: string[] = [];
+  const read = readLayoutFile("helm.json", fileOf(value), DEVELOPMENT, (line) => {
+    logged.push(line);
+  });
+  return { reason: read.kind === "refused" ? read.reason : read.kind, logged };
 }
 
 /** The layout `value` imports as, or a failure naming why it didn't. */
@@ -41,7 +55,7 @@ function imported(
   value: unknown,
   context: LayoutContext = DEVELOPMENT,
 ): { layout: SavedLayout; leftOut: number } {
-  const read = readLayoutFile("helm.json", fileOf(value), context);
+  const read = readLayoutFile("helm.json", fileOf(value), context, unlogged);
   if (read.kind !== "imported") {
     throw new Error(`the file is refused: ${read.reason}`);
   }
@@ -111,9 +125,26 @@ describe("reading a layout file (plan W06, W06.T6)", () => {
   });
 
   it("refuses a layout of an unknown version", () => {
-    expect(verdict(fileOf({ ...SAVED, version: 2 }))).toBe(
-      "holds a layout out of shape: its version is 2, not 1",
+    expect(refusedWithLog({ ...SAVED, version: 2 })).toEqual({
+      reason: "holds a layout out of shape",
+      logged: ["dock: helm.json holds a layout out of shape: its version is 2, not 1"],
+    });
+  });
+
+  it("shows none of a file's own text where its layout is out of shape", () => {
+    // A right-to-left override in a group's ID, which stands twice: quoted, it would turn the
+    // bar's words around it (val-stack-2).
+    const id = "\u202Eeciwt sdnats";
+    const twice = changed(
+      changed(SAVED, ["dockview", "grid", "root", "data", 0, "data", "id"], id),
+      ["dockview", "grid", "root", "data", 1, "data", 0, "data", "id"],
+      id,
     );
+
+    expect(refusedWithLog(twice)).toEqual({
+      reason: "holds a layout out of shape",
+      logged: [`dock: helm.json holds a layout out of shape: its group "${id}" stands twice`],
+    });
   });
 
   it("counts the panels it leaves out", () => {
@@ -166,17 +197,15 @@ describe("reading a layout file (plan W06, W06.T6)", () => {
     expect([layout.activePreset, layout.basePreset]).toEqual([null, "SCIENCE"]);
   });
 
-  it("reads a file's prototype keys as members of nothing", () => {
+  it("takes no member from a file's __proto__ key", () => {
+    // No preset of its own: one read through a prototype the key had set would become the base.
+    const { activePreset: _active, basePreset: _base, ...bare } = SAVED;
     const file = new TextEncoder().encode(
-      `{"__proto__": {"locked": true}, ${JSON.stringify(SAVED).slice(1)}`,
+      `{"__proto__": {"activePreset": "HELM"}, ${JSON.stringify(bare).slice(1)}`,
     );
-    const read = readLayoutFile("helm.json", file, DEVELOPMENT);
+    const read = readLayoutFile("helm.json", file, DEVELOPMENT, unlogged);
 
-    expect([read.kind, Object.getPrototypeOf({}) === Object.prototype, "locked" in {}]).toEqual([
-      "imported",
-      true,
-      false,
-    ]);
+    expect(read.kind === "imported" ? read.layout.basePreset : read.reason).toBeNull();
   });
 });
 
@@ -223,7 +252,7 @@ describe("Import Layout… and Export Layout… through their dialogs (plan W06,
   it("imports nothing where no file is chosen", async () => {
     const io = fakeIo();
 
-    expect([await importLayoutFile(io, "popout p", DEVELOPMENT), io.asked]).toEqual([
+    expect([await importLayoutFile(io, "popout p", DEVELOPMENT, unlogged), io.asked]).toEqual([
       { kind: "canceled" },
       ["open on popout p"],
     ]);
@@ -234,8 +263,8 @@ describe("Import Layout… and Export Layout… through their dialogs (plan W06,
     const missing = fakeIo({ opened: "/layouts/gone.json" });
 
     expect([
-      await importLayoutFile(io, "main", DEVELOPMENT),
-      await importLayoutFile(missing, "main", DEVELOPMENT),
+      await importLayoutFile(io, "main", DEVELOPMENT, unlogged),
+      await importLayoutFile(missing, "main", DEVELOPMENT, unlogged),
     ]).toEqual([
       { kind: "refused", fileName: "dir", reason: "is not a file" },
       { kind: "refused", fileName: "gone.json", reason: "could not be read: not found" },

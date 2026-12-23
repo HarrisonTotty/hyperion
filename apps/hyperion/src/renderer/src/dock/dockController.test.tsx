@@ -2414,7 +2414,10 @@ describe("Import Layout… and Export Layout… (plan W06, W06.T6)", () => {
   it("states an export that failed as a fault", async () => {
     const main = fakeDock({
       exportLayout: () =>
-        Promise.resolve({ kind: "failed", reason: "helm.json could not be written: EACCES" }),
+        Promise.resolve({
+          kind: "failed",
+          reason: "helm.json could not be written: access denied",
+        }),
     });
     const { controller } = await defaultDock(main.api);
     const heard = heardOutcomes(controller);
@@ -2424,7 +2427,10 @@ describe("Import Layout… and Export Layout… (plan W06, W06.T6)", () => {
     });
 
     expect(heard).toEqual([
-      { text: "LAYOUT NOT EXPORTED: helm.json could not be written: EACCES", standing: "fault" },
+      {
+        text: "LAYOUT NOT EXPORTED: helm.json could not be written: access denied",
+        standing: "fault",
+      },
     ]);
   });
 

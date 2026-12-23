@@ -61,6 +61,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  * previous layout stripped first, so that `leftOut` counts the panel IDs the file's own layout drops.
  *
  * @param name - The file's name as shown ({@link shownFileName}).
+ * @param log - Takes the parser's reason for a layout out of shape, which quotes the file's own
+ *   text and names the parser's fields, so that the bar shows neither (val-stack-2).
  * @returns The layout, unlocked, with no previous layout and no active preset, its base preset the
  *   file's active preset or else its base preset; or a refusal whose reason follows the file's name:
  *   `is not JSON`.
@@ -69,6 +71,7 @@ export function readLayoutFile(
   name: string,
   bytes: Uint8Array,
   context: LayoutContext,
+  log: (line: string) => void,
 ): LayoutFileRead {
   const refused = (reason: string): LayoutFileRead => ({ kind: "refused", fileName: name, reason });
   if (bytes.length > MAX_LAYOUT_FILE_BYTES) {
@@ -92,10 +95,12 @@ export function readLayoutFile(
   }
   // The file's own layout alone: its previous layout is never imported, and must count nothing.
   const read = parseSavedLayout({ ...value, previous: null }, context);
+  if (read.kind === "refused") {
+    log(`dock: ${name} holds a layout out of shape: ${read.reason}`);
+    return refused("holds a layout out of shape");
+  }
   if (read.kind !== "layout") {
-    return refused(
-      read.kind === "refused" ? `holds a layout out of shape: ${read.reason}` : "holds no layout",
-    );
+    return refused("holds no layout");
   }
   const { layout } = read;
   return {
@@ -146,7 +151,7 @@ export interface LayoutFileIo<W> {
   writeAtomically(path: string, text: string): Promise<void>;
 }
 
-/** An error's code, such as `EACCES`, where it has one, else its message. */
+/** A file system error's cause in words, such as `access denied` for `EACCES`. */
 function causeOf(error: unknown): string {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   // In words, never the error's own message, which may name the whole path (the UX review).
@@ -167,13 +172,14 @@ function causeOf(error: unknown): string {
 }
 
 /**
- * Import Layout…: the open dialog on `parent`, then the file chosen read by {@link readLayoutFile};
- * `canceled` where none was chosen.
+ * Import Layout…: the open dialog on `parent`, then the file chosen read by {@link readLayoutFile},
+ * which hands `log` its details; `canceled` where none was chosen.
  */
 export async function importLayoutFile<W>(
   io: LayoutFileIo<W>,
   parent: W,
   context: LayoutContext,
+  log: (line: string) => void,
 ): Promise<LayoutImport> {
   const path = await io.chooseFileToOpen(parent);
   if (path === null) {
@@ -188,7 +194,7 @@ export async function importLayoutFile<W>(
   }
   return bytes === null
     ? { kind: "refused", fileName: name, reason: "is not a file" }
-    : readLayoutFile(name, bytes, context);
+    : readLayoutFile(name, bytes, context, log);
 }
 
 /**

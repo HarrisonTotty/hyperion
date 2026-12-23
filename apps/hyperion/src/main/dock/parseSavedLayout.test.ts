@@ -228,6 +228,20 @@ describe("the dock's saved layout", () => {
 });
 
 describe("the layout's caps and hostile input", () => {
+  // A node holding a panel, hidden, would list its panels as shown in the View menu, yet stand
+  // nowhere: Dockview hides only a node that holds none.
+  it("shows a group that holds a panel, though saved hidden", () => {
+    const hidden = changed(DOCK_WROTE, ["grid", "root", "data", 0, "visible"], false);
+
+    expect(keptDockview(hidden).grid).toEqual(DOCK_WROTE.grid);
+  });
+
+  it("shows a branch that holds a panel, though saved hidden", () => {
+    const hidden = changed(DOCK_WROTE, ["grid", "root", "data", 1, "visible"], false);
+
+    expect(keptDockview(hidden).grid).toEqual(DOCK_WROTE.grid);
+  });
+
   it("refuses a grid nested deeper than 32", () => {
     let node: unknown = leaf(GROUPS.left, "test-pattern");
     for (let depth = 0; depth < MAX_GRID_DEPTH; depth += 1) {

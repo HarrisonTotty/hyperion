@@ -1257,7 +1257,10 @@ async function main(): Promise<void> {
     // File > Import Layout… and Export Layout… (plan W06, Design note 11): the OS's dialogs, each on
     // the window its item was chosen from, and the file read or written by main itself.
     layoutFiles: {
-      importFrom: (parent) => importLayoutFile(layoutFileIo, parent, layoutContext),
+      importFrom: (parent) =>
+        importLayoutFile(layoutFileIo, parent, layoutContext, (line) => {
+          console.warn(line);
+        }),
       exportTo: (parent, layout) => exportLayoutFile(layoutFileIo, parent, layout),
     },
     dialogs: {

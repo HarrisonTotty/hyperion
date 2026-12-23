@@ -237,10 +237,14 @@ type PopoutRead =
   | { readonly kind: "dropped" }
   | LayoutRefusal;
 
+/** A node's size and `visible`, as Dockview saves them. */
+interface NodeFrame {
+  readonly size: number;
+  readonly visible?: boolean;
+}
+
 /** A node's size and `visible`, or a refusal. */
-function nodeFrame(
-  node: Readonly<Record<string, unknown>>,
-): { readonly size: number; readonly visible?: boolean } | LayoutRefusal {
+function nodeFrame(node: Readonly<Record<string, unknown>>): NodeFrame | LayoutRefusal {
   const size = node["size"];
   const visible = node["visible"];
   if (typeof size !== "number" || !Number.isFinite(size) || size < 0) {
@@ -250,6 +254,15 @@ function nodeFrame(
     return refused("a node's visible is not true or false");
   }
   return visible === undefined ? { size } : { size, visible };
+}
+
+/**
+ * The frame of a node that holds a panel: shown, whatever the layout says, since Dockview hides
+ * only a node with none, and a panel hidden so would read as shown in the View menu, yet stand
+ * nowhere (val-stack-2).
+ */
+function shownFrame(frame: NodeFrame): NodeFrame {
+  return frame.visible === false ? { size: frame.size } : frame;
 }
 
 /** A group's views as kept: those of panels kept, each placed once; one of no panel counted. */
@@ -325,7 +338,7 @@ function readLeaf(node: Readonly<Record<string, unknown>>, walk: GridWalk): Node
     return data;
   }
   if (data.views.length > 0) {
-    return { kind: "kept", node: { type: "leaf", data, ...frame } };
+    return { kind: "kept", node: { type: "leaf", data, ...shownFrame(frame) } };
   }
   return walk.keepEmpty.has(data.id)
     ? { kind: "kept", node: { type: "leaf", data, size: frame.size, visible: false } }
@@ -370,9 +383,14 @@ function readBranch(
   if ("kind" in children) {
     return children;
   }
-  return children.length === 0
-    ? { kind: "pruned" }
-    : { kind: "kept", node: { type: "branch", data: children, ...frame } };
+  if (children.length === 0) {
+    return { kind: "pruned" };
+  }
+  const holdsPanel = children.some((child) => groupsOf(child).length > 0);
+  return {
+    kind: "kept",
+    node: { type: "branch", data: children, ...(holdsPanel ? shownFrame(frame) : frame) },
+  };
 }
 
 /** A node read, within the caps of depth and count. */

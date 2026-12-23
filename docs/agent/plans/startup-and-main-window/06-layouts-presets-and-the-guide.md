@@ -794,6 +794,9 @@ None: the plan is client-only and moves no generated output.
   - Leans (2026-12-23): `helm.json is not JSON`; a file over 1 MiB `is too large to be a layout
 file`, the guide listing no binary unit; `not in this build` also counts a further copy of a
     one-copy panel, which `dropped` names too. Run by hand in a pod: see the outbox.
+  - The validation's fixes (val-stack-2): `readLayoutFile` takes a `log` past Provides' three, as
+    `importLayoutFile` does; a file out of shape reads `holds a layout out of shape`, the parser's
+    reason going to main's log alone. `parseSavedLayout` shows any node holding a panel.
 - **Deviations in W06.T7, as built (2026-12-23).**
   - `accelerators.ts` also exports `chordOf` (`CmdOrCtrl` ⌘ on macOS, `Plus` as `=`),
     `holdsCommandKey` and `menuAccelerators`, over Electron 45's role accelerators: Linux's read at
