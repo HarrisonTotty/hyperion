@@ -14,6 +14,7 @@ import { createDockAnnouncer } from "./announcer";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext, TabStripsContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
+import { watchLayoutKeys } from "./layoutKeys";
 import { guardLockedTabKeys } from "./lockedTabKeys";
 import type { DockFrameContext } from "./dockContext";
 import { type DockBridge, DockController } from "./dockController";
@@ -154,6 +155,16 @@ export function Dock({
   // Delete and Backspace on a focused tab hide nothing under the lock, in every dock document
   // (plan W04, Design note 4).
   useEffect(() => addDockDocumentSetup((document) => guardLockedTabKeys(document, lock)), [lock]);
+  // The layout keys in every dock document while the dock stands (plan W07, Design note 2).
+  useEffect(
+    () =>
+      api === null || standing === null
+        ? undefined
+        : addDockDocumentSetup(
+            watchLayoutKeys({ api, controller: standing, strips: handOff.strips, lock, announcer }),
+          ),
+    [api, standing, handOff, lock, announcer],
+  );
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
   // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,

@@ -800,3 +800,9 @@ None: the plan is client-only and moves no generated output.
     and under the lock, where W04.T2 offers none.
   - **The strip's `overflow: hidden` is two rules**, one per selector, for `stylesheetRule`.
     `FakeResizeObserver.resizeObserved()`, new, tells observers that read their entries.
+- **`layoutKeys.ts`'s shape (W07.T6, 2026-12-23), for W07.T5.b.** `LayoutKeysDeps` holds the
+  dock's `api`, the `controller` (`run`), the `strips` (the hand-off's), the `lock` (`ViewLock`)
+  and the `announcer` (`announce`). `Dock` installs `watchLayoutKeys` in every dock document. Each
+  chord is a `LayoutChord`: given the deps and a document, it gives `pressed(event)`, whether it
+  takes the press, and `stop()`. The chords hear a press in `CHORDS`' order until one takes it,
+  which the setup then stops in the capture phase. The move's chord stands before the resize's.

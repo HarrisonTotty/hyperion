@@ -35,6 +35,9 @@ export interface MovePanelCommand {
   readonly target: MoveTarget;
 }
 
+/** Which way the keyboard's resize moves an edge of a group (Design note 6): the chord's arrow. */
+export type ResizeDirection = "left" | "right" | "up" | "down";
+
 /** A command of the renderer's own on the dock's layout; W07.T6 adds the resize. */
 export type LayoutCommand = MovePanelCommand;
 
