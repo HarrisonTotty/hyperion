@@ -1,11 +1,13 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { focusIn, nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
+import { Dock, type DockReady } from "./Dock";
+import { openDockDocument } from "./dockDocuments";
 import { DockHeaderActions } from "./DockHeaderActions";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
@@ -471,5 +473,36 @@ describe("a group's header actions", () => {
         .getByRole("region", STATUS_LINE)
         .getAttribute("aria-label"),
     ).toBe("Status area");
+  });
+});
+
+describe("a group's POP OUT whose window did not open (plan W07, W07.T5.b)", () => {
+  it("is told to the layout bar's watch, once", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // A window main's handler denied: `window.open` answers `null`.
+    vi.stubGlobal("open", () => null);
+    onTestFinished(openDockDocument(document));
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    render(<Dock developmentBuild onReady={onReady} />);
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    const group = ready?.api.getPanel("list-test")?.group;
+    if (ready === undefined || group === undefined) {
+      throw new Error("the dock is ready once it has rendered, LIST TEST in a group");
+    }
+    const told: string[] = [];
+    onTestFinished(
+      ready.controller.watchOutcomes((outcome) => {
+        told.push(`${outcome.standing}: ${outcome.text}`);
+      }),
+    );
+
+    await user.click(within(group.element).getByRole("button", { name: "POP OUT" }));
+
+    await vi.waitFor(() => {
+      expect(told).toEqual(["fault: LIST TEST NOT POPPED OUT: its window did not open"]);
+    });
   });
 });

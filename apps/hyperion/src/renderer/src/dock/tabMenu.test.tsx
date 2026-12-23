@@ -212,6 +212,40 @@ describe("a tab's menu", () => {
   });
 });
 
+describe("a tab's POP OUT whose window did not open (plan W07, W07.T5.b)", () => {
+  it("is told to the layout bar's watch, once", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // A window main's handler denied: `window.open` answers `null`.
+    vi.stubGlobal("open", () => null);
+    onTestFinished(openDockDocument(document));
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    render(<Dock developmentBuild onReady={onReady} />);
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    if (ready === undefined) {
+      throw new Error("the dock is ready once it has rendered");
+    }
+    const told: string[] = [];
+    onTestFinished(
+      ready.controller.watchOutcomes((outcome) => {
+        told.push(`${outcome.standing}: ${outcome.text}`);
+      }),
+    );
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    await user.click(screen.getByRole("menuitem", { name: "POP OUT" }));
+
+    await vi.waitFor(() => {
+      expect(told).toEqual(["fault: LIST TEST NOT POPPED OUT: its window did not open"]);
+    });
+  });
+});
+
 describe("a tab's MOVE (plan W07, W07.T5.b)", () => {
   it("offers MOVE before HIDE where the dock's move stands", async () => {
     const { api } = await movingDock();

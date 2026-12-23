@@ -107,6 +107,50 @@ export function onPopoutOpening(listener: () => void): () => void {
 }
 
 /**
+ * What each dock, by its API's `id`, hears of a pop out whose window did not open: a tab's menu
+ * and a group's header pop out through APIs of their own on the one dock, which share its `id`
+ * alone.
+ */
+const failureWatchers = new Map<string, (item: PopoutItem) => void>();
+
+/**
+ * Tells `onFailed` of each pop out in the dock of `api` whose window did not open, whichever way it
+ * was asked for: the keyboard move's `POP OUT`, a tab's menu, a group's header or a tear-out (the
+ * val-w03-t2 ruling; val-stack-3). By then Dockview has put the item back where it was.
+ *
+ * @returns Its end.
+ */
+export function watchPopoutFailures(
+  api: Pick<DockviewApi, "id">,
+  onFailed: (item: PopoutItem) => void,
+): () => void {
+  const dock = api.id;
+  failureWatchers.set(dock, onFailed);
+  return () => {
+    if (failureWatchers.get(dock) === onFailed) {
+      failureWatchers.delete(dock);
+    }
+  };
+}
+
+/**
+ * The words for a pop out of `item` whose window did not open: `LIST TEST NOT POPPED OUT: its
+ * window did not open`, a group of several named by its shown tab, as the keyboard move names a
+ * group (`GROUP LIST TEST`).
+ */
+export function notPoppedOut(item: PopoutItem): string {
+  let name: string;
+  if (!isGroup(item)) {
+    name = item.title ?? item.id;
+  } else {
+    const shown = item.activePanel;
+    const title = shown === undefined ? item.id : (shown.title ?? shown.id);
+    name = item.panels.length > 1 ? `GROUP ${title}` : title;
+  }
+  return `${name} NOT POPPED OUT: its window did not open`;
+}
+
+/**
  * Pops `item` out into a window of its own, at its own box (Design note 8): a tab alone in its
  * group takes the group, as Dockview does under `closeEmptyGroups`.
  *
@@ -118,8 +162,8 @@ export function onPopoutOpening(listener: () => void): () => void {
  *
  * @param box - Where the window opens, DIP: the tear-out's, under the cursor (Design note 12);
  *   its own box, {@link popoutBox}, unless given.
- * @returns Whether the popout opened; where it didn't, Dockview has put the item back and the
- * dock's watch logs why.
+ * @returns Whether the popout opened; where it didn't, Dockview has put the item back, the dock's
+ * watch logs why, and {@link watchPopoutFailures} tells it.
  */
 export function popOut(api: DockviewApi, item: PopoutItem, box?: ScreenBox): Promise<boolean> {
   if (!canPopOut(api, item)) {
@@ -131,7 +175,9 @@ export function popOut(api: DockviewApi, item: PopoutItem, box?: ScreenBox): Pro
   return api
     .addPopoutGroup(item, { position: box ?? popoutBox(item), popoutUrl: POPOUT_URL })
     .then((opened) => {
-      if (opened && shown !== undefined) {
+      if (!opened) {
+        failureWatchers.get(api.id)?.(item);
+      } else if (shown !== undefined) {
         focusTab(shown);
       }
       return opened;

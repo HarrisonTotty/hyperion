@@ -986,3 +986,7 @@ leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, it
   take the panel keeps its place, held back, reading `NOT AVAILABLE: no group to take <PANEL>`
   (ruling 6): a later item held back takes `DockMenuItem.heldBack`. A move into another window
   leaves the window it left focused on a tab there (`handFocusOn`).
+- **A failed pop out is shown (val-stack-3, 2026-12-23).** `popOut` tells `watchPopoutFailures`,
+  by the dock's `api.id`, of a window that did not open, whatever asked; the controller states
+  `<PANEL> NOT POPPED OUT: its window did not open` in the layout bar, and the dock's announcer says
+  it only in a popout with the focus, where the bar can't be heard. The move says nothing.

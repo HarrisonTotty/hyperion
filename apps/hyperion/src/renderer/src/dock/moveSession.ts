@@ -197,7 +197,8 @@ const STRUCTURAL = [
  * val-w07-t5a): `MOVING TEST PATTERN: arrows choose the group, ENTER its side, ESCAPE cancels`
  * with the first step's words after a middle dot; each step's {@link joinMoveWords}; the outcome,
  * `TEST PATTERN MOVED: right of LIST TEST`, or `TEST PATTERN POPPED OUT` once its window has
- * opened, `TEST PATTERN NOT POPPED OUT: its window did not open` where it failed; `MOVE CANCELLED`,
+ * opened, the layout bar stating `TEST PATTERN NOT POPPED OUT: its window did not open` where it
+ * failed (`watchPopoutFailures`), which the move doesn't say again; `MOVE CANCELLED`,
  * with `: the layout changed` or `: the view is locked` where that ended it; and
  * `MOVE NOT AVAILABLE: no group to take TEST PATTERN`.
  */
@@ -258,10 +259,11 @@ export function createMoveSession(): MoveSession {
     const title = titleOf(command.panel);
     const { target } = command;
     set(null);
-    let words: (moved: boolean) => string;
+    let words: (moved: boolean) => string | null;
     if (target.kind === "pop-out") {
-      words = (moved) =>
-        moved ? `${title} POPPED OUT` : `${title} NOT POPPED OUT: its window did not open`;
+      // A window that did not open is the layout bar's to state, and so to speak, once
+      // (`watchPopoutFailures`, val-stack-3).
+      words = (moved) => (moved ? `${title} POPPED OUT` : null);
     } else {
       // The target's title as the offer read it when the move started, which its steps named.
       const group =
@@ -279,7 +281,10 @@ export function createMoveSession(): MoveSession {
       } catch (error: unknown) {
         console.warn(`dock: ${command.panel} could not be moved`, error);
       }
-      running.announcer.announce(words(moved));
+      const said = words(moved);
+      if (said !== null) {
+        running.announcer.announce(said);
+      }
     };
     void answer().catch((error: unknown) => {
       console.warn(`dock: the outcome of ${command.panel}'s move could not be said`, error);

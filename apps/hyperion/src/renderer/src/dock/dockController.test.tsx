@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DockviewApi, IDockviewPanel, LiveRegionEvent } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -43,7 +43,7 @@ import { openDockDocument } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
 import { createPanelHost, fixedValue } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
-import { dockBack, popoutWindowOf, watchPopouts } from "./popouts";
+import { dockBack, popOut, popoutWindowOf, watchPopouts } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import { createWholesale } from "./wholesale";
@@ -1533,11 +1533,11 @@ function move(controller: DockController, panel: PanelInstanceId, target: MoveTa
 }
 
 /**
- * A controller of a development build on its default layout, its pop out given as `popOut`, so
+ * A controller of a development build on its default layout, its pop out given as `opening`, so
  * that a test says when its window has opened.
  */
 async function poppingDock(
-  popOut: () => Promise<boolean>,
+  opening: () => Promise<boolean>,
 ): Promise<{ readonly controller: DockController; readonly lock: ViewLock }> {
   const fixture = dockFixture();
   const lock = createViewLock(false);
@@ -1549,7 +1549,7 @@ async function poppingDock(
     bridge: null,
     lock,
     announcer: fixture.announcer,
-    popOut,
+    popOut: opening,
   });
   onTestFinished(() => {
     controller.dispose();
@@ -1917,6 +1917,67 @@ describe("raising the main window after a move (plan W07, W07.T5.c)", () => {
       "popout",
       0,
       [popout.name],
+    ]);
+  });
+});
+
+/** What the dock's output in `each`, a dock document, says now. */
+function saidIn(each: Document): string | null {
+  return within(each.body).getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent;
+}
+
+describe("a pop out whose window did not open (plan W07, W07.T5.b)", () => {
+  it("is said in the popout that has the focus, the layout bar told too", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api, announcer } = fixture;
+    onTestFinished(announcer.setup(document));
+    // LIST TEST's popout holds TEST PATTERN 2 too, so that either may pop out of it.
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    onTestFinished(announcer.setup(popout.second.document));
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "center",
+    });
+    await settled();
+    vi.spyOn(popout.second.document, "hasFocus").mockReturnValue(true);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("open", () => null);
+    const told: string[] = [];
+    onTestFinished(
+      controller.watchOutcomes((outcome) => {
+        told.push(outcome.text);
+      }),
+    );
+
+    await popOut(api, panelOf(api, "list-test"));
+
+    expect([told, saidIn(popout.second.document), saidIn(document)]).toEqual([
+      ["LIST TEST NOT POPPED OUT: its window did not open"],
+      "LIST TEST NOT POPPED OUT: its window did not open",
+      "",
+    ]);
+  });
+
+  it("is left to the layout bar where no popout has the focus", async () => {
+    const { controller, fixture } = await defaultDock();
+    const { api, announcer } = fixture;
+    onTestFinished(announcer.setup(document));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("open", () => null);
+    const told: string[] = [];
+    onTestFinished(
+      controller.watchOutcomes((outcome) => {
+        told.push(outcome.text);
+      }),
+    );
+
+    await popOut(api, panelOf(api, "list-test"));
+
+    expect([told, saidIn(document)]).toEqual([
+      ["LIST TEST NOT POPPED OUT: its window did not open"],
+      "",
     ]);
   });
 });

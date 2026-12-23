@@ -6,6 +6,7 @@ import { movingDock, tabOf } from "../test/movingDock";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import { Dock, type DockReady } from "./Dock";
+import type { DockOutcome } from "./dockController";
 import { openDockDocument } from "./dockDocuments";
 import { watchLayoutKeys } from "./layoutKeys";
 import type { MoveSession } from "./moveSession";
@@ -116,25 +117,46 @@ describe("the keyboard move's ends and outcomes (plan W07, W07.T5.b)", () => {
     expect([waiting, spoken()]).toEqual(["POP OUT: 2 OF 2", "TEST PATTERN POPPED OUT"]);
   });
 
-  it.each([
-    ["it answers it did not open", (): Promise<boolean> => Promise.resolve(false)],
-    [
-      "it throws before it is asked for",
-      (): Promise<boolean> => {
-        throw new Error("no window");
-      },
-    ],
-  ])("says NOT POPPED OUT where its window did not open: %s", async (_case, popOut) => {
+  it("leaves NOT POPPED OUT to the layout bar where its window did not open, said once", async () => {
     const user = userEvent.setup();
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { api, spoken } = await movingDock({ popOut });
+    // A window main's handler denied: `window.open` answers `null`.
+    vi.stubGlobal("open", () => null);
+    const { api, controller, spoken } = await movingDock();
+    const told: DockOutcome[] = [];
+    onTestFinished(
+      controller.watchOutcomes((outcome) => {
+        told.push(outcome);
+      }),
+    );
     tabOf(api, "test-pattern").focus();
 
     await user.keyboard("{Control>}m{/Control}{ArrowRight}{Enter}");
 
     await vi.waitFor(() => {
-      expect(spoken()).toBe("TEST PATTERN NOT POPPED OUT: its window did not open");
+      expect(told).toHaveLength(1);
     });
+    expect([told, spoken()]).toEqual([
+      [{ text: "TEST PATTERN NOT POPPED OUT: its window did not open", standing: "fault" }],
+      "POP OUT: 2 OF 2",
+    ]);
+  });
+
+  it("says nothing more, and logs, where its pop out throws before its window is asked for", async () => {
+    const user = userEvent.setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { api, spoken } = await movingDock({
+      popOut: () => {
+        throw new Error("no window");
+      },
+    });
+    tabOf(api, "test-pattern").focus();
+
+    await user.keyboard("{Control>}m{/Control}{ArrowRight}{Enter}");
+
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith("dock: test-pattern could not be moved", expect.any(Error));
+    });
+    expect(spoken()).toBe("POP OUT: 2 OF 2");
   });
 
   it("says NOT MOVED where its target has gone from view", async () => {

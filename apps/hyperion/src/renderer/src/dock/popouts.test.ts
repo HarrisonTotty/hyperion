@@ -10,7 +10,14 @@ import { addDockDocumentSetup } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
 import { createPanelHost, fixedValue, type HostWindow } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
-import { dockBack, popOut, popoutReports, watchPopouts } from "./popouts";
+import {
+  dockBack,
+  notPoppedOut,
+  popOut,
+  popoutReports,
+  watchPopoutFailures,
+  watchPopouts,
+} from "./popouts";
 
 /** A dock of two panels, `TEST PATTERN` as `a` and `LIST TEST` as `b`, two tabs of one group. */
 function twoTabs(): {
@@ -209,6 +216,45 @@ describe("Pop Out and Dock Back", () => {
       "grid",
       expect.arrayContaining(["dock: a popout could not open (blocked)"]),
     ]);
+  });
+
+  it("tells the dock's watch of a pop out whose window did not open, by its words", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("open", () => null);
+    const { api, a, b } = twoTabs();
+    const told: string[] = [];
+    const stop = watchPopoutFailures(api, (item) => {
+      told.push(notPoppedOut(item));
+    });
+    onTestFinished(stop);
+    await popOut(api, a);
+    await popOut(api, a.group);
+    b.api.close();
+    await popOut(api, a.group);
+
+    expect(told).toEqual([
+      "test-pattern NOT POPPED OUT: its window did not open",
+      "GROUP list-test NOT POPPED OUT: its window did not open",
+      "test-pattern NOT POPPED OUT: its window did not open",
+    ]);
+  });
+
+  it("tells the dock's watch nothing of a pop out that opened, refused or let go", async () => {
+    const { opened } = popoutWindows();
+    const { api, a, b } = twoTabs();
+    const told: unknown[] = [];
+    const stop = watchPopoutFailures(api, (item) => {
+      told.push(item);
+    });
+    await poppedOut(api, a, opened);
+    // A group with no panels, which `canPopOut` refuses before any window is asked for.
+    const refused = await popOut(api, api.addGroup());
+    stop();
+    vi.stubGlobal("open", () => null);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const letGo = await popOut(api, b);
+
+    expect([refused, letGo, told]).toEqual([false, false, []]);
   });
 
   it("asks main to raise the popout of a panel it focuses", async () => {

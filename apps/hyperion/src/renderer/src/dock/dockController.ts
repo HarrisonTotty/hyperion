@@ -60,7 +60,14 @@ import {
   type ShownPanel,
   showPosition,
 } from "./placement";
-import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
+import {
+  notPoppedOut,
+  popOut,
+  popoutNameOf,
+  popoutReports,
+  popoutWindowOf,
+  watchPopoutFailures,
+} from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET, menuPresets } from "./presets";
 import { gridHolding, RESIZE_STEP_REM, resizeEdge } from "./resize";
 import { sashDragEnds } from "./sashDrags";
@@ -242,6 +249,9 @@ export class DockController {
   readonly #popoutChanges: ReadonlyArray<HostDisposable>;
   // A popout window moved or resized, whose box its panels' places keep (W03.T8).
   readonly #popoutMoves: ReadonlyArray<HostDisposable>;
+  // A pop out whose window did not open, which the layout bar states, and a popout with the focus
+  // hears (W07.T5.b, val-stack-3).
+  readonly #stopPopoutFailures: () => void;
   // Station Layouts' changes, one at a time (plan W06, W06.T3 and T4).
   readonly #wholesale: (target: WholesaleTarget) => Promise<WholesaleOutcome>;
   // The panels whose closed popout's box main is asked about, each shown once it answers (W03.T8).
@@ -295,6 +305,15 @@ export class DockController {
         this.#readPlaces();
       }),
     ];
+    this.#stopPopoutFailures = watchPopoutFailures(api, (item) => {
+      const text = notPoppedOut(item);
+      this.#tell({ text, standing: "fault" });
+      // The bar's output speaks in the main window alone: a popout with the focus hears the words
+      // from the dock's announcer there, once (the UX review of val-stack-3's fixes).
+      if (!this.#disposed && api.getPopouts().some((each) => each.window.document.hasFocus())) {
+        this.#announcer.announce(text);
+      }
+    });
     this.#wholesale = createWholesale(this, api);
   }
 
@@ -632,8 +651,9 @@ export class DockController {
 
   /**
    * Tells `onOutcome` each outcome the layout bar states (plan W06, Design notes 10 and 11): a
-   * wholesale change that failed (`LAYOUT NOT APPLIED: <why>`, or the lock's refusal), and an import's
-   * and an export's; with none watching, each is logged.
+   * wholesale change that failed (`LAYOUT NOT APPLIED: <why>`, or the lock's refusal), an import's
+   * and an export's, and a pop out whose window did not open (W07.T5.b); with none watching, each
+   * is logged.
    *
    * @returns Stops the watch.
    */
@@ -1223,6 +1243,7 @@ export class DockController {
     for (const move of this.#popoutMoves) {
       move.dispose();
     }
+    this.#stopPopoutFailures();
     this.#stationWatchers.clear();
     this.#cancelSave();
   }
