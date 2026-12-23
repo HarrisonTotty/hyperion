@@ -1823,6 +1823,40 @@ describe("the dock's announcer (plan W07, W07.T1)", () => {
     ]);
   });
 
+  it("speaks Dockview's words again where a pop out throws before it returns", async () => {
+    const fixture = dockFixture();
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 20,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+      announcer: fixture.announcer,
+      popOut: () => {
+        throw new Error("no window asked for");
+      },
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    controller.restore(controller.defaultSaved());
+    // The restore's own hold lets go once its popouts, none, have opened.
+    await settled();
+    onTestFinished(fixture.announcer.setup(document));
+    // The throw comes back out of `run`: nothing was asked of the window, nor held for it.
+    const thrown = (() => {
+      try {
+        move(controller, "test-pattern", { kind: "pop-out" });
+        return null;
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : "not an Error";
+      }
+    })();
+    controller.hide("list-test");
+
+    expect([thrown, spokenHere()]).toEqual(["no window asked for", "LIST TEST HIDDEN"]);
+  });
+
   it("speaks Dockview's words again once the restore's popouts have opened", async () => {
     const { opened } = popoutWindows();
     const first = await defaultDock();
