@@ -11,7 +11,7 @@ disagree the brainstorm wins until it is revised. Its
 [Decisions](../../brainstorming/startup-and-main-window.md#decisions) (1 to 10) bind every plan.
 
 **Built, 2026-12-23:** every task of W01 to W07. The owner still has W05.T8's runs on screen, the
-checks by hand that need a real display, a Mac or a screen reader, and what is listed under
+checks by hand that need a real display, a Mac, Windows or a screen reader, and what is listed under
 [Awaiting the owner](#awaiting-the-owner).
 
 ## Outcome
@@ -185,6 +185,8 @@ Paths are under `apps/hyperion/src/`.
 | `cornerGroupOf`, `holdsPopoutCorner`                                                                         | `renderer/src/dock/popoutCorner.ts`            | W03                                                                                                                  |
 | `StatusAreaHarness`                                                                                          | `renderer/src/test/StatusAreaHarness.tsx`      | W03; W04                                                                                                             |
 | `watchTearOut`, `PANEL_DRAG_TYPE`                                                                            | `renderer/src/dock/tearOut.ts`                 | W03; W04                                                                                                             |
+| `watchPopoutFailures`, `notPoppedOut`                                                                        | `renderer/src/dock/popouts.ts`                 | W07                                                                                                                  |
+| `sashDragEnds`, which `DockController.watchSashes` sets up                                                   | `renderer/src/dock/sashDrags.ts`               | W03                                                                                                                  |
 | `rootFontSizePx`, `setInterfaceScale`                                                                        | `renderer/src/dock/interfaceScale.ts`          | W03                                                                                                                  |
 | `ViewLock`, `ViewLockContext`, `useViewLocked`, `lockOptions`, `lockRefuses`                                 | `renderer/src/dock/viewLock.ts`                | W04; W06, W07 (`DockCommand`)                                                                                        |
 | `guardLockedTabKeys`                                                                                         | `renderer/src/dock/lockedTabKeys.ts`           | W04                                                                                                                  |

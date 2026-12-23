@@ -731,8 +731,8 @@ None: the plan is client-only and moves no generated output.
   panel's own group takes a `BELOW` reason in the same slot. `moveWords` gives parts: the head, the
   place (`<n> OF <m>`, upper case), the reason, and a join for the announcer. `GROUP`, `INTO`,
   `LEFT OF`, `RIGHT OF`, `ABOVE` and `BELOW` are kept. `POPPED OUT` is spoken once the window has
-  opened (W07.T1's `popOut` promise); a failure takes words of its own, shown by the announcer
-  (the val-w03-t2 ruling).
+  opened (W07.T1's `popOut` promise); a failure takes words of its own (the val-w03-t2 ruling),
+  which the layout bar shows since val-stack-3 (W07.T5.b's "A failed pop out is shown").
 - **Deviations in W07.T2.a, as built (2026-12-11).**
   - **`TabStrips.needPx(group)`**, added: the need, its tabs' widths and its header actions' (0 for
     a group not watched), which T2.b's `full` adds a tab to. The need leaves out Dockview's overflow
@@ -927,8 +927,9 @@ leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, it
   - **`MOVE` in W07.T4's menu:** `tabMenuItems` offers it before `HIDE`, its keys `MoveKeys`
     (`CTRL+M`, or `⌃M` read `Control+M` on macOS), where `offeredMove(api)` gives the dock's move,
     which `MoveSession.attach` registers by `api.id` (each tab has its own `DockviewApi`);
-    `MoveDeps` gains `platform`, which `Dock` takes. The UX review suggests showing `MOVE`
-    unavailable, with its reason, where it has no target.
+    `MoveDeps` gains `platform`, which `Dock` takes. The UX review suggested showing `MOVE`
+    unavailable, with its reason, where it has no target, which ruling 6 of val-stack-3 took and
+    the third validation's fixes built.
   - **For W07.T7, the look:** the preview's words stand centred in its box on the refusal's plate,
     one rule for both, its outline `0.125rem`, the count in B612 Mono; the moving tab's dashed
     outline stands at `-0.3125rem`, inside the focus ring.
@@ -971,9 +972,11 @@ leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, it
     must-fix). The live region speaks in the focused window, else the main one, of the shown
     panel's share. Every row is marked a draft; `MOVE CANCELLED` names a press and the blur; the
     refusal is shown in the layout bar; `CTRL` is Linux's and Windows' Control.
-  - Not taken: `MOVE` held back with its reason where no group can take the panel, which is
-    W07.T5.b's design (lane move). For the UX decision agent, from lane menus: whether the shown
-    refusal also stands at a locked tab's menu, and what Delete does inside the open menu.
+  - Not taken then: `MOVE` held back with its reason where no group can take the panel, which
+    W07.T5.b's third validation's fixes built (ruling 6). Lane menus' two questions, ruled
+    (val-stack-3, 2026-12-23, rulings 4 and 5): the lock's refusal at a right-clicked tab stays
+    spoken only, `VIEW LOCKED` already standing in that window, and Delete does nothing inside the
+    open tab menu, being the tab's own key, as `CTRL+M` is.
 - **The validation's fixes in W07.T5.b (val-stack-3, 2026-12-23).** `dock/groupFocus.ts` finds a
   group by a node (`focusedGroupIn`, `groupHolds`, `contentHolds`), counting a panel rendered
   `"always"`'s content, which Dockview keeps in a `div.dv-render-overlay` beside the grid, so a GPU

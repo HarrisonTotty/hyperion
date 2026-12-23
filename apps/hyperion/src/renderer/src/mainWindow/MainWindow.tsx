@@ -152,7 +152,8 @@ export function MainWindow() {
         dock.controller.run(command);
       }
     });
-    // The outcomes the dock states: a failed change, an import's and an export's (W06.T5, T6).
+    // The outcomes the dock states: a failed change, an import's and an export's (W06.T5, T6), and
+    // a pop out whose window did not open (W07.T5.b).
     const stopOutcomes = dock.controller.watchOutcomes((outcome) => {
       open({ kind: "result", ...outcome });
     });

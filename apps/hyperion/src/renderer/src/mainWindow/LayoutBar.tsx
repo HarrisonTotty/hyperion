@@ -10,7 +10,8 @@ import { isEmptyEntry, showSelected } from "../lib/textEntry";
 /**
  * What the layout bar holds (plan W06, Design note 10): Save Layout As…'s name, Delete Layout…'s
  * list, or an outcome's words with its standing (the dock's `DockOutcome`): plain, as a failed
- * apply's `LAYOUT NOT APPLIED: <why>` and an import's or an export's, or a fault, a failed write's.
+ * apply's `LAYOUT NOT APPLIED: <why>` and an import's or an export's, or a fault, a failed write's
+ * and a failed pop out's, `LIST TEST NOT POPPED OUT: its window did not open` (W07.T5.b).
  */
 export type LayoutBarContent =
   { readonly kind: "save" | "delete" } | ({ readonly kind: "result" } & DockOutcome);

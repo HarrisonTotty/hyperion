@@ -967,9 +967,13 @@ export class DockController {
 
   /**
    * Runs the keyboard's move (plan W07, Design note 4), as {@link run}'s `move-panel` does, and
-   * answers once it has: `true` where the panel moved, a pop out once its window has opened (W03's
-   * `popOut`), and `false` where nothing moved, the lock's refusal, a target gone and a window that
-   * failed to open among them, so that the move speaks its outcome then (W07.T5.b).
+   * answers once it has whether the panel moved, a pop out once its window has opened (W03's
+   * `popOut`), so that the move speaks its outcome then (W07.T5.b).
+   *
+   * @remarks
+   * `false` covers the lock's refusal, a target gone and a window that failed to open. The move
+   * speaks the first two; the third is the layout bar's to state (`watchPopoutFailures`), and the
+   * move says nothing of it.
    */
   movePanel(command: MovePanelCommand): Promise<boolean> {
     if (this.#lock.get() && lockRefuses(command)) {
