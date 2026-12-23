@@ -967,3 +967,6 @@ None: the plan is client-only and moves no generated output.
   `"always"`'s content, which Dockview keeps in a `div.dv-render-overlay` beside the grid, so a GPU
   panel's included. The move's and the resize's chords, `dockKeys`' F6 and Ctrl+], and the full
   strip's refusal use it; a later lookup by node should too, not `group.element.contains`.
+- **The second validation's fix in W07.T5.b (val-stack-3, 2026-12-23).** A held Enter or Escape acts
+  once in a move: its repeats, the menu's held Enter that chose `MOVE` among them, do nothing. A
+  held arrow steps on, and a held Ctrl+M still does nothing during a move.

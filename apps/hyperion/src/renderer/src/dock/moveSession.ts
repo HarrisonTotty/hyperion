@@ -291,6 +291,12 @@ export function createMoveSession(): MoveSession {
       end(MOVE_CANCELLED);
       return false;
     }
+    // A held Enter or Escape chooses, goes back or ends once: its repeats would open the sides and
+    // commit a move nobody saw previewed, as would those of the menu's Enter that chose MOVE. A held
+    // arrow steps on.
+    if (event.repeat && (key === "Enter" || key === "Escape")) {
+      return true;
+    }
     const step = stepMove(state, key);
     switch (step.kind) {
       case "moving":

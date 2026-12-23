@@ -1,8 +1,12 @@
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { movingDock, tabOf } from "../test/movingDock";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
+import { Dock, type DockReady } from "./Dock";
+import { openDockDocument } from "./dockDocuments";
 import { watchLayoutKeys } from "./layoutKeys";
 import type { MoveSession } from "./moveSession";
 
@@ -146,5 +150,71 @@ describe("the keyboard move's ends and outcomes (plan W07, W07.T5.b)", () => {
     await vi.waitFor(() => {
       expect(spoken()).toBe("TEST PATTERN NOT MOVED: its target is gone");
     });
+  });
+});
+
+describe("a held key in the keyboard's move (plan W07, the second validation of stack 3)", () => {
+  it("steps once at a held Enter, its repeats committing nothing", async () => {
+    const user = userEvent.setup();
+    const { api, move, spoken } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+    await user.keyboard("{Control>}m{/Control}");
+
+    // Held past the keyboard's delay: one press, then its repeats.
+    await user.keyboard("{Enter>3}");
+
+    expect([
+      move.state.get()?.kind,
+      spoken(),
+      api.getPanel("test-pattern")?.group === api.getPanel("list-test")?.group,
+    ]).toEqual(["sides", "INTO LIST TEST", false]);
+  });
+
+  it("goes back once at a held Escape, its repeats ending nothing", async () => {
+    const user = userEvent.setup();
+    const { api, move } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+    await user.keyboard("{Control>}m{/Control}{Enter}");
+
+    await user.keyboard("{Escape>3}");
+
+    expect(move.state.get()?.kind).toBe("targets");
+  });
+
+  it("steps on at a held arrow's repeats", async () => {
+    const user = userEvent.setup();
+    const { api, controller, spoken } = await movingDock();
+    // A third target, TEST PATTERN 2's group, before POP OUT.
+    controller.newCopy("test-pattern");
+    tabOf(api, "test-pattern").focus();
+    await user.keyboard("{Control>}m{/Control}");
+
+    await user.keyboard("{ArrowRight>2}");
+
+    expect(spoken()).toBe("POP OUT: 3 OF 3");
+  });
+
+  it("commits nothing at the repeats of the menu's held Enter that chose MOVE", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    render(<Dock developmentBuild onReady={vi.fn<(dock: DockReady) => void>()} />);
+    await act(async () => undefined);
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    await user.keyboard("{ArrowDown}");
+    const chosen = screen.getByRole("menuitem", { name: "MOVE" });
+
+    // The menu's Enter chooses MOVE and gives the focus back to the tab, which hears its repeats.
+    await user.keyboard("{Enter>3}");
+
+    // Still moving, its tab marked so, where a repeat would have committed its first target.
+    expect([
+      chosen.isConnected,
+      screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent,
+      screen.getByRole("tab", { name: "LIST TEST" }).getAttribute("aria-description"),
+    ]).toEqual([false, expect.stringMatching(/^MOVING LIST TEST: /u), "MOVING"]);
   });
 });
