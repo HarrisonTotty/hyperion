@@ -196,11 +196,11 @@ describe("a popout's status line in a narrow group header", () => {
   it("gives the time way first, and brings it back only with 1rem to spare", () => {
     const { header } = laidOutHeader();
     renderInHeader();
-    const whole = screen.queryByText("UTC", EXPOSED) !== null;
+    const whole = screen.getByText("UTC", EXPOSED).textContent;
     resizedTo(header, 586);
     const narrow = [
       screen.queryByText("UTC", EXPOSED),
-      screen.getByRole("status", { name: "Server link" }),
+      screen.getByRole("status", { name: "Server link" }).textContent,
     ];
     resizedTo(header, 602);
     const short = screen.queryByText("UTC", EXPOSED);
@@ -209,10 +209,10 @@ describe("a popout's status line in a narrow group header", () => {
     expect([
       whole,
       narrow[0],
-      narrow[1] !== null,
+      narrow[1],
       short,
-      screen.queryByText("UTC", EXPOSED) !== null,
-    ]).toEqual([true, null, true, null, true]);
+      screen.getByText("UTC", EXPOSED).textContent,
+    ]).toEqual(["UTC", null, "LINK NOMINAL", null, "UTC"]);
   });
 
   it("gives the link status way last, and then names no region", () => {
@@ -245,11 +245,14 @@ describe("a popout's status line in a narrow group header", () => {
     const { header } = laidOutHeader();
     renderInHeader(undefined, { tabsControl: true });
     resizedTo(header, 381);
-    const beside = screen.queryByRole("status", { name: "Server link" }) !== null;
+    const beside = screen.getByRole("status", { name: "Server link" }).textContent;
     resizedTo(header, 380);
 
     // As without the control: the link status stands to 381 px and gives way at 380.
-    expect([beside, screen.queryByRole("status", { name: "Server link" })]).toEqual([true, null]);
+    expect([beside, screen.queryByRole("status", { name: "Server link" })]).toEqual([
+      "LINK NOMINAL",
+      null,
+    ]);
   });
 
   it("measures nothing until the popout's stylesheets hold", () => {
@@ -258,11 +261,11 @@ describe("a popout's status line in a narrow group header", () => {
     // Too narrow for the time, but the line stands unstyled, as before Dockview copies the
     // stylesheets into a popout's window, and an unstyled part measures as it won't stand.
     resizedTo(header, 300);
-    const unstyled = screen.queryByText("UTC", EXPOSED) !== null;
+    const unstyled = screen.getByText("UTC", EXPOSED).textContent;
     styleLine();
     resizedTo(header, 300);
 
-    expect([unstyled, screen.queryByText("UTC", EXPOSED)]).toEqual([true, null]);
+    expect([unstyled, screen.queryByText("UTC", EXPOSED)]).toEqual(["UTC", null]);
   });
 
   it("counts VIEW LOCKED in DOCK BACK's stead, giving the link way sooner", () => {
@@ -272,7 +275,7 @@ describe("a popout's status line in a narrow group header", () => {
     const { header } = laidOutHeader();
     renderInHeader(undefined, { locked: true });
     resizedTo(header, 407);
-    const at407 = screen.queryByRole("status", { name: "Server link" }) !== null;
+    const at407 = screen.getByRole("status", { name: "Server link" }).textContent;
     resizedTo(header, 406);
 
     expect([
@@ -280,7 +283,7 @@ describe("a popout's status line in a narrow group header", () => {
       screen.queryByRole("status", { name: "Server link" }),
       screen.getByRole("status", { name: "View lock" }).textContent,
       screen.getByRole("region", { name: "Status area" }).getAttribute("aria-label"),
-    ]).toEqual([true, null, "VIEW LOCKED", "Status area"]);
+    ]).toEqual(["LINK NOMINAL", null, "VIEW LOCKED", "Status area"]);
   });
 
   it("gives the link way as the view locks in a narrow header", () => {
@@ -288,11 +291,14 @@ describe("a popout's status line in a narrow group header", () => {
     // Between the unlocked line's 381 px and the locked one's 407 px.
     const lock = renderInHeader();
     resizedTo(header, 406);
-    const unlocked = screen.queryByRole("status", { name: "Server link" }) !== null;
+    const unlocked = screen.getByRole("status", { name: "Server link" }).textContent;
     act(() => {
       lock.set(true);
     });
 
-    expect([unlocked, screen.queryByRole("status", { name: "Server link" })]).toEqual([true, null]);
+    expect([unlocked, screen.queryByRole("status", { name: "Server link" })]).toEqual([
+      "LINK NOMINAL",
+      null,
+    ]);
   });
 });

@@ -351,7 +351,7 @@ describe("the dock under Lock View (plan W04)", () => {
       keys: "[MouseRight]",
       target: screen.getByRole("tab", { name: "LIST TEST" }),
     });
-    const opened = screen.queryByRole("menuitem", { name: "HIDE" }) !== null;
+    const opened = screen.getByRole("menuitem", { name: "HIDE" }).getAttribute("role");
     // The tab's own menu closes as the lock comes (plan W07, W07.T4), its items refusing too.
     act(() => {
       lock.set(true);
@@ -362,7 +362,7 @@ describe("the dock under Lock View (plan W04)", () => {
       lock.set(false);
     });
 
-    expect([opened, underLock, screen.queryByRole("menu")]).toEqual([true, null, null]);
+    expect([opened, underLock, screen.queryByRole("menu")]).toEqual(["menuitem", null, null]);
     expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
   });
 
@@ -621,11 +621,11 @@ describe("the clipped tab strip (plan W07, Design note 9)", () => {
     }
     layOut(strip, 900, 300);
     resized(frames);
-    const clipped = screen.queryAllByRole("button", { name: "1 TAB" }).length;
+    const clipped = screen.getByRole("button", { name: "1 TAB" }).textContent;
     layOut(strip, 200, 300);
     resized(frames);
 
-    expect([clipped, screen.queryAllByRole("button", { name: "1 TAB" }).length]).toEqual([1, 0]);
+    expect([clipped, screen.queryByRole("button", { name: "1 TAB" })]).toEqual(["1 TAB", null]);
   });
 
   it("builds the dock so a strip takes no wheel and shows no scrollbar, in the main document and a second window's", async () => {

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { ReactNode } from "react";
@@ -91,18 +91,18 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     const overflowing = flag(false);
     const { panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
     render(control(panels, fakeStrips(overflowing)));
-    const before = screen.queryByRole("button", { name: "2 TABS" }) !== null;
+    const before = screen.queryByRole("button", { name: "2 TABS" });
     act(() => {
       overflowing.set(true);
     });
-    const clipped = screen.queryByRole("button", { name: "2 TABS" }) !== null;
+    const clipped = screen.getByRole("button", { name: "2 TABS" }).textContent;
     act(() => {
       overflowing.set(false);
     });
 
     expect([before, clipped, screen.queryByRole("button", { name: "2 TABS" })]).toEqual([
-      false,
-      true,
+      null,
+      "2 TABS",
       null,
     ]);
   });
@@ -114,23 +114,23 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     handOff.hand(fakeStrips(flag(true)));
     const { panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
     render(control(panels, handOff.strips));
-    const first = screen.queryByRole("button", { name: "2 TABS" }) !== null;
+    const first = screen.getByRole("button", { name: "2 TABS" }).textContent;
     const again = flag(false);
     act(() => {
       handOff.hand(null);
       handOff.hand(fakeStrips(again));
     });
-    const remade = screen.queryByRole("button", { name: "2 TABS" }) !== null;
+    const remade = screen.queryByRole("button", { name: "2 TABS" });
     act(() => {
       again.set(true);
     });
-    const clippedAgain = screen.queryByRole("button", { name: "2 TABS" }) !== null;
+    const clippedAgain = screen.getByRole("button", { name: "2 TABS" }).textContent;
     act(() => {
       again.set(false);
     });
 
     expect([first, remade, clippedAgain, screen.queryByRole("button", { name: "2 TABS" })]).toEqual(
-      [true, false, true, null],
+      ["2 TABS", null, "2 TABS", null],
     );
   });
 
@@ -144,12 +144,18 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
       </>,
     );
 
+    // Each count in its own element, the one B612 Mono sets (`.dock-tabs__count`), before its word.
+    const counts = [
+      within(screen.getByRole("button", { name: "3 TABS" })).getByText("3"),
+      within(screen.getByRole("button", { name: "1 TAB" })).getByText("1"),
+    ];
+
     expect(
-      [
-        screen.getByRole("button", { name: "3 TABS" }),
-        screen.getByRole("button", { name: "1 TAB" }),
-      ].length,
-    ).toBe(2);
+      counts.map((count) => [count.className, count.parentElement?.lastChild?.textContent]),
+    ).toEqual([
+      ["dock-tabs__count", "TABS"],
+      ["dock-tabs__count", "TAB"],
+    ]);
   });
 
   it("lists the tabs in strip order as menuitemradio items, the shown one checked and marked •", async () => {
@@ -182,14 +188,14 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     const { panels } = oneGroup(["TEST PATTERN", "LIST TEST", "NAVIGATION"]);
     render(control(panels, fakeStrips(flag(true))));
     await user.click(screen.getByRole("button", { name: "3 TABS", expanded: false }));
-    const opened = screen.queryByRole("menu", { name: "Tabs" }) !== null;
+    const opened = screen.getByRole("menu", { name: "Tabs" }).getAttribute("aria-label");
     await user.click(screen.getByRole("button", { name: "3 TABS", expanded: true }));
 
     expect([
       opened,
       screen.queryByRole("menu"),
       screen.getByRole("button", { name: "3 TABS" }).getAttribute("aria-expanded"),
-    ]).toEqual([true, null, "false"]);
+    ]).toEqual(["Tabs", null, "false"]);
   });
 
   it("stays offered while locked", async () => {
@@ -240,6 +246,22 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     });
 
     expect(inList).toBe(true);
+    expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
+  });
+
+  it("keeps the focus in the dock as the control goes with the focus on it", () => {
+    // As Ctrl+Shift+→ held on it widens its group until the tabs fit (plan W07, W07.T6).
+    const overflowing = flag(true);
+    const { panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
+    panels[0]?.api.setActive();
+    render(control(panels, fakeStrips(overflowing)));
+    act(() => {
+      screen.getByRole("button", { name: "2 TABS" }).focus();
+    });
+    act(() => {
+      overflowing.set(false);
+    });
+
     expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
   });
 });

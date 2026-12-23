@@ -255,10 +255,10 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     await readyDock();
     const tab = screen.getByRole("tab", { name: "LIST TEST" });
     await user.pointer({ keys: "[MouseRight]", target: tab });
-    const opened = screen.queryByRole("menu") !== null;
+    const opened = screen.getByRole("menu").getAttribute("aria-label");
     await user.pointer({ keys: "[MouseLeft]", target: tab });
 
-    expect([opened, screen.queryByRole("menu")]).toEqual([true, null]);
+    expect([opened, screen.queryByRole("menu")]).toEqual(["LIST TEST", null]);
   });
 
   it("opens it afresh at a second contextmenu, the focus on its first item", async () => {
