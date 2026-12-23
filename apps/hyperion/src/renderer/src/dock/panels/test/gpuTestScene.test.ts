@@ -77,10 +77,27 @@ describe("GPU TEST's scene", () => {
     });
     const view = keepingView("gpu-test");
     const scene = gpuTestSceneOf(lost);
-    scene.draw(view, FRAME);
-    const skipped = view.frames.length;
-    scene.draw(view, FRAME);
+    const skipped = [scene.draw(view, FRAME), view.frames.length];
+    const drawn = [scene.draw(view, FRAME), view.frames.length];
 
-    expect([skipped, view.frames.length, materials.mock.calls.length]).toEqual([0, 1, 2]);
+    expect([skipped, drawn, materials.mock.calls.length]).toEqual([[false, 0], [true, 1], 2]);
+  });
+
+  it("submits nothing from a device loss until the restore, though its handles were made", async () => {
+    const engineOf = await engine();
+    const view = keepingView("gpu-test");
+    const scene = gpuTestSceneOf(engineOf);
+    const before = scene.draw(view, FRAME);
+    // From the loss, a creation throws until the restore, as the resilient engine's does.
+    const creations = vi.spyOn(engineOf, "createMaterial").mockImplementation(() => {
+      throw new EngineUnavailable("createMaterial");
+    });
+    engineOf.loseDevice();
+    const lost = scene.draw(view, FRAME);
+    creations.mockRestore();
+    engineOf.raiseRestored();
+    const restored = scene.draw(view, FRAME);
+
+    expect([before, lost, restored, view.frames.length]).toEqual([true, false, true, 2]);
   });
 });

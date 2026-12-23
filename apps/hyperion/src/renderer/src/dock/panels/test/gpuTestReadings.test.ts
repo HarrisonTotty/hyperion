@@ -63,6 +63,14 @@ describe("GPU TEST's pacing", () => {
     ]);
   });
 
+  it("is not paced under display pacing where its window's period is another display's, though its median is due", () => {
+    // A window at 120 Hz dropping every second frame draws every 16.67 ms on a 60 Hz display.
+    expect(verdict(pacingOf(drawnAt(at(periodAt(60)), 120), 60, "display"))).toEqual([
+      periodAt(60),
+      false,
+    ]);
+  });
+
   it("is due at every period of a 60 Hz display and every second of a 120 Hz one under rate pacing", () => {
     expect([
       verdict(pacingOf(drawnAt(at(periodAt(60)), 60), 60, "rate")),
@@ -84,14 +92,16 @@ describe("GPU TEST's pacing", () => {
     ]);
   });
 
-  it("has no reading before 30 intervals, with no rate, or under rate pacing before its window's period", () => {
+  it("has no reading before 30 intervals, with no rate, or before its window's period", () => {
     expect([
       pacingOf(drawnAt(at(periodAt(60), 29), 60), 60, "display"),
       pacingOf(drawnAt(at(periodAt(60)), 60), null, "display"),
       pacingOf(drawnAt(at(periodAt(60)), 60), 0, "display"),
       pacingOf(drawnAt([...at(periodAt(60), 29), 0, Number.NaN], 60), 60, "display"),
+      pacingOf({ intervalsMs: at(periodAt(60)), windowPeriodMs: null }, 60, "display"),
       pacingOf({ intervalsMs: at(periodAt(60)), windowPeriodMs: null }, 60, "rate"),
     ]).toEqual([
+      { kind: "none" },
       { kind: "none" },
       { kind: "none" },
       { kind: "none" },

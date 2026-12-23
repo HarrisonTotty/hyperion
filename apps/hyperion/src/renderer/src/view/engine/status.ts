@@ -429,6 +429,15 @@ export const GRAPHICS_WORDS = {
   disabledWithdrawn: "GRAPHICS DISABLED: adapter withdrawn, relaunch to retry",
 } as const;
 
+/**
+ * Where a view could not be made and the graphics status gives no cause of its own, or still reads
+ * `acquiring`, its own request having found nothing: `VIEW`'s and `GPU TEST`'s statement.
+ */
+export const VIEWS_NOT_MADE: GraphicsAnnunciation = {
+  text: "GRAPHICS NOT AVAILABLE: views could not be made, relaunch to retry",
+  standing: "fault",
+};
+
 function faultAnnunciation(fault: GraphicsFault): GraphicsAnnunciation {
   let text: string;
   switch (fault.kind) {

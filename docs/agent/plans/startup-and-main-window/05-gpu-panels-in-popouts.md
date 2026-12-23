@@ -390,7 +390,7 @@ note 9); `gpu-test` in `PANEL_CATALOGUE` and the registry; `test/fakeRenderEngin
   reading before 30 intervals, or with no rate". `gpuTestScene.test.ts`, on that
   `FakeRenderEngine`: "gives every copy one scene an engine"; "remakes its meshes,
   materials and tone pass when the engine is restored". `GpuTestPanel.test.tsx`: "draws its scene
-  through the dock's engine"; "states the safe mode and asks no adapter"; "reads HIDDEN and draws
+  through the dock's engine"; "states the safe mode and asks no adapter"; "reads NOT VISIBLE and draws
   nothing as a background tab"; "reads VIEW 2, released by a move, after a move"; "two copies in
   two windows draw on one engine"; "asks for its display again after a move and stops asking at
   unmount". W02's `dock/dockController.test.tsx`: "a restored GPU panel renders always".
@@ -588,10 +588,14 @@ None: the plan is client-only and moves no generated output.
     `GPU TEST`'s intervals leave it out. `periodMs` reads `DEFAULT_VSYNC_MS` until 30 of a view's
     own intervals are seen, again after each move.
 - **Deviations in W05.T6, as built (2026-12-11).**
-  - `pacingOf` takes the launch's `framePacing`. It gives `{ kind: "none" }` before 30 intervals, with
-    no rate, or under `rate` with no window period. The median is due at one period P under
-    `display`, which draws every frame; under `rate` at `vsyncsPerDraw(60, P) × P`, the window's
-    measured period also within 3% of P (the stack's validation, 2026-12-23).
+  - `pacingOf` takes the launch's `framePacing`. It gives `{ kind: "none" }` before 30 intervals, or
+    with no rate or window period. The median is due at one period P under `display`, which draws
+    every frame, and at `vsyncsPerDraw(60, P) × P` under `rate`; in both, the window's measured
+    period stands within 3% of P (Design note 9; the stack's validation, 2026-12-23).
+  - A draw is kept only where a frame was submitted: `GpuTestScene.draw` returns whether it was,
+    none from a device loss to the restore, and none while the copy's own view stands refused.
+  - A copy leaves another view's `view-refused` out of its statement (`faultFor`'s rule). With no
+    engine it states `VIEWS_NOT_MADE`, `VIEW`'s fault, now in `view/engine/status.ts`.
   - `GpuSurface` takes a required `label`, its canvas's accessible name as a picture, `role="img"`
     (lean, 2026-12-11). `GpuFrame` is unchanged: `WINDOW PERIOD` reads `—` until the view has drawn
     30 intervals, as `periodMs` is `DEFAULT_VSYNC_MS` until then.
@@ -605,7 +609,7 @@ None: the plan is client-only and moves no generated output.
     `dock/panels/test/`. The canvas fills the panel, the readings on a plate over it; the
     catalogue's `gpu-test` is 44 × 25 rem, its working in its comment.
   - The guide's word list takes twelve draft rows, `device px` among them, and amends `DISPLAY` and
-    `GRAPHICS VIEW REFUSED`. Open for the owner: `TAB`'s `HIDDEN` beside `<PANEL> HIDDEN`; `P95`.
+    `GRAPHICS VIEW REFUSED`. Ruled 2026-12-23: `TAB` reads `VISIBLE` or `NOT VISIBLE`; `P95` stays.
   - The scene's material and tone pass stay out of the engine's catalogue, as R07.T21's do:
     registering them would move the smoke harness (lean, 2026-12-11).
   - `ux_lint.py` skips paths with a `test` directory (W02.T3), so the acceptance lints

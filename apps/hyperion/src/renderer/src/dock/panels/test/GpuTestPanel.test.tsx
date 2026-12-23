@@ -17,7 +17,9 @@ import { fakePanelHost, type FakePanelHost } from "../../../test/fakePanelHost";
 import { fakeEngineModule, FakeRenderEngine } from "../../../test/fakeRenderEngine";
 import { fakeViewEngineSource } from "../../../test/fakeViewEngine";
 import { secondWindow, type TestWindow } from "../../../test/secondWindow";
+import { statusLine } from "../../../test/statusLine";
 import { loadRenderEngine } from "../../../view/engine/loadEngine";
+import { EngineUnavailable } from "../../../view/engine/resilientEngine";
 import {
   GraphicsStatusContext,
   GraphicsStatusStore,
@@ -35,9 +37,12 @@ const SCENE = "GPU test scene: a green marker on a dark ground";
 
 /**
  * A source of fake engines that counts the adapters asked of it, and the engines it made; each
- * refuses every canvas a view where `viewless`.
+ * refuses every canvas a view where `viewless`, and no adapter is had where `noAdapter`.
  */
-function countingSource(viewless = false): {
+function countingSource(
+  viewless = false,
+  noAdapter = false,
+): {
   readonly source: ViewEngineSource;
   readonly engines: FakeRenderEngine[];
   readonly requests: () => number;
@@ -51,7 +56,7 @@ function countingSource(viewless = false): {
     source: {
       requestAdapter: () => {
         requests += 1;
-        return fake.source.requestAdapter();
+        return noAdapter ? Promise.resolve({ kind: "no-adapter" }) : fake.source.requestAdapter();
       },
       load: async (outcome, status) => {
         if (viewless) {
@@ -89,7 +94,11 @@ interface DockOptions {
 function dockAround(
   source: ViewEngineSource,
   options: DockOptions = {},
-): { readonly wrap: (children: ReactNode) => ReactNode; readonly dock: FakeDock } {
+): {
+  readonly wrap: (children: ReactNode) => ReactNode;
+  readonly dock: FakeDock;
+  readonly store: GraphicsStatusStore;
+} {
   const store = new GraphicsStatusStore(initialGraphicsStatus(options.mode ?? "vulkan", false));
   const views = new DockViews();
   const dock = fakeDock(options.display === undefined ? {} : { display: options.display });
@@ -97,6 +106,7 @@ function dockAround(
     options.displayAt === undefined ? dock.api : { displayAt: options.displayAt };
   return {
     dock,
+    store,
     wrap: (children) => (
       <GraphicsStatusContext value={store}>
         <DockGpuProvider
@@ -130,6 +140,7 @@ interface Mounted {
   readonly engines: FakeRenderEngine[];
   readonly requests: () => number;
   readonly dock: FakeDock;
+  readonly store: GraphicsStatusStore;
   readonly container: HTMLElement;
   readonly unmount: () => void;
 }
@@ -140,23 +151,25 @@ interface MountOptions extends DockOptions {
   readonly visible?: boolean;
   /** Whether the engine refuses every canvas a view. */
   readonly viewless?: boolean;
+  /** Whether the source has no adapter, so that no engine is had. */
+  readonly noAdapter?: boolean;
 }
 
 /** Mounts `GPU TEST` on a fake host, as `options` say, once its engine stands where one can. */
 async function mounted(options: MountOptions = {}): Promise<Mounted> {
-  const { source, engines, requests } = countingSource(options.viewless);
-  const { wrap, dock } = dockAround(source, options);
+  const { source, engines, requests } = countingSource(options.viewless, options.noAdapter);
+  const { wrap, dock, store } = dockAround(source, options);
   const fake = fakePanelHost({
     size: { widthPx: 320, heightPx: 200 },
     visible: options.visible ?? true,
   });
   const container = document.body.appendChild(document.createElement("div"));
   const { unmount } = render(wrap(panelOn(fake)), { container });
-  if (options.mode !== "safe") {
+  if (options.mode !== "safe" && options.noAdapter !== true) {
     await vi.waitUntil(() => engines.length === 1);
   }
   await act(async () => {});
-  return { fake, engines, requests, dock, container, unmount };
+  return { fake, engines, requests, dock, store, container, unmount };
 }
 
 /** Runs the host's frames at `timeMs`. */
@@ -274,7 +287,7 @@ describe("GPU TEST", () => {
     ]).toEqual([true, null, 0]);
   });
 
-  it("reads HIDDEN and draws nothing as a background tab", async () => {
+  it("reads NOT VISIBLE and draws nothing as a background tab", async () => {
     const mount = await mounted({ visible: false });
     frameAt(mount.fake, 16);
 
@@ -282,7 +295,7 @@ describe("GPU TEST", () => {
       readings()["TAB"],
       mount.fake.pendingFrames(),
       mount.engines.flatMap((engine) => engine.views).length,
-    ]).toEqual(["HIDDEN", 0, 0]);
+    ]).toEqual(["NOT VISIBLE", 0, 0]);
   });
 
   it("reads VIEW 2, released by a move, after a move", async () => {
@@ -461,7 +474,7 @@ describe("GPU TEST", () => {
     ]).toEqual([
       "—",
       ["16.67 ms", "PACED"],
-      ["16.67 ms Sstale", "320 × 200 device px Sstale", "—", "SHOWN"],
+      ["16.67 ms Sstale", "320 × 200 device px Sstale", "—", "VISIBLE"],
     ]);
   });
 
@@ -491,6 +504,68 @@ describe("GPU TEST", () => {
       "8.33 ms",
       "NOT PACED",
     ]);
+  });
+
+  it("keeps no reading from frames it submitted nothing in, as from a device loss", async () => {
+    vi.useFakeTimers();
+    const mount = await mounted();
+    const timeMs = framesAfter(mount.fake, 0, 40);
+    timersOn(500);
+    const before = readings()["PACING"];
+    const engine = mount.engines[0];
+    if (engine === undefined) {
+      throw new Error("the dock made no engine");
+    }
+    // From the loss a creation throws, as the resilient engine's does until its restore.
+    vi.spyOn(engine, "createMaterial").mockImplementation(() => {
+      throw new EngineUnavailable("createMaterial");
+    });
+    act(() => {
+      engine.loseDevice();
+    });
+    framesAfter(mount.fake, timeMs, 60);
+    timersOn(1000);
+    const lost = readings();
+
+    expect([before, lost["PACING"], lost["INTERVAL MEDIAN"]]).toEqual([
+      "PACED",
+      "—",
+      "16.67 ms Sstale",
+    ]);
+  });
+
+  it("keeps no reading from frames drawn while its own view stands refused", async () => {
+    vi.useFakeTimers();
+    const mount = await mounted();
+    const timeMs = framesAfter(mount.fake, 0, 40);
+    timersOn(500);
+    const before = readings()["PACING"];
+    act(() => {
+      mount.store.dispatch({ kind: "view-refused", viewName: "gpu-test" });
+    });
+    framesAfter(mount.fake, timeMs, 60);
+    timersOn(1000);
+
+    expect([before, readings()["PACING"]]).toEqual(["PACED", "—"]);
+  });
+
+  it("leaves another copy's refused view out of its statement", async () => {
+    const mount = await mounted();
+    act(() => {
+      mount.store.dispatch({ kind: "view-refused", viewName: "gpu-test:2" });
+    });
+
+    expect(statusWords().filter((words) => words.startsWith("GRAPHICS VIEW REFUSED"))).toEqual([]);
+  });
+
+  it("states views not made as a fault, as VIEW does, where no engine was had and the status still reads acquiring", async () => {
+    await mounted({ noAdapter: true });
+
+    expect(
+      await screen.findByText(
+        statusLine("GRAPHICS NOT AVAILABLE: views could not be made, relaunch to retry"),
+      ),
+    ).toHaveClass("request-status__text--fault");
   });
 
   it("leaves the interval a show starts out of its readings", async () => {

@@ -24,9 +24,9 @@ import type { GpuFrame } from "../gpu/GpuSurface";
 export const GPU_TEST_RATE_HZ = 60;
 
 /**
- * A view's pacing: none before {@link VSYNC_SEEN_FRAMES} intervals, without its display's rate, or
- * under `rate` without its window's measured period; else its intervals' median and 95th
- * percentile, its display's period, the interval its draws are due at, and whether it is paced.
+ * A view's pacing: none before {@link VSYNC_SEEN_FRAMES} intervals, or without its display's rate
+ * or its window's measured period; else its intervals' median and 95th percentile, its display's
+ * period, the interval its draws are due at, and whether it is paced.
  */
 export type PacingReading =
   | { readonly kind: "none" }
@@ -42,9 +42,10 @@ export type PacingReading =
        */
       readonly dueMs: number;
       /**
-       * Whether the median stands within {@link PACING_TOLERANCE} of {@link dueMs}, and under
-       * `rate` its window's measured period within it of the display's too: a window paced by
-       * another display's rate draws at the due interval all the same.
+       * Whether the median stands within {@link PACING_TOLERANCE} of {@link dueMs}, and its
+       * window's measured period within it of the display's (Design note 9): under `rate` a window
+       * paced by another display's rate draws at the due interval all the same, and under
+       * `display` one that drops frames can.
        */
       readonly paced: boolean;
     };
@@ -77,8 +78,8 @@ export function pacingOf(
   if (
     displayHz === null ||
     !(displayHz > 0) ||
-    seen.length < VSYNC_SEEN_FRAMES ||
-    (framePacing === "rate" && windowPeriodMs === null)
+    windowPeriodMs === null ||
+    seen.length < VSYNC_SEEN_FRAMES
   ) {
     return { kind: "none" };
   }
@@ -86,18 +87,12 @@ export function pacingOf(
   const medianMs = percentileOf(sorted, 0.5);
   const displayPeriodMs = 1000 / displayHz;
   let dueMs: number;
-  let paced: boolean;
   switch (framePacing) {
     case "display":
       dueMs = displayPeriodMs;
-      paced = within(medianMs, dueMs);
       break;
     case "rate":
       dueMs = vsyncsPerDraw(GPU_TEST_RATE_HZ, displayPeriodMs) * displayPeriodMs;
-      paced =
-        within(medianMs, dueMs) &&
-        windowPeriodMs !== null &&
-        within(windowPeriodMs, displayPeriodMs);
       break;
   }
   return {
@@ -106,7 +101,7 @@ export function pacingOf(
     p95Ms: percentileOf(sorted, 0.95),
     displayPeriodMs,
     dueMs,
-    paced,
+    paced: within(medianMs, dueMs) && within(windowPeriodMs, displayPeriodMs),
   };
 }
 

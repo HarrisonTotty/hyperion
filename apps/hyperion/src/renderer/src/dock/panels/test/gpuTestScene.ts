@@ -114,9 +114,11 @@ function drawOf(
 export interface GpuTestScene {
   /**
    * Draws a frame of the scene on `view`, its pass labelled by the view's name; nothing while the
-   * engine has no device.
+   * engine has no device, from its loss to its restore.
+   *
+   * @returns Whether a frame was submitted.
    */
-  draw(view: RenderView, frame: GpuFrame): void;
+  draw(view: RenderView, frame: GpuFrame): boolean;
 }
 
 /** The scene's handles on its engine, made again after a restore. */
@@ -169,7 +171,13 @@ export function gpuTestSceneOf(engine: RenderEngine): GpuTestScene {
     return known;
   }
   let handles: Handles | null = null;
-  // The scene lasts as long as its engine, and so does the listener.
+  // The scene lasts as long as its engine, and so do the listeners. The handles die with a lost
+  // device: made again at the restore, and none is made before it, while a creation throws.
+  engine.onFault((fault) => {
+    if (fault.kind === "device-lost") {
+      handles = null;
+    }
+  });
   engine.onRestored(() => {
     handles = null;
   });
@@ -191,7 +199,7 @@ export function gpuTestSceneOf(engine: RenderEngine): GpuTestScene {
     draw: (view, frame) => {
       const made = handlesNow();
       if (made === null) {
-        return;
+        return false;
       }
       const aspect = frame.sizePx.widthPx / frame.sizePx.heightPx;
       const submission: FrameSubmission = {
@@ -205,6 +213,7 @@ export function gpuTestSceneOf(engine: RenderEngine): GpuTestScene {
         postProcesses: [{ postProcess: made.tone, uniforms: { exposure: new Float32Array([1]) } }],
       };
       view.render(submission);
+      return true;
     },
   };
   SCENES.set(engine, scene);

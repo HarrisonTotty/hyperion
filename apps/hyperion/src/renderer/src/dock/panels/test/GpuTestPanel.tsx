@@ -14,7 +14,9 @@ import { formatNumber } from "../../../lib/format";
 import {
   type GraphicsAnnunciation,
   graphicsAnnunciation,
+  type GraphicsStatus,
   useGraphicsStatus,
+  VIEWS_NOT_MADE,
 } from "../../../view/engine/status";
 import type { RenderView } from "../../../view/engine/types";
 import type { ViewRelease } from "../../../view/windowViews";
@@ -64,14 +66,13 @@ const VIEW_REFUSED: GraphicsAnnunciation = {
 };
 
 /**
- * The statement where no engine was had and the graphics status names no cause: its making
- * failed, which the console logs.
+ * The graphics annunciation a copy named `viewName` states: another view's refusal left out, which
+ * only that view states (`faultFor`'s rule), the condition under it stated instead.
  */
-const NO_ENGINE: GraphicsAnnunciation = {
-  text: "GRAPHICS NOT AVAILABLE: views could not be made, relaunch to retry",
-  standing: "refused",
-};
-
+function annunciationFor(graphics: GraphicsStatus, viewName: string): GraphicsAnnunciation | null {
+  const otherView = graphics.fault?.kind === "view-refused" && graphics.fault.viewName !== viewName;
+  return graphicsAnnunciation(otherView ? { ...graphics, fault: null } : graphics);
+}
 /** The box of `window` on the desktop, DIP (a CSS px is a DIP while the zoom is held). */
 function boxOf(window: Window): ScreenBox {
   return {
@@ -167,15 +168,21 @@ export function GpuTestPanel({ instance, host }: PanelProps) {
   const [readings, setReadings] = useState<GpuTestReadings>(NO_READINGS);
   const [displayOf, setDisplayOf] = useState<DisplayOf | null>(null);
 
-  // The scene is the engine's, found in the frame, where its first draw makes its handles.
+  // The scene is the engine's, found in the frame, where its first draw makes its handles. Only a
+  // frame submitted is kept: none while the device is lost, or this copy's view refused.
+  const ownRefusal =
+    graphics.fault?.kind === "view-refused" && graphics.fault.viewName === instance;
   const draw = useCallback(
     (drawn: RenderView, frame: GpuFrame): void => {
-      if (engine.kind === "ready") {
-        gpuTestSceneOf(engine.engine).draw(drawn, frame);
+      if (
+        engine.kind === "ready" &&
+        !ownRefusal &&
+        gpuTestSceneOf(engine.engine).draw(drawn, frame)
+      ) {
+        keeper.drew(frame);
       }
-      keeper.drew(frame);
     },
-    [engine, keeper],
+    [engine, keeper, ownRefusal],
   );
   // The view's GPU time, from the engine's pass times, by the view's name.
   useEffect(
@@ -256,12 +263,14 @@ export function GpuTestPanel({ instance, host }: PanelProps) {
     };
   }, [host, hostWindow, visible]);
 
-  const annunciation = graphicsAnnunciation(graphics);
+  const annunciation = annunciationFor(graphics, instance);
   const refused = engine.kind === "ready" && view.refused;
   const statement = refused
     ? VIEW_REFUSED
     : engine.kind === "unavailable"
-      ? (annunciation ?? NO_ENGINE)
+      ? annunciation === null || graphics.condition.kind === "acquiring"
+        ? VIEWS_NOT_MADE
+        : annunciation
       : annunciation;
   // A move's window reads `—` until main reads its display.
   const display = displayOf?.window === hostWindow ? displayOf.reading : null;
@@ -327,7 +336,7 @@ export function GpuTestPanel({ instance, host }: PanelProps) {
             }
             stale={readings.stale}
           />
-          <Readout label="TAB" value={visible ? "SHOWN" : "HIDDEN"} stale={false} />
+          <Readout label="TAB" value={visible ? "VISIBLE" : "NOT VISIBLE"} stale={false} />
           <Readout
             label="VIEW"
             value={<Figure text={formatNumber(view.generation, 0)} unit={null} />}
