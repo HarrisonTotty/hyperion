@@ -13,6 +13,7 @@ import {
   type MoveStep,
   type MoveStrips,
   moveOffer,
+  joinMoveWords,
   moveWords,
   startMove,
   stepMove,
@@ -36,6 +37,11 @@ function add(
   });
 }
 
+/** A step's words as the announcer speaks them, for a moving `TEST PATTERN`. */
+function said(state: MoveState): string {
+  return joinMoveWords(moveWords(state, "TEST PATTERN"));
+}
+
 /** The words of the move after each of `keys` from `state`, or what ended it. */
 function wordsOfKeys(state: MoveState, keys: ReadonlyArray<MoveKey>): ReadonlyArray<string> {
   const words: string[] = [];
@@ -49,7 +55,7 @@ function wordsOfKeys(state: MoveState, keys: ReadonlyArray<MoveKey>): ReadonlyAr
     switch (step.kind) {
       case "moving":
         now = step.state;
-        words.push(moveWords(now));
+        words.push(said(now));
         break;
       case "commit":
         now = null;
@@ -128,8 +134,7 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
     add(api, "test-pattern:2", "TEST PATTERN 2", { referencePanel: a });
     const b = add(api, "list-test", "LIST TEST", { referencePanel: a, direction: "right" });
     add(api, "list-test:2", "LIST TEST 2", { referencePanel: b, direction: "right" });
-    const startOf = (panel: PanelInstanceId): string =>
-      moveWords(started(moveOffer(api, panel, ROOMY)));
+    const startOf = (panel: PanelInstanceId): string => said(started(moveOffer(api, panel, ROOMY)));
 
     expect([startOf("test-pattern"), startOf("list-test")]).toEqual([
       "GROUP TEST PATTERN 2: 1 OF 4",
@@ -147,7 +152,7 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
     const state = started(moveOffer(api, "test-pattern", ROOMY));
 
     expect([
-      moveWords(state),
+      said(state),
       ...wordsOfKeys(state, ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowUp"]),
     ]).toEqual([
       "GROUP TEST PATTERN 2: 1 OF 3",
@@ -195,8 +200,8 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
       wordsOfKeys({ ...started(offer), at }, ["Enter", "ArrowUp"]).join(", ");
 
     expect([sidesAt(0), sidesAt(1), sidesAt(2)]).toEqual([
-      "BELOW LIST TEST: its tab strip is full, ABOVE LIST TEST",
-      "BELOW TEST PATTERN 2, ABOVE TEST PATTERN 2",
+      "BELOW LIST TEST · INTO NOT AVAILABLE: its tab strip is full, ABOVE LIST TEST",
+      "BELOW TEST PATTERN 2 · INTO NOT AVAILABLE: it holds TEST PATTERN, ABOVE TEST PATTERN 2",
       "INTO NAVIGATION, ABOVE NAVIGATION",
     ]);
   });
@@ -267,9 +272,7 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
     add(api, "test-pattern:2", "TEST PATTERN 2", { referencePanel: a, direction: "right" });
     a.api.setActive();
 
-    expect(moveWords(started(moveOffer(api, "test-pattern", ROOMY)))).toBe(
-      "GROUP LIST TEST: 1 OF 3",
-    );
+    expect(said(started(moveOffer(api, "test-pattern", ROOMY)))).toBe("GROUP LIST TEST: 1 OF 3");
   });
 
   it("reads each other group's strip for the panel's tab, never its own", () => {
@@ -303,9 +306,7 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
     // LIST TEST alone in its popout, the last group, which W03 doesn't pop out again.
     await poppedOut(api, b, opened);
 
-    expect(moveWords(started(moveOffer(api, "list-test", ROOMY)))).toBe(
-      "GROUP TEST PATTERN: 1 OF 1",
-    );
+    expect(said(started(moveOffer(api, "list-test", ROOMY)))).toBe("GROUP TEST PATTERN: 1 OF 1");
   });
 
   it("offers nothing for a panel the dock doesn't hold", () => {
@@ -317,13 +318,17 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
 
   it("names each step as the words say", () => {
     const full = started({ ...THREE, groups: [group("LIST TEST", { full: true })] });
+    const own = started({ ...THREE, groups: [group("LIST TEST", { own: true })] });
 
     expect([
+      said(full),
       ...wordsOfKeys(started(THREE), ["ArrowUp", "ArrowRight", "Enter"]),
       ...wordsOfKeys(started(THREE), ["Enter", "ArrowLeft", "ArrowRight", "ArrowRight"]),
       ...wordsOfKeys(started(THREE), ["Enter", "ArrowUp", "ArrowDown", "ArrowDown"]),
       ...wordsOfKeys(full, ["Enter"]),
+      ...wordsOfKeys(own, ["Enter"]),
     ]).toEqual([
+      "GROUP LIST TEST: 1 OF 2 · TAB STRIP FULL",
       "POP OUT: 3 OF 3",
       "GROUP LIST TEST: 1 OF 3",
       "INTO LIST TEST",
@@ -335,7 +340,8 @@ describe("the keyboard's move (plan W07, Design note 3)", () => {
       "ABOVE LIST TEST",
       "INTO LIST TEST",
       "BELOW LIST TEST",
-      "BELOW LIST TEST: its tab strip is full",
+      "BELOW LIST TEST · INTO NOT AVAILABLE: its tab strip is full",
+      "BELOW LIST TEST · INTO NOT AVAILABLE: it holds TEST PATTERN",
     ]);
   });
 });

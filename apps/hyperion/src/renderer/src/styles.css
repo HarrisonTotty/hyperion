@@ -526,7 +526,9 @@ body {
   pointer-events: none;
 }
 
-.dock-drop-refusal__words {
+/* The refusal's words, and the keyboard move's preview's, on a panel's plate (W07.T5.b). */
+.dock-drop-refusal__words,
+.dock-move-preview__words {
   max-width: 100%;
   margin: 0;
   padding: 0.125rem 0.5rem;
@@ -536,6 +538,42 @@ body {
   font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.25;
+}
+
+/*
+ * The keyboard move's preview (plan W07, Design note 5): the drop overlay's look, a 0.125rem
+ * --accent outline with no fill, as a drag's (--dv-drag-over-border), over the target group, or the
+ * chosen half of it, in its own window, its words centred on a panel's plate, as the full group's
+ * refusal sets them over a group's content, clear of its tabs and a popout's status line. For POP
+ * OUT, which has no group, the words alone. It takes no pointer and stands over Dockview's
+ * overlays. Its own classes, not under .dock-theme: it stands in a popout's body as in the main
+ * window's.
+ */
+.dock-move-preview {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 0.125rem solid var(--accent);
+  pointer-events: none;
+}
+
+.dock-move-preview--words {
+  border-color: transparent;
+}
+
+/*
+ * The moving tab (Design note 5): a 0.125rem dashed --accent outline, unlike the focus ring's solid
+ * one, which takes no room, so that the tab's width, and its strip's full and overflowing, hold. It
+ * stands inside the ring and the shown tab's top rule, 2px each, so that the tab Ctrl+M leaves
+ * focused still shows it moving. Over Dockview's own `.dv-tab { outline: none }` by specificity,
+ * whatever the bundle's order.
+ */
+.dv-tab.dock-move-source {
+  outline: 0.125rem dashed var(--accent);
+  outline-offset: -0.3125rem;
 }
 
 /*
@@ -1390,6 +1428,13 @@ body {
 
 /* The Command key's drawn sign, a cap-high mark on the baseline as a key cap prints it (T19.f). */
 .glyph--command {
+  width: 0.75em;
+  height: 0.75em;
+  vertical-align: baseline;
+}
+
+/* The Control key's sign, as the Command key's (plan W07, Design note 2). */
+.glyph--control {
   width: 0.75em;
   height: 0.75em;
   vertical-align: baseline;

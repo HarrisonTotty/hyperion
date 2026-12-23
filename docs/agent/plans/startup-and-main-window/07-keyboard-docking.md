@@ -527,6 +527,9 @@ Size M. `dock/dockCommands.ts`; `lockRefuses` over `DockCommand`; `dock/keyboard
 
 #### W07.T5.b Ctrl+M and the preview
 
+**Built** (2026-12-23): see "Deviations in W07.T5.b, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/layoutKeys.ts` as a dock document setup; `dock/MovePreview.tsx`; the source tab's
 outline; `components/ControlGlyph.tsx`; `MOVE` in `tabMenuItems`, its key as Design note 2 shows
 it (Design notes 2, 3, 5 and 12).
@@ -874,3 +877,35 @@ None: the plan is client-only and moves no generated output.
   - **`DockMenu` closes as the focus leaves it** by any way (F6, Shift+F6, Ctrl+], Ctrl+[, a press),
     and at its anchor's press unless `anchorToggles`, which `<n> TABS` sets (W07.T3's part).
     `<n> TABS` going with its list open gives the focus to its group's shown tab.
+- **Deviations in W07.T5.b, as built (2026-12-23).**
+  - **`moveWords(state, panelTitle)`** gives `MoveWords` (`head`, `place`, `reason`), which
+    `joinMoveWords` joins. `BELOW`'s reason reads `INTO NOT AVAILABLE: its tab strip is full`, or
+    `INTO NOT AVAILABLE: it holds TEST PATTERN`, after the guide's `AUTO NOT AVAILABLE` (the UX
+    review).
+  - **For W07.T7, the outcomes drafted:** `TEST PATTERN MOVED: right of LIST TEST`, `POPPED OUT`
+    once the window has opened, `NOT POPPED OUT: its window did not open`,
+    `NOT MOVED: its target is gone`, `MOVE CANCELLED` with `: the layout changed` or
+    `: the view is locked`, and `MOVE NOT AVAILABLE: no group to take LIST TEST`.
+  - **`DockController.movePanel(command): Promise<boolean>`**, public: the move's answer, a pop out
+    once its window has opened (W07.T1's should-fix); `run`'s `move-panel` calls it. W07.T5.c
+    raises the main window from it.
+  - **`dock/moveSession.ts`:** `createMoveSession()`, made once in `Dock`, gives the one
+    `MoveSession` (`state`, `start`, `attach(MoveDeps)`, `hear`) that the chord, `MOVE` and
+    `MovePreview` share. `LayoutKeysDeps` gains `move`.
+  - **For W07.T6:** `MoveDeps.controller` is `Pick<DockController, "movePanel">`, while
+    `LayoutKeysDeps.controller` stays `run`'s; `LayoutKeysDeps.strips` has no reader yet, the move
+    taking the same strips through `attach`.
+  - **Leans:** a held Ctrl+M starts one move, and its repeat does nothing during one; a modifier
+    alone ends none; any other key ends it and goes on to its own handler.
+  - **`MOVE` in W07.T4's menu:** `tabMenuItems` offers it before `HIDE`, its keys `MoveKeys`
+    (`CTRL+M`, or `⌃M` read `Control+M` on macOS), where `offeredMove(api)` gives the dock's move,
+    which `MoveSession.attach` registers by `api.id` (each tab has its own `DockviewApi`);
+    `MoveDeps` gains `platform`, which `Dock` takes. The UX review suggests showing `MOVE`
+    unavailable, with its reason, where it has no target.
+  - **For W07.T7, the look:** the preview's words stand centred in its box on the refusal's plate,
+    one rule for both, its outline `0.125rem`, the count in B612 Mono; the moving tab's dashed
+    outline stands at `-0.3125rem`, inside the focus ring.
+  - **Tests:** MOVE's key test is in `dock/tabMenu.test.tsx`, the ends and outcomes in
+    `dock/moveSession.test.tsx`; the acceptance also runs `components/ControlGlyph.test.tsx`.
+  - **Not run yet:** the checks by hand on the development machine: X11, Orca, and
+    `setxkbmap de`, `ru` and `fr` (`owner-checks.md`).

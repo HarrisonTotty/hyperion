@@ -5,14 +5,18 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { IDockviewPanel } from "dockview-react";
 
 import { dockFixture } from "../test/dockFixture";
+import { movingDock } from "../test/movingDock";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { openDockDocument } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
+import { createMoveSession } from "./moveSession";
 import { fixedValue } from "./panelHost";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
+import { stripsHandOff } from "./tabStrip";
 import { createViewLock } from "./viewLock";
 
 /** The labels of `panel`'s tab's menu, in order, the view locked where `locked` says so. */
@@ -206,5 +210,94 @@ describe("a tab's menu", () => {
       popout.second.document.activeElement?.getAttribute("aria-label") ??
         popout.second.document.activeElement?.textContent,
     ]).toEqual(["grid", expect.stringContaining("list-test")]);
+  });
+});
+
+describe("a tab's MOVE (plan W07, W07.T5.b)", () => {
+  it("offers MOVE before HIDE where the dock's move stands", async () => {
+    const { api } = await movingDock();
+    const panel = api.getPanel("test-pattern");
+    if (panel === undefined) {
+      throw new Error("the default layout shows TEST PATTERN");
+    }
+
+    expect(labelsOf(api, panel)).toEqual(["POP OUT", "MOVE", "HIDE"]);
+  });
+
+  it.each([
+    ["linux", "CTRL+M"],
+    ["darwin", "Control+M"],
+  ])("shows MOVE's key as CTRL+M, and as ⌃M on macOS: %s", async (platform, key) => {
+    const user = userEvent.setup();
+    render(
+      <Dock developmentBuild platform={platform} onReady={vi.fn<(dock: DockReady) => void>()} />,
+    );
+    await act(async () => undefined);
+
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    // Named by its label alone, its key its description; macOS's ⌃ is drawn and read "Control+",
+    // never typed (plan W07, Design note 2).
+    expect(screen.getByRole("menuitem", { name: "MOVE" })).toHaveAccessibleDescription(key);
+  });
+
+  it("starts the keyboard's move from MOVE", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    render(<Dock developmentBuild onReady={vi.fn<(dock: DockReady) => void>()} />);
+    await act(async () => undefined);
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    await user.click(screen.getByRole("menuitem", { name: "MOVE" }));
+
+    expect(screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent).toMatch(
+      /^MOVING LIST TEST: /u,
+    );
+  });
+
+  it("offers no MOVE once the dock's move is let go", () => {
+    const { api, announcer } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const detach = createMoveSession().attach({
+      api,
+      controller: { movePanel: () => Promise.resolve(false) },
+      strips: stripsHandOff().strips,
+      lock: createViewLock(false),
+      announcer,
+      platform: "linux",
+    });
+    const attached = labelsOf(api, panel);
+    detach();
+
+    expect([attached, labelsOf(api, panel)]).toEqual([
+      ["POP OUT", "MOVE", "HIDE"],
+      ["POP OUT", "HIDE"],
+    ]);
+  });
+
+  it("starts no move from a menu opened before the lock came", async () => {
+    const { api, lock, move } = await movingDock();
+    const panel = api.getPanel("test-pattern");
+    const item =
+      panel === undefined
+        ? undefined
+        : tabMenuItems({ api, panel }, lock).find((each) => each.label === "MOVE");
+    if (item === undefined) {
+      throw new Error("the menu offers MOVE");
+    }
+    lock.set(true);
+
+    act(() => {
+      item.run();
+    });
+
+    expect(move.state.get()).toBeNull();
   });
 });

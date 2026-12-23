@@ -18,6 +18,7 @@ import { isTextEntry } from "../lib/textEntry";
 import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import type { ResizeDirection } from "./dockCommands";
 import type { DockController } from "./dockController";
+import type { MoveSession } from "./moveSession";
 import {
   axisOf,
   edgeInReach,
@@ -51,12 +52,20 @@ export interface LayoutKeysDeps {
   readonly api: DockviewApi;
   /** Runs each chord's command, the lock checked there too (plan W04). */
   readonly controller: Pick<DockController, "run">;
-  /** The dock's strips (`stripsHandOff`'s), which the move reads (W07.T5.b). */
+  /**
+   * The dock's strips (`stripsHandOff`'s), for a chord that reads them; the move reads the same
+   * strips through {@link MoveSession.attach} (W07.T5.b).
+   */
   readonly strips: TabStrips;
   /** Lock View, under which no chord changes the layout, and each says why (Design note 11). */
   readonly lock: ViewLock;
   /** Speaks each step and outcome in the window that has the focus (W07.T1). */
   readonly announcer: Pick<DockAnnouncer, "announce">;
+  /**
+   * The dock's keyboard move (W07.T5.b), made once for the dock's life: the preview and a tab's
+   * `MOVE` read and start it too.
+   */
+  readonly move: MoveSession;
 }
 
 /** One chord's hearing in one dock document: its presses, and its end. */
@@ -163,8 +172,53 @@ function watchResize(deps: LayoutKeysDeps, document: Document): LayoutChordWatch
   };
 }
 
-/** The layout keys' chords, in the order they hear a press: W07.T5.b's move goes first. */
-const CHORDS: ReadonlyArray<LayoutChord> = [watchResize];
+/** A letter, of any script. */
+const LETTER = /^\p{L}$/u;
+
+/** A letter of the Latin alphabet's `a` to `z`, of either case. */
+const LATIN_LETTER = /^[a-z]$/iu;
+
+/**
+ * Whether a press is Ctrl+M, repeated or not (Design note 2): Ctrl on every platform, so that ⌘M
+ * stays Minimize, with no Alt, Meta or Shift, so that AltGr (Ctrl+Alt on Windows) never makes it.
+ * It is the `key` `m` or `M`, or, where the layout types a letter of another script at the M key,
+ * such as Russian's `ь`, the `code` `KeyM`; never `code` alone, since AZERTY types `,` at `KeyM`. A
+ * composition and a press in a text field are left alone.
+ */
+export function movePress(press: LayoutKeyPress): boolean {
+  if (
+    !press.ctrlKey ||
+    press.altKey ||
+    press.metaKey ||
+    press.shiftKey ||
+    press.isComposing ||
+    isTextEntry(press.target)
+  ) {
+    return false;
+  }
+  if (press.key === "m" || press.key === "M") {
+    return true;
+  }
+  return press.code === "KeyM" && LETTER.test(press.key) && !LATIN_LETTER.test(press.key);
+}
+
+/** Whether a press starts the keyboard's move (W07.T5.b): Ctrl+M, its repeat left alone. */
+export function isMoveChord(press: LayoutKeyPress): boolean {
+  return !press.repeat && movePress(press);
+}
+
+/**
+ * The move's chord (W07.T5.b): Ctrl+M on a focused tab or a group's content, and, while a move
+ * runs, its arrows, Enter and Escape, through the dock's move. It hears first, since the arrows
+ * are the move's while it runs (Design note 2).
+ */
+const moveChord: LayoutChord = (deps, document) => deps.move.hear(document);
+
+/**
+ * The layout keys' chords, in the order they hear a press: the move's first, whose arrows are its
+ * own while it runs, then the resize's, which hears Ctrl+Shift with an arrow once no move takes it.
+ */
+const CHORDS: ReadonlyArray<LayoutChord> = [moveChord, watchResize];
 
 /**
  * The dock document setup of the layout keys (Design note 2): each of {@link CHORDS} hears the

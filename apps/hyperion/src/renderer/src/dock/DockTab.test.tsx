@@ -125,7 +125,7 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["POP OUT", "HIDEDELETE"]);
+    ).toEqual(["POP OUT", "MOVECTRL+M", "HIDEDELETE"]);
     expect(within(menu).getByRole("menuitem", { name: "POP OUT" })).toHaveFocus();
   });
 

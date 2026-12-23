@@ -12,7 +12,7 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
 import type { PanelInstanceId } from "./catalogue";
-import type { LayoutCommand, MoveSide } from "./dockCommands";
+import type { MovePanelCommand, MoveSide } from "./dockCommands";
 import { dockGroupsOf } from "./placement";
 import { canPopOut } from "./popouts";
 import { keptLayout } from "./savedDockview";
@@ -78,7 +78,7 @@ export type MoveKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "En
 /** What a key does to a move: steps it on, commits it as a command for `run`, or cancels it. */
 export type MoveStep =
   | { readonly kind: "moving"; readonly state: MoveState }
-  | { readonly kind: "commit"; readonly command: LayoutCommand }
+  | { readonly kind: "commit"; readonly command: MovePanelCommand }
   | { readonly kind: "cancel" };
 
 /** The four arrows. */
@@ -304,28 +304,83 @@ export function stepMove(state: MoveState, key: MoveKey): MoveStep {
 }
 
 /**
- * The words naming the move's step (Design note 12), a draft for the UX ruling.
+ * The words of a move's step in their parts (the ruling of 2026-12-11, val-w07-t5a), for the
+ * announcer and the preview's label to set, joined by {@link joinMoveWords}.
+ */
+export interface MoveWords {
+  /** What the step names: `GROUP LIST TEST`, `POP OUT`, `INTO LIST TEST`, `BELOW LIST TEST`. */
+  readonly head: string;
+  /** Where among the targets the step stands, `2 OF 4`; none among the sides. */
+  readonly place: { readonly at: number; readonly total: number } | null;
+  /**
+   * Why the step offers less, or none: a full group's target, `TAB STRIP FULL`; among the sides,
+   * what `BELOW` stands in place of and why, `INTO NOT AVAILABLE: its tab strip is full`, or, on the
+   * panel's own group, `INTO NOT AVAILABLE: it holds TEST PATTERN`, as the guide words a withheld
+   * option (`AUTO NOT AVAILABLE`).
+   */
+  readonly reason: string | null;
+}
+
+/** Why a group takes no `INTO`, after the colon: its tab strip is full, or it holds the panel. */
+function withheldBecause(group: MoveGroup, panelTitle: string): string | null {
+  if (group.own) {
+    return `it holds ${panelTitle}`;
+  }
+  return group.full ? "its tab strip is full" : null;
+}
+
+/**
+ * The words naming the move's step (Design note 12; the ruling of 2026-12-11, val-w07-t5a), a draft
+ * for the UX review.
  *
  * @remarks
- * Among the targets, `GROUP LIST TEST: 2 OF 4` or `POP OUT: 4 OF 4`, the count upper case as one
- * annunciation with its head, as the guide's `TRACKS PENDING 12 OF 261` is. Among the sides,
- * `INTO LIST TEST`, `LEFT OF LIST TEST`, `RIGHT OF`, `ABOVE` or `BELOW`, with
- * `: its tab strip is full` after `BELOW` of a full group, where its sides start.
+ * Among the targets, `GROUP LIST TEST` or `POP OUT` at `2 OF 4`, the count upper case as one
+ * annunciation with its head, as the guide's `TRACKS PENDING 12 OF 261` is, a full group's reason
+ * `TAB STRIP FULL`. Among the sides, `INTO LIST TEST`, `LEFT OF LIST TEST`, `RIGHT OF`, `ABOVE` or
+ * `BELOW`; `BELOW`, where the group takes no `INTO`, says so and why, in the reason's slot.
+ *
+ * @param panelTitle - The moving panel's title, which the panel's own group's reason names.
  */
-export function moveWords(state: MoveState): string {
-  let words: string;
+export function moveWords(state: MoveState, panelTitle: string): MoveWords {
+  let words: MoveWords;
   switch (state.kind) {
     case "targets": {
-      const place = `${String(state.at + 1)} OF ${String(targetCount(state.offer))}`;
+      const place = { at: state.at + 1, total: targetCount(state.offer) };
       const group = state.offer.groups[state.at];
-      words = group === undefined ? `POP OUT: ${place}` : `GROUP ${group.title}: ${place}`;
+      words =
+        group === undefined
+          ? { head: "POP OUT", place, reason: null }
+          : { head: `GROUP ${group.title}`, place, reason: group.full ? "TAB STRIP FULL" : null };
       break;
     }
     case "sides": {
-      const side = `${SIDE_WORDS[state.side]} ${state.group.title}`;
-      words = state.side === "bottom" && state.group.full ? `${side}: its tab strip is full` : side;
+      const withheld = withheldBecause(state.group, panelTitle);
+      words = {
+        head: `${SIDE_WORDS[state.side]} ${state.group.title}`,
+        place: null,
+        reason:
+          state.side === "bottom" && withheld !== null ? `INTO NOT AVAILABLE: ${withheld}` : null,
+      };
       break;
     }
   }
   return words;
 }
+
+/**
+ * A step's words as one line, as the announcer speaks them: the head, its place after a colon, and
+ * the reason after a middle dot, `GROUP LIST TEST: 2 OF 4 · TAB STRIP FULL`.
+ */
+export function joinMoveWords({ head, place, reason }: MoveWords): string {
+  const placed = place === null ? head : `${head}: ${String(place.at)} OF ${String(place.total)}`;
+  return reason === null ? placed : `${placed} · ${reason}`;
+}
+
+/** Each side's words inside a sentence, as an outcome names it: `right of`, `into`. */
+export const SIDE_SENTENCE_WORDS: Readonly<Record<MoveSide, string>> = {
+  center: "into",
+  left: "left of",
+  right: "right of",
+  top: "above",
+  bottom: "below",
+};

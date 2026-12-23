@@ -45,7 +45,7 @@ import {
 import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
 import { rootRemPx } from "../lib/useElementSize";
-import type { DockCommand, MoveTarget, ResizeDirection } from "./dockCommands";
+import type { DockCommand, MovePanelCommand, MoveTarget, ResizeDirection } from "./dockCommands";
 import { focusTab } from "./dockKeys";
 import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
@@ -570,8 +570,11 @@ export class DockController {
         this.#closePopout(command.name);
         break;
       case "move-panel":
-        this.#movePanel(command.panel, command.target);
-        break;
+        // It reports as it runs.
+        void this.movePanel(command).catch((error: unknown) => {
+          console.warn(`dock: ${command.panel} could not be moved`, error);
+        });
+        return;
       case "resize-group":
         this.#resizeGroup(command.group, command.direction);
         break;
@@ -867,15 +870,16 @@ export class DockController {
    * Dockview's live region calls no lone group's change of window a dock back or a popout
    * (`_trackLocation`): the move's outcome is the dock's to speak (W07.T5.b).
    */
-  #movePanel(instance: PanelInstanceId, target: MoveTarget): void {
+  #movePanel(instance: PanelInstanceId, target: MoveTarget): Promise<boolean> {
     const panel = this.#api.getPanel(instance);
     if (panel === undefined) {
-      return;
+      return Promise.resolve(false);
     }
+    let moved: Promise<boolean>;
     switch (target.kind) {
       case "pop-out":
         // W03's popOut gives its tab the focus once its window has opened.
-        this.#popOut(panel);
+        moved = this.#popOut(panel);
         break;
       case "group": {
         const group = this.#api.groups.find((each) => each.id === target.group);
@@ -884,7 +888,7 @@ export class DockController {
           !group.api.isVisible ||
           (target.side === "center" && group === panel.group)
         ) {
-          return;
+          return Promise.resolve(false);
         }
         const release = this.#announcer.hold();
         try {
@@ -897,9 +901,26 @@ export class DockController {
         } finally {
           release();
         }
+        moved = Promise.resolve(true);
         break;
       }
     }
+    return moved;
+  }
+
+  /**
+   * Runs the keyboard's move (plan W07, Design note 4), as {@link run}'s `move-panel` does, and
+   * answers once it has: `true` where the panel moved, a pop out once its window has opened (W03's
+   * `popOut`), and `false` where nothing moved, the lock's refusal, a target gone and a window that
+   * failed to open among them, so that the move speaks its outcome then (W07.T5.b).
+   */
+  movePanel(command: MovePanelCommand): Promise<boolean> {
+    if (this.#lock.get() && lockRefuses(command)) {
+      return Promise.resolve(false);
+    }
+    const moved = this.#movePanel(command.panel, command.target);
+    this.#sendReport();
+    return moved;
   }
 
   /**
@@ -952,7 +973,7 @@ export class DockController {
    * Pops `panel` out, the option's way or W03's `popOut` over the dock's API, the announcer held
    * until it settles.
    */
-  #popOut(panel: IDockviewPanel): void {
+  #popOut(panel: IDockviewPanel): Promise<boolean> {
     const release = this.#announcer.hold();
     let popping: Promise<boolean>;
     try {
@@ -962,7 +983,7 @@ export class DockController {
       release();
       throw error;
     }
-    void popping
+    return popping
       .catch((error: unknown) => {
         console.warn(`dock: ${panel.id} could not be popped out`, error);
         return false;

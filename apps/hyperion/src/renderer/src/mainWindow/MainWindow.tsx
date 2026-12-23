@@ -196,6 +196,7 @@ export function MainWindow() {
                     presets={layout.presets ?? undefined}
                     onReady={setDock}
                     framePacing={window.hyperion.framePacing}
+                    platform={window.hyperion.platform}
                   />
                 )}
               </StatusAreaContext>

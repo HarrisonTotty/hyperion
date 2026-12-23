@@ -1,15 +1,17 @@
 import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { announcements } from "../test/liveRegions";
-import { nthPopout, popoutWindows } from "../test/popoutWindows";
+import { movingDock, type MovingDock, tabOf } from "../test/movingDock";
+import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { addDockDocumentSetup, openDockDocument } from "./dockDocuments";
 import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { resizeChord, watchLayoutKeys } from "./layoutKeys";
+import { createMoveSession, type MoveSession } from "./moveSession";
 import { PanelStates } from "./panelState";
 import { popOut } from "./popouts";
 import { stripsHandOff } from "./tabStrip";
@@ -64,6 +66,7 @@ async function resizable(
         strips: stripsHandOff().strips,
         lock: createViewLock(locked),
         announcer: speaker ?? announcer,
+        move: createMoveSession(),
       }),
     ),
   );
@@ -244,5 +247,250 @@ describe("the resize's chord", () => {
         chord("ArrowLeft", { isComposing: true }),
       ].map(resizeChord),
     ).toEqual([null, null, null, null]);
+  });
+});
+
+/** The panel the move under way moves, or `null` where none runs. */
+function moving(move: MoveSession): string | null {
+  return move.state.get()?.panel ?? null;
+}
+
+/** A `keydown` of Ctrl+M as user-event makes none: in a composition, or a held key's repeat. */
+function ctrlM(rest: Partial<KeyboardEventInit>): KeyboardEvent {
+  return new KeyboardEvent("keydown", {
+    key: "m",
+    code: "KeyM",
+    ctrlKey: true,
+    bubbles: true,
+    ...rest,
+  });
+}
+
+/** A keyboard layout's keys, as user-event types them: Ctrl, and what `keys` types at each code. */
+function layout(keys: Readonly<Record<string, string>>): Array<{ code: string; key: string }> {
+  return [
+    { code: "ControlLeft", key: "Control" },
+    ...Object.entries(keys).map(([code, key]) => ({ code, key })),
+  ];
+}
+
+describe("the move's chord (plan W07, W07.T5.b)", () => {
+  it("starts a move on Ctrl+M from a focused tab", async () => {
+    const user = userEvent.setup();
+    const { api, move } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect(moving(move)).toBe("test-pattern");
+  });
+
+  it("starts it from a panel's content for its group's shown panel", async () => {
+    const user = userEvent.setup();
+    const { api, move } = await movingDock();
+    const content = api.getPanel("list-test")?.group.element.querySelector(".dv-content-container");
+    const inside = document.createElement("button");
+    content?.append(inside);
+    inside.focus();
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect(moving(move)).toBe("list-test");
+  });
+
+  it("takes Ctrl+M where the layout types another script at KeyM", async () => {
+    // Russian's ь at the M key.
+    const user = userEvent.setup({ keyboardMap: layout({ KeyM: "ь" }) });
+    const { api, move } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+
+    await user.keyboard("{Control>}ь{/Control}");
+
+    expect(moving(move)).toBe("test-pattern");
+  });
+
+  it.each(["Alt", "Meta", "Shift"])(
+    "leaves Ctrl+M with Alt, Meta or Shift alone: %s",
+    async (held) => {
+      const user = userEvent.setup();
+      const { api, move } = await movingDock();
+      tabOf(api, "test-pattern").focus();
+
+      await user.keyboard(`{Control>}{${held}>}m{/${held}}{/Control}`);
+
+      expect(moving(move)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["a text field", "field"],
+    ["a composition", "composition"],
+    ["a repeat", "repeat"],
+  ] as const)(
+    "leaves Ctrl+M in a text field, a composition or a repeat alone: %s",
+    async (_case, kind) => {
+      const user = userEvent.setup();
+      const { api, move } = await movingDock();
+      const tab = tabOf(api, "test-pattern");
+      tab.focus();
+      if (kind === "field") {
+        const field = document.createElement("input");
+        api
+          .getPanel("test-pattern")
+          ?.group.element.querySelector(".dv-content-container")
+          ?.append(field);
+        field.focus();
+        await user.keyboard("{Control>}m{/Control}");
+      } else {
+        tab.dispatchEvent(ctrlM(kind === "composition" ? { isComposing: true } : { repeat: true }));
+      }
+
+      expect(moving(move)).toBeNull();
+    },
+  );
+
+  it("leaves Ctrl with the comma at KeyM alone", async () => {
+    // AZERTY types a comma at KeyM; its M is at Semicolon.
+    const user = userEvent.setup({ keyboardMap: layout({ KeyM: ",", Semicolon: "m" }) });
+    const { api, move } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+
+    await user.keyboard("{Control>}[KeyM]{/Control}");
+
+    expect(moving(move)).toBeNull();
+  });
+
+  it("keeps the move's arrows from the tab strip", async () => {
+    const user = userEvent.setup();
+    const { api, controller, move } = await movingDock();
+    // TEST PATTERN and its copy in one strip, whose arrows would move the focus between them.
+    const copy = controller.newCopy("test-pattern");
+    const group = api.getPanel("test-pattern")?.group;
+    if (copy === null || group === undefined) {
+      throw new Error("a copy of TEST PATTERN opens");
+    }
+    api.getPanel(copy)?.api.moveTo({ group, position: "center" });
+    const tab = tabOf(api, "test-pattern");
+    tab.focus();
+    await user.keyboard("{Control>}m{/Control}");
+
+    await user.keyboard("{ArrowRight}");
+
+    expect([document.activeElement === tab, moving(move)]).toEqual([true, "test-pattern"]);
+  });
+
+  it.each([
+    [
+      "a pointer down",
+      "MOVE CANCELLED",
+      (_dock: MovingDock, user: UserEvent): Promise<void> =>
+        user.pointer({ keys: "[MouseLeft>]", target: document.body }),
+    ],
+    [
+      "a blur",
+      "MOVE CANCELLED",
+      (): Promise<void> => {
+        window.dispatchEvent(new Event("blur"));
+        return Promise.resolve();
+      },
+    ],
+    [
+      "a layout change",
+      "MOVE CANCELLED: the layout changed",
+      (dock: MovingDock): Promise<void> => {
+        dock.api.getPanel("list-test")?.api.close();
+        return Promise.resolve();
+      },
+    ],
+    [
+      "the lock",
+      "MOVE CANCELLED: the view is locked",
+      (dock: MovingDock): Promise<void> => {
+        dock.lock.set(true);
+        return Promise.resolve();
+      },
+    ],
+  ])(
+    "cancels the move at a pointer down, a blur, a layout change or the lock: %s",
+    async (_case, words, end) => {
+      const user = userEvent.setup();
+      const dock = await movingDock();
+      tabOf(dock.api, "test-pattern").focus();
+      await user.keyboard("{Control>}m{/Control}");
+      const started = moving(dock.move);
+
+      await end(dock, user);
+
+      expect([started, moving(dock.move), dock.spoken()]).toEqual(["test-pattern", null, words]);
+    },
+  );
+
+  it("announces each step and the outcome", async () => {
+    const user = userEvent.setup();
+    const { api, spoken } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+    const said: Array<string | null> = [];
+    await user.keyboard("{Control>}m{/Control}");
+    said.push(spoken());
+    await user.keyboard("{ArrowRight}");
+    said.push(spoken());
+    await user.keyboard("{ArrowLeft}");
+    said.push(spoken());
+    await user.keyboard("{Enter}");
+    said.push(spoken());
+    await user.keyboard("{Enter}");
+    said.push(spoken());
+
+    expect(said).toEqual([
+      "MOVING TEST PATTERN: arrows choose the group, ENTER its side, ESCAPE cancels · GROUP LIST TEST: 1 OF 2",
+      "POP OUT: 2 OF 2",
+      "GROUP LIST TEST: 1 OF 2",
+      "INTO LIST TEST",
+      "TEST PATTERN MOVED: into LIST TEST",
+    ]);
+  });
+
+  it("ends a move at the resize's chord, which the resize then hears", async () => {
+    const user = userEvent.setup();
+    const { api, move, spoken } = await movingDock();
+    tabOf(api, "test-pattern").focus();
+    await user.keyboard("{Control>}m{/Control}");
+    const before = panelOf(api, "test-pattern").group.api.width;
+
+    await user.keyboard(CTRL_SHIFT_RIGHT);
+
+    // The move's chord hears first: its run takes no Ctrl+Shift arrow, which the resize's then takes.
+    expect([moving(move), panelOf(api, "test-pattern").group.api.width > before, spoken()]).toEqual(
+      [null, true, expect.stringMatching(/^TEST PATTERN WIDTH /u)],
+    );
+  });
+
+  it("refuses Ctrl+M while locked and announces the refusal", async () => {
+    const user = userEvent.setup();
+    const { api, lock, move, spoken } = await movingDock();
+    lock.set(true);
+    tabOf(api, "test-pattern").focus();
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect([moving(move), spoken()]).toEqual([null, VIEW_LOCKED_REFUSAL_SPOKEN]);
+  });
+
+  it("runs in a second window's document", async () => {
+    const { opened } = popoutWindows();
+    const { api, move, deps } = await movingDock();
+    const listTest = api.getPanel("list-test");
+    if (listTest === undefined) {
+      throw new Error("the default layout shows LIST TEST");
+    }
+    const popout = await poppedOut(api, listTest.group, opened);
+    onTestFinished(watchLayoutKeys(deps)(popout.second.document));
+    const user = userEvent.setup({ document: popout.second.document });
+    // user-event gives the tab the focus in its own document, as the operator's click would.
+    await user.click(tabOf(api, "list-test"));
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect(moving(move)).toBe("list-test");
   });
 });

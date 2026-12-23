@@ -12,6 +12,8 @@ import { DockContext, TabStripsContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
 import { watchLayoutKeys } from "./layoutKeys";
 import { guardLockedTabKeys } from "./lockedTabKeys";
+import { createMoveSession } from "./moveSession";
+import { MovePreview } from "./MovePreview";
 import type { DockFrameContext } from "./dockContext";
 import { type DockBridge, DockController } from "./dockController";
 import { watchDockKeys } from "./dockKeys";
@@ -67,6 +69,11 @@ interface DockProps {
    * it, a test's, counts frames, as `VIEW`'s does.
    */
   readonly framePacing?: FramePacingName | undefined;
+  /**
+   * The platform the client runs on, `window.hyperion.platform`, for the keys a tab's `MOVE` shows
+   * (plan W07, W07.T5.b): a mount without it, a test's, shows Linux's.
+   */
+  readonly platform?: string | undefined;
 }
 
 /**
@@ -100,6 +107,7 @@ export function Dock({
   presets,
   onReady,
   framePacing = "display",
+  platform = "linux",
 }: DockProps) {
   // The lock `MainWindow` gives, taken once for the dock's life, or one of the dock's own.
   const given = useContext(ViewLockContext);
@@ -117,6 +125,8 @@ export function Dock({
   // Who opens each tab's menu, heard in every dock document (plan W07, W07.T4).
   const [tabMenus] = useState(createTabMenuOpeners);
   useEffect(() => addDockDocumentSetup(tabMenus.setup), [tabMenus]);
+  // The dock's keyboard move, made once for the dock's life (plan W07, W07.T5.b).
+  const [move] = useState(createMoveSession);
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
   const frame = useMemo<DockFrameContext>(
@@ -155,9 +165,32 @@ export function Dock({
       api === null || standing === null
         ? undefined
         : addDockDocumentSetup(
-            watchLayoutKeys({ api, controller: standing, strips: handOff.strips, lock, announcer }),
+            watchLayoutKeys({
+              api,
+              controller: standing,
+              strips: handOff.strips,
+              lock,
+              announcer,
+              move,
+            }),
           ),
-    [api, standing, handOff, lock, announcer],
+    [api, standing, handOff, lock, announcer, move],
+  );
+  // The keyboard's move acts on the dock as it stands, and each tab's menu offers it (plan W07,
+  // W07.T5.b).
+  useEffect(
+    () =>
+      api === null || standing === null
+        ? undefined
+        : move.attach({
+            api,
+            controller: standing,
+            strips: handOff.strips,
+            lock,
+            announcer,
+            platform,
+          }),
+    [api, standing, handOff, lock, announcer, move, platform],
   );
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
@@ -218,6 +251,7 @@ export function Dock({
               {...lockOptions(locked)}
             />
           </TabStripsContext>
+          {api === null ? null : <MovePreview move={move} api={api} />}
         </DockGpuProvider>
       </ViewLockContext>
     </DockContext>

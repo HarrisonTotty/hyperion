@@ -1522,6 +1522,76 @@ function move(controller: DockController, panel: PanelInstanceId, target: MoveTa
   controller.run({ kind: "move-panel", panel, target });
 }
 
+/**
+ * A controller of a development build on its default layout, its pop out given as `popOut`, so
+ * that a test says when its window has opened.
+ */
+async function poppingDock(
+  popOut: () => Promise<boolean>,
+): Promise<{ readonly controller: DockController; readonly lock: ViewLock }> {
+  const fixture = dockFixture();
+  const lock = createViewLock(false);
+  const controller = new DockController(fixture.api, {
+    developmentBuild: true,
+    remPx: () => 20,
+    newGroupId: () => crypto.randomUUID(),
+    states: new PanelStates(),
+    bridge: null,
+    lock,
+    announcer: fixture.announcer,
+    popOut,
+  });
+  onTestFinished(() => {
+    controller.dispose();
+  });
+  controller.restore(controller.defaultSaved());
+  await Promise.resolve();
+  return { controller, lock };
+}
+
+describe("the keyboard move's answer (plan W07, W07.T5.b)", () => {
+  it("answers a pop out once its window has opened", async () => {
+    // The window's opening, which the test says when.
+    const opens: Array<(opened: boolean) => void> = [];
+    const { controller } = await poppingDock(
+      () =>
+        new Promise<boolean>((resolve) => {
+          opens.push(resolve);
+        }),
+    );
+    let answered = false;
+    const answer = controller.movePanel({
+      kind: "move-panel",
+      panel: "test-pattern",
+      target: { kind: "pop-out" },
+    });
+    void answer.then((moved) => {
+      answered = true;
+      return moved;
+    });
+    await Promise.resolve();
+    const before = answered;
+    for (const open of opens) {
+      open(true);
+    }
+
+    expect([before, await answer]).toEqual([false, true]);
+  });
+
+  it("answers a move the lock refuses as not run", async () => {
+    const { controller, lock } = await poppingDock(() => Promise.resolve(true));
+    lock.set(true);
+
+    await expect(
+      controller.movePanel({
+        kind: "move-panel",
+        panel: "test-pattern",
+        target: { kind: "pop-out" },
+      }),
+    ).resolves.toBe(false);
+  });
+});
+
 describe("the keyboard's move (plan W07, W07.T5.a)", () => {
   it("moves a panel into another group, last", async () => {
     const { controller, fixture } = await defaultDock();
