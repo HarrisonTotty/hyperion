@@ -52,6 +52,8 @@ function electronItem(entry: MenuEntry, dispatch: (action: MenuAction) => void):
       item = {
         role: entry.role,
         ...(entry.label === undefined ? {} : { label: shownLabel(entry.label) }),
+        // Electron's default on macOS, given so that a hidden item's key is never lost.
+        ...(entry.hidden === true ? { visible: false, acceleratorWorksWhenHidden: true } : {}),
       };
       break;
     case "action": {

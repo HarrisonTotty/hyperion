@@ -66,6 +66,7 @@ const ROLE_ACCELERATORS: Readonly<Record<MenuRole, RoleAccelerator | null>> = {
   hide: everywhere("Command+H"),
   hideOthers: everywhere("Command+Alt+H"),
   unhide: null,
+  minimize: everywhere("CommandOrControl+M"),
   quit: { darwin: "CommandOrControl+Q", win32: null, linux: "CommandOrControl+Q" },
   undo: everywhere("CommandOrControl+Z"),
   redo: {
@@ -152,15 +153,23 @@ export function holdsCommandKey(chord: string, platform: NodeJS.Platform): boole
     .includes(platform === "darwin" ? "Cmd" : "Ctrl");
 }
 
-/** One accelerator of the menu: its item's label, or its role, whose it is, and the accelerator. */
-export interface MenuAccelerator {
+/** A role's own accelerator, Electron's: its item's label, or else its role, and the accelerator. */
+export interface MenuRoleAccelerator {
+  readonly source: "role";
+  readonly role: MenuRole;
   readonly item: string;
-  /** A role's own, Electron's, or one of HYPERION's own items'. */
-  readonly source: "role" | "own";
-  /** The role, where it is a role's. */
-  readonly role?: MenuRole;
   readonly accelerator: string;
 }
+
+/** The accelerator of one of HYPERION's own items, with the item's label. */
+export interface MenuOwnAccelerator {
+  readonly source: "own";
+  readonly item: string;
+  readonly accelerator: string;
+}
+
+/** One accelerator of the menu: a role's own, or one of HYPERION's own items'. */
+export type MenuAccelerator = MenuRoleAccelerator | MenuOwnAccelerator;
 
 /**
  * Every accelerator `entries` bind on `platform`: each of HYPERION's own items', and each role's
@@ -186,14 +195,14 @@ export function menuAccelerators(
         bound =
           accelerator === null || accelerator === undefined
             ? []
-            : [{ item: entry.label ?? entry.role, source: "role", role: entry.role, accelerator }];
+            : [{ source: "role", role: entry.role, item: entry.label ?? entry.role, accelerator }];
         break;
       }
       case "action":
         bound =
           entry.accelerator === undefined
             ? []
-            : [{ item: entry.label, source: "own", accelerator: entry.accelerator }];
+            : [{ source: "own", item: entry.label, accelerator: entry.accelerator }];
         break;
       case "checkbox":
       case "radio":

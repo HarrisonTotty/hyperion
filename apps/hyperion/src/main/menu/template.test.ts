@@ -66,6 +66,7 @@ function described(entry: MenuEntry): string {
       break;
     case "role":
       line = entry.label === undefined ? `(${entry.role})` : `${entry.label} (${entry.role})`;
+      line += entry.hidden === true ? " [hidden]" : "";
       break;
     case "action":
       line = `${entry.label} [${entry.action.kind}${entry.enabled ? "" : ", disabled"}]`;
@@ -119,6 +120,7 @@ describe("the application menu's template", () => {
       "(unhide)",
       "—",
       "Quit HYPERION (quit)",
+      "(minimize) [hidden]",
     ]);
     expect(others.map((bar) => bar.map((each) => each.label))).toEqual([
       ["File", "Edit", "View", "Help"],

@@ -64,7 +64,12 @@ describe("the menu's accelerators (plan W06, W06.T7)", () => {
     const astray = accelerators().filter(
       ({ platform, chord, found }) =>
         !holdsCommandKey(chord, platform) &&
-        !(chord === "F11" && found.role === "togglefullscreen" && platform !== "darwin"),
+        !(
+          chord === "F11" &&
+          found.source === "role" &&
+          found.role === "togglefullscreen" &&
+          platform !== "darwin"
+        ),
     );
 
     expect([accelerators().length > 0, astray]).toEqual([true, []]);
@@ -120,7 +125,7 @@ describe("the roles' own accelerators (plan W06, W06.T7)", () => {
     const roleChords = (platform: NodeJS.Platform): Readonly<Record<string, string>> =>
       Object.fromEntries(
         menuAccelerators(menuTemplate(FULL, platform), platform).flatMap((each) =>
-          each.role === undefined ? [] : [[each.role, chordOf(each.accelerator, platform)]],
+          each.source === "role" ? [[each.role, chordOf(each.accelerator, platform)]] : [],
         ),
       );
     const [darwin, win32, linux] = PLATFORMS.map(roleChords);
@@ -133,9 +138,29 @@ describe("the roles' own accelerators (plan W06, W06.T7)", () => {
       darwin?.["togglefullscreen"],
     ]).toEqual(["Cmd+Shift+Z", "Ctrl+Y", undefined, "F11", "Cmd+Ctrl+F"]);
   });
+
+  it("keeps macOS's ⌘M on a hidden Minimize, and binds it on no other platform", () => {
+    // No Window menu holds Minimize, and macOS takes ⌘M from a menu's item alone.
+    const minimize = PLATFORMS.map((platform) =>
+      menuAccelerators(menuTemplate(FULL, platform), platform)
+        .filter((each) => each.source === "role" && each.role === "minimize")
+        .map((each) => chordOf(each.accelerator, platform)),
+    );
+
+    expect(minimize).toEqual([["Cmd+M"], [], []]);
+  });
 });
 
 describe("a chord as each platform reads it (plan W06, W06.T7)", () => {
+  it("refuses a chord without the platform's primary modifier", () => {
+    expect([
+      holdsCommandKey("Ctrl+M", "darwin"),
+      holdsCommandKey("Cmd+W", "win32"),
+      holdsCommandKey("Shift+F6", "linux"),
+      holdsCommandKey("Ctrl", "linux"),
+    ]).toEqual([false, false, false, false]);
+  });
+
   it("reads Super and Meta as ⌘ on macOS, and a key's name whatever its case", () => {
     expect([
       chordOf("Meta+X", "darwin"),

@@ -549,9 +549,9 @@ None: the plan is client-only and moves no generated output.
 - Not verified: the order in which Electron hands a key to the page and to the menu, and whether
   the page's `preventDefault` stops an accelerator. Design note 12 keeps the two sets apart, so
   neither order matters.
-- Open: macOS's ⌘M (minimise) and window cycling with no Window menu, the brainstorm's lean. If
-  ⌘M is lost, a hidden item with the `minimize` role in the HYPERION menu keeps it
-  (`acceleratorWorksWhenHidden` is true by default on macOS); W06.T7 checks it.
+- Built for ⌘M (W06.T7's record, 2026-12-23): with no Window menu, the brainstorm's lean, a hidden
+  item with the `minimize` role ends the HYPERION menu and keeps ⌘M. Window cycling stays the
+  operating system's; the owner's Mac checks both.
 - Ruled, 2026-12-08 (val-w01-t4a, the UX decision): `DEFAULT` is already a graphics mode on the
   nomenclature list, against "one name per thing". The brainstorm names the built-in preset
   `DEFAULT`, and the two never share a display (the graphics readout, the station title); both are
@@ -809,3 +809,7 @@ file`, the guide listing no binary unit; `not in this build` also counts a furth
     in the chord rule, the German `+` key, and the native menu bar a recorded departure.
   - Ctrl+Shift with the arrows reads "nothing yet": the commercial Dockview is ruled out (README),
     and W07.T7 binds them. ⌘M and window cycling with no Window menu wait on the owner's check.
+  - The validation's fixes (val-stack-3 and the owner's checks, 2026-12-23): ⌘M by a hidden
+    `minimize` role item ending the HYPERION menu, macOS alone (`MenuRoleItem.hidden`:
+    `visible: false`, `acceleratorWorksWhenHidden`; the role table's `CommandOrControl+M`);
+    `MenuAccelerator` a union on `source`; a test of chords `holdsCommandKey` refuses.

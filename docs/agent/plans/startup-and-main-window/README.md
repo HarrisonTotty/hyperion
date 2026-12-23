@@ -129,7 +129,7 @@ Paths are under `apps/hyperion/src/`.
 | `SettingsFile`, `parseSettingsFile`, `DEFAULT_SETTINGS`                                                         | `main/settings.ts`              | W03                                                          |
 | `INTERFACE_SCALES`, `isInterfaceScale`, `steppedScale`, `capToWorkArea`                                         | `main/interfaceScale.ts`        | W03                                                          |
 | `menuTemplate(state, platform)` (pure), `MenuState`, `MenuEntry`, `MenuAction`                                  | `main/menu/template.ts`         | W01; W02, W03, W04, W06                                      |
-| `electronTemplate(entries, dispatch)`                                                                           | `main/menu/electronMenu.ts`     | W01; W02                                                     |
+| `electronTemplate(entries, dispatch)`                                                                           | `main/menu/electronMenu.ts`     | W01; W02, W06 (`hidden`)                                     |
 | `instrumentPanelsMenu`                                                                                          | `main/menu/instrumentPanels.ts` | W02; W04                                                     |
 | `FocusedWindow`, `focusedWindowOf`                                                                              | `main/menu/focusedWindow.ts`    | W03                                                          |
 | `stationLayoutsMenu`, `layoutFileItems`                                                                         | `main/menu/stationLayouts.ts`   | W06                                                          |

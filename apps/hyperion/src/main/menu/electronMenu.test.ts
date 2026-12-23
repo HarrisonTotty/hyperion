@@ -128,6 +128,12 @@ describe("Electron's template of the menu", () => {
       { label: "Instrument Panels", enabled: false, submenu: [] },
     ]);
   });
+
+  it("hides an item whose accelerator it keeps working", () => {
+    expect(electronTemplate([{ kind: "role", role: "minimize", hidden: true }], () => {})).toEqual([
+      { role: "minimize", visible: false, acceleratorWorksWhenHidden: true },
+    ]);
+  });
 });
 
 describe("the menu's dispatch", () => {

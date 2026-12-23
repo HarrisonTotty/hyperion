@@ -67,6 +67,7 @@ export type MenuRole =
   | "hide"
   | "hideOthers"
   | "unhide"
+  | "minimize"
   | "quit"
   | "undo"
   | "redo"
@@ -96,6 +97,8 @@ export interface MenuRoleItem {
   readonly role: MenuRole;
   /** Given where the role's own would name `hyperion` or miss the state; else the role's. */
   readonly label?: string;
+  /** Hidden, its accelerator still working: macOS's Minimize, which no Window menu shows. */
+  readonly hidden?: true;
 }
 
 /** An item of HYPERION's own, which dispatches its action. */
@@ -173,7 +176,7 @@ const SETTINGS = actionItem(
 /** About HYPERION, the role `about` on every platform (the about panel's options name it). */
 const ABOUT = roleItem("about", `About ${APP_NAME}`);
 
-/** macOS's application menu, first, in the brainstorm's order. */
+/** macOS's application menu, first, in the brainstorm's order, Minimize hidden at its end. */
 function hyperionMenu(): MenuSubmenu {
   return {
     kind: "submenu",
@@ -190,6 +193,9 @@ function hyperionMenu(): MenuSubmenu {
       roleItem("unhide"),
       SEPARATOR,
       roleItem("quit", `Quit ${APP_NAME}`),
+      // ⌘M, which macOS takes from a menu's item alone: there is no Window menu to hold it (plan
+      // W06, W06.T7's validation).
+      { kind: "role", role: "minimize", hidden: true },
     ],
   };
 }

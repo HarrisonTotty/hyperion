@@ -812,7 +812,7 @@ Four classes, shared by the whole ship:
 | Shift+F10, the menu key                            | a tab's own menu, on the focused tab                              | VoiceOver's VO+Shift+M, which reaches it too                            | the platform's `contextmenu`, no accelerator                                                                      |
 | The arrows, Enter, Escape, while a move runs       | the keyboard move's targets and sides                             | the tab strip's arrows, which take an arrow with any modifier           | the move's while it runs, heard first; any other key ends it                                                      |
 | Alt (Windows, Linux)                               | a popout's hidden menu bar                                        | no panel's key                                                          | panels bind no Alt chord                                                                                          |
-| ⌘M, window cycling                                 | macOS                                                             | no Window menu                                                          | the operating system's; no item binds ⌘M                                                                          |
+| ⌘M, window cycling                                 | macOS                                                             | no Window menu                                                          | a hidden Minimize in the HYPERION menu keeps ⌘M; cycling the operating system's                                   |
 
 ## Graphs, schematics and spatial displays
 
