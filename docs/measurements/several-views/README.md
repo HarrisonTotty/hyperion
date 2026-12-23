@@ -3,7 +3,8 @@
 The recorded runs of plan R07's by-hand checks of several views
 ([`07-lit-bodies-styles-and-main-screen.md`](../../agent/plans/rendering-and-planets/07-lit-bodies-styles-and-main-screen.md)):
 T20, a photorealistic primary and two wireframe instruments in `VIEW`, and T21, an instrument view
-in a child window on a second monitor. R12 folds them into `docs/measurements/rendering/`.
+in a child window on a second monitor; and plan W05's T8, GPU panels in popouts. R12 folds them
+into `docs/measurements/rendering/`.
 
 ## For the owner: the runs
 
@@ -83,6 +84,53 @@ right into the child's. With one display it refuses (exit 2) and opens nothing. 
 `--hidden` puts an offscreen child on the one display instead, to prove the harness; it writes
 under `target/views-check/`.
 
+### W05.T8, GPU panels in popouts, with a second display
+
+One sitting on the RTX 3080 (X11, i3) with a second display, best at another rate. It gives two
+records here.
+
+1. `just child-window-check --seconds 60`, with R07.T21's checklist above. i3 ignores the minimize,
+   so the spell reads `not measured`; a Mac's run owes it.
+2. A built run, its page from `app://hyperion/`, by the checklist below, whose capitals are
+   `GPU TEST`'s readouts:
+
+   ```sh
+   just gen-surface && pnpm --filter hyperion preview
+   ```
+
+- [ ] View > Developer > Toggle Developer Tools; keep the console open.
+- [ ] View > Instrument Panels > Debug > `GPU TEST`, then New GPU TEST. Right-click `GPU TEST 2`'s
+      tab, `POP OUT`, and with the popout focused run `i3-msg move container to output right`.
+      Both copies draw the green marker.
+- [ ] Each copy: `DISPLAY` names its window's display, `INTERVAL MEDIAN` and `WINDOW PERIOD` read
+      its `DISPLAY PERIOD`, and `PACING` reads `PACED`. `NOT PACED` on the popout is a finding.
+- [ ] Note `GPU TEST 2`'s `VIEW`, and drag its tab between the windows ten times: `VIEW` rises by
+      one a move, `RELEASED` reads `MOVE`, and the console shows no
+      `the GPU device raised an uncaptured error`.
+- [ ] Close the popout with `$mod+Shift+q`: `GPU TEST 2` docks back and draws. Pop it out again
+      and close it by File > Close Window: the same.
+- [ ] Pop it out once more and drag `TEST PATTERN`'s tab into it. Switch the main display to an
+      empty workspace (say `$mod+9`): `GPU TEST 2` draws on, no readout marked stale (`S`).
+      Resize the popout (`$mod+r`, then the arrows): `CANVAS` follows. Click `TEST PATTERN`'s tab
+      and back: `GPU TEST 2` shows drawn at once.
+- [ ] Write the record on this template (X11 gives every display one scale, so its last line
+      waits for a Mac) and commit it with the child window's. Enter each run's verdicts as one
+      line under plan W05's Risks, and T21's in R07's.
+
+```text
+# GPU panels in popouts (W05.T8): <machine>, <date>
+
+- Machine: <CPU>, <GPU and driver>, <OS>; Electron <version>, Chromium <version>
+- Displays: <label>, <rate> Hz, scale <n>, for each, as GPU TEST reads them
+
+- One engine in two windows (GPU TEST and GPU TEST 2 drawing at once): <pass or fail>
+- Each paced by its own display: <each copy's p50 and p95 against its display's period>
+- Ten moves: <generation before and after>; uncaptured GPU errors: <count>
+- Closed by the title bar, then by File > Close Window: <docked back and drawing, each>
+- Main window minimized: <drew on>, <followed a resize>, <showed at once on a tab switch>
+- At a display of another scale: <ratio before and after>, <the marker sharp>
+```
+
 ## Files
 
 A T20 run is two files, written by the client's main process (`apps/hyperion/src/main/
@@ -99,6 +147,9 @@ machine, the displays, then every check of the harness with its figures, the GPU
 among them. `<machine>` is the host name,
 lower-cased, with anything but `a`–`z`, `0`–`9` and `-` dropped. The PNG of each phase's last
 frame goes to `target/views-check/captures-<time>/` and is never committed.
+
+A W05.T8 built run's record, `<date>-<machine>-gpu-panels.md`, is written by hand on the template
+above, `<machine>` named as T21's is.
 
 ## What a T20 results file holds
 

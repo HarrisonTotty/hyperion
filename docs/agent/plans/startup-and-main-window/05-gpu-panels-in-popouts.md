@@ -423,6 +423,10 @@ src/renderer/src/smoke/childWindow.test.ts`; `just ci`; `just test-render`; by h
 
 ### W05.T8 The on-screen runs, by hand, for the owner
 
+**Prepared** (2026-12-23): the checklist and the record's template are in
+`docs/measurements/several-views/README.md`, for one sitting on the RTX 3080 (X11, i3) with a
+second display. A Mac's run owes the minimized spell and the change of scale.
+
 Size S to prepare: the checklist in `docs/measurements/several-views/README.md`. The runs are the
 owner's, on two displays at different rates and scales where they are to hand: the owner's Mac
 with a second display, and the development machine (X11, i3) once one is connected there.
@@ -629,7 +633,8 @@ None: the plan is client-only and moves no generated output.
     `W05 opener minimize asked at` and `W05 opener restore asked at`, and the record's by-eye list
     gains two W05 items.
   - The spell counts from 500 ms before main's minimize, which main passes the page as
-    `childMinimizeMs`, and passes on half the frames the child's own p50 gives there. Main's restore line adds `minimized until then: yes` or `no`, and restores an
-    opener whose child closed in the spell (the validation, 2026-12-23).
+    `childMinimizeMs`, and passes on half the frames the child's own p50 gives there. Main's
+    restore line adds `minimized until then: yes` or `no`, and restores an opener whose child
+    closed in the spell (the validation, 2026-12-23).
   - Left undone: the RTX 3080's `just child-window-check --hidden --seconds 8`, the owner's. In the
     pod the script refuses with no X server; its by-hand headless run is in the lane's outbox.
