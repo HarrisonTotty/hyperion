@@ -152,12 +152,13 @@ export function MainWindow() {
         dock.controller.run(command);
       }
     });
-    const stopFailures = dock.controller.watchFailures((reason) => {
-      open({ kind: "result", text: `LAYOUT NOT APPLIED: ${reason}`, standing: "refused" });
+    // The outcomes the dock states: a failed change, an import's and an export's (W06.T5, T6).
+    const stopOutcomes = dock.controller.watchOutcomes((outcome) => {
+      open({ kind: "result", ...outcome });
     });
     return () => {
       stopCommands();
-      stopFailures();
+      stopOutcomes();
     };
   }, [dock]);
   const bridge = window.hyperion.dock;

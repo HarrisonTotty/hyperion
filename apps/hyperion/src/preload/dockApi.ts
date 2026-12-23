@@ -17,6 +17,8 @@ import type {
   DockApi,
   InterfaceScale,
   LayoutAnswer,
+  LayoutExport,
+  LayoutImport,
   MenuCommand,
   PresetsWrite,
   SavedLayout,
@@ -40,6 +42,8 @@ export const DOCK_CHANNEL_NAMES = {
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
   displayAt: "hyperion:dock:display-at",
+  importLayout: "hyperion:dock:import-layout",
+  exportLayout: "hyperion:dock:export-layout",
 } as const;
 
 /** Whether `value` is an object whose members can be read by name. */
@@ -52,8 +56,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  * New `<TITLE>`), `close-popout` with a non-empty name (plan W03), `set-lock` with a boolean (plan
  * W04), `set-interface-scale` at one of the six scales (plan W03), `apply-preset` with a name of
  * the preset rule, `reset-layout` or `restore-previous` (plan W06, Design note 9), or
- * `save-preset` or `delete-preset` with no other member (Design note 10); `undefined` for anything
- * else.
+ * `save-preset`, `delete-preset`, `import-layout` or `export-layout` with no other member (Design
+ * notes 10 and 11); `undefined` for anything else.
  */
 export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (!isRecord(value)) {
@@ -73,8 +77,14 @@ export function readMenuCommand(value: unknown): MenuCommand | undefined {
   if (kind === "reset-layout" || kind === "restore-previous") {
     return { kind };
   }
-  // Save Layout As… and Delete Layout… open the layout bar, and carry nothing the bar could take.
-  if (kind === "save-preset" || kind === "delete-preset") {
+  // Save Layout As… and Delete Layout… open the layout bar, and Import Layout… and Export Layout…
+  // main's dialogs (plan W06, Design notes 10 and 11): none carries anything.
+  if (
+    kind === "save-preset" ||
+    kind === "delete-preset" ||
+    kind === "import-layout" ||
+    kind === "export-layout"
+  ) {
     return Object.keys(value).length === 1 ? { kind } : undefined;
   }
   // File > Close Window on a popout (plan W03, Design note 18) names the popout's window.
@@ -135,6 +145,50 @@ export function readPresetsAnswer(value: unknown): ReadonlyArray<SavedPreset> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return [entry as unknown as SavedPreset];
   });
+}
+
+/**
+ * Reads main's answer to `importLayout` (plan W06, W06.T6): a layout main's own parser checked
+ * (`readLayoutFile`), so only its shape is read again here; anything else reads as a refusal.
+ */
+export function readLayoutImport(value: unknown): LayoutImport {
+  if (isRecord(value) && value["kind"] === "canceled") {
+    return { kind: "canceled" };
+  }
+  const fileName =
+    isRecord(value) && typeof value["fileName"] === "string" ? value["fileName"] : "";
+  if (
+    isRecord(value) &&
+    value["kind"] === "imported" &&
+    isRecord(value["layout"]) &&
+    typeof value["leftOut"] === "number" &&
+    Number.isInteger(value["leftOut"]) &&
+    value["leftOut"] >= 0
+  ) {
+    const layout: unknown = value["layout"];
+    // A documented cast at the trust boundary: the main process built this layout with
+    // `parseSavedLayout`, which checked every member, and the bridge only cloned it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return { kind: "imported", fileName, layout: layout as SavedLayout, leftOut: value["leftOut"] };
+  }
+  if (isRecord(value) && value["kind"] === "refused" && typeof value["reason"] === "string") {
+    return { kind: "refused", fileName, reason: value["reason"] };
+  }
+  return { kind: "refused", fileName, reason: "was answered out of shape" };
+}
+
+/** Reads main's answer to `exportLayout`; anything out of shape reads as a failure. */
+export function readLayoutExport(value: unknown): LayoutExport {
+  if (isRecord(value) && value["kind"] === "canceled") {
+    return { kind: "canceled" };
+  }
+  if (isRecord(value) && value["kind"] === "exported" && typeof value["fileName"] === "string") {
+    return { kind: "exported", fileName: value["fileName"] };
+  }
+  if (isRecord(value) && value["kind"] === "failed" && typeof value["reason"] === "string") {
+    return { kind: "failed", reason: value["reason"] };
+  }
+  return { kind: "failed", reason: "main's answer is out of shape" };
 }
 
 /** Reads main's answer to `writePresets`: written, or failed with its reason; else failed. */
@@ -262,6 +316,9 @@ export function dockApi(deps: DockApiDeps): DockApi {
     loadPresets: async () => readPresetsAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.loadPresets)),
     writePresets: async (presets) =>
       readPresetsWrite(await deps.invoke(DOCK_CHANNEL_NAMES.writePresets, presets)),
+    importLayout: async () => readLayoutImport(await deps.invoke(DOCK_CHANNEL_NAMES.importLayout)),
+    exportLayout: async (layout) =>
+      readLayoutExport(await deps.invoke(DOCK_CHANNEL_NAMES.exportLayout, layout)),
     closePopout: async (name) => {
       await deps.invoke(DOCK_CHANNEL_NAMES.closePopout, name);
     },

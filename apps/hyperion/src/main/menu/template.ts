@@ -17,7 +17,7 @@ import { steppedScale } from "../interfaceScale";
 import type { FocusedWindow } from "./focusedWindow";
 import { instrumentPanelsMenu } from "./instrumentPanels";
 import type { HelpLink } from "./links";
-import { stationLayoutsMenu } from "./stationLayouts";
+import { layoutFileItems, stationLayoutsMenu } from "./stationLayouts";
 
 /** The application's name, which the labels give: the roles' own read `app.name`, `hyperion`. */
 export const APP_NAME = "HYPERION";
@@ -236,17 +236,16 @@ function closeWindowItem(focused: FocusedWindow, locked: boolean): MenuActionIte
 }
 
 /**
- * File: Close Window on every platform (plan W03, Design note 18), then Settings… and Exit on
- * Windows and Linux; macOS's File holds Close Window alone until W06's layout items.
+ * File: Import Layout… and Export Layout… (plan W06, W06.T6), then Close Window on every platform
+ * (plan W03, Design note 18), then Settings… and Exit on Windows and Linux.
  */
 function fileMenu(state: MenuState, macOS: boolean): MenuSubmenu {
   const closeWindow = closeWindowItem(state.focusedWindow, state.locked);
+  const head = [...layoutFileItems(state.dock, state.locked), SEPARATOR, closeWindow];
   return {
     kind: "submenu",
     label: "File",
-    entries: macOS
-      ? [closeWindow]
-      : [closeWindow, SEPARATOR, SETTINGS, SEPARATOR, roleItem("quit", "Exit")],
+    entries: macOS ? head : [...head, SEPARATOR, SETTINGS, SEPARATOR, roleItem("quit", "Exit")],
   };
 }
 

@@ -1,6 +1,7 @@
 /**
  * View > Station Layouts (plan W06, W06.T4; Design note 9): the presets as radio items, Reset to
- * Default and Restore Previous Layout, as menu data.
+ * Default and Restore Previous Layout, as menu data; and File's Import Layout… and Export Layout…
+ * (W06.T6).
  *
  * @remarks
  * Pure, drawn from the dock's last report main accepted, as Instrument Panels is: the presets come
@@ -68,4 +69,29 @@ export function stationLayoutsMenu(dock: DockReport | null, locked: boolean): Me
       },
     ],
   };
+}
+
+/**
+ * File's Import Layout… and Export Layout… (plan W06, W06.T6; Design note 11), at its head, as
+ * menu data: both disabled before the first report, and Import Layout… under the lock too, whose
+ * command the dock refuses (`lockRefuses`). Export Layout… changes no arrangement, so it stays
+ * offered under the lock.
+ *
+ * @param locked - `MenuState.locked` (plan W04).
+ */
+export function layoutFileItems(dock: DockReport | null, locked: boolean): readonly MenuEntry[] {
+  return [
+    {
+      kind: "action",
+      label: "Import Layout…",
+      action: { kind: "command", command: { kind: "import-layout" } },
+      enabled: dock !== null && !locked,
+    },
+    {
+      kind: "action",
+      label: "Export Layout…",
+      action: { kind: "command", command: { kind: "export-layout" } },
+      enabled: dock !== null,
+    },
+  ];
 }

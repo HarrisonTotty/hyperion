@@ -1,24 +1,19 @@
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { PresetsWrite, SavedPreset } from "../../../preload/api";
-import { type StatusStanding, StatusLine } from "../components/StatusLine";
+import { StatusLine } from "../components/StatusLine";
 import { StatusText } from "../components/StatusText";
-import type { DockController, PresetsChange } from "../dock/dockController";
+import type { DockController, DockOutcome, PresetsChange } from "../dock/dockController";
 import { BUILT_IN_PRESETS, presetNameEntry } from "../dock/presets";
 import { isEmptyEntry, showSelected } from "../lib/textEntry";
 
 /**
  * What the layout bar holds (plan W06, Design note 10): Save Layout As…'s name, Delete Layout…'s
- * list, or an outcome's words with its standing, such as a failed apply's
- * `LAYOUT NOT APPLIED: <why>`, a refusal, or a failed write's, a fault.
+ * list, or an outcome's words with its standing (the dock's `DockOutcome`): plain, as a failed
+ * apply's `LAYOUT NOT APPLIED: <why>` and an import's or an export's, or a fault, a failed write's.
  */
 export type LayoutBarContent =
-  | { readonly kind: "save" | "delete" }
-  | {
-      readonly kind: "result";
-      readonly text: string;
-      readonly standing: Extract<StatusStanding, "refused" | "fault">;
-    };
+  { readonly kind: "save" | "delete" } | ({ readonly kind: "result" } & DockOutcome);
 
 /** What the bar reads of the dock and asks of it: the presets, the base preset and the layout. */
 export type LayoutBarDock = Pick<
@@ -224,7 +219,7 @@ function SaveLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartPro
             onOutcome({
               kind: "result",
               text: `NAME REJECTED: ${outcome.reason}`,
-              standing: "refused",
+              standing: "plain",
             });
           }
           break;
@@ -445,23 +440,45 @@ function DeleteLayout({ dock, writePresets, onClose, onOutcome }: LayoutBarPartP
   );
 }
 
-interface OutcomeProps {
-  readonly text: string;
-  readonly standing: Extract<StatusStanding, "refused" | "fault">;
+interface OutcomeProps extends DockOutcome {
   readonly onClose: () => void;
 }
 
 /** An outcome's words, which take no focus, and `DISMISS`. */
-function Outcome({ text, standing, onClose }: OutcomeProps) {
+function Outcome({ text, standing, spoken, onClose }: OutcomeProps) {
   const section = useRef<HTMLElement>(null);
+  const wordsId = useId();
   useEscape(section, onClose);
   return (
     <section ref={section} className="layout-bar" aria-label="Layout bar">
-      <StatusLine
-        text={text}
-        standing={standing}
-        action={{ label: "DISMISS", onAction: onClose }}
-      />
+      {spoken === undefined ? (
+        <StatusLine
+          text={text}
+          standing={standing === "fault" ? "fault" : "refused"}
+          action={{ label: "DISMISS", onAction: onClose }}
+        />
+      ) : (
+        // The shown words kept from the screen reader, which says the spoken ones in the same
+        // output: the lock's refusal reads no `>` aloud (the UX ruling of 2026-12-11).
+        <div className="request-status">
+          <output
+            id={wordsId}
+            className={
+              standing === "fault"
+                ? "request-status__text request-status__text--fault"
+                : "request-status__text"
+            }
+          >
+            <span aria-hidden="true">
+              <StatusText text={text} />
+            </span>
+            <span className="visually-hidden">{spoken}</span>
+          </output>
+          <button type="button" className="control" aria-describedby={wordsId} onClick={onClose}>
+            DISMISS
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -496,7 +513,14 @@ function OpenBar({ content, dock, writePresets, onClose, onOutcome }: OpenBarPro
       );
       break;
     case "result":
-      held = <Outcome text={content.text} standing={content.standing} onClose={onClose} />;
+      held = (
+        <Outcome
+          text={content.text}
+          standing={content.standing}
+          {...(content.spoken === undefined ? {} : { spoken: content.spoken })}
+          onClose={onClose}
+        />
+      );
       break;
   }
   return <div className="layout-bar__frame">{held}</div>;

@@ -9,6 +9,8 @@ import {
   readDisplayReading,
   readInterfaceScale,
   readLayoutAnswer,
+  readLayoutExport,
+  readLayoutImport,
   readPresetsAnswer,
   readPresetsWrite,
 } from "./dockApi";
@@ -169,6 +171,66 @@ describe("the preload's dock functions", () => {
     }
 
     expect(heard.mock.calls).toEqual([[{ kind: "reset-layout" }], [{ kind: "restore-previous" }]]);
+  });
+
+  it("passes import-layout and export-layout", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const kind of ["import-layout", "export-layout"]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, { kind });
+    }
+
+    expect(heard.mock.calls).toEqual([[{ kind: "import-layout" }], [{ kind: "export-layout" }]]);
+  });
+
+  it("drops import-layout with a payload", () => {
+    const renderer = fakeRenderer();
+    const heard = vi.fn<(command: MenuCommand) => void>();
+    dockMember("main", renderer.deps).dock?.onMenuCommand(heard);
+    for (const message of [
+      { kind: "import-layout", path: "/etc/passwd" },
+      { kind: "export-layout", layout: {} },
+    ]) {
+      renderer.emit(DOCK_CHANNEL_NAMES.menuCommand, message);
+    }
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("imports and exports on their channels and hands back main's answers", async () => {
+    const renderer = fakeRenderer((channel) =>
+      Promise.resolve(
+        channel === DOCK_CHANNEL_NAMES.importLayout
+          ? { kind: "canceled" }
+          : { kind: "exported", fileName: "helm.json" },
+      ),
+    );
+    const dock = dockMember("main", renderer.deps).dock;
+    const answers = [await dock?.importLayout(), await dock?.exportLayout(EMPTY_LAYOUT)];
+
+    expect([answers, renderer.invoked]).toEqual([
+      [{ kind: "canceled" }, { kind: "exported", fileName: "helm.json" }],
+      [[DOCK_CHANNEL_NAMES.importLayout], [DOCK_CHANNEL_NAMES.exportLayout, EMPTY_LAYOUT]],
+    ]);
+  });
+
+  it("reads main's import and export answers, and anything else as refused or failed", () => {
+    expect([
+      readLayoutImport({ kind: "imported", fileName: "a.json", layout: EMPTY_LAYOUT, leftOut: 2 }),
+      readLayoutImport({ kind: "imported", fileName: "a.json", layout: EMPTY_LAYOUT, leftOut: -1 }),
+      readLayoutImport({ kind: "refused", fileName: "a.json", reason: "is not JSON" }),
+      readLayoutImport(null),
+      readLayoutExport({ kind: "failed", reason: "a.json could not be written: EACCES" }),
+      readLayoutExport({ kind: "exported" }),
+    ]).toEqual([
+      { kind: "imported", fileName: "a.json", layout: EMPTY_LAYOUT, leftOut: 2 },
+      { kind: "refused", fileName: "a.json", reason: "was answered out of shape" },
+      { kind: "refused", fileName: "a.json", reason: "is not JSON" },
+      { kind: "refused", fileName: "", reason: "was answered out of shape" },
+      { kind: "failed", reason: "a.json could not be written: EACCES" },
+      { kind: "failed", reason: "main's answer is out of shape" },
+    ]);
   });
 
   it("passes save-preset and delete-preset", () => {

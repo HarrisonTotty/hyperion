@@ -19,6 +19,13 @@ import type { AnnouncementEvent, LiveRegionEvent } from "dockview-react";
  */
 export const VIEW_LOCKED_REFUSAL = "VIEW LOCKED: clear View > Lock View to change the layout";
 
+/**
+ * {@link VIEW_LOCKED_REFUSAL} as a screen reader says it, with no `>` read aloud (the UX ruling of
+ * 2026-12-11).
+ */
+export const VIEW_LOCKED_REFUSAL_SPOKEN =
+  "VIEW LOCKED: clear Lock View in the View menu to change the layout";
+
 /** The accessible name of the dock's output in each dock document. */
 export const DOCK_ANNOUNCEMENTS_LABEL = "Dock announcements";
 

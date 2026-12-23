@@ -63,6 +63,16 @@ describe("the dock's saved layout", () => {
     });
   });
 
+  it("answers the panel IDs it drops", () => {
+    const read = parseSavedLayout(SAVED, BUILT);
+
+    expect(read.kind === "layout" ? read.dropped : read.kind).toEqual([
+      "test-pattern",
+      "list-test",
+      "test-pattern:2",
+    ]);
+  });
+
   it("drops a further copy of a one-copy panel", () => {
     const right = ["dockview", "grid", "root", "data", 1, "data", 0, "data"];
     const withCopy = changed(

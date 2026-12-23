@@ -15,6 +15,8 @@ import type {
   DockApi,
   DockReport,
   DockviewLayoutJson,
+  LayoutExport,
+  LayoutImport,
   PanelPlace,
   PresetsWrite,
   PreviousLayout,
@@ -23,7 +25,12 @@ import type {
   SavedPreset,
   ScreenBox,
 } from "../../../preload/api";
-import { createDockAnnouncer, type DockAnnouncer } from "./announcer";
+import {
+  createDockAnnouncer,
+  type DockAnnouncer,
+  VIEW_LOCKED_REFUSAL,
+  VIEW_LOCKED_REFUSAL_SPOKEN,
+} from "./announcer";
 import { sameArrangement } from "./arrangement";
 import {
   PANEL_CATALOGUE,
@@ -58,7 +65,13 @@ import { gridHolding, RESIZE_STEP_REM, resizeEdge } from "./resize";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import type { TabStrips } from "./tabStrip";
 import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
-import { createWholesale, type WholesaleOutcome, type WholesaleTarget } from "./wholesale";
+import {
+  createWholesale,
+  LOCKED,
+  UNBUILT,
+  type WholesaleOutcome,
+  type WholesaleTarget,
+} from "./wholesale";
 
 /** How long the dock waits after its last layout change before it saves the layout, ms. */
 export const SAVE_DEBOUNCE_MS = 250;
@@ -94,7 +107,25 @@ export type DockBridge = Pick<
   | "tearOut"
   | "restoredBox"
   | "displayAt"
+  | "importLayout"
+  | "exportLayout"
 >;
+
+/**
+ * An outcome the layout bar states (plan W06, Design notes 10 and 11): its words, plain, or a fault
+ * in `--status-caution`.
+ */
+export interface DockOutcome {
+  readonly text: string;
+  readonly standing: "plain" | "fault";
+  /** The words a screen reader says, where they differ from those shown. */
+  readonly spoken?: string;
+}
+
+/** The words for `count` panels an import left out: `1 panel`, `2 panels`. */
+function panelsCount(count: number): string {
+  return count === 1 ? "1 panel" : `${String(count)} panels`;
+}
 
 /** What a {@link DockController} is made with besides its dock. */
 export interface DockControllerOptions {
@@ -197,7 +228,7 @@ export class DockController {
   #presetsKnown = false;
   readonly #stationWatchers = new Set<() => void>();
   // Who hears a wholesale change fail: the main window's layout bar (plan W06, Design note 10).
-  readonly #failureWatchers = new Set<(reason: string) => void>();
+  readonly #outcomeWatchers = new Set<(outcome: DockOutcome) => void>();
   // The presets' writes, each after the one before has been answered (W06.T5).
   #presetWrites: Promise<unknown> = Promise.resolve();
   readonly #layoutChange: HostDisposable;
@@ -570,24 +601,58 @@ export class DockController {
         // The main window's layout bar takes these before the dock (plan W06, Design note 10);
         // neither changes the dock until the bar has written the presets.
         return;
+      case "import-layout":
+        void this.#importLayout().catch((error: unknown) => {
+          console.error("dock: a layout could not be imported", error);
+        });
+        return;
+      case "export-layout":
+        void this.#exportLayout().catch((error: unknown) => {
+          console.error("dock: the layout could not be exported", error);
+        });
+        return;
     }
     this.#sendReport();
   }
 
   /**
-   * Tells `onFailure` why each wholesale change that fails failed, for the layout bar's
-   * `LAYOUT NOT APPLIED: <why>` (plan W06, Design note 10); with none watching, it is logged.
+   * Tells `onOutcome` each outcome the layout bar states (plan W06, Design notes 10 and 11): a
+   * wholesale change that failed (`LAYOUT NOT APPLIED: <why>`, or the lock's refusal), and an import's
+   * and an export's; with none watching, each is logged.
    *
    * @returns Stops the watch.
    */
-  watchFailures(onFailure: (reason: string) => void): () => void {
-    const watcher = (reason: string): void => {
-      onFailure(reason);
+  watchOutcomes(onOutcome: (outcome: DockOutcome) => void): () => void {
+    const watcher = (outcome: DockOutcome): void => {
+      onOutcome(outcome);
     };
-    this.#failureWatchers.add(watcher);
+    this.#outcomeWatchers.add(watcher);
     return () => {
-      this.#failureWatchers.delete(watcher);
+      this.#outcomeWatchers.delete(watcher);
     };
+  }
+
+  /** Tells the watchers `outcome`, or logs it where none watches; nothing once the dock has closed. */
+  #tell(outcome: DockOutcome): void {
+    if (this.#disposed) {
+      return;
+    }
+    if (this.#outcomeWatchers.size === 0) {
+      console.warn(`dock: ${outcome.text}`);
+    }
+    for (const watcher of this.#outcomeWatchers) {
+      watcher(outcome);
+    }
+  }
+
+  /**
+   * The words for a wholesale change that failed: the lock's refusal where the lock came while it
+   * waited (the UX ruling of 2026-12-11), else `<state>: <why>`.
+   */
+  #failedChange(state: string, reason: string): DockOutcome {
+    return reason === LOCKED
+      ? { text: VIEW_LOCKED_REFUSAL, standing: "plain", spoken: VIEW_LOCKED_REFUSAL_SPOKEN }
+      : { text: `${state}: ${reason}`, standing: "plain" };
   }
 
   /**
@@ -671,18 +736,98 @@ export class DockController {
     });
   }
 
+  /**
+   * File > Import Layout… (plan W06, Design note 11): main's open dialog, then the file it read
+   * loaded as a wholesale change, its outcome told to the layout bar, and a report after it,
+   * whatever it changed. A clean import shows only in the layout; one that left panels out says how
+   * many, and a file main refused says why.
+   */
+  async #importLayout(): Promise<void> {
+    const bridge = this.#options.bridge;
+    if (bridge === null) {
+      return;
+    }
+    let answer: LayoutImport;
+    try {
+      answer = await bridge.importLayout();
+    } catch (error: unknown) {
+      console.warn("dock: main refused the import", error);
+      this.#tell({ text: "LAYOUT NOT IMPORTED: the file could not be read", standing: "plain" });
+      return;
+    }
+    switch (answer.kind) {
+      case "canceled":
+        return;
+      case "refused":
+        this.#tell({
+          text: `LAYOUT NOT IMPORTED: ${answer.fileName} ${answer.reason}`,
+          standing: "plain",
+        });
+        return;
+      case "imported":
+        break;
+    }
+    try {
+      const outcome = await this.#wholesale({ kind: "import", layout: answer.layout });
+      if (outcome.kind === "failed") {
+        // The lock's own refusal, or Dockview's: an import's other failure, the dock closed, is untold.
+        this.#tell(
+          outcome.reason === UNBUILT
+            ? {
+                text: `LAYOUT NOT IMPORTED: ${answer.fileName} could not be built`,
+                standing: "plain",
+              }
+            : this.#failedChange("LAYOUT NOT IMPORTED", outcome.reason),
+        );
+      } else if (answer.leftOut > 0) {
+        this.#tell({
+          text: `LAYOUT IMPORTED: ${answer.fileName}, ${panelsCount(answer.leftOut)} not in this build left out`,
+          standing: "plain",
+        });
+      }
+    } finally {
+      if (!this.#disposed) {
+        this.#reportedText = null;
+        this.#sendReport();
+      }
+    }
+  }
+
+  /**
+   * File > Export Layout… (plan W06, Design note 11): the layout as it stands handed to main's save
+   * dialog, and its outcome told to the layout bar. Nothing of the dock changes.
+   */
+  async #exportLayout(): Promise<void> {
+    const bridge = this.#options.bridge;
+    if (bridge === null) {
+      return;
+    }
+    let answer: LayoutExport;
+    try {
+      answer = await bridge.exportLayout(this.saved());
+    } catch (error: unknown) {
+      console.warn("dock: main refused the export", error);
+      answer = { kind: "failed", reason: "the layout could not be written" };
+    }
+    switch (answer.kind) {
+      case "canceled":
+        break;
+      case "exported":
+        this.#tell({ text: `LAYOUT EXPORTED: ${answer.fileName}`, standing: "plain" });
+        break;
+      case "failed":
+        this.#tell({ text: `LAYOUT NOT EXPORTED: ${answer.reason}`, standing: "fault" });
+        break;
+    }
+  }
+
   /** Runs `target`'s wholesale change, then reports, whatever it changed, while the dock stands. */
   async #changeThenReport(target: WholesaleTarget): Promise<void> {
     try {
       const outcome = await this.#wholesale(target);
-      // A dock that has closed has no change to tell of.
-      if (outcome.kind === "failed" && !this.#disposed) {
-        if (this.#failureWatchers.size === 0) {
-          console.warn(`dock: LAYOUT NOT APPLIED: ${outcome.reason}`);
-        }
-        for (const watcher of this.#failureWatchers) {
-          watcher(outcome.reason);
-        }
+      // A dock that has closed has no change to tell of (`#tell`).
+      if (outcome.kind === "failed") {
+        this.#tell(this.#failedChange("LAYOUT NOT APPLIED", outcome.reason));
       }
     } finally {
       if (!this.#disposed) {
@@ -998,7 +1143,7 @@ export class DockController {
   /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */
   dispose(): void {
     this.#disposed = true;
-    this.#failureWatchers.clear();
+    this.#outcomeWatchers.clear();
     this.#layoutChange.dispose();
     for (const change of this.#popoutChanges) {
       change.dispose();

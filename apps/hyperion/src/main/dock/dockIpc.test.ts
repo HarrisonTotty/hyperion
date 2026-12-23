@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { DockReport, SavedPreset } from "../../preload/api";
+import type { DockReport, SavedLayout, SavedPreset } from "../../preload/api";
 import type { ScreenBox, TearOutRequest } from "../../preload/api";
 import { DOCK_WROTE, SAVED } from "../fixtures/dockLayout";
 import { isOwnPage, type SenderFrame } from "../ipcSender";
+import type { FocusedWindow } from "../menu/focusedWindow";
 import {
   dispatchMenuCommand,
   DOCK_CHANNELS,
@@ -22,15 +23,20 @@ interface FakeEvent {
   readonly senderFrame: SenderFrame | null;
 }
 
+/** The popouts main tracks in the handlers' tests, each window named `popout <name>`. */
+const TRACKED_POPOUTS: ReadonlySet<string> = new Set(["popout-g1"]);
+
 /**
  * The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`, over
- * `layouts` and `presets` or stores that keep nothing, and `lock` or an unlocked copy of its own.
+ * `layouts` and `presets` or stores that keep nothing, `lock` or an unlocked copy of its own, and
+ * `focused` as the window that has the focus, the main window unless given.
  */
 function registered(
   main: SenderFrame,
   layouts?: DockHandlerDeps<FakeEvent>["layouts"],
   presets?: DockHandlerDeps<FakeEvent>["presets"],
   lock: LockCopy = new LockCopy({ kind: "default" }),
+  focused: FocusedWindow = { kind: "main" },
 ): {
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
@@ -45,6 +51,10 @@ function registered(
   readonly restoredBoxes: ScreenBox[];
   /** Each box the display handler passed on, as main read it (plan W05). */
   readonly displayBoxes: ScreenBox[];
+  /** Each file dialog the handlers opened, as `import on <window>` or `export on <window>` (W06). */
+  readonly dialogs: string[];
+  /** Each layout the export handler passed on, as main read it. */
+  readonly exported: SavedLayout[];
 } {
   const handlers = new Map<string, (event: FakeEvent, ...args: unknown[]) => unknown>();
   const reports: DockReport[] = [];
@@ -54,7 +64,9 @@ function registered(
   const tearOuts: TearOutRequest[] = [];
   const restoredBoxes: ScreenBox[] = [];
   const displayBoxes: ScreenBox[] = [];
-  registerDockHandlers<FakeEvent>({
+  const dialogs: string[] = [];
+  const exported: SavedLayout[] = [];
+  registerDockHandlers<FakeEvent, string>({
     handle: (channel, listener) => {
       handlers.set(channel, listener);
     },
@@ -93,6 +105,23 @@ function registered(
       displayBoxes.push(box);
       return { label: "DELL U2723QE", refreshHz: 59.95, scaleFactor: 1.5 };
     },
+    layoutFiles: {
+      importFrom: (parent) => {
+        dialogs.push(`import on ${parent}`);
+        return Promise.resolve({ kind: "canceled" });
+      },
+      exportTo: (parent, layout) => {
+        dialogs.push(`export on ${parent}`);
+        exported.push(layout);
+        return Promise.resolve({ kind: "exported", fileName: "helm.json" });
+      },
+    },
+    dialogs: {
+      focused: () => focused,
+      popout: (name) => (TRACKED_POPOUTS.has(name) ? `popout ${name}` : undefined),
+      main: () => "main",
+    },
+    layoutContext: { developmentBuild: true },
     log: (line) => {
       logged.push(line);
     },
@@ -112,6 +141,8 @@ function registered(
     tearOuts,
     restoredBoxes,
     displayBoxes,
+    dialogs,
+    exported,
   };
 }
 
@@ -596,5 +627,95 @@ describe("main's copy of the lock (plan W04)", () => {
     dock.call(DOCK_CHANNELS.report, { senderFrame: main }, { ...REPORT, locked: true });
 
     expect(dock.locksAtReport).toEqual([true]);
+  });
+});
+
+describe("File's layout dialogs (plan W06, W06.T6)", () => {
+  it("parents the dialog on the focused popout", async () => {
+    const main = { url: PAGE };
+    const dock = registered(main, undefined, undefined, undefined, {
+      kind: "popout",
+      name: "popout-g1",
+    });
+    await dock.call(DOCK_CHANNELS.importLayout, { senderFrame: main });
+    await dock.call(DOCK_CHANNELS.exportLayout, { senderFrame: main }, SAVED);
+
+    expect(dock.dialogs).toEqual(["import on popout popout-g1", "export on popout popout-g1"]);
+  });
+
+  it("parents it on the main window otherwise", async () => {
+    const main = { url: PAGE };
+    const docks = (
+      [
+        { kind: "main" },
+        { kind: "dev-console" },
+        { kind: "none" },
+        // A popout main no longer tracks, as one closing.
+        { kind: "popout", name: "popout-gone" },
+      ] as const
+    ).map((focused) => registered(main, undefined, undefined, undefined, focused));
+    await Promise.all(
+      docks.map((dock) => dock.call(DOCK_CHANNELS.importLayout, { senderFrame: main })),
+    );
+
+    expect(docks.flatMap((dock) => dock.dialogs)).toEqual(
+      Array.from({ length: 4 }, () => "import on main"),
+    );
+  });
+
+  it("refuses an export from a frame other than the main window's", async () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    const answers = outcomes(dock, DOCK_CHANNELS.exportLayout, OTHER_FRAMES, SAVED);
+    await dock.call(DOCK_CHANNELS.exportLayout, { senderFrame: main }, SAVED);
+
+    expect([answers, dock.dialogs]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      ["export on main"],
+    ]);
+  });
+
+  it("exports the layout main read, with no window bounds", async () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+    await dock.call(
+      DOCK_CHANNELS.exportLayout,
+      { senderFrame: main },
+      { ...SAVED, mainWindow: { normal: { x: 0, y: 0, width: 1, height: 1 } } },
+    );
+
+    expect(dock.exported).toEqual([SAVED]);
+  });
+
+  it("refuses an import from a frame other than the main window's", () => {
+    const dock = registered({ url: PAGE });
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.importLayout, OTHER_FRAMES, undefined),
+      dock.dialogs,
+    ]).toEqual([Array.from({ length: 4 }, () => "DockCallRefused"), []]);
+  });
+
+  it("refuses an export of a layout out of shape, opening no dialog", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.exportLayout, [{ senderFrame: main }], { ...SAVED, version: 2 }),
+      outcomes(dock, DOCK_CHANNELS.exportLayout, [{ senderFrame: main }], {
+        ...SAVED,
+        dockview: null,
+      }),
+      dock.dialogs,
+      dock.logged,
+    ]).toEqual([
+      ["DockCallRefused"],
+      ["DockCallRefused"],
+      [],
+      [
+        `dock: ${DOCK_CHANNELS.exportLayout} refused: its version is 2, not 1`,
+        `dock: ${DOCK_CHANNELS.exportLayout} refused: it holds no layout`,
+      ],
+    ]);
   });
 });

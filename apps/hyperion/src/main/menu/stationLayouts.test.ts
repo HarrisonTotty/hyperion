@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DockReport } from "../../preload/api";
-import { STATION_LAYOUTS_LABEL, stationLayoutsMenu } from "./stationLayouts";
+import { layoutFileItems, STATION_LAYOUTS_LABEL, stationLayoutsMenu } from "./stationLayouts";
 import type { MenuEntry, MenuRadioItem } from "./template";
 
 /** A dock on `DEFAULT`, the profile holding `HELM` and `SCIENCE`, a previous layout kept. */
@@ -134,5 +134,29 @@ describe("View > Station Layouts", () => {
         'Restore Previous Layout {"kind":"command","command":{"kind":"restore-previous"}} (disabled)',
       ],
     ]);
+  });
+});
+
+describe("File > Import Layout and Export Layout (plan W06, W06.T6)", () => {
+  it("sends import-layout and export-layout", () => {
+    expect(layoutFileItems(REPORT, false).map(line)).toEqual([
+      'Import Layout… {"kind":"command","command":{"kind":"import-layout"}}',
+      'Export Layout… {"kind":"command","command":{"kind":"export-layout"}}',
+    ]);
+  });
+
+  it("disables Import Layout while locked and keeps Export Layout offered", () => {
+    expect(layoutFileItems(REPORT, true).map(line)).toEqual([
+      'Import Layout… {"kind":"command","command":{"kind":"import-layout"}} (disabled)',
+      'Export Layout… {"kind":"command","command":{"kind":"export-layout"}}',
+    ]);
+  });
+
+  it("disables both before the first report", () => {
+    expect(
+      layoutFileItems(null, false)
+        .map(line)
+        .every((each) => each.endsWith("(disabled)")),
+    ).toBe(true);
   });
 });

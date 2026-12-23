@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
   DockviewLayoutJson,
   DockviewNodeJson,
+  LayoutImport,
   MenuCommand,
   PanelPlace,
   SavedLayout,
@@ -17,8 +18,17 @@ import { fakeDock } from "../test/fakeDock";
 import { announcements } from "../test/liveRegions";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { helmPreset } from "../test/presetFixtures";
-import { type DockBridge, DockController, SAVE_DEBOUNCE_MS } from "./dockController";
-import { DOCK_ANNOUNCEMENTS_LABEL } from "./announcer";
+import {
+  type DockBridge,
+  DockController,
+  type DockOutcome,
+  SAVE_DEBOUNCE_MS,
+} from "./dockController";
+import {
+  DOCK_ANNOUNCEMENTS_LABEL,
+  VIEW_LOCKED_REFUSAL,
+  VIEW_LOCKED_REFUSAL_SPOKEN,
+} from "./announcer";
 import type { PanelInstanceId } from "./catalogue";
 import type { MoveTarget } from "./dockCommands";
 import { createPanelHost, fixedValue } from "./panelHost";
@@ -2061,13 +2071,211 @@ describe("Save Layout As and Delete Layout (plan W06, W06.T5)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const main = fakeDock();
     const { controller } = await defaultDock(main.api);
-    const told: string[] = [];
-    controller.watchFailures((reason) => {
-      told.push(reason);
+    const told: DockOutcome[] = [];
+    controller.watchOutcomes((outcome) => {
+      told.push(outcome);
     });
     await reportedAfter(controller, main, { kind: "apply-preset", name: "GONE" });
 
-    expect([told, warn.mock.calls]).toEqual([["no layout is named GONE"], []]);
+    expect([told, warn.mock.calls]).toEqual([
+      [{ text: "LAYOUT NOT APPLIED: no layout is named GONE", standing: "plain" }],
+      [],
+    ]);
+  });
+});
+
+/** A layout file as main reads one (`readLayoutFile`): `HELM`'s arrangement, titled `CUSTOM`. */
+function importedHelm(leftOut = 0): LayoutImport {
+  return {
+    kind: "imported",
+    fileName: "helm.json",
+    layout: {
+      ...saved(helmPreset().layout.dockview, null),
+      basePreset: "HELM",
+    },
+    leftOut,
+  };
+}
+
+/** The dock's outcomes as it tells them, from now on. */
+function heardOutcomes(controller: DockController): DockOutcome[] {
+  const heard: DockOutcome[] = [];
+  controller.watchOutcomes((outcome) => {
+    heard.push(outcome);
+  });
+  return heard;
+}
+
+describe("Import Layout… and Export Layout… (plan W06, W06.T6)", () => {
+  it("states the panels an import left out", async () => {
+    const main = fakeDock({ importLayout: () => Promise.resolve(importedHelm(2)) });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    await reportedAfter(controller, main, { kind: "import-layout" });
+
+    expect(heard).toEqual([
+      {
+        text: "LAYOUT IMPORTED: helm.json, 2 panels not in this build left out",
+        standing: "plain",
+      },
+    ]);
+  });
+
+  it("loads an imported layout titled CUSTOM on the file's preset, saying nothing of a clean one", async () => {
+    const main = fakeDock({ importLayout: () => Promise.resolve(importedHelm()) });
+    const { controller, fixture } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    const title = await reportedAfter(controller, main, { kind: "import-layout" });
+
+    expect([title, controller.basePreset, columns(fixture.api), heard]).toEqual([
+      "CUSTOM",
+      "HELM",
+      [["list-test"], ["test-pattern"]],
+      [],
+    ]);
+  });
+
+  it("states a file main refused, and changes nothing", async () => {
+    const main = fakeDock({
+      importLayout: () =>
+        Promise.resolve({ kind: "refused", fileName: "helm.json", reason: "is not JSON" }),
+    });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "import-layout" });
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect([heard, controller.station.get()]).toEqual([
+      [{ text: "LAYOUT NOT IMPORTED: helm.json is not JSON", standing: "plain" }],
+      DEFAULT_PRESET,
+    ]);
+  });
+
+  it("states the lock's refusal where the lock came while the dialog stood", async () => {
+    const choosing: Array<(answer: LayoutImport) => void> = [];
+    const main = fakeDock({
+      importLayout: () =>
+        new Promise<LayoutImport>((resolve) => {
+          choosing.push(resolve);
+        }),
+    });
+    const lock = createViewLock(false);
+    const { controller } = await lockedDock(lock, main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "import-layout" });
+    lock.set(true);
+    await vi.waitFor(() => {
+      expect(choosing).toHaveLength(1);
+    });
+    choosing[0]?.(importedHelm());
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect([heard, controller.station.get()]).toEqual([
+      [{ text: VIEW_LOCKED_REFUSAL, standing: "plain", spoken: VIEW_LOCKED_REFUSAL_SPOKEN }],
+      DEFAULT_PRESET,
+    ]);
+  });
+
+  it("states the lock's refusal of a preset the lock stopped as it waited", async () => {
+    const lock = createViewLock(false);
+    const main = fakeDock();
+    const { controller } = await lockedDock(lock, main.api);
+    controller.setPresets([helmPreset()]);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "apply-preset", name: "HELM" });
+    // The change starts at its turn, a microtask on: the lock comes first.
+    lock.set(true);
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect(heard).toEqual([
+      { text: VIEW_LOCKED_REFUSAL, standing: "plain", spoken: VIEW_LOCKED_REFUSAL_SPOKEN },
+    ]);
+  });
+
+  it("states an import main refused, plain", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock({ importLayout: () => Promise.reject(new Error("refused")) });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "import-layout" });
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect(heard).toEqual([
+      { text: "LAYOUT NOT IMPORTED: the file could not be read", standing: "plain" },
+    ]);
+  });
+
+  it("states an export main refused as a fault", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock({ exportLayout: () => Promise.reject(new Error("refused")) });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "export-layout" });
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect(heard).toEqual([
+      { text: "LAYOUT NOT EXPORTED: the layout could not be written", standing: "fault" },
+    ]);
+  });
+
+  it("exports the layout as it stands, stating the file written", async () => {
+    const main = fakeDock({
+      exportLayout: () => Promise.resolve({ kind: "exported", fileName: "default.json" }),
+    });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "export-layout" });
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect([heard, main.exported]).toEqual([
+      [{ text: "LAYOUT EXPORTED: default.json", standing: "plain" }],
+      [controller.saved()],
+    ]);
+  });
+
+  it("states an export that failed as a fault", async () => {
+    const main = fakeDock({
+      exportLayout: () =>
+        Promise.resolve({ kind: "failed", reason: "helm.json could not be written: EACCES" }),
+    });
+    const { controller } = await defaultDock(main.api);
+    const heard = heardOutcomes(controller);
+    controller.run({ kind: "export-layout" });
+    await vi.waitFor(() => {
+      expect(heard).toHaveLength(1);
+    });
+
+    expect(heard).toEqual([
+      { text: "LAYOUT NOT EXPORTED: helm.json could not be written: EACCES", standing: "fault" },
+    ]);
+  });
+
+  it("exports under the lock, and refuses an import", async () => {
+    let imports = 0;
+    const main = fakeDock({
+      importLayout: () => {
+        imports += 1;
+        return Promise.resolve({ kind: "canceled" });
+      },
+    });
+    const { controller } = await lockedDock(createViewLock(true), main.api);
+    controller.run({ kind: "export-layout" });
+    controller.run({ kind: "import-layout" });
+    await settled();
+
+    expect([main.exported.length, imports]).toEqual([1, 0]);
   });
 });
 

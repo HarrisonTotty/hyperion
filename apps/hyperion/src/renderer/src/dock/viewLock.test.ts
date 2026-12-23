@@ -25,6 +25,15 @@ describe("the lock's classes of command", () => {
     expect(refused.map(lockRefuses)).toEqual([true, true, true]);
   });
 
+  it("classes importing as refused and exporting as allowed", () => {
+    const files: ReadonlyArray<MenuCommand> = [
+      { kind: "import-layout" },
+      { kind: "export-layout" },
+    ];
+
+    expect(files.map(lockRefuses)).toEqual([true, false]);
+  });
+
   it("classes saving and deleting a preset as allowed", () => {
     const allowed: ReadonlyArray<MenuCommand> = [
       { kind: "save-preset" },

@@ -542,6 +542,20 @@ export interface DockApi {
    */
   writePresets(presets: ReadonlyArray<SavedPreset>): Promise<PresetsWrite>;
   /**
+   * File > Import Layout… (plan W06, Design note 11): main's open dialog, on the focused popout or
+   * else the main window, then the file chosen read as main's own parser reads a restored layout.
+   *
+   * @throws Error where main refuses the call: from another frame.
+   */
+  importLayout(): Promise<LayoutImport>;
+  /**
+   * File > Export Layout… (plan W06, Design note 11): main's save dialog, on the focused popout or
+   * else the main window, then `layout` written there.
+   *
+   * @throws Error where main refuses the call: from another frame, or a layout out of shape.
+   */
+  exportLayout(layout: SavedLayout): Promise<LayoutExport>;
+  /**
    * Asks main to close the popout window under `name`, the `window.open` target Dockview gave it
    * (plan W03, Design note 7): as Dockview lets one go, or Dock Back of all it holds.
    *
@@ -699,6 +713,27 @@ export interface PresetEntry {
  */
 export type PresetsWrite =
   { readonly kind: "written" } | { readonly kind: "failed"; readonly reason: string };
+
+/**
+ * What main answers an import (plan W06, Design note 11): the layout read, titled `CUSTOM`, with the
+ * number of its panels this build can't hold, which it left out; a refusal, its reason following the
+ * file's name (`is not JSON`); or nothing chosen.
+ */
+export type LayoutImport =
+  | {
+      readonly kind: "imported";
+      readonly fileName: string;
+      readonly layout: SavedLayout;
+      readonly leftOut: number;
+    }
+  | { readonly kind: "refused"; readonly fileName: string; readonly reason: string }
+  | { readonly kind: "canceled" };
+
+/** What main answers an export: the file written, a failure with its reason, or nothing chosen. */
+export type LayoutExport =
+  | { readonly kind: "exported"; readonly fileName: string }
+  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "canceled" };
 
 /** What main answers `loadLayout`: the layout it kept, or word to open on the default. */
 export type LayoutAnswer =
@@ -885,6 +920,13 @@ export type MenuCommand =
        * which opens the main window's layout bar; main raises that window first.
        */
       readonly kind: "save-preset" | "delete-preset";
+    }
+  | {
+      /**
+       * File > Import Layout… and Export Layout… (plan W06, Design note 11): main's dialog, on the
+       * window the item was chosen from, picks the file.
+       */
+      readonly kind: "import-layout" | "export-layout";
     };
 
 /**

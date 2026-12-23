@@ -37,6 +37,12 @@ import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
 import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
 import { displayReadingOf, rectangleOf } from "./dock/displayAt";
 import { dispatchMenuCommand, LockCopy, registerDockHandlers } from "./dock/dockIpc";
+import {
+  exportLayoutFile,
+  importLayoutFile,
+  type LayoutFileIo,
+  NODE_LAYOUT_FILES,
+} from "./dock/layoutFiles";
 import { freezeAtQuit, layoutAnswerOf, LayoutStore } from "./dock/layoutStore";
 import { PresetStore } from "./dock/presets";
 import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
@@ -1129,6 +1135,14 @@ async function main(): Promise<void> {
   popouts.setLocked(lock.locked);
   // The dock's last report, from which the menu draws Instrument Panels (plan W02, W02.T7.a).
   let dockReport: DockReport | null = null;
+  // Which window has the focus, for File > Close Window (plan W03, Design note 18) and the parent of
+  // File's dialogs (plan W06, Design note 11).
+  const focusedNow = (): FocusedWindow =>
+    focusedWindowOf(BrowserWindow.getFocusedWindow(), {
+      main: mainWindow,
+      devConsole: devConsole.window,
+      popoutName: (window) => popouts.nameOf(window.id),
+    });
   // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
   const menu = setApplicationMenu(
     devConsoleOffer(args, app.isPackaged).offered,
@@ -1165,16 +1179,34 @@ async function main(): Promise<void> {
       },
     }),
     () => dockReport,
-    // Which window has the focus, for File > Close Window (plan W03, Design note 18).
-    () =>
-      focusedWindowOf(BrowserWindow.getFocusedWindow(), {
-        main: mainWindow,
-        devConsole: devConsole.window,
-        popoutName: (window) => popouts.nameOf(window.id),
-      }),
+    focusedNow,
     () => lock.locked,
     () => settings.interfaceScale,
   );
+  // File's layout dialogs (plan W06, Design note 11): JSON files, and on Linux the save dialog's own
+  // check before a file is written over, which the other platforms make unasked.
+  const layoutFileFilters = [{ name: "Layout", extensions: ["json"] }];
+  const layoutFileIo: LayoutFileIo<BrowserWindow> = {
+    ...NODE_LAYOUT_FILES,
+    chooseFileToOpen: async (parent) => {
+      const chosen = await dialog.showOpenDialog(parent, {
+        title: "Import Layout",
+        filters: layoutFileFilters,
+        properties: ["openFile"],
+      });
+      return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+    },
+    chooseFileToSave: async (parent, defaultName) => {
+      const chosen = await dialog.showSaveDialog(parent, {
+        title: "Export Layout",
+        defaultPath: defaultName,
+        filters: layoutFileFilters,
+        properties: process.platform === "linux" ? ["showOverwriteConfirmation"] : [],
+      });
+      // Electron 45 gives an empty path where nothing was chosen.
+      return chosen.canceled || chosen.filePath === "" ? null : chosen.filePath;
+    },
+  };
   // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
   // frozen as the quit begins or the main window closes (plan W03, Design note 11).
   const layouts = new LayoutStore(store, layoutContext, (line) => {
@@ -1221,6 +1253,21 @@ async function main(): Promise<void> {
     interfaceScale: () => settings.interfaceScale,
     // A window's display, for a GPU panel's pacing (plan W05, Design note 6).
     displayAt: (box) => displayReadingOf(screen.getDisplayMatching(rectangleOf(box))),
+    // File > Import Layout… and Export Layout… (plan W06, Design note 11): the OS's dialogs, each on
+    // the window its item was chosen from, and the file read or written by main itself.
+    layoutFiles: {
+      importFrom: (parent) => importLayoutFile(layoutFileIo, parent, layoutContext),
+      exportTo: (parent, layout) => exportLayoutFile(layoutFileIo, parent, layout),
+    },
+    dialogs: {
+      focused: focusedNow,
+      popout: (name) =>
+        BrowserWindow.getAllWindows().find(
+          (window) => !window.isDestroyed() && popouts.nameOf(window.id) === name,
+        ),
+      main: () => mainWindow,
+    },
+    layoutContext,
     log: (line) => {
       console.warn(line);
     },

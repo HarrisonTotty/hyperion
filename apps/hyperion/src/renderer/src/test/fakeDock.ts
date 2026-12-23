@@ -11,6 +11,8 @@ import type {
   DockReport,
   InterfaceScale,
   LayoutAnswer,
+  LayoutExport,
+  LayoutImport,
   MenuCommand,
   PresetsWrite,
   SavedLayout,
@@ -29,6 +31,8 @@ export interface FakeDock {
   readonly saved: ReadonlyArray<SavedLayout>;
   /** Every list of presets the renderer wrote, oldest first. */
   readonly presetWrites: ReadonlyArray<ReadonlyArray<SavedPreset>>;
+  /** Every layout the renderer asked main to export, oldest first (plan W06, W06.T6). */
+  readonly exported: ReadonlyArray<SavedLayout>;
   /** Every popout name the renderer asked main to close, oldest first (plan W03). */
   readonly closed: ReadonlyArray<string>;
   /** Every popout name the renderer asked main to raise, oldest first. */
@@ -63,6 +67,10 @@ export interface FakeDockOptions {
   readonly presets?: ReadonlyArray<SavedPreset>;
   /** How `writePresets` answers each write, kept first: written at once unless given (W06.T5). */
   readonly writePresets?: (presets: ReadonlyArray<SavedPreset>) => Promise<PresetsWrite>;
+  /** `importLayout`'s answer: nothing chosen unless given (W06.T6). */
+  readonly importLayout?: () => Promise<LayoutImport>;
+  /** How `exportLayout` answers each export, kept first: nothing chosen unless given. */
+  readonly exportLayout?: (layout: SavedLayout) => Promise<LayoutExport>;
   /** `tearOut`'s answer: inside unless given. */
   readonly tearOut?: TearOutAnswer;
   /**
@@ -88,6 +96,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const reports: DockReport[] = [];
   const saved: SavedLayout[] = [];
   const presetWrites: Array<ReadonlyArray<SavedPreset>> = [];
+  const exported: SavedLayout[] = [];
   const closed: string[] = [];
   const raised: string[] = [];
   const tearOuts: TearOutRequest[] = [];
@@ -120,6 +129,11 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
           : Promise.resolve();
       },
       loadPresets: () => Promise.resolve(presets),
+      importLayout: () => options.importLayout?.() ?? Promise.resolve({ kind: "canceled" }),
+      exportLayout: (given) => {
+        exported.push(given);
+        return options.exportLayout?.(given) ?? Promise.resolve({ kind: "canceled" });
+      },
       writePresets: (given) => {
         presetWrites.push(given);
         return options.writePresets?.(given) ?? Promise.resolve({ kind: "written" });
@@ -156,6 +170,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
     reports,
     saved,
     presetWrites,
+    exported,
     closed,
     raised,
     tearOuts,

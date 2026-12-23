@@ -133,6 +133,9 @@ describe("the application menu's template", () => {
     );
 
     const fileEntries = [
+      "Import Layout… [command, disabled]",
+      "Export Layout… [command, disabled]",
+      "—",
       "Close Window [close-dev-console, disabled]",
       "—",
       "Settings… [open-settings, disabled]",
@@ -141,7 +144,7 @@ describe("the application menu's template", () => {
     ];
     expect(files.map((file) => file.entries.map(described))).toEqual([fileEntries, fileEntries]);
     expect(settings?.accelerator).toBe("CmdOrCtrl+,");
-    expect(files[0]?.entries[2]).toEqual(settings);
+    expect(files[0]?.entries[5]).toEqual(settings);
   });
 
   it("gives Edit its seven roles", () => {
@@ -318,8 +321,11 @@ describe("the application menu's template", () => {
     ]);
   });
 
-  it("gives macOS a File menu holding Close Window", () => {
+  it("gives macOS a File menu holding the layout's files and Close Window", () => {
     expect(menu(menuTemplate(PACKAGED, "darwin"), "File").entries.map(described)).toEqual([
+      "Import Layout… [command, disabled]",
+      "Export Layout… [command, disabled]",
+      "—",
       "Close Window [close-dev-console, disabled]",
     ]);
   });

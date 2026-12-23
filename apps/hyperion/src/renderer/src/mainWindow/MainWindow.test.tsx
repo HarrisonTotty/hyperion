@@ -285,6 +285,28 @@ describe("MainWindow", () => {
     ]).toEqual(["LAYOUT NOT DELETED: the profile's layouts could not be written: EACCES", [[]]]);
   });
 
+  it("states an import that left a panel out in the layout bar", async () => {
+    const main = fakeDock({
+      importLayout: () =>
+        Promise.resolve({
+          kind: "imported",
+          fileName: "helm.json",
+          layout: { ...LIST_TEST_ALONE, basePreset: "HELM" },
+          leftOut: 1,
+        }),
+    });
+    vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
+    render(<MainWindow />);
+    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    act(() => {
+      main.send({ kind: "import-layout" });
+    });
+
+    expect((await screen.findByText(/^LAYOUT IMPORTED:/u)).closest("output")?.textContent).toBe(
+      "LAYOUT IMPORTED: helm.json, 1 panel not in this build left out",
+    );
+  });
+
   it("states a failed apply in the layout bar", async () => {
     const main = fakeDock();
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });

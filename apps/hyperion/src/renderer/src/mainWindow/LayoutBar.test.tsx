@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { PresetsWrite, SavedPreset } from "../../../preload/api";
+import { VIEW_LOCKED_REFUSAL, VIEW_LOCKED_REFUSAL_SPOKEN } from "../dock/announcer";
 import { DockController } from "../dock/dockController";
 import { PanelStates } from "../dock/panelState";
 import { dockFixture } from "../test/dockFixture";
@@ -444,6 +445,30 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
     );
   });
 
+  it("says the lock's refusal in its spoken words, showing its own", () => {
+    render(
+      <LayoutBar
+        content={{
+          kind: "result",
+          text: VIEW_LOCKED_REFUSAL,
+          standing: "plain",
+          spoken: VIEW_LOCKED_REFUSAL_SPOKEN,
+        }}
+        dock={dockOf([])}
+        writePresets={() => Promise.resolve({ kind: "written" })}
+        onClose={() => undefined}
+        onOutcome={() => undefined}
+      />,
+    );
+    const output = within(screen.getByRole("region", { name: "Layout bar" })).getByRole("status");
+
+    expect([
+      output.querySelector('[aria-hidden="true"]')?.textContent,
+      within(output).getByText(VIEW_LOCKED_REFUSAL_SPOKEN).className,
+      screen.getByRole("button", { name: "DISMISS" }).getAttribute("aria-describedby"),
+    ]).toEqual([VIEW_LOCKED_REFUSAL, "visually-hidden", output.id]);
+  });
+
   it("closes an outcome on DISMISS", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn<() => void>();
@@ -452,7 +477,7 @@ describe("the layout bar's writes and outcomes (plan W06, W06.T5)", () => {
         content={{
           kind: "result",
           text: "LAYOUT NOT APPLIED: the view is locked",
-          standing: "refused",
+          standing: "plain",
         }}
         dock={dockOf([])}
         writePresets={() => Promise.resolve({ kind: "written" })}

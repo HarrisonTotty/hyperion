@@ -463,6 +463,9 @@ list, for the UX review agent (Design notes 3, 8 and 10).
 
 ### W06.T6 File > Import Layout… and Export Layout…
 
+**Built** (2026-12-23): see "Deviations in W06.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `main/dock/layoutFiles.ts`, counting W02's `dropped`; `layoutFileItems` at the head of File
 (W01's on Windows and Linux, W03's on macOS, its note 18); the `importLayout` and `exportLayout`
 handlers with their dialogs' parent; `import-layout` as a wholesale change and `export-layout` from
@@ -771,3 +774,20 @@ None: the plan is client-only and moves no generated output.
     look at 1920×1080 and 1280×720 is the owner's to check. `just ci` was not run in the pod.
   - The validation's fixes (2026-12-23): a save reads the layout through the controller's
     `savedOnceOpen()` (after `popoutRestorationPromise`), and Delete Layout… opens on `CANCEL`.
+- **Deviations in W06.T6, as built (2026-12-23).**
+  - `layoutFiles.ts` also exports `importLayoutFile`/`exportLayoutFile` over `LayoutFileIo<W>`,
+    `NODE_LAYOUT_FILES` (one non-blocking open, checked on its handle, read to 1 MiB + 1; a temp
+    file, fsync, rename) and `shownFileName` (B612's characters only, `drawnText.ts`' `isDrawn`,
+    now in `tsconfig.node.json`). `readLayoutFile` also refuses text that isn't strict UTF-8.
+  - `registerDockHandlers<E, W>` gains `layoutFiles`, `dialogs` and `layoutContext`;
+    `dialogParentOf` takes the main window where the focused popout isn't tracked, and the export's
+    layout is parsed first. File's two items stand before a separator and Close Window (for T7).
+  - T5's `watchFailures` is `watchOutcomes` (`DockOutcome`: `text`, `plain | fault`, `spoken`),
+    which the bar's `result` takes. Any wholesale change the lock refused as it waited states
+    `VIEW_LOCKED_REFUSAL`, its spoken form `VIEW_LOCKED_REFUSAL_SPOKEN` (announcer.ts): for W07.T4.
+  - Ruled, 2026-12-23 (the UX review agent): the draft accepted with changes, which it holds: the
+    left-out count in mixed case, causes in words, a name in B612's characters, and the lock's
+    refusal for any change it stopped as it waited.
+  - Leans (2026-12-23): `helm.json is not JSON`; a file over 1 MiB `is too large to be a layout
+file`, the guide listing no binary unit; `not in this build` also counts a further copy of a
+    one-copy panel, which `dropped` names too. Run by hand in a pod: see the outbox.

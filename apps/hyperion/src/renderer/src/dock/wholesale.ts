@@ -34,6 +34,12 @@ export type WholesaleOutcome =
 /** A target's layout as loaded: its arrangement and the presets it is titled and based on. */
 type TargetLayout = Pick<SavedLayout, "dockview" | "hiddenPlaces" | "activePreset" | "basePreset">;
 
+/** Why a change fails where the lock holds at its turn (plan W04), which the dock states its way. */
+export const LOCKED = "the view is locked";
+
+/** Why a change fails where Dockview refuses its target, the snapshot loaded back (note 6). */
+export const UNBUILT = "the layout could not be built";
+
 /** A failure for `reason`. */
 function failed(reason: string): WholesaleOutcome {
   return { kind: "failed", reason };
@@ -112,7 +118,7 @@ function stopped(controller: DockController): WholesaleOutcome | null {
   }
   // The lock's wholesale row (plan W04): W06.T4 disables the items and `lockRefuses` drops their
   // commands, and the change reads the same flag, at its turn and again once the popouts stand.
-  return controller.locked ? failed("the view is locked") : null;
+  return controller.locked ? failed(LOCKED) : null;
 }
 
 /** Runs one wholesale change to its end. */
@@ -159,7 +165,7 @@ async function change(
     return failed("the dock has closed");
   }
   controller.flush();
-  return answer === "defaulted" ? failed("the layout could not be built") : { kind: "applied" };
+  return answer === "defaulted" ? failed(UNBUILT) : { kind: "applied" };
 }
 
 /**

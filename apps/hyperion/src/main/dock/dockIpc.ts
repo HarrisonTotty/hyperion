@@ -14,7 +14,10 @@ import type {
   DockReport,
   InterfaceScale,
   LayoutAnswer,
+  LayoutExport,
+  LayoutImport,
   MenuCommand,
+  SavedLayout,
   SavedPreset,
 } from "../../preload/api";
 import type {
@@ -24,10 +27,12 @@ import type {
   TearOutAnswer,
   TearOutRequest,
 } from "../../preload/api";
+import type { FocusedWindow } from "../menu/focusedWindow";
 import { parseScreenBox } from "../popouts";
 import { parseTearOutRequest } from "../tearOut";
 import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
+import { type LayoutContext, parseSavedLayout } from "./parseSavedLayout";
 import type { PresetsWriteAnswer } from "./presets";
 
 /** The dock's channels. */
@@ -44,7 +49,22 @@ export const DOCK_CHANNELS = {
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
   displayAt: "hyperion:dock:display-at",
+  importLayout: "hyperion:dock:import-layout",
+  exportLayout: "hyperion:dock:export-layout",
 } as const;
+
+/**
+ * The window a file dialog is parented on (plan W06, Design note 11): the focused popout, where
+ * the window that has the focus is one main still tracks, and otherwise the main window, so that
+ * on macOS the dialog is a sheet on the window its item was chosen from.
+ */
+export function dialogParentOf<W>(
+  focused: FocusedWindow,
+  popout: (name: string) => W | undefined,
+  main: W,
+): W {
+  return focused.kind === "popout" ? (popout(focused.name) ?? main) : main;
+}
 
 /**
  * Main's copy of Lock View (plan W04, Design notes 1, 8 and 13), which the menu draws from: the
@@ -79,7 +99,7 @@ export class DockCallRefused extends Error {
 }
 
 /** What the dock's handlers need: `ipcMain.handle`, the sender check, and main's side. */
-export interface DockHandlerDeps<E> {
+export interface DockHandlerDeps<E, W = unknown> {
   readonly handle: (channel: string, listener: (event: E, ...args: unknown[]) => unknown) => void;
   /** Whether `event` comes from the main window's main frame, at its page (`isOwnPage`). */
   readonly isSender: (event: E) => boolean;
@@ -122,6 +142,26 @@ export interface DockHandlerDeps<E> {
    * `displayReadingOf(screen.getDisplayMatching(rectangleOf(box)))`.
    */
   readonly displayAt: (box: ScreenBox) => DisplayReading;
+  /**
+   * Import Layout… and Export Layout… (plan W06, Design note 11): main's dialog on `parent`, then
+   * the file it chose read or written (`layoutFiles.ts`' `importLayoutFile` and `exportLayoutFile`).
+   */
+  readonly layoutFiles: {
+    importFrom(parent: W): Promise<LayoutImport>;
+    exportTo(parent: W, layout: SavedLayout): Promise<LayoutExport>;
+  };
+  /**
+   * What a file dialog is parented on ({@link dialogParentOf}): the window that has the focus now
+   * (`MenuState.focusedWindow`'s), a popout's own window by its name (main finds it through
+   * `PopoutWindows.nameOf`), and the main window.
+   */
+  readonly dialogs: {
+    focused(): FocusedWindow;
+    popout(name: string): W | undefined;
+    main(): W;
+  };
+  /** The build, which decides the panels an exported layout may hold. */
+  readonly layoutContext: LayoutContext;
   /** Tells a refused call, one line, in the main process, where its details stay. */
   readonly log: (line: string) => void;
 }
@@ -131,7 +171,7 @@ export interface DockHandlerDeps<E> {
  * window's main frame, and a report or a layout out of shape, with a log line here and a refusal
  * there that names the channel alone.
  */
-export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
+export function registerDockHandlers<E, W = unknown>(deps: DockHandlerDeps<E, W>): void {
   const guarded = (
     channel: (typeof DOCK_CHANNELS)[keyof typeof DOCK_CHANNELS],
     run: (args: ReadonlyArray<unknown>) => unknown,
@@ -202,6 +242,28 @@ export function registerDockHandlers<E>(deps: DockHandlerDeps<E>): void {
       throw new DockCallRefused(`${DOCK_CHANNELS.displayAt} refused: the box is out of shape`);
     }
     return deps.displayAt(read);
+  });
+  // File > Import Layout… and Export Layout… (plan W06, Design note 11), each dialog parented on the
+  // window that has the focus as the call comes, the popout the item was chosen from among them.
+  const parent = (): W =>
+    dialogParentOf(
+      deps.dialogs.focused(),
+      (name) => deps.dialogs.popout(name),
+      deps.dialogs.main(),
+    );
+  guarded(DOCK_CHANNELS.importLayout, () => deps.layoutFiles.importFrom(parent()));
+  guarded(DOCK_CHANNELS.exportLayout, ([layout]) => {
+    // Read as a restored layout is, so that main writes only a layout it would load.
+    const read = parseSavedLayout(layout, deps.layoutContext);
+    if (read.kind !== "layout") {
+      deps.log(
+        `dock: ${DOCK_CHANNELS.exportLayout} refused: ${read.kind === "refused" ? read.reason : "it holds no layout"}`,
+      );
+      throw new DockCallRefused(
+        `${DOCK_CHANNELS.exportLayout} refused: the layout is out of shape`,
+      );
+    }
+    return deps.layoutFiles.exportTo(parent(), read.layout);
   });
   guarded(DOCK_CHANNELS.writePresets, ([presets]) => {
     // The store logs why it refused one; a write that failed is answered, for the layout bar.
