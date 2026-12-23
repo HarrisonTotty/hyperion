@@ -482,6 +482,9 @@ document setup; their look in classes of their own in `styles.css`, not under `.
 
 ### W07.T4 The tab's own menu
 
+**Built** (2026-12-23): see "Deviations in W07.T4, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `DockTab` opens `DockMenu` at its `contextmenu`; `tabMenuItems` gives `DockMenuItem`s with
 their keys; `Dock` passes no `getTabContextMenuItems`; the refusal under the lock (Design notes 10
 and 11).
@@ -791,7 +794,9 @@ None: the plan is client-only and moves no generated output.
     sets a status (the state tracked, the sentence not) and left-aligned. Over the content it
     covers the content; over the strip, the tabs and the header's empty space, past neither the
     header actions nor a popout's status line, from the row's top down as its words wrap. W07.T5.b's
-    preview label, unbuilt, sets the label style the note names; one should follow the other.
+    preview label follows it, and W07.T7 writes both into the guide.
+  - **Not run yet:** the task's two checks by hand on the development machine, a tab dragged onto a
+    full group's strip, and `LIST TEST` shown below a full, narrowed group (`owner-checks.md`).
 - **Deviations in W07.T3, as built (2026-12-11).**
   - **The strips reach `<n> TABS` through `TabStripsContext`** (`dockContext.ts`): `Dock` provides
     W07.T2.b's hand-off strips, read in one hook, `useStripOverflowing(group)`, which hears each
@@ -832,6 +837,13 @@ None: the plan is client-only and moves no generated output.
     `HIDDEN` and `SHOWN`; the resize's outcome and the refusal now speak, and T7's drafts list them
     with their reasons. `HEIGHT` is also the guide's word for a distance above the ground and for
     `GALACTIC` +z (the `ELEVATION` row): T7 amends that row or names the panel's another way.
-    preview label follows it, and W07.T7 writes both into the guide.
-  - **Not run yet:** the task's two checks by hand on the development machine, a tab dragged onto a
-    full group's strip, and `LIST TEST` shown below a full, narrowed group (`owner-checks.md`).
+- **Deviations in W07.T4, as built (2026-12-23).**
+  - **`tabMenuItems({ api, panel }, lock)`** takes a `TabMenuTarget` and gives `DockMenuItem`s in the
+    order built, `POP OUT`, `DOCK BACK`, `HIDE`, `HIDE`'s key `DELETE` (`HIDE_KEY`). W07.T5.b adds
+    `MOVE` there. Its tests stand in `dock/tabMenu.test.tsx`, as W04.T2's record has it.
+  - **`DockFrameContext` gains `announcer`** (`Pick<DockAnnouncer, "announce">`), through which a
+    locked tab's `contextmenu` speaks `VIEW_LOCKED_REFUSAL_SPOKEN`, added beside the shown
+    `VIEW_LOCKED_REFUSAL` (the UX ruling val-w07-t1). The menu is named by its tab's title.
+  - **A menu open as the lock comes closes,** and stays closed after; each item still reads the lock
+    as it is chosen. Dockview's `.dock-theme .dv-context-menu*` rules and
+    `--dv-context-menu-background-color` are gone, with nothing left to style.

@@ -14,14 +14,14 @@
 import type { AnnouncementEvent, LiveRegionEvent } from "dockview-react";
 
 /**
- * What the dock says as the lock refuses a change of the layout (Design note 12), a draft for the
- * UX ruling.
+ * What the dock shows as the lock refuses a change of the layout (Design note 12; the UX ruling
+ * val-w07-t1).
  */
 export const VIEW_LOCKED_REFUSAL = "VIEW LOCKED: clear View > Lock View to change the layout";
 
 /**
- * {@link VIEW_LOCKED_REFUSAL} as a screen reader says it, with no `>` read aloud (the UX ruling of
- * 2026-12-11).
+ * What the dock speaks as the lock refuses a change of the layout (the UX ruling val-w07-t1): the
+ * menu's path in words, so that no `>` is read aloud.
  */
 export const VIEW_LOCKED_REFUSAL_SPOKEN =
   "VIEW LOCKED: clear Lock View in the View menu to change the layout";

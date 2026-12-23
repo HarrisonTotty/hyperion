@@ -19,15 +19,7 @@ function labelsOf(
   panel: IDockviewPanel,
   locked = false,
 ): string[] {
-  return tabMenuItems(
-    {
-      api,
-      panel,
-      group: panel.group,
-      event: new MouseEvent("contextmenu"),
-    },
-    fixedValue(locked),
-  ).map((item) => ("label" in item ? item.label : ""));
+  return tabMenuItems({ api, panel }, fixedValue(locked)).map((item) => item.label);
 }
 
 describe("a tab's menu", () => {
@@ -51,6 +43,35 @@ describe("a tab's menu", () => {
       screen.queryByRole("tab", { name: "LIST TEST" }),
       ready.controller.hiddenPlaces.has("list-test"),
     ]).toEqual([null, true]);
+  });
+
+  it("gives HIDE its key", () => {
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+
+    expect(
+      tabMenuItems({ api, panel }, fixedValue(false)).map(({ label, keys }) => [label, keys]),
+    ).toEqual([
+      ["POP OUT", null],
+      ["HIDE", "DELETE"],
+    ]);
+  });
+
+  it("offers POP OUT on a main-grid tab and DOCK BACK in a popout", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const main = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    const popped = api.addPanel({
+      id: "list-test",
+      component: "list-test",
+      position: { direction: "right" },
+    });
+    await poppedOut(api, popped, opened);
+
+    expect([labelsOf(api, main), labelsOf(api, popped)]).toEqual([
+      ["POP OUT", "HIDE"],
+      ["DOCK BACK", "HIDE"],
+    ]);
   });
 
   it("offers POP OUT but not DOCK BACK on a main-grid tab", () => {
@@ -138,11 +159,8 @@ describe("a tab's menu", () => {
       const panel = label === "DOCK BACK" ? popped : main;
       const lock = createViewLock(false);
       // The menu as Dockview opens it, unlocked; the lock comes; then its item is chosen.
-      const item = tabMenuItems(
-        { api, panel, group: panel.group, event: new MouseEvent("contextmenu") },
-        lock,
-      ).find((each) => "label" in each && each.label === label);
-      const action = item?.action;
+      const item = tabMenuItems({ api, panel }, lock).find((each) => each.label === label);
+      const action = item?.run;
       if (action === undefined) {
         throw new Error(`the menu offers ${label}`);
       }

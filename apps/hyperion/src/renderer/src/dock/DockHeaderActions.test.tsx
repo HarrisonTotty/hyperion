@@ -190,20 +190,18 @@ describe("a group's header actions", () => {
     const { api } = dockFixture();
     const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
     api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: panel } });
-    const params = { api, panel, group: panel.group, event: new MouseEvent("contextmenu") };
+    const target = { api, panel };
     // The menu, opened before the header's press, and chosen while it reads PENDING.
-    const menuPopOut = tabMenuItems(params, createViewLock(false)).find(
-      (item) => "label" in item && item.label === "POP OUT",
+    const menuPopOut = tabMenuItems(target, createViewLock(false)).find(
+      (item) => item.label === "POP OUT",
     );
     renderActions(api, panel.group);
     await user.click(screen.getByRole("button", { name: "POP OUT" }));
-    if (menuPopOut === undefined || !("action" in menuPopOut)) {
+    if (menuPopOut === undefined) {
       throw new Error("the main grid's tab offers POP OUT");
     }
-    menuPopOut.action();
-    const labels = tabMenuItems(params, createViewLock(false)).map((item) =>
-      "label" in item ? item.label : "",
-    );
+    menuPopOut.run();
+    const labels = tabMenuItems(target, createViewLock(false)).map((item) => item.label);
 
     expect([opened.length, labels]).toEqual([1, ["HIDE"]]);
   });

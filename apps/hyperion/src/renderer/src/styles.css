@@ -278,7 +278,6 @@ body {
   --dv-floating-titlebar-height: 2rem;
   --dv-floating-titlebar-background-color: var(--surface-1);
   --dv-floating-titlebar-border-bottom: none;
-  --dv-context-menu-background-color: var(--surface-1);
 }
 
 /*
@@ -362,8 +361,8 @@ body {
 /*
  * The tab strips over the splitters: Dockview's sashes stand at z-index 99 in the one stacking
  * context the dock's groups share, however they nest, so a strip at 100 takes the pointer from any
- * sash's hit area beside or below it, and the sash's band stops at it. The tab's menu, the overflow
- * list and the drop targets stand over it, from 999.
+ * sash's hit area beside or below it, and the sash's band stops at it. The drop targets stand over
+ * it, from 999, and the dock's menu, `.dock-menu`, from 1000.
  */
 .dock-theme .dv-groupview > .dv-tabs-and-actions-container {
   position: relative;
@@ -620,36 +619,6 @@ body {
 }
 
 /*
- * The tab's menu, which offers POP OUT, DOCK BACK and HIDE (plan W03, W03.T2): on --surface-1
- * (the theme's --dv-context-menu-background-color), its items 2rem high in the tab's type and
- * --accent, a control's, under the pointer on --surface-2 and pressed on --surface-0, its sizes in
- * rem.
- */
-.dock-theme .dv-context-menu {
-  min-width: 10rem;
-  padding: 0.25rem 0;
-  font-family: var(--font-sans);
-}
-
-.dock-theme .dv-context-menu-item {
-  height: auto;
-  min-height: 2rem;
-  padding: 0 0.75rem;
-  color: var(--accent);
-  font-size: 0.875rem;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-}
-
-.dock-theme .dv-context-menu-item:hover {
-  background: var(--surface-2);
-}
-
-.dock-theme .dv-context-menu-item:active {
-  background: var(--surface-0);
-}
-
-/*
  * A tab strip that clips (plan W07, Design note 9): it never scrolls by the operator's hand, so the
  * browser's own scroll and scrollbar are off, in the main window and in every popout, whose
  * container is named beside `.dock-theme` as the note has it, though each popout's body carries
@@ -668,8 +637,8 @@ body {
  * The dock's menu (plan W07, Design note 10, a draft): the tab's menu and the list `<n> TABS`
  * opens, portalled into its anchor's document. It stands on --surface-1 within a 1px --line-strong
  * edge, which sets it apart from the group under it. Its items are 2rem high in the tab's type and
- * --accent, under the pointer on --surface-2 and pressed on --surface-0, as the tab's menu has
- * been, the focus ring inside them; an item's keys stand at its right in --text-muted, in a control
+ * --accent, under the pointer on --surface-2 and pressed on --surface-0, as Dockview's tab menu was
+ * (it is given no items now, plan W07, W07.T4), the focus ring inside them; an item's keys stand at its right in --text-muted, in a control
  * key's B612 Mono (.control__key), and a listed tab's mark at its left.
  */
 .dock-menu {

@@ -1,9 +1,11 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { DOCK_ANNOUNCEMENTS_LABEL, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { openDockDocument } from "./dockDocuments";
 import { keptLayout } from "./savedDockview";
 import { createViewLock, ViewLockContext } from "./viewLock";
 
@@ -93,5 +95,98 @@ describe("DockTab", () => {
         name: "HIDE",
       }),
     ).toBeNull();
+  });
+});
+
+/** The main window's document opened as a dock document, so that the dock's output stands in it. */
+function openedMain(): void {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  onTestFinished(openDockDocument(document));
+}
+
+describe("the tab's own menu (plan W07, W07.T4)", () => {
+  it("opens the tab's menu at a contextmenu with the focus in it", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    const menu = screen.getByRole("menu", { name: "LIST TEST" });
+
+    expect([
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+      within(menu).getByRole("menuitem", { name: "POP OUT" }),
+    ]).toEqual([["POP OUT", "HIDEDELETE"], document.activeElement]);
+  });
+
+  it("opens it from a focused tab's Shift+F10", async () => {
+    await readyDock();
+    const tab = screen.getByRole("tab", { name: "LIST TEST" });
+    tab.focus();
+    // Chromium sends Shift+F10, and the menu key, as a `contextmenu` on the focused element.
+    act(() => {
+      tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+
+    expect(
+      within(screen.getByRole("menu", { name: "LIST TEST" })).getByRole("menuitem", {
+        name: "POP OUT",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("hides its panel by the menu's HIDE", async () => {
+    const user = userEvent.setup();
+    const ready = await readyDock();
+    const tab = screen.getByRole("tab", { name: "LIST TEST" });
+    tab.focus();
+    act(() => {
+      tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await user.keyboard("{End}{Enter}");
+
+    expect([
+      screen.queryByRole("tab", { name: "LIST TEST" }),
+      screen.queryByRole("menu"),
+      ready.controller.hiddenPlaces.has("list-test"),
+    ]).toEqual([null, null, true]);
+  });
+
+  it("gives the focus back to its tab on Escape", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    await user.keyboard("{Escape}");
+
+    expect([screen.queryByRole("menu"), screen.getByRole("tab", { name: "LIST TEST" })]).toEqual([
+      null,
+      document.activeElement,
+    ]);
+  });
+
+  it("opens no menu while locked and announces the refusal", async () => {
+    const user = userEvent.setup();
+    openedMain();
+    render(
+      <ViewLockContext value={createViewLock(true)}>
+        <Dock developmentBuild onReady={vi.fn<(dock: DockReady) => void>()} />
+      </ViewLockContext>,
+    );
+    await act(async () => undefined);
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    expect([
+      screen.queryByRole("menu"),
+      screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent,
+    ]).toEqual([null, VIEW_LOCKED_REFUSAL_SPOKEN]);
   });
 });

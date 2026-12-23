@@ -1,11 +1,6 @@
 import { DockviewReact } from "dockview-react";
 import type { FramePacingName, SavedLayout, SavedPreset } from "../../../preload/api";
-import type {
-  DockviewApi,
-  DockviewReadyEvent,
-  GetTabContextMenuItemsParams,
-  IDockviewPanelProps,
-} from "dockview-react";
+import type { DockviewApi, DockviewReadyEvent, IDockviewPanelProps } from "dockview-react";
 import type { FunctionComponent } from "react";
 import { useContext, useEffect, useMemo, useState } from "react";
 
@@ -30,7 +25,6 @@ import { DockViews } from "./gpu/dockViews";
 import { PanelStates } from "./panelState";
 import { PanelFrame } from "./PanelFrame";
 import { watchPopouts } from "./popouts";
-import { tabMenuItems } from "./tabMenu";
 import { guardStripWheel } from "./stripWheel";
 import { domStripMeasure, stripsHandOff, watchTabStrips } from "./tabStrip";
 import { watchTearOut } from "./tearOut";
@@ -89,8 +83,8 @@ interface DockProps {
  * {@link DockWatermark} while it holds no panel (W02.T4.c), and listens for its own keys in every dock
  * document ({@link watchDockKeys}, W02.T5; W03.T3). It reports to main and saves its layout through
  * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
- * back from {@link DockHeaderActions} and a tab from its menu (plan W03, W03.T2), and main closes
- * each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
+ * back from {@link DockHeaderActions} and a tab from its menu, HYPERION's own, which `DockTab`
+ * opens, Dockview given none (plan W03, W03.T2; plan W07, W07.T4), and main closes each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
  * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through
  * the dock's announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
  * One {@link watchTabStrips} reads every group's tab strip while the dock stands (plan W07,
@@ -116,19 +110,14 @@ export function Dock({
   }));
   // The GPU panels' views by window, which a popout's close reaches too (plan W05, Design note 2).
   const [views] = useState(() => new DockViews());
-  // Made once, the lock read as each menu opens and as each item is chosen: a new function at each
-  // render would have Dockview take its options again, and lay the dock out again.
-  const [menuItems] = useState(
-    () => (params: GetTabContextMenuItemsParams) => tabMenuItems(params, lock),
-  );
+  // The dock's announcer, its output in every dock document while the dock stands (plan W07).
+  const [announcer] = useState(createDockAnnouncer);
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
   const frame = useMemo<DockFrameContext>(
-    () => ({ ...stores, anyAvailable }),
-    [stores, anyAvailable],
+    () => ({ ...stores, anyAvailable, announcer }),
+    [stores, anyAvailable, announcer],
   );
-  // The dock's announcer, its output in every dock document while the dock stands (plan W07).
-  const [announcer] = useState(createDockAnnouncer);
   useEffect(() => addDockDocumentSetup(announcer.setup), [announcer]);
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [standing, setStanding] = useState<DockController | null>(null);
@@ -216,7 +205,6 @@ export function Dock({
               components={COMPONENTS}
               defaultTabComponent={DockTab}
               watermarkComponent={DockWatermark}
-              getTabContextMenuItems={menuItems}
               rightHeaderActionsComponent={DockHeaderActions}
               onReady={ready}
               announcer={announcer.announcer}

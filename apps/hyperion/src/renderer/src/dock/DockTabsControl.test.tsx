@@ -5,10 +5,13 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { TabStripsContext } from "./dockContext";
+import { DockHeaderActions } from "./DockHeaderActions";
 import { DockTabsControl } from "./DockTabsControl";
 import type { HostValue } from "./panelHost";
 import { stripsHandOff, type TabStrips } from "./tabStrip";
+import { createViewLock, ViewLockContext } from "./viewLock";
 
 /** A strip's overflow, which a test sets. */
 interface Flag extends HostValue<boolean> {
@@ -187,5 +190,41 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
       screen.queryByRole("menu"),
       screen.getByRole("button", { name: "3 TABS" }).getAttribute("aria-expanded"),
     ]).toEqual([true, null, "false"]);
+  });
+
+  it("stays offered while locked", async () => {
+    // In the group's header, as `DockHeaderActions` gives it under the lock: no POP OUT, but
+    // `<n> TABS`, which switches tabs alone, and still shows a clipped one.
+    const user = userEvent.setup();
+    const { api, panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
+    const group = panels[0]?.group;
+    if (group === undefined) {
+      throw new Error("the group holds a panel");
+    }
+    render(
+      <StatusAreaHarness>
+        <ViewLockContext value={createViewLock(true)}>
+          <TabStripsContext value={fakeStrips(flag(true))}>
+            <DockHeaderActions
+              api={group.api}
+              containerApi={api}
+              group={group}
+              panels={group.panels}
+              activePanel={group.activePanel}
+              isGroupActive
+              headerPosition="top"
+            />
+          </TabStripsContext>
+        </ViewLockContext>
+      </StatusAreaHarness>,
+    );
+    const popOut = screen.queryByRole("button", { name: "POP OUT" });
+    await user.click(screen.getByRole("button", { name: "2 TABS" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "TEST PATTERN" }));
+
+    expect([popOut, screen.getByRole("tab", { name: "TEST PATTERN", selected: true })]).toEqual([
+      null,
+      document.activeElement,
+    ]);
   });
 });

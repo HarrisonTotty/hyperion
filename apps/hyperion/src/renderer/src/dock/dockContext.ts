@@ -5,16 +5,22 @@
 
 import { createContext, useContext } from "react";
 
+import type { DockAnnouncer } from "./announcer";
 import { fixedValue, type HostFeeds, useHostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
 import type { TabStrips } from "./tabStrip";
 
-/** The dock's part in what Dockview renders: each panel's store and host feeds, and the watermark's word. */
+/**
+ * The dock's part in what Dockview renders: each panel's store and host feeds, the watermark's word,
+ * and the dock's announcer, which a tab's refusal speaks through.
+ */
 export interface DockFrameContext {
   readonly states: PanelStates;
   readonly feeds: HostFeeds;
   /** Whether this build offers any panel to show, which the empty dock's watermark says. */
   readonly anyAvailable: boolean;
+  /** The dock's announcer (plan W07, W07.T1): its words in the window that has the focus. */
+  readonly announcer: Pick<DockAnnouncer, "announce">;
 }
 
 /** The dock's {@link DockFrameContext}, which `Dock` provides. */

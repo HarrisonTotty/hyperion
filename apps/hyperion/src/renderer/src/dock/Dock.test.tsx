@@ -348,14 +348,38 @@ describe("the dock under Lock View (plan W04)", () => {
       keys: "[MouseRight]",
       target: screen.getByRole("tab", { name: "LIST TEST" }),
     });
-    // Dockview leaves its menu open as the lock comes: no key, pointer or resize dismisses it.
+    const opened = screen.queryByRole("menuitem", { name: "HIDE" }) !== null;
+    // The tab's own menu closes as the lock comes (plan W07, W07.T4), its items refusing too.
     act(() => {
       lock.set(true);
     });
+    const underLock = screen.queryByRole("menu");
+    // Nor does it come back as the lock clears: it closed.
+    act(() => {
+      lock.set(false);
+    });
 
-    await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
+    expect([
+      opened,
+      underLock,
+      screen.queryByRole("menu"),
+      screen.getByRole("tab", { name: "LIST TEST" }).isConnected,
+    ]).toEqual([true, null, null, true]);
+  });
 
-    expect(screen.getByRole("tab", { name: "LIST TEST" })).toBeInTheDocument();
+  it("gives Dockview no tab menu", async () => {
+    const user = userEvent.setup();
+    await dockUnder(createViewLock(false));
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    // The tab's menu is HYPERION's own, named for its tab; Dockview's own shows nowhere.
+    expect([
+      screen.getByRole("menu", { name: "LIST TEST" }).classList.contains("dock-menu"),
+      document.querySelectorAll(".dv-context-menu").length,
+    ]).toEqual([true, 0]);
   });
 
   it("gives each panel's host the lock", async () => {

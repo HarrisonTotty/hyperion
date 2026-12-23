@@ -305,12 +305,13 @@ describe("the dock's theme", () => {
   });
 
   it("sets the tab's menu on --surface-1, apart from its items' hovered and pressed surfaces", () => {
+    // The dock's own menu (plan W07, W07.T4), Dockview's given no items.
     expect([
-      Object.fromEntries(declarations())["--dv-context-menu-background-color"],
-      stylesheetRule(".dock-theme .dv-context-menu-item:hover"),
-      stylesheetRule(".dock-theme .dv-context-menu-item:active"),
+      stylesheetRule(".dock-menu"),
+      stylesheetRule(".dock-menu__item:hover"),
+      stylesheetRule(".dock-menu__item:active"),
     ]).toEqual([
-      "var(--surface-1)",
+      expect.stringContaining("background: var(--surface-1);"),
       expect.stringContaining("background: var(--surface-2);"),
       expect.stringContaining("background: var(--surface-0);"),
     ]);

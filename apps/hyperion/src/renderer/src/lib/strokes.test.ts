@@ -323,8 +323,6 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
       // The dock's tabs under the pointer (plan W02, W02.T4.c): `--text-muted` (6.04:1) or `--text`
       // text and `HIDE`'s `--accent` (8.68:1), with no stroke of these under them.
       ".dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:is(.dv-active-tab, .dv-inactive-tab):hover",
-      // The tab's menu's items under the pointer: `--accent` text alone (8.68:1).
-      ".dock-theme .dv-context-menu-item:hover",
       // The dock's own menu's items under the pointer (plan W07, W07.T3): `--accent` text (8.68:1)
       // and an item's keys in `--text-muted` (6.04:1), with no stroke of these under them.
       ".dock-menu__item:hover",
