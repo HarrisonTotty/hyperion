@@ -8,6 +8,7 @@ import { createContext, useContext } from "react";
 import type { DockAnnouncer } from "./announcer";
 import { fixedValue, type HostFeeds, useHostValue } from "./panelHost";
 import type { PanelStates } from "./panelState";
+import type { TabMenuOpeners } from "./tabMenus";
 import type { TabStrips } from "./tabStrip";
 
 /**
@@ -21,6 +22,8 @@ export interface DockFrameContext {
   readonly anyAvailable: boolean;
   /** The dock's announcer (plan W07, W07.T1): its words in the window that has the focus. */
   readonly announcer: Pick<DockAnnouncer, "announce">;
+  /** Who opens each tab's menu, heard in every dock document (plan W07, W07.T4). */
+  readonly tabMenus: Pick<TabMenuOpeners, "register">;
 }
 
 /** The dock's {@link DockFrameContext}, which `Dock` provides. */

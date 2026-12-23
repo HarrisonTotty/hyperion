@@ -32,14 +32,17 @@ function itemsOf(labels: ReadonlyArray<string>, ran: string[] = []): ReadonlyArr
 interface MenuHarnessProps {
   readonly anchor: HTMLElement;
   readonly items: ReadonlyArray<DockMenuItem>;
+  /** Whether the anchor toggles the menu, as `<n> TABS` does. */
+  readonly toggles?: boolean;
 }
 
 /** The menu open over `anchor` until it closes, as its opener renders it. */
-function MenuHarness({ anchor, items }: MenuHarnessProps) {
+function MenuHarness({ anchor, items, toggles = false }: MenuHarnessProps) {
   const [open, setOpen] = useState(true);
   return open ? (
     <DockMenu
       anchor={anchor}
+      anchorToggles={toggles}
       label="Tabs"
       items={items}
       onClose={() => {
@@ -268,5 +271,48 @@ describe("the dock's menu (plan W07, Design note 10)", () => {
     });
 
     expect([atTop, screen.getByText(/ of 11$/u).textContent]).toEqual(["1-3 of 11", "9-11 of 11"]);
+  });
+
+  it("closes as the focus leaves it by another way", async () => {
+    const user = userEvent.setup();
+    opened(["TEST PATTERN", "LIST TEST"]);
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "elsewhere";
+    document.body.append(elsewhere);
+    onTestFinished(() => {
+      elsewhere.remove();
+    });
+    // As F6 or Ctrl+] take the focus to a tab: a key the menu leaves to the dock.
+    act(() => {
+      elsewhere.focus();
+    });
+    await user.keyboard("{Escape}");
+
+    expect([screen.queryByRole("menu"), document.activeElement === elsewhere]).toEqual([
+      null,
+      true,
+    ]);
+  });
+
+  it("closes at a press on its anchor, unless the anchor toggles it", async () => {
+    const user = userEvent.setup();
+    // An anchor the press doesn't focus, so that the press alone closes the menu, not the focus.
+    const tab = document.createElement("span");
+    tab.textContent = "TEST PATTERN";
+    document.body.append(tab);
+    onTestFinished(() => {
+      tab.remove();
+    });
+    const first = render(<MenuHarness anchor={tab} items={itemsOf(["TEST PATTERN"])} />);
+    await user.pointer({ keys: "[MouseLeft>]", target: tab });
+    const closed = screen.queryByRole("menu");
+    first.unmount();
+    // A control that toggles its menu, as `<n> TABS` is, takes the focus at its press.
+    const control = anchorIn(document);
+    render(<MenuHarness anchor={control} items={itemsOf(["TEST PATTERN"])} toggles />);
+    await user.pointer({ keys: "[MouseLeft>]", target: control });
+
+    // A toggling anchor's press is its opener's: the menu stands until the opener closes it.
+    expect([closed, screen.getByRole("menu").isConnected]).toEqual([null, true]);
   });
 });

@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { IDockviewPanel } from "dockview-react";
 
@@ -8,6 +8,7 @@ import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { openDockDocument } from "./dockDocuments";
 import { focusTab } from "./dockKeys";
 import { fixedValue } from "./panelHost";
 import { popOut } from "./popouts";
@@ -26,6 +27,9 @@ function labelsOf(
 describe("a tab's menu", () => {
   it("offers HIDE, which hides the panel at its place", async () => {
     const user = userEvent.setup();
+    // The main window's document a dock document, as `main.tsx` opens it: the menu is heard there.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
     const onReady = vi.fn<(dock: DockReady) => void>();
     render(<Dock developmentBuild onReady={onReady} />);
     await act(async () => undefined);

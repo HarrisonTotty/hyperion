@@ -252,6 +252,9 @@ async function dockUnder(
   lock: ViewLock,
   layout?: SavedLayout,
 ): Promise<{ readonly ready: DockReady; readonly container: HTMLElement }> {
+  // The main window's document a dock document, as `main.tsx` opens it: a tab's menu is heard there.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  onTestFinished(openDockDocument(document));
   const onReady = vi.fn<(dock: DockReady) => void>();
   const { container } = render(
     <ViewLockContext value={lock}>

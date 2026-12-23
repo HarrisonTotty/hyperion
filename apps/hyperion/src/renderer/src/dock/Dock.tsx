@@ -6,6 +6,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 
 import { rootRemPx } from "../lib/useElementSize";
 import { createDockAnnouncer } from "./announcer";
+import { createTabMenuOpeners } from "./tabMenus";
 import { PANEL_CATALOGUE, panelAvailable } from "./catalogue";
 import { DockContext, TabStripsContext } from "./dockContext";
 import { addDockDocumentSetup } from "./dockDocuments";
@@ -113,11 +114,14 @@ export function Dock({
   const [views] = useState(() => new DockViews());
   // The dock's announcer, its output in every dock document while the dock stands (plan W07).
   const [announcer] = useState(createDockAnnouncer);
+  // Who opens each tab's menu, heard in every dock document (plan W07, W07.T4).
+  const [tabMenus] = useState(createTabMenuOpeners);
+  useEffect(() => addDockDocumentSetup(tabMenus.setup), [tabMenus]);
   const anyAvailable = PANEL_CATALOGUE.some((entry) => panelAvailable(entry, developmentBuild));
   // One value while its parts hold, so that the frames reading it render only when it changes.
   const frame = useMemo<DockFrameContext>(
-    () => ({ ...stores, anyAvailable, announcer }),
-    [stores, anyAvailable, announcer],
+    () => ({ ...stores, anyAvailable, announcer, tabMenus }),
+    [stores, anyAvailable, announcer, tabMenus],
   );
   useEffect(() => addDockDocumentSetup(announcer.setup), [announcer]);
   const [api, setApi] = useState<DockviewApi | null>(null);

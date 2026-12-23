@@ -864,3 +864,13 @@ None: the plan is client-only and moves no generated output.
   (`VIEW_LOCKED_REFUSAL_SPOKEN`): `VIEW LOCKED: clear Lock View in the View menu to change the layout`,
   so that no `>` is read aloud. The announcer speaks the second: W07.T4's tab, W07.T5.b's Ctrl+M and
   W07.T6's chord under the lock (Design note 11).
+- **W07.T4, the validation's fixes (2026-12-23, val-stack-2).**
+  - **A tab's menu is heard in each dock document** (`dock/tabMenus.ts`: `createTabMenuOpeners`, a
+    dock document setup, one `contextmenu` listener there): it finds the tab at the event by the
+    panel ID its part carries (`data-tab-panel`) and calls that panel's opener, which `DockTab`
+    registers. A listener bound to the tab element missed every one Dockview builds at a move between
+    groups, a pop out or a dock back. `DockFrameContext` gains `tabMenus`. A test's dock opens the
+    main document as `main.tsx` does, for the listener to hear it.
+  - **`DockMenu` closes as the focus leaves it** by any way (F6, Shift+F6, Ctrl+], Ctrl+[, a press),
+    and at its anchor's press unless `anchorToggles`, which `<n> TABS` sets (W07.T3's part).
+    `<n> TABS` going with its list open gives the focus to its group's shown tab.

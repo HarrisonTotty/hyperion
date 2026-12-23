@@ -225,4 +225,21 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     expect(popOut).toBeNull();
     expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
   });
+
+  it("keeps the focus in the dock as the control goes with its list open", async () => {
+    const user = userEvent.setup();
+    const overflowing = flag(true);
+    const { panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
+    panels[0]?.api.setActive();
+    render(control(panels, fakeStrips(overflowing)));
+    await user.click(screen.getByRole("button", { name: "2 TABS" }));
+    const inList = screen.getByRole("menu", { name: "Tabs" }).contains(document.activeElement);
+    // The strip stops clipping with the list open and focused: the control and its list go.
+    act(() => {
+      overflowing.set(false);
+    });
+
+    expect(inList).toBe(true);
+    expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
+  });
 });

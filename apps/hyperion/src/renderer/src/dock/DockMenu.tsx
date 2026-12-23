@@ -1,4 +1,5 @@
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -33,6 +34,12 @@ export interface DockMenuProps {
   readonly items: ReadonlyArray<DockMenuItem>;
   /** Called as the menu closes, so that its opener stops rendering it. */
   readonly onClose: () => void;
+  /**
+   * Whether a press on the anchor, and the focus going to it, are its opener's, which toggles the
+   * menu there (`<n> TABS`); else they close the menu, as a press outside it does (a tab's). False
+   * unless given.
+   */
+  readonly anchorToggles?: boolean;
 }
 
 /** The items' selector: a menu's `menuitem`s and `menuitemradio`s. */
@@ -121,13 +128,14 @@ function DockMenuEntry({ item, onChoose }: DockMenuEntryProps) {
  * The focus goes to its first item. ↑ and ↓ move along its items, wrapping, Home and End go to its
  * ends, and Enter, Space or a click chooses one: the menu closes, the focus goes back to the anchor,
  * and the item runs, which may take the focus on. Escape, Tab and its window's blur close it, the
- * focus going back to the anchor; a pointer down outside it closes it, the focus going where the
- * pointer puts it. Each item is a button at least 2rem high, its keys shown on it and read as its
+ * focus going back to the anchor; a pointer down outside it, on the anchor too unless the anchor
+ * toggles it, and the focus leaving it by any other way (F6, Ctrl+]) close it, the focus going where
+ * that puts it. Each item is a button at least 2rem high, its keys shown on it and read as its
  * description, out of its name. A list taller than its window, which it never runs past, scrolls,
  * the focused item kept in view, and shows the items in view and their total, `1-8 of 11`, as
  * every scrolling list does (`docs/frontend/ux-guidelines.md`, Layout).
  */
-export function DockMenu({ anchor, label, items, onClose }: DockMenuProps) {
+export function DockMenu({ anchor, label, items, onClose, anchorToggles = false }: DockMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const document = anchor.ownerDocument;
@@ -192,10 +200,10 @@ export function DockMenu({ anchor, label, items, onClose }: DockMenuProps) {
     // first (W07.T4), it would have the strip's watcher scroll toward that tab meanwhile.
     const pointerDown = (event: PointerEvent): void => {
       const target = event.target;
-      // The anchor's own press toggles the menu, its opener's to handle.
+      // The anchor's own press is its opener's to handle where it toggles the menu.
       if (
         isNode(target) &&
-        (menuRef.current?.contains(target) === true || anchor.contains(target))
+        (menuRef.current?.contains(target) === true || (anchorToggles && anchor.contains(target)))
       ) {
         return;
       }
@@ -207,7 +215,21 @@ export function DockMenu({ anchor, label, items, onClose }: DockMenuProps) {
       document.removeEventListener("pointerdown", pointerDown, true);
       view?.removeEventListener("blur", closeBack);
     };
-  }, [anchor, document]);
+  }, [anchor, document, anchorToggles]);
+
+  // The menu closes as the focus leaves it, wherever a key or the pointer takes it (F6, Ctrl+], a
+  // tab's press): it is no menu the keyboard can reach once the focus has gone. The focus going to
+  // an anchor that toggles is that anchor's to handle.
+  const focusOut = (event: FocusEvent<HTMLDivElement>): void => {
+    const next = event.relatedTarget;
+    if (
+      isNode(next) &&
+      (event.currentTarget.contains(next) || (anchorToggles && anchor.contains(next)))
+    ) {
+      return;
+    }
+    closeRef.current();
+  };
 
   const choose = (item: DockMenuItem): void => {
     anchor.focus();
@@ -258,6 +280,7 @@ export function DockMenu({ anchor, label, items, onClose }: DockMenuProps) {
       tabIndex={-1}
       className="dock-menu"
       onKeyDown={keyDown}
+      onBlur={focusOut}
     >
       {/* Its items scroll where they can't all stand in the window, the focused one kept in view. */}
       <div ref={listRef} role="none" className="dock-menu__items" onScroll={readInView}>

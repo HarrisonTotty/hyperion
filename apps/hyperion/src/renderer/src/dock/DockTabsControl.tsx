@@ -1,5 +1,5 @@
 import type { IDockviewPanel } from "dockview-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useStripOverflowing } from "./dockContext";
 import { focusTab } from "./dockKeys";
@@ -25,6 +25,28 @@ interface TabsListProps {
 /** The control and its list, while the strip overflows: its open state goes with it. */
 function TabsList({ panels, activePanel }: TabsListProps) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // The shown tab, as the last render had it, for the focus as the control goes.
+  const shownRef = useRef(activePanel);
+  useLayoutEffect(() => {
+    shownRef.current = activePanel;
+  });
+  // The control goes as its strip stops clipping: the focus on it, or in its list, goes to the
+  // group's shown tab, before either leaves the page, rather than falling to the page's body.
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    return () => {
+      const focused = button?.ownerDocument.activeElement ?? null;
+      const shown = shownRef.current;
+      if (
+        focused !== null &&
+        shown !== undefined &&
+        (focused === button || focused.closest(".dock-menu") !== null)
+      ) {
+        focusTab(shown);
+      }
+    };
+  }, []);
   const count = panels.length;
   const items: ReadonlyArray<DockMenuItem> = panels.map((panel) => ({
     label: panel.title ?? panel.id,
@@ -37,6 +59,7 @@ function TabsList({ panels, activePanel }: TabsListProps) {
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         className="control dock-tabs"
         aria-haspopup="menu"
@@ -51,6 +74,7 @@ function TabsList({ panels, activePanel }: TabsListProps) {
       {anchor === null ? null : (
         <DockMenu
           anchor={anchor}
+          anchorToggles
           label={MENU_LABEL}
           items={items}
           onClose={() => {

@@ -13,7 +13,17 @@ import { keptLayout } from "./savedDockview";
 import { createViewLock, ViewLockContext } from "./viewLock";
 
 /** A development build's dock, rendered and ready. */
+/**
+ * The main window's document opened as a dock document, as `main.tsx` opens it, so that the dock's
+ * output and the tab menus' listener stand in it; its canvas warm-up gets no context.
+ */
+function openedMain(): void {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  onTestFinished(openDockDocument(document));
+}
+
 async function readyDock(): Promise<DockReady> {
+  openedMain();
   const onReady = vi.fn<(dock: DockReady) => void>();
   render(<Dock developmentBuild onReady={onReady} />);
   await act(async () => undefined);
@@ -100,12 +110,6 @@ describe("DockTab", () => {
     ).toBeNull();
   });
 });
-
-/** The main window's document opened as a dock document, so that the dock's output stands in it. */
-function openedMain(): void {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  onTestFinished(openDockDocument(document));
-}
 
 describe("the tab's own menu (plan W07, W07.T4)", () => {
   it("opens the tab's menu at a contextmenu with the focus in it", async () => {
@@ -286,5 +290,76 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
 
     expect(screen.getByRole("tab", { name: "TEST PATTERN" })).toHaveFocus();
+  });
+
+  it("opens its menu again once its panel has docked back from a popout", async () => {
+    const { opened } = popoutWindows();
+    const user = userEvent.setup();
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    openedMain();
+    render(
+      <StatusAreaHarness>
+        <Dock developmentBuild onReady={onReady} />
+      </StatusAreaHarness>,
+    );
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    const listTest = ready?.api.getPanel("list-test");
+    if (ready === undefined || listTest === undefined) {
+      throw new Error("the default layout shows LIST TEST");
+    }
+    let done: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      done = popOut(ready.api, listTest.group);
+    });
+    const popout = nthPopout(opened, 0);
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("load"));
+      await done;
+    });
+    // Its window closed, as DOCK BACK of all a popout holds does: the tab back in the main window.
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("beforeunload"));
+      await Promise.resolve();
+    });
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    expect(screen.getByRole("menu", { name: "LIST TEST" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["F6", "{F6}"],
+    ["Shift+F6", "{Shift>}{F6}{/Shift}"],
+    ["Ctrl+]", "{Control>}]{/Control}"],
+    // user-event reads `[[` as the key `[`.
+    ["Ctrl+[", "{Control>}[[{/Control}"],
+  ])("closes its menu as %s takes the focus to a tab", async (_name, keys) => {
+    const user = userEvent.setup();
+    const ready = await readyDock();
+    const listTest = ready.api.getPanel("list-test");
+    const testPattern = ready.api.getPanel("test-pattern");
+    if (listTest === undefined || testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN and LIST TEST");
+    }
+    // Two tabs in LIST TEST's group, so that Ctrl+] and Ctrl+[ have a tab to go to.
+    act(() => {
+      testPattern.api.moveTo({ group: listTest.group });
+      listTest.api.setActive();
+    });
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    const inMenu = screen.getByRole("menu").contains(document.activeElement);
+    await user.keyboard(keys);
+
+    expect([
+      inMenu,
+      screen.queryByRole("menu"),
+      document.activeElement?.getAttribute("role"),
+    ]).toEqual([true, null, "tab"]);
   });
 });
