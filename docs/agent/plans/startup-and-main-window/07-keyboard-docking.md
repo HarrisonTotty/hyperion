@@ -754,7 +754,9 @@ None: the plan is client-only and moves no generated output.
   - **`DockShape`** also gains `minimumHeightPx(group)`: `dockShapeOf(layout, sizes: DockSizes)`,
     and `showPosition(place, dock, shown: ShownPanel)`, the panel's title and minimum. The split is
     placed against the group's first panel. The group's minimum is the tallest of its panels'
-    catalogue minimums, not Dockview's, its shown panel's alone (the review, lean, 2026-12-11).
+    catalogue minimums, not Dockview's, its shown panel's alone (the review). Ruled (val-stack-1,
+    2026-12-23, ruling 3): a split below must hold any of the group's tabs, since choosing a tab is
+    instant and must cut nothing; more shows go to the right as a result.
   - **`DockControllerOptions.strips?: Pick<TabStrips, "full">`**, optional as `lock` is: none, no
     strip is full. `Dock` gives it `stripsHandOff()`'s strips at `ready`, and its effect hands
     them its watcher (T2.a's record).
@@ -777,11 +779,14 @@ None: the plan is client-only and moves no generated output.
     `dragend`, `pointerup` or `pointercancel` in the group's document, at Dockview's
     `onWillDrop`, and at any overlay not refused. A drop on the dock's own edge, Dockview's
     `edge`, whose band runs along the top of the top row's strips, is refused where its target
-    stands in a full group's header row, as that strip is (the review). A drag of another dock's
-    passes.
+    stands in a full group's header row, as that strip is (the review): Dockview's root target
+    listens in the capture phase, so it hears every drag first. A drag of another dock's passes.
+    Ruled (val-stack-1, 2026-12-23, ruling 4): the dock's top edge over a full strip stays refused;
+    Design note 8's "edge" is a group's, which still splits.
   - **`fakeStripMeasure()`** measures a title at `TITLE_CHARACTER_PX` (10 px) a character and a
     header row at its laid-out width.
-  - **The refusal's look** (the UX review, lean, 2026-12-11): `.dock-drop-refusal`, its words on a
+  - **The refusal's look** (the UX review; ruled, val-stack-1, 2026-12-23, ruling 4, accepted as
+    built): `.dock-drop-refusal`, its words on a
     plate in `--surface-0` under a 1px `--line` rule, a panel's, in `--text`, set as `StatusText`
     sets a status (the state tracked, the sentence not) and left-aligned. Over the content it
     covers the content; over the strip, the tabs and the header's empty space, past neither the
@@ -827,3 +832,6 @@ None: the plan is client-only and moves no generated output.
     `HIDDEN` and `SHOWN`; the resize's outcome and the refusal now speak, and T7's drafts list them
     with their reasons. `HEIGHT` is also the guide's word for a distance above the ground and for
     `GALACTIC` +z (the `ELEVATION` row): T7 amends that row or names the panel's another way.
+    preview label follows it, and W07.T7 writes both into the guide.
+  - **Not run yet:** the task's two checks by hand on the development machine, a tab dragged onto a
+    full group's strip, and `LIST TEST` shown below a full, narrowed group (`owner-checks.md`).

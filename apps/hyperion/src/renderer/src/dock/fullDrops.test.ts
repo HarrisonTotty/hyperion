@@ -199,7 +199,8 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
 
   it("refuses a drop on the dock's own edge where it stands over a full strip", () => {
     const { api, overlay } = refusing();
-    // Dockview's root target takes the top of the top row's strips once theirs is prevented.
+    // Dockview's root target, which hears every drag first in the capture phase, takes the band
+    // along the dock's top edge, over the top row's strips.
     const tab = groupOf(api, "b").model.tabsListElement.querySelector(".dv-tab");
     const onEdge = dropEvent("edge", "top", undefined, dragOf(api, "a"), tab);
     overlay(onEdge);
@@ -261,7 +262,7 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     const target = groupOf(api, "b");
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
 
-    expect(refusalShown()?.parentElement?.textContent).toBe(TAB_STRIP_FULL);
+    expect(screen.getByText("TAB STRIP FULL:").parentElement?.textContent).toBe(TAB_STRIP_FULL);
   });
 
   it("stands over the strip's tabs and empty space, from the row's top down", () => {
@@ -278,7 +279,9 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     );
     vi.spyOn(space, "getBoundingClientRect").mockReturnValue(new DOMRect(800, 0, 300, 32));
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
-    const style = refusalShown()?.closest<HTMLElement>(".dock-drop-refusal")?.style;
+    const style = screen
+      .getByText("TAB STRIP FULL:")
+      .closest<HTMLElement>(".dock-drop-refusal")?.style;
 
     expect([style?.left, style?.top, style?.width, style?.minHeight, style?.height]).toEqual([
       "600px",
@@ -294,7 +297,7 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     overlay(dropEvent("tab", "center", groupOf(api, "b"), dragOf(api, "a")));
 
     expect([
-      refusalShown()?.className,
+      screen.getByText("TAB STRIP FULL:").className,
       screen.getByText("drop on an edge to split the group").className,
     ]).toEqual(["status-text__state", "status-text__sentence"]);
   });
@@ -356,8 +359,8 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     overlay(dropEvent("tab", "center", target, dragOf(api, "a")));
 
     expect([
-      within(popout.second.document.body).queryByText("TAB STRIP FULL:") !== null,
+      within(popout.second.document.body).getByText("TAB STRIP FULL:").textContent,
       refusalShown(),
-    ]).toEqual([true, null]);
+    ]).toEqual(["TAB STRIP FULL:", null]);
   });
 });

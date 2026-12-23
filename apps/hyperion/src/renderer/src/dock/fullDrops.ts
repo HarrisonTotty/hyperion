@@ -219,8 +219,8 @@ export function refuseFullDrops(
   };
 
   // The group whose header row stands under the pointer, for a drop on the dock's own edge: its
-  // band runs along the top of the top row's strips, and Dockview's root target takes a drag there
-  // once a strip's own overlay is prevented (the review).
+  // band runs along the top of the top row's strips, and Dockview's root target, which listens in
+  // the capture phase and so hears every drag first, takes a drag there (the review).
   const stripUnder = (target: EventTarget | null): DockviewGroupPanel | undefined =>
     isNode(target)
       ? source.groups.find((each) => headerRowOf(each)?.contains(target) === true)

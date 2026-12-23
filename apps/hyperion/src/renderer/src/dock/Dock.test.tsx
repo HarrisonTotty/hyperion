@@ -1,4 +1,5 @@
 import { act, render, screen, within } from "@testing-library/react";
+import { DockviewWillDropEvent, PanelTransfer } from "dockview-react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -385,6 +386,79 @@ describe("the dock's tab strips (plan W07)", () => {
     unmount();
 
     expect([standing, hearingTabs()]).toEqual([1, 0]);
+  });
+});
+
+/**
+ * Lays every dock group's header out 300 px wide and each tab 200 px, which jsdom lays nothing
+ * out by: a strip of one tab has no room for another.
+ */
+function fullStrips(): void {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function width(
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("dv-tabs-and-actions-container") ? 300 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("dv-tab") ? new DOMRect(0, 0, 200, 32) : new DOMRect();
+  });
+}
+
+describe("the dock's full strips (plan W07, W07.T2.b)", () => {
+  it("refuses a drop into a full strip, through the refusal it installs", async () => {
+    fullStrips();
+    // Dockview's drop events as the dock's effect subscribes to them, fired as a drop would be.
+    const drops: Array<(event: DockviewWillDropEvent) => void> = [];
+    const onReady = vi.fn<(ready: DockReady) => void>((ready) => {
+      // An own value over the API's getter, which the dock's effect then subscribes through.
+      Object.defineProperty(ready.api, "onWillDrop", {
+        configurable: true,
+        value: (listener: (event: DockviewWillDropEvent) => void) => {
+          drops.push(listener);
+          return { dispose: () => undefined };
+        },
+      });
+    });
+    render(<Dock developmentBuild onReady={onReady} />);
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    if (ready === undefined) {
+      throw new Error("the dock is ready once it has rendered");
+    }
+    const source = panelOf(ready, "list-test").group;
+    const drop = new DockviewWillDropEvent({
+      nativeEvent: new PointerEvent("pointerup"),
+      position: "center",
+      getData: () => new PanelTransfer(ready.api.id, source.id, "list-test"),
+      kind: "tab",
+      group: panelOf(ready, "test-pattern").group,
+      api: ready.api,
+    });
+    for (const listener of drops) {
+      listener(drop);
+    }
+
+    expect(drop.defaultPrevented).toBe(true);
+  });
+
+  it("shows a hidden panel beside its full group, through the strips it gives the controller", async () => {
+    fullStrips();
+    const dock = await readyDock();
+    const group = panelOf(dock, "test-pattern").group;
+    act(() => {
+      panelOf(dock, "list-test").api.moveTo({ group, position: "center" });
+    });
+    act(() => {
+      dock.controller.hide("list-test");
+    });
+
+    act(() => {
+      dock.controller.toggle("list-test");
+    });
+
+    expect(panelOf(dock, "list-test").group).not.toBe(group);
   });
 });
 
