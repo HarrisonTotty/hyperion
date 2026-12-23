@@ -10,6 +10,10 @@ plan says how to build a part of it, never what to build, and where a plan and t
 disagree the brainstorm wins until it is revised. Its
 [Decisions](../../brainstorming/startup-and-main-window.md#decisions) (1 to 10) bind every plan.
 
+**Built, 2026-12-23:** every task of W01 to W07. The owner still has W05.T8's runs on screen, the
+checks by hand that need a real display, a Mac or a screen reader, and what is listed under
+[Awaiting the owner](#awaiting-the-owner).
+
 ## Outcome
 
 - An ordinary launch opens the main window: the OS menu bar and HYPERION's application menu, the
@@ -250,6 +254,12 @@ checks by hand and no golden images bind them too. Only what differs is stated h
 - **Deleting or replacing a station layout takes no `ARM`** (W06.T5; the UX ruling of
   2026-12-23): the guide's sentence beside the `ARM` rule, under "Controls and commanding", needs
   the owner's confirmation.
+- **`DELETE` names a key in the tab's menu** (W07.T7), the same word as the layout bar's
+  `DELETE <NAME>`, which is not undone: the guide's Key row needs the owner's confirmation, or
+  another name.
+- **One edge resizes by a drag alone** (W07.T6): beside a neighbour that holds only splits, in a
+  split of three or more, the keyboard's resize says `DRAG TO RESIZE`. The guide's sentence, against
+  its own "fully operable from the keyboard", needs the owner's confirmation.
 
 - **Keyboard docking: decided by the owner on 2026-12-10.** Dockview's keyboard navigation,
   keyboard docking (the brainstorm's Ctrl+M), multi-row tabs and layout history are in the

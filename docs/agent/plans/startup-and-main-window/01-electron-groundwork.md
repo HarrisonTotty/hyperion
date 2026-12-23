@@ -229,6 +229,9 @@ Each task passes `just ci` on its own and leaves the client working.
 
 ### W01.T1 Plan tooling for the W prefix
 
+**Built** (2026-12-08): see "Deviations in W01.T1, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. Design note 15. The places, at `0271f7e57`: `plan_task.py` lines 72 (`PREFIX_SETS`), 76–88
 (the marker patterns), 111 (`PLAN_REF`), 164 (`FILE_MARK_RE`), 461 (`normalise_id`'s `[PpRr]`),
 469 (`plan_code`) and 1262 (`show_list`'s `[PpRr]?`, without which `--list W01` is "not a plan
@@ -262,6 +265,9 @@ Acceptance:
   two subtasks.
 
 ### W01.T2 The `app://hyperion/` scheme for built runs
+
+**Built** (2026-12-08): see the two "W01.T2 as built" entries under
+[Risks](#risks-and-open-points).
 
 Size M. Design notes 1–3. `src/main/appScheme.ts`; `main()` calls `registerAppScheme()` before
 `ready` on every launch and `serveAppScheme(join(__dirname, "../renderer"))` at `ready`, and
@@ -384,6 +390,9 @@ Acceptance:
   closing the main window quits, on macOS too, leaving no process.
 
 ### W01.T5 The application menu's skeleton
+
+**Built** (2026-12-09): see "Deviations in W01.T5, as built" under
+[Risks](#risks-and-open-points).
 
 Size M. Design notes 11 and 12. `src/main/menu/template.ts`, `electronMenu.ts` and `links.ts`.
 `main()` sets the menu at `ready` on an ordinary launch, rebuilds it as the state changes, and
