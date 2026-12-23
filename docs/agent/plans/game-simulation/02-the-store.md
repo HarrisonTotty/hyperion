@@ -1086,6 +1086,12 @@ G05 pins.
   the spike's slice, its store patched alike, ran a churn tick in 174.1 µs against 203.7 and a
   battle tick in 234.2 against 275.6, its syncs in 31.0 and 94.8 against 36.3 and 112.8 (medians of
   five interleaved runs).
+- **Many scattered removals** (the closing review's S1, L16.1): C1 moves the removed block once a
+  run, so its cost grew with runs times rows. With one `extract_if` an array past the bound in
+  note 8, medians of five interleaved rounds, before and after: `sync/scattered/wide` 7,751 and
+  239.3 µs; `sync/scattered` 104.9 and 105.0; `sync/oldest` 87.08 and 87.85; `sync/churn` 16.52 and
+  16.76; `tick/churn` 32.25 and 32.29. It passes, so it is taken. Pod, 32 vCPU, AMD EPYC 7R13
+  Processor, load 1.4 to 3.7; `crates/hyperion-ecs` at trees 5dbf2cecd8 and 4b076d1c54.
 - **Rule c, read again** (L13.1, L15.1): with C2's loop, `store/join/dense` took 30.15 µs (29.86 to
   30.89) and `store/join/zip` 14.44 (14.15 to 17.19), medians of five passes: 2.088 against 1.5, so
   the equal-ids path and `rows_mut` were built and timed. `dense` fell 41.0%, to 17.79 µs, and none of
