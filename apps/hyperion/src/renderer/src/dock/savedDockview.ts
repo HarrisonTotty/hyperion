@@ -4,15 +4,16 @@
  * `fromJSON`.
  *
  * @remarks
- * Pure. The kept part is what main's parser keeps (`main/dock/parseSavedLayout.ts`): the grid's
- * size, orientation and root; each node's type, size and `visible`; each group's ID, views and the
- * view it shows; each panel's ID, component and title; the active group; and each popout's group
- * or grid, the group it came from and its box (plan W03, W03.T6), the way back giving each popout
- * {@link POPOUT_URL}, the page Dockview saved it on. Everything else
- * Dockview saves (a panel's minimum, its renderer, a group's constraints, the floating groups) is
- * left to the registry and the dock to set again at each load. Dockview names its orientation by
- * its `Orientation` enum, whose values are the kept form's strings, so each way maps it by
- * comparison rather than a cast.
+ * Pure, but for {@link dockviewLayout}'s calls to its `newId`. The kept part is what main's parser
+ * keeps (`main/dock/parseSavedLayout.ts`): the grid's size, orientation and root; each node's type,
+ * size and `visible`; each group's ID, views and the view it shows; each panel's ID, component and
+ * title; the active group; and each popout's group or grid, the group it came from and its box
+ * (plan W03, W03.T6). The way back gives each popout {@link POPOUT_URL}, the page Dockview saved it
+ * on, and each split popout with a box that names no group of the main grid a hidden empty one
+ * there to come back to. Everything else Dockview saves (a panel's minimum, its renderer, a
+ * group's constraints, the floating groups) is left to the registry and the dock to set again at
+ * each load. Dockview names its orientation by its `Orientation` enum, whose values are the kept
+ * form's strings, so each way maps it by comparison rather than a cast.
  */
 
 import { Orientation } from "dockview-react";
@@ -181,8 +182,87 @@ function dockviewPopout(popout: DockviewPopoutJson): DockviewPopout {
     : { data: dockviewGroup(popout.data), ...place };
 }
 
-/** The kept form as Dockview's `fromJSON` takes it. */
-export function dockviewLayout(kept: DockviewLayoutJson): SerializedDockview {
+/** Every group's ID in `node`, a leaf's own or each of a branch's leaves'. */
+function groupIdsOf(node: DockviewNodeJson): ReadonlyArray<string> {
+  return node.type === "leaf" ? [node.data.id] : node.data.flatMap(groupIdsOf);
+}
+
+/** Every group's ID in `kept`, the main grid's and the popouts'. */
+function everyGroupId(kept: DockviewLayoutJson): ReadonlySet<string> {
+  return new Set([
+    ...groupIdsOf(kept.grid.root),
+    ...(kept.popoutGroups ?? []).flatMap((popout) =>
+      "grid" in popout ? groupIdsOf(popout.grid.root) : [popout.data.id],
+    ),
+  ]);
+}
+
+/**
+ * `kept` with an origin for each split popout that would open and has none in the main grid (plan
+ * W03, W03.T6): a hidden empty group at the end of the main grid, which the popout names as the
+ * group it came from.
+ *
+ * @remarks
+ * A split popout saved once the group it came from had gone names none, or one the main grid no
+ * longer holds. 8.11.1's `fromJSON` then takes the popout's own first group as its origin, and
+ * docking its last group back moves that group into itself and removes its panels from every
+ * window; a hide then recurses without end. A one-group popout is put back in the main grid as it
+ * is, and a popout with no box can't open, its groups docked back where it stands, so neither
+ * needs one, and the second must not show an empty group as it fails. Once restored, the group
+ * stands as Dockview's origin for the popout, is saved with it, and the next load finds it named,
+ * so the groups don't pile up across launches.
+ *
+ * Its ID is `newId`'s, a UUID like every other group's, and none the layout holds: the group takes
+ * a panel docked back into it, can then be moved whole into a popout as its first group, and
+ * Dockview reopens that popout under a name of its dock's counter and that group's ID, which main
+ * opens only in that form (`isPopoutName`).
+ */
+function withOrigins(kept: DockviewLayoutJson, newId: () => string): DockviewLayoutJson {
+  const popouts = kept.popoutGroups ?? [];
+  const mainGroups = new Set(groupIdsOf(kept.grid.root));
+  const taken = new Set(everyGroupId(kept));
+  const origins: DockviewNodeJson[] = [];
+  const popoutGroups: DockviewPopoutJson[] = [];
+  for (const popout of popouts) {
+    const reference = popout.gridReferenceGroup;
+    if (
+      !("grid" in popout) ||
+      popout.position === null ||
+      (reference !== undefined && mainGroups.has(reference))
+    ) {
+      popoutGroups.push(popout);
+      continue;
+    }
+    let id = newId();
+    while (taken.has(id)) {
+      id = newId();
+    }
+    taken.add(id);
+    origins.push({ type: "leaf", data: { id, views: [] }, size: 0, visible: false });
+    popoutGroups.push({ ...popout, gridReferenceGroup: id });
+  }
+  if (origins.length === 0) {
+    return kept;
+  }
+  const root = kept.grid.root;
+  return {
+    ...kept,
+    grid: { ...kept.grid, root: { ...root, data: [...root.data, ...origins] } },
+    popoutGroups,
+  };
+}
+
+/**
+ * The kept form as Dockview's `fromJSON` takes it, each split popout with a box given a group of the
+ * main grid to come back to where it names none there ({@link withOrigins}).
+ *
+ * @param newId - A fresh group ID each call, the dock's `groupIdGenerator`, for those groups.
+ */
+export function dockviewLayout(
+  layout: DockviewLayoutJson,
+  newId: () => string,
+): SerializedDockview {
+  const kept = withOrigins(layout, newId);
   const popoutGroups = (kept.popoutGroups ?? []).map(dockviewPopout);
   return {
     grid: dockviewGrid(kept.grid),

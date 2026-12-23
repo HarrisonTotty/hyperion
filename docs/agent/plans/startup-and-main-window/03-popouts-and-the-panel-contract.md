@@ -854,6 +854,17 @@ None: the plan is client-only and moves no generated output.
     grid. `DockController.watchSashes()` (`sashDrags.ts`, a dock document setup) takes each drag's
     end as a change of geometry: the title's comparison (W06's note 8), then the save. Headless,
     it was saved in a second and kept by a quit 400 ms after.
+  - The validation's fixes (val-final, 2026-12-23): a split popout whose origin had gone was saved
+    with no `gridReferenceGroup`, and 8.11.1 took its own first group as origin, so its last panel
+    was lost at a dock back or a close, and a hide recursed. `dockviewLayout(kept, newId)` now
+    gives each such popout with a box a hidden empty group at the end of the main grid, which it
+    names; saved with it, it isn't added again. Its ID is the dock's `newGroupId`'s, a UUID none of
+    the layout's groups holds: once a dock back fills it, a move can carry it whole into a popout
+    as its first group, which names that popout's window, and `isPopoutName` takes only UUIDs. A
+    panel docked back into it comes back at the main grid's right, at its minimum width. A
+    one-group popout needs none, as Dockview puts it back itself; one with no box gets none.
+    Headless, by the verdict's steps and a relaunch: no panel lost and no error at a dock back, a
+    close, a hide, a reset or Restore Previous Layout.
 - **Deviations in W03.T8, as built (2026-12-11).**
   - `PanelWindowPlace` is a union, its popout member `{ kind: "popout"; box: ScreenBox }`.
     `restoredBox` is on `hyperion:dock:restored-box`. `DockHandlerDeps` gains `restoredBox(box)`,

@@ -1131,7 +1131,12 @@ export class DockController {
     let answer: RestoreAnswer = "restored";
     try {
       // Each panel's renderer from the registry, which no file sets (plan W05, Design note 7).
-      this.#api.fromJSON(withRegistryRenderers(dockviewLayout(layout.dockview), PANEL_CATALOGUE));
+      this.#api.fromJSON(
+        withRegistryRenderers(
+          dockviewLayout(layout.dockview, this.#options.newGroupId),
+          PANEL_CATALOGUE,
+        ),
+      );
     } catch (error: unknown) {
       console.warn("dock: the layout could not be built, so the default layout stands", error);
       this.#loadDefault();
@@ -1199,7 +1204,10 @@ export class DockController {
   #loadDefault(): void {
     try {
       this.#api.fromJSON(
-        withRegistryRenderers(dockviewLayout(this.defaultLayout()), PANEL_CATALOGUE),
+        withRegistryRenderers(
+          dockviewLayout(this.defaultLayout(), this.#options.newGroupId),
+          PANEL_CATALOGUE,
+        ),
       );
     } catch (error: unknown) {
       throw new Error("dock: Dockview refused the default layout", { cause: error });

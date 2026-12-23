@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
   DockviewLayoutJson,
   DockviewNodeJson,
+  DockviewPanelJson,
   LayoutImport,
   MenuCommand,
   PanelPlace,
@@ -46,7 +47,7 @@ import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popOut, popoutWindowOf, watchPopouts } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
-import { createWholesale } from "./wholesale";
+import { createWholesale, type WholesaleTarget } from "./wholesale";
 import { createViewLock, type ViewLock } from "./viewLock";
 
 /**
@@ -501,7 +502,7 @@ describe("DockController", () => {
     const dock = await defaultDock();
     const onlyTestPattern = staleLayout();
     const { api } = dockFixture();
-    api.fromJSON(dockviewLayout(onlyTestPattern));
+    api.fromJSON(dockviewLayout(onlyTestPattern, () => crypto.randomUUID()));
     for (const id of ["test-pattern:2", "list-test"]) {
       const panel = api.getPanel(id);
       if (panel !== undefined) {
@@ -1558,6 +1559,197 @@ async function poppingDock(
   await Promise.resolve();
   return { controller, lock };
 }
+
+/** A panel of the kept form, as the registry titles it. */
+function panelJson(id: PanelInstanceId, title: string): DockviewPanelJson {
+  return { id, contentComponent: id.split(":")[0] ?? id, title };
+}
+
+/**
+ * TEST PATTERN in the main grid, and a popout at a box split between LIST TEST and TEST PATTERN 2
+ * that names no group it came from, as the dock saves one once that group has gone.
+ */
+function splitWithoutOrigin(): DockviewLayoutJson {
+  return {
+    grid: {
+      root: { type: "branch", data: [leafOf("test-pattern", 1000)], size: 700 },
+      width: 1000,
+      height: 700,
+      orientation: "HORIZONTAL",
+    },
+    panels: {
+      "test-pattern": panelJson("test-pattern", "TEST PATTERN"),
+      "list-test": panelJson("list-test", "LIST TEST"),
+      "test-pattern:2": panelJson("test-pattern:2", "TEST PATTERN 2"),
+    },
+    popoutGroups: [
+      {
+        grid: {
+          root: {
+            type: "branch",
+            data: [leafOf("list-test", 320), leafOf("test-pattern:2", 320)],
+            size: 480,
+          },
+          width: 640,
+          height: 480,
+          orientation: "HORIZONTAL",
+        },
+        position: { left: 1700, top: 120, width: 640, height: 480 },
+      },
+    ],
+  };
+}
+
+/** The layout restored, its popout open, and TEST PATTERN 2's group docked back from it. */
+async function oneGroupLeft(): Promise<{
+  readonly controller: DockController;
+  readonly api: DockviewApi;
+  readonly popout: OpenedPopout;
+}> {
+  const { controller, api, opened } = await restoredWithPopouts(splitWithoutOrigin());
+  const popout = await loadPopout(opened, 0);
+  dockBack(api, panelOf(api, "test-pattern:2").group);
+  await vi.advanceTimersByTimeAsync(0);
+  return { controller, api, popout };
+}
+
+/** The same, but LIST TEST alone in its popout, a group of its own (`data`), with no origin named. */
+function oneGroupWithoutOrigin(): DockviewLayoutJson {
+  const layout = splitWithoutOrigin();
+  return {
+    ...layout,
+    panels: {
+      "test-pattern": panelJson("test-pattern", "TEST PATTERN"),
+      "list-test": panelJson("list-test", "LIST TEST"),
+    },
+    popoutGroups: [
+      {
+        data: { id: "group-list-test", views: ["list-test"], activeView: "list-test" },
+        position: { left: 1700, top: 120, width: 640, height: 480 },
+      },
+    ],
+  };
+}
+
+describe("a restored popout whose origin group has gone (plan W03, W03.T6)", () => {
+  it("docks its last panel back into the main window", async () => {
+    const { api } = await oneGroupLeft();
+    dockBack(api, panelOf(api, "list-test").group);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(["test-pattern", "list-test", "test-pattern:2"].map((id) => standing(api, id))).toEqual([
+      "grid",
+      "grid",
+      "grid",
+    ]);
+  });
+
+  it("docks its last panel back as its window closes", async () => {
+    const { api, popout } = await oneGroupLeft();
+    popout.second.window.close();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([standing(api, "list-test"), api.getPopouts().length]).toEqual(["grid", 0]);
+  });
+
+  it("hides its last panel, its window closing", async () => {
+    const { api, controller } = await oneGroupLeft();
+    controller.hide("list-test");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([
+      standing(api, "list-test"),
+      api.getPopouts().length,
+      Object.keys(controller.saved().hiddenPlaces),
+    ]).toEqual(["none", 0, ["list-test"]]);
+  });
+
+  it("resets to the default layout", async () => {
+    const { api, controller } = await oneGroupLeft();
+    const outcome = await createWholesale(controller, api)({ kind: "reset" });
+
+    expect([outcome, columns(api), api.getPopouts().length]).toEqual([
+      { kind: "applied" },
+      [["test-pattern"], ["list-test"]],
+      0,
+    ]);
+  });
+
+  it("keeps one group to come back to across a save and a relaunch", async () => {
+    const first = await restoredWithPopouts(splitWithoutOrigin());
+    await loadPopout(first.opened, 0);
+    const relaunched = await restoredWithPopouts(first.controller.saved().dockview);
+    await loadPopout(relaunched.opened, 0);
+    const kept = relaunched.controller.saved().dockview;
+    const empty = kept.grid.root.data.filter(
+      (node) => node.type === "leaf" && node.data.views.length === 0,
+    );
+
+    expect([
+      empty.map((node) => node.type === "leaf" && node.visible === false),
+      kept.popoutGroups?.map((popout) => popout.gridReferenceGroup),
+    ]).toEqual([[true], empty.map((node) => (node.type === "leaf" ? node.data.id : null))]);
+  });
+
+  it("names the group to come back to by an ID of the dock's own, as a popout's name needs", async () => {
+    // Dockview reopens a popout under its dock's counter and its first group's ID, which main
+    // opens only where that ID is a UUID; the group takes a panel docked back, and can be moved
+    // whole into a popout.
+    const { controller, opened } = await restoredWithPopouts(splitWithoutOrigin());
+    await loadPopout(opened, 0);
+    const [reference] = controller.saved().dockview.popoutGroups ?? [];
+
+    expect(reference?.gridReferenceGroup).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    );
+  });
+
+  it.each(["import", "preset", "restore-previous"] as const)(
+    "docks its last panel back where the %s loads it",
+    async (way) => {
+      const { opened } = popoutWindows({ holdLoad: true });
+      const { controller, fixture } = controlled();
+      const { api } = fixture;
+      const layout = splitWithoutOrigin();
+      // The previous layout as a launch before the fix saved it, its popout naming no origin.
+      const { previous: _none, ...previous } = saved(layout);
+      controller.restore({ ...controller.defaultSaved(), previous });
+      controller.setPresets([{ name: "SPLIT", layout: { dockview: layout, hiddenPlaces: {} } }]);
+      vi.useFakeTimers();
+      const targets: Readonly<Record<typeof way, WholesaleTarget>> = {
+        import: { kind: "import", layout: saved(layout) },
+        preset: { kind: "preset", name: "SPLIT" },
+        "restore-previous": { kind: "restore-previous" },
+      };
+      const loading = createWholesale(controller, api)(targets[way]);
+      await vi.advanceTimersByTimeAsync(0);
+      await loadPopout(opened, 0);
+      const outcome = await loading;
+      dockBack(api, panelOf(api, "test-pattern:2").group);
+      await vi.advanceTimersByTimeAsync(0);
+      dockBack(api, panelOf(api, "list-test").group);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect([outcome, standing(api, "list-test")]).toEqual([{ kind: "applied" }, "grid"]);
+    },
+  );
+
+  it.each(["dock back", "close"] as const)(
+    "keeps a one-group popout's panel, its origin gone, at a %s",
+    async (way) => {
+      const { api, opened } = await restoredWithPopouts(oneGroupWithoutOrigin());
+      const popout = await loadPopout(opened, 0);
+      if (way === "dock back") {
+        dockBack(api, panelOf(api, "list-test").group);
+      } else {
+        popout.second.window.close();
+      }
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(standing(api, "list-test")).toBe("grid");
+    },
+  );
+});
 
 describe("the keyboard move's answer (plan W07, W07.T5.b)", () => {
   it("answers a pop out once its window has opened", async () => {

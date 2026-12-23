@@ -412,6 +412,19 @@ describe("the popouts (plan W03, W03.T6)", () => {
     expect(keptDockview(shown).grid).toEqual(POPPED_OUT.grid);
   });
 
+  it("keeps hidden the empty group a split popout comes back to, though 0 px across", () => {
+    // The dock gives a split popout with no origin one at its load (`savedDockview.ts`), and saves
+    // it so; the rule that shows a leaf holding a panel leaves it hidden.
+    const zero = changed(POPPED_OUT, ["grid", "root", "data", 1, "size"], 0);
+
+    expect(keptDockview(zero).grid.root.data[1]).toEqual({
+      type: "leaf",
+      data: { views: [], id: GROUPS.right },
+      size: 0,
+      visible: false,
+    });
+  });
+
   it("keeps an active group that stands in a popout", () => {
     expect(keptDockview(POPPED_OUT).activeGroup).toBe(GROUPS.splitRight);
   });
