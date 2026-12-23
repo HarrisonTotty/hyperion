@@ -290,17 +290,13 @@ body {
 }
 
 /*
- * The drop's outline and the tab strip's scrollbar change at the guide's 100 ms: Dockview times
- * them itself, on its drop targets (70 ms and 300 ms) and its scrollbar (1 s), past the theme.
+ * The drop's outline changes at the guide's 100 ms: Dockview times it itself, on its drop targets
+ * (70 ms and 300 ms), past the theme. The strip has no scrollbar of Dockview's to time (plan W07,
+ * W07.T3's `scrollbars: "native"`).
  */
 .dock-theme .dv-drop-target,
 .dock-theme .dv-drop-target-container {
   --dv-transition-duration: 100ms;
-}
-
-.dock-theme .dv-scrollable .dv-scrollbar {
-  transition-duration: 100ms;
-  transition-timing-function: ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -312,11 +308,6 @@ body {
   .dock-theme .dv-drop-target,
   .dock-theme .dv-drop-target-container {
     --dv-transition-duration: 0ms;
-  }
-
-  .dock-theme .dv-scrollable .dv-scrollbar,
-  .dock-theme .dv-scrollable .dv-scrollbar-horizontal {
-    transition: none;
   }
 }
 
@@ -450,16 +441,6 @@ body {
   .dv-tabs-container
   .dv-tab:is(.dv-active-tab, .dv-inactive-tab):active {
   background: var(--surface-0);
-}
-
-/*
- * Dockview's overflow control, where a strip holds more tabs than fit: its count and chevron in the
- * hidden tabs' --text-muted, --text under the pointer. Pointer-only, as Dockview builds it: the
- * guide's temporary exception, which W07's no-licence route ends.
- */
-.dock-theme .dv-tabs-overflow-dropdown-default:hover {
-  background-color: transparent;
-  color: var(--text);
 }
 
 /*

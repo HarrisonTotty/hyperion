@@ -323,8 +323,10 @@ export function watchLayoutKeys(deps: LayoutKeysDeps): (document: Document) => (
     every item has another path, so no action rests on a right click.
     - **`DockMenu`** is WAI-ARIA's menu: `menuitem` buttons at least 2rem high, portalled into its
       anchor's document under the anchor, clamped into its window. The focus goes to its first
-      item; ↑ and ↓ wrap, Home and End go to the ends, Enter or Space chooses. Escape, Tab, a
-      pointer down outside or the window's blur closes it, the focus going back to the anchor.
+      item; ↑ and ↓ wrap, Home and End go to the ends, Enter or Space chooses. Escape, Tab, the
+      focus leaving it or the window's blur closes it, the focus going back to the anchor; a
+      pointer down outside closes it with the focus where the pointer puts it (amended, the
+      validation val-w07-t6, as built in W07.T3).
     - **`DockTab`** opens it at the tab's `contextmenu`, with `tabMenuItems`: `HIDE` (`DELETE`),
       `MOVE` (`CTRL+M`, from W07.T5.b), and W03's `POP OUT` and `DOCK BACK` where W03 offers them.
       The dock passes no `getTabContextMenuItems`.
@@ -596,6 +598,9 @@ Size M. `dock/resize.ts`; `resizeChord` in `layoutKeys.ts`; `resize-group`, clas
 
 ### W07.T7 The guide's drafts and the page's chords
 
+**Built** (2026-12-23): see "Deviations in W07.T7, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `PAGE_CHORDS`' new chords; the guide's drafts under "Controls and commanding", Layout's
 clipped strip, Typography's `⌃`, the nomenclature list and the dock's look (Design note 13).
 
@@ -858,8 +863,9 @@ None: the plan is client-only and moves no generated output.
     `.dock-theme .dv-context-menu*` rules and `--dv-context-menu-background-color` are gone; the
     theme's and the strokes' tests read `.dock-menu`.
   - **The items' order** is the guide's and the brainstorm's ("Pop Out, Dock Back and Hide"), not
-    Design note 10's list: in the check by hand Enter alone pops one tab of several out, and ↓ then
-    Enter chooses `HIDE` (`DOCK BACK` in a popout). W07.T5.b places `MOVE`, for its UX review.
+    Design note 10's list: in the check by hand Enter alone pops one tab of several out. Since
+    W07.T5.b put `MOVE` before `HIDE`, ↓ then Enter chooses `MOVE` on a main-grid tab (`DOCK BACK`
+    in a popout), as W07.T7 corrects this record; `MOVE`'s place is for its UX review.
   - **The menu** is bound to the tab element of the panel's group of the moment, since Dockview makes
     one for each group; a primary press on the tab closes it, a second `contextmenu` opens it afresh
     on its first item, and its items are read as it opens. The menu's `HIDE` gives the focus to the
@@ -921,3 +927,33 @@ None: the plan is client-only and moves no generated output.
     `raiseWindow`, as a second launch does, on `DOCK_CHANNELS.raiseMain`
     (`hyperion:dock:raise-main`).
   - **Not run yet:** the check by hand on the development machine (`owner-checks.md`).
+- **Deviations in W07.T7, as built (2026-12-23).**
+  - **`PAGE_CHORDS`** gains `Ctrl+M` and `Ctrl+Shift+Left`, `Right`, `Up` and `Down`. "binds none
+    of the page's chords" meets them on each platform's template; "counts the keyboard path's chords
+    among the page's", added, holds them in the list.
+  - **The guide's drafts** stand where Design note 13 places them, with lane menus' notes from the
+    W07.T3 and T4 reviews: a `DELETE` Key row (for the owner), Shift+F10 and the menu key in the key
+    table, and `<n> TABS` in "A popout's status line". `styles.css`'s rules for Dockview's strip
+    scrollbar and overflow dropdown, which match nothing since W07.T3, go; `theme.test.ts` reads the
+    drop's timing alone.
+  - **Where a record and the code differ, the guide follows the code:** the tab's menu's order is
+    `POP OUT`, `DOCK BACK`, `MOVE`, `HIDE` (W07.T4, T5.b); Escape, Tab and the blur give the focus
+    back, while the focus leaving a dock menu any other way, a press outside among them, leaves it
+    there (Design note 10, amended as the validation val-w07-t6 ruled).
+- **Ruled 2026-12-23 (the UX review agent, on W07.T7's guide drafts): accepted with amendments,
+  every one taken.**
+  - Colour's drawn characters gain `⌃`. The key table's prose names Ctrl+M's M key on another
+    script's layout and Ctrl with Shift for the resize (a must-fix).
+  - The clipped strip names every case Design note 9 lists. The tab's menu gives `MOVE` and `HIDE`
+    their keys and closes as the focus leaves it. `<n> TABS` is a draft, in the tab's menu's keys,
+    Escape back to it.
+  - The full group: its definition, a plate of its own (a panel's border, not its `--surface-1`),
+    the dock's own edge refused, and the shown panel's minimum below it. The move: its steps, the
+    `POP OUT` preview's words over the panel's own group, and the moving tab's outline.
+  - The resize states its unreachable edge, `DRAG TO RESIZE`, needing the owner's confirmation (a
+    must-fix). The live region speaks in the focused window, else the main one, of the shown
+    panel's share. Every row is marked a draft; `MOVE CANCELLED` names a press and the blur; the
+    refusal is shown in the layout bar; `CTRL` is Linux's and Windows' Control.
+  - Not taken: `MOVE` held back with its reason where no group can take the panel, which is
+    W07.T5.b's design (lane move). For the UX decision agent, from lane menus: whether the shown
+    refusal also stands at a locked tab's menu, and what Delete does inside the open menu.

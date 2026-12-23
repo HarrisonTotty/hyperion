@@ -243,19 +243,16 @@ describe("the dock's theme", () => {
     }).toEqual({ inRem: true, notInRem: [] });
   });
 
-  it("times the drop and the strip's scrollbar at 100 ms, none under reduced motion", () => {
+  it("times the drop at 100 ms, none under reduced motion", () => {
     const reduced = "@media (prefers-reduced-motion: reduce)";
 
+    // The strip has no scrollbar of Dockview's to time since W07.T3's `scrollbars: "native"`.
     expect([
       stylesheetRule(".dock-theme .dv-drop-target-container"),
-      stylesheetRule(".dock-theme .dv-scrollable .dv-scrollbar"),
       stylesheetRuleIn(reduced, ".dock-theme .dv-drop-target-container"),
-      stylesheetRuleIn(reduced, ".dock-theme .dv-scrollable .dv-scrollbar-horizontal"),
     ]).toEqual([
       expect.stringContaining("--dv-transition-duration: 100ms;"),
-      expect.stringContaining("transition-duration: 100ms;"),
       expect.stringContaining("--dv-transition-duration: 0ms;"),
-      expect.stringContaining("transition: none;"),
     ]);
   });
 

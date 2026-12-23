@@ -88,6 +88,20 @@ describe("the menu's accelerators (plan W06, W06.T7)", () => {
     expect(astray).toEqual([]);
   });
 
+  it("counts the keyboard path's chords among the page's", () => {
+    // The move's and the resize's (plan W07, W07.T7), which "binds none of the page's chords" then
+    // meets on each platform's template.
+    expect(PAGE_CHORDS).toEqual(
+      expect.arrayContaining([
+        "Ctrl+M",
+        "Ctrl+Shift+Left",
+        "Ctrl+Shift+Right",
+        "Ctrl+Shift+Up",
+        "Ctrl+Shift+Down",
+      ]),
+    );
+  });
+
   it("gives HYPERION's own items exactly Settings, Close Window and the scale's three", () => {
     const own = PLATFORMS.map((platform) =>
       menuAccelerators(menuTemplate(FULL, platform), platform)

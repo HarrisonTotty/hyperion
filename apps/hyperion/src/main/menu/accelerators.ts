@@ -9,8 +9,8 @@
  * full-screen role's F11 on Windows and Linux; none is a bare key, and none is F1 to F10. The page's
  * chords take Ctrl on every platform where they are written `Ctrl` (the dock's tabs), `CmdOrCtrl`
  * where they follow the platform (`VIEW`'s rate), or Shift with the dock's F6, so that on macOS
- * Ctrl+M and ⌘M are different chords. W07.T7 adds the keyboard path's chords to
- * {@link PAGE_CHORDS}.
+ * Ctrl+M and ⌘M are different chords. {@link PAGE_CHORDS} holds the keyboard path's chords too
+ * (W07.T7): the move's Ctrl+M and the resize's Ctrl+Shift with each arrow.
  */
 
 import type { MenuEntry, MenuRole } from "./template";
@@ -18,7 +18,7 @@ import type { MenuEntry, MenuRole } from "./template";
 /**
  * The page's chords (Design note 13): the keys the page takes with a modifier or a function key, in
  * Electron's accelerator syntax, which no menu accelerator may bind on any platform. One entry a
- * chord, with what binds it; W07.T7 appends the keyboard path's.
+ * chord, with what binds it, the keyboard path's among them (plan W07, W07.T7).
  */
 export const PAGE_CHORDS: ReadonlyArray<string> = [
   // `VIEW`'s rate, on its focused canvas.
@@ -30,6 +30,13 @@ export const PAGE_CHORDS: ReadonlyArray<string> = [
   // The dock's group focus (W02).
   "F6",
   "Shift+F6",
+  // The dock's keyboard move (W07.T5.b): Ctrl on every platform, so that ⌘M stays Minimize.
+  "Ctrl+M",
+  // The dock's keyboard resize (W07.T6), its arrows by `key`.
+  "Ctrl+Shift+Left",
+  "Ctrl+Shift+Right",
+  "Ctrl+Shift+Up",
+  "Ctrl+Shift+Down",
 ];
 
 /** An accelerator on each platform, or none there. */
