@@ -865,6 +865,10 @@ None: the plan is client-only and moves no generated output.
     one-group popout needs none, as Dockview puts it back itself; one with no box gets none.
     Headless, by the verdict's steps and a relaunch: no panel lost and no error at a dock back, a
     close, a hide, a reset or Restore Previous Layout.
+  - The validation's last fix (val-last, 2026-12-23): a move could carry into a popout the group
+    it came from, and its last panel's leaving recursed in `doRemoveGroup`. `keepOriginsOut`
+    (`dock/popoutOrigins.ts`) hears `onDidMutateLayout` and moves such a group's tabs into a fresh
+    group, every share and the active group kept, before the layout change reads it.
 - **Deviations in W03.T8, as built (2026-12-11).**
   - `PanelWindowPlace` is a union, its popout member `{ kind: "popout"; box: ScreenBox }`.
     `restoredBox` is on `hyperion:dock:restored-box`. `DockHandlerDeps` gains `restoredBox(box)`,

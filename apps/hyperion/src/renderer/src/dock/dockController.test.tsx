@@ -48,7 +48,7 @@ import { dockBack, popOut, popoutWindowOf, watchPopouts } from "./popouts";
 import { DEFAULT_PRESET } from "./presets";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import { createWholesale, type WholesaleTarget } from "./wholesale";
-import { createViewLock, type ViewLock } from "./viewLock";
+import { createViewLock, lockOptions, type ViewLock } from "./viewLock";
 
 /**
  * A controller of a development build over a fresh fixture, at 20 px to the rem, reporting to
@@ -1749,6 +1749,382 @@ describe("a restored popout whose origin group has gone (plan W03, W03.T6)", () 
       expect(standing(api, "list-test")).toBe("grid");
     },
   );
+});
+
+/**
+ * How a test moves a tab alone in its group beside a popout's group: by the keyboard's move
+ * (`movePanel`), or as Dockview's drops call, a tab's (`panel.api.moveTo`) or its group's by the
+ * header (`group.api.moveTo`). Each carries the whole group, with its ID.
+ */
+type BesideWay = "the keyboard" | "a tab's drop" | "a header's drop";
+
+/** Moves `panel`, alone in its group, to `side` of `beside`'s group, `way`. */
+function moveBeside(
+  controller: DockController,
+  api: DockviewApi,
+  way: BesideWay,
+  panel: PanelInstanceId,
+  beside: PanelInstanceId,
+  side: "right" | "bottom" = "right",
+): void {
+  const target = panelOf(api, beside).group;
+  switch (way) {
+    case "the keyboard":
+      move(controller, panel, { kind: "group", group: target.id, side });
+      break;
+    case "a tab's drop":
+      panelOf(api, panel).api.moveTo({ group: target, position: side });
+      break;
+    case "a header's drop":
+      panelOf(api, panel).group.api.moveTo({ group: target, position: side });
+      break;
+  }
+}
+
+/**
+ * The verdict's steps (val-last): TEST PATTERN and TEST PATTERN 2 sharing a group, TEST PATTERN 2
+ * popped out by its tab, and TEST PATTERN moved `way` to `side` of it there, which carries the
+ * group the popout came from into it.
+ */
+async function originCarriedIn(
+  way: BesideWay,
+  side: "right" | "bottom" = "right",
+  bridge: DockBridge | null = null,
+): Promise<{
+  readonly controller: DockController;
+  readonly api: DockviewApi;
+  readonly popout: OpenedPopout;
+  readonly opened: ReadonlyArray<OpenedPopout>;
+}> {
+  const { opened } = popoutWindows();
+  const { controller, fixture } = await defaultDock(bridge);
+  const { api } = fixture;
+  api.addPanel({
+    id: "test-pattern:2",
+    component: "test-pattern",
+    title: "TEST PATTERN 2",
+    position: { referencePanel: "test-pattern", direction: "within" },
+  });
+  const popout = await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+  moveBeside(controller, api, way, "test-pattern", "test-pattern:2", side);
+  return { controller, api, popout, opened };
+}
+
+/** The ID of each group under `node`. */
+function idsOf(node: DockviewNodeJson): ReadonlyArray<string> {
+  return node.type === "leaf" ? [node.data.id] : node.data.flatMap(idsOf);
+}
+
+/** Whether a popout of `layout` names as the group it came from a group standing in it. */
+function holdsItsOrigin(layout: DockviewLayoutJson): boolean {
+  return (layout.popoutGroups ?? []).some((popout) => {
+    const ids = "grid" in popout ? idsOf(popout.grid.root) : [popout.data.id];
+    return popout.gridReferenceGroup !== undefined && ids.includes(popout.gridReferenceGroup);
+  });
+}
+
+/** Each group under `node`: its tabs, the one it shows, and its size. */
+function leaves(node: DockviewNodeJson): ReadonlyArray<unknown> {
+  return node.type === "leaf"
+    ? [[node.data.views, node.data.activeView, node.size]]
+    : node.data.flatMap(leaves);
+}
+
+/** The popouts' groups in `api`'s dock: each one's tabs, the one it shows, and its size. */
+function popoutGroupsOf(api: DockviewApi): ReadonlyArray<unknown> {
+  return (keptLayout(api.toJSON()).popoutGroups ?? []).flatMap((popout) =>
+    "grid" in popout ? leaves(popout.grid.root) : [[popout.data.views, popout.data.activeView]],
+  );
+}
+
+describe("a popout that comes to hold the group it came from (plan W03, W03.T6; val-last)", () => {
+  const ways: ReadonlyArray<BesideWay> = ["the keyboard", "a tab's drop", "a header's drop"];
+
+  it.each(ways)("keeps TEST PATTERN, carried in by %s, as it is hidden", async (way) => {
+    const { controller, api } = await originCarriedIn(way);
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    controller.hide("test-pattern");
+
+    expect([standing(api, "test-pattern"), api.getPopouts().length, columns(api)]).toEqual([
+      "none",
+      0,
+      [["list-test"], ["test-pattern:2"]],
+    ]);
+  });
+
+  it.each(ways)("keeps TEST PATTERN, carried in by %s, as it moves out", async (way) => {
+    const { controller, api } = await originCarriedIn(way);
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "right",
+    });
+
+    expect([standing(api, "test-pattern"), api.getPopouts().length]).toEqual(["grid", 0]);
+  });
+
+  it.each(ways)("resets to the default once TEST PATTERN is carried in by %s", async (way) => {
+    const { controller, api } = await originCarriedIn(way);
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    const outcome = await createWholesale(controller, api)({ kind: "reset" });
+
+    expect([outcome, columns(api), api.getPopouts().length]).toEqual([
+      { kind: "applied" },
+      [["test-pattern"], ["list-test"]],
+      0,
+    ]);
+  });
+
+  it("keeps TEST PATTERN carried in through another popout first", async () => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    api.addPanel({
+      id: "test-pattern:2",
+      component: "test-pattern",
+      title: "TEST PATTERN 2",
+      position: { referencePanel: "test-pattern", direction: "within" },
+    });
+    await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+    await poppedOut(api, panelOf(api, "list-test"), opened);
+    moveBeside(controller, api, "a header's drop", "test-pattern", "list-test");
+    moveBeside(controller, api, "a header's drop", "test-pattern", "test-pattern:2");
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    controller.hide("test-pattern");
+
+    expect([standing(api, "test-pattern"), standing(api, "list-test")]).toEqual(["none", "popout"]);
+  });
+
+  it("keeps the focus on the tab the keyboard moved", async () => {
+    const { popout } = await originCarriedIn("the keyboard");
+
+    expect(focusIn(popout)).toBe("tab TEST PATTERN");
+  });
+
+  it("names the group it moves the tabs into by a UUID, as a popout's name needs", async () => {
+    // Dockview reopens a popout under its first group's ID, which main opens only where it is a
+    // UUID; with its companion docked back, that group is the popout's first.
+    const { api } = await originCarriedIn("a tab's drop");
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    const ids = (keptLayout(api.toJSON()).popoutGroups ?? []).flatMap((popout) =>
+      "grid" in popout ? idsOf(popout.grid.root) : [popout.data.id],
+    );
+
+    expect(ids).toEqual([
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u),
+    ]);
+  });
+
+  it.each([
+    ["at the popout's right", "right", false],
+    ["at the popout's bottom", "bottom", false],
+    ["beside two groups", "right", true],
+    ["below two groups", "bottom", true],
+  ] as const)(
+    "keeps the shares Dockview's drop gave, and its active group, %s",
+    async (_name, side, three) => {
+      // A watch made before the controller's sees the popout as the drop left it, before the
+      // repair: Dockview tells its listeners in the order they came.
+      const fixture = dockFixture();
+      let dropped: ReadonlyArray<unknown> | null = null;
+      const watch = fixture.api.onDidMutateLayout(({ kind }) => {
+        if (
+          kind === "move" &&
+          dropped === null &&
+          panelOf(fixture.api, "test-pattern").api.location.type === "popout"
+        ) {
+          dropped = [popoutGroupsOf(fixture.api), fixture.api.activeGroup?.activePanel?.id];
+        }
+      });
+      onTestFinished(() => {
+        watch.dispose();
+      });
+      const controller = new DockController(fixture.api, {
+        developmentBuild: true,
+        remPx: () => 20,
+        newGroupId: () => crypto.randomUUID(),
+        states: new PanelStates(),
+        bridge: null,
+      });
+      onTestFinished(() => {
+        controller.dispose();
+      });
+      controller.restore(controller.defaultSaved());
+      const { api } = fixture;
+      const { opened } = popoutWindows();
+      api.addPanel({
+        id: "test-pattern:2",
+        component: "test-pattern",
+        title: "TEST PATTERN 2",
+        position: { referencePanel: "test-pattern", direction: "within" },
+      });
+      await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+      if (three) {
+        moveBeside(controller, api, "a tab's drop", "list-test", "test-pattern:2", side);
+      }
+      moveBeside(
+        controller,
+        api,
+        "a tab's drop",
+        "test-pattern",
+        three ? "list-test" : "test-pattern:2",
+        side,
+      );
+
+      expect([
+        [popoutGroupsOf(api), api.activeGroup?.activePanel?.id],
+        holdsItsOrigin(controller.saved().dockview),
+      ]).toEqual([dropped, false]);
+    },
+  );
+
+  it.each([
+    ["its own", "test-pattern:3"],
+    ["another's", "list-test"],
+  ] as const)(
+    "keeps a group's tabs in their order, the one it shows, and the dock's active group, %s",
+    async (_name, active) => {
+      const { opened } = popoutWindows();
+      const { controller, fixture } = await defaultDock();
+      const { api } = fixture;
+      for (const [id, title] of [
+        ["test-pattern:2", "TEST PATTERN 2"],
+        ["test-pattern:3", "TEST PATTERN 3"],
+        ["test-pattern:4", "TEST PATTERN 4"],
+      ] as const) {
+        api.addPanel({
+          id,
+          component: "test-pattern",
+          title,
+          position: { referencePanel: "test-pattern", direction: "within" },
+        });
+      }
+      await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+      panelOf(api, "test-pattern:3").api.setActive();
+      panelOf(api, active).api.setActive();
+      moveBeside(controller, api, "a header's drop", "test-pattern", "test-pattern:2");
+
+      expect([
+        popoutGroupsOf(api),
+        api.activeGroup?.activePanel?.id,
+        holdsItsOrigin(controller.saved().dockview),
+      ]).toEqual([
+        [
+          [["test-pattern:2"], "test-pattern:2", 512],
+          [["test-pattern", "test-pattern:3", "test-pattern:4"], "test-pattern:3", 512],
+        ],
+        active,
+        false,
+      ]);
+    },
+  );
+
+  it.each([
+    ["a tab's drop", ["TEST PATTERN POPOUT"]],
+    // The keyboard's move holds Dockview's words; its session says its own as it ends.
+    ["the keyboard", []],
+  ] as const)("says nothing of the repair after %s", async (way, said) => {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(null, { getAnnouncement: everyKindSaid });
+    const { api } = fixture;
+    onTestFinished(fixture.announcer.setup(document));
+    api.addPanel({
+      id: "test-pattern:2",
+      component: "test-pattern",
+      title: "TEST PATTERN 2",
+      position: { referencePanel: "test-pattern", direction: "within" },
+    });
+    const popout = await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+    onTestFinished(fixture.announcer.setup(popout.second.document));
+    await settled();
+    const heard = await announcements(async () => {
+      moveBeside(controller, api, way, "test-pattern", "test-pattern:2");
+      await settled();
+    }, [document, popout.second.document]);
+
+    expect(heard.map((region) => region.textContent)).toEqual(said);
+  });
+
+  it("lets no layout change, save or title read a popout holding its origin", async () => {
+    const main = fakeDock();
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    api.addPanel({
+      id: "test-pattern:2",
+      component: "test-pattern",
+      title: "TEST PATTERN 2",
+      position: { referencePanel: "test-pattern", direction: "within" },
+    });
+    await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+    await settled();
+    controller.savedAs("SPLIT", controller.saved().dockview);
+    const titles: string[] = [];
+    controller.station.watch(() => {
+      titles.push(controller.station.get());
+    });
+    // The report, the save and the title read the layout at Dockview's layout change.
+    const read: boolean[] = [];
+    const watch = api.onDidLayoutChange(() => {
+      read.push(holdsItsOrigin(keptLayout(api.toJSON())));
+    });
+    onTestFinished(() => {
+      watch.dispose();
+    });
+    moveBeside(controller, api, "a tab's drop", "test-pattern", "test-pattern:2");
+    await settled();
+    controller.flush();
+
+    expect([read, main.saved.some((layout) => holdsItsOrigin(layout.dockview)), titles]).toEqual([
+      [false],
+      false,
+      ["CUSTOM"],
+    ]);
+  });
+
+  it("brings the layout back by Restore Previous Layout, its last panel then leaving soundly", async () => {
+    const { controller, api, opened } = await originCarriedIn("a tab's drop");
+    dockBack(api, panelOf(api, "test-pattern:2").group);
+    const wholesale = createWholesale(controller, api);
+    await wholesale({ kind: "reset" });
+    const restored = wholesale({ kind: "restore-previous" });
+    await vi.waitFor(() => {
+      expect(opened.length).toBe(2);
+    });
+    nthPopout(opened, 1).second.window.dispatchEvent(new Event("load"));
+    const outcome = await restored;
+    controller.hide("test-pattern");
+
+    expect([outcome, standing(api, "test-pattern"), api.getPopouts().length]).toEqual([
+      { kind: "applied" },
+      "none",
+      0,
+    ]);
+  });
+
+  it("repairs a popout under Dockview's own lock, its share kept", async () => {
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    const { opened } = popoutWindows();
+    api.addPanel({
+      id: "test-pattern:2",
+      component: "test-pattern",
+      title: "TEST PATTERN 2",
+      position: { referencePanel: "test-pattern", direction: "within" },
+    });
+    await poppedOut(api, panelOf(api, "test-pattern:2"), opened);
+    api.updateOptions(lockOptions(true));
+    moveBeside(controller, api, "a tab's drop", "test-pattern", "test-pattern:2");
+
+    expect([popoutGroupsOf(api), holdsItsOrigin(controller.saved().dockview)]).toEqual([
+      [
+        [["test-pattern:2"], "test-pattern:2", 512],
+        [["test-pattern"], "test-pattern", 512],
+      ],
+      false,
+    ]);
+  });
 });
 
 describe("the keyboard move's answer (plan W07, W07.T5.b)", () => {

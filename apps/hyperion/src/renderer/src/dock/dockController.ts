@@ -60,6 +60,7 @@ import {
   type ShownPanel,
   showPosition,
 } from "./placement";
+import { keepOriginsOut } from "./popoutOrigins";
 import {
   notPoppedOut,
   popOut,
@@ -252,6 +253,8 @@ export class DockController {
   // A pop out whose window did not open, which the layout bar states, and a popout with the focus
   // hears (W07.T5.b, val-stack-3).
   readonly #stopPopoutFailures: () => void;
+  // No popout holds the group it came from, which a move can carry into it (W03.T6, val-last).
+  readonly #stopOriginsOut: () => void;
   // Station Layouts' changes, one at a time (plan W06, W06.T3 and T4).
   readonly #wholesale: (target: WholesaleTarget) => Promise<WholesaleOutcome>;
   // The panels whose closed popout's box main is asked about, each shown once it answers (W03.T8).
@@ -314,6 +317,7 @@ export class DockController {
         this.#announcer.announce(text);
       }
     });
+    this.#stopOriginsOut = keepOriginsOut(api);
     this.#wholesale = createWholesale(this, api);
   }
 
@@ -898,11 +902,13 @@ export class DockController {
    * @remarks
    * Dockview's `moveTo` takes the drop's path (`_doMoveGroupOrPanel`): a new group takes a fresh ID
    * and half the target's size, a side from a group of one moves that group, keeping its ID, but
-   * for a popout's only group, and a popout the move empties closes, by W03's close path. The panel
-   * tells its location once, at the move's end (`deferLocationChange`), so its host rebinds as after
-   * a drag. Dockview's layout change then reads the places, the report, the save and the title. A
-   * group that no longer stands or is hidden, such as one a popped-out group left, takes nothing,
-   * nor does the panel's own strip, where it stands already.
+   * for a popout's only group and for one carried into the popout it came from, whose tabs
+   * `keepOriginsOut` moves into a fresh group (W03.T6), and a popout the move empties closes, by
+   * W03's close path. The panel tells its location once, at the move's end
+   * (`deferLocationChange`), so its host rebinds as after a drag. Dockview's layout change then
+   * reads the places, the report, the save and the title. A group that no longer stands or is
+   * hidden, such as one a popped-out group left, takes nothing, nor does the panel's own strip,
+   * where it stands already.
    *
    * The move holds the announcer (W07.T1), the pop out until its window has opened, so that
    * Dockview's live region calls no lone group's change of window a dock back or a popout
@@ -1256,6 +1262,7 @@ export class DockController {
       move.dispose();
     }
     this.#stopPopoutFailures();
+    this.#stopOriginsOut();
     this.#stationWatchers.clear();
     this.#cancelSave();
   }

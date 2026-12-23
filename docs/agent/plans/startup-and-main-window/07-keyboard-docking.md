@@ -993,3 +993,6 @@ leave)`, which runs `leave` and gives the focus it drops to `focusHeirOf(api, it
   by the dock's `api.id`, of a window that did not open, whatever asked; the controller states
   `<PANEL> NOT POPPED OUT: its window did not open` in the layout bar, and the dock's announcer says
   it only in a popout with the focus, where the bar can't be heard. The move says nothing.
+- **No move leaves a popout holding its origin (val-last, 2026-12-23).** Note 4's group of one,
+  carried into the popout it came from, has its tabs moved into a fresh group by plan 03's
+  `keepOriginsOut` within the move: the move's words are said once, and its tab keeps the focus.
