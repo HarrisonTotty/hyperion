@@ -18,6 +18,7 @@ import { isTextEntry } from "../lib/textEntry";
 import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import type { ResizeDirection } from "./dockCommands";
 import type { DockController } from "./dockController";
+import { focusedGroupIn } from "./groupFocus";
 import type { MoveSession } from "./moveSession";
 import {
   axisOf,
@@ -108,14 +109,6 @@ export function resizeChord(press: LayoutKeyPress): ResizeDirection | null {
   return RESIZE_ARROWS[press.key] ?? null;
 }
 
-/** The group holding `document`'s focus: its tab strip's or its content's. */
-function focusedGroup(api: DockviewApi, document: Document): DockviewGroupPanel | undefined {
-  const focused = document.activeElement;
-  return api.groups.find(
-    (group) => group.element.ownerDocument === document && group.element.contains(focused),
-  );
-}
-
 function lengthOf(group: DockviewGroupPanel, axis: ResizeAxis): number {
   return axis === "width" ? group.api.width : group.api.height;
 }
@@ -141,7 +134,7 @@ function watchResize(deps: LayoutKeysDeps, document: Document): LayoutChordWatch
   return {
     pressed: (event) => {
       const direction = resizeChord(event);
-      const group = direction === null ? undefined : focusedGroup(deps.api, document);
+      const group = direction === null ? undefined : focusedGroupIn(deps.api, document);
       if (direction === null || group === undefined) {
         return false;
       }

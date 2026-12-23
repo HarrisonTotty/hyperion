@@ -15,6 +15,7 @@ import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { instanceId, type PanelInstanceId, parseInstanceId } from "./catalogue";
 import type { MovePanelCommand } from "./dockCommands";
 import type { DockController } from "./dockController";
+import { contentHolds, focusedGroupIn } from "./groupFocus";
 import {
   joinMoveWords,
   type MoveKey,
@@ -139,30 +140,24 @@ export function instanceOf(id: string): PanelInstanceId | null {
 
 /**
  * The panel a Ctrl+M in `document` moves (Design note 3): the one whose tab has the focus, or the
- * shown panel of the group whose content has it; none for any other focus, a header's action's
- * among them.
+ * shown panel of the group whose content has it, a GPU panel's beside the grid among them
+ * (`groupFocus.ts`); none for any other focus, a header's action's among them.
  */
 function panelFocusedIn(api: DockviewApi, document: Document): PanelInstanceId | null {
   const focused = document.activeElement;
-  if (focused === null) {
+  const group = focusedGroupIn(api, document);
+  if (focused === null || group === undefined) {
     return null;
   }
-  for (const group of api.groups) {
-    if (group.element.ownerDocument !== document || !group.element.contains(focused)) {
-      continue;
-    }
-    const tab = focused.closest(".dv-tab");
-    if (tab !== null && group.model.tabsListElement.contains(tab)) {
-      const panel = group.model.getPanelForTab(tab);
-      return panel === undefined ? null : instanceOf(panel.id);
-    }
-    const content = group.element.querySelector(".dv-content-container");
-    if (content !== null && content.contains(focused) && group.activePanel !== undefined) {
-      return instanceOf(group.activePanel.id);
-    }
-    return null;
+  const tab = focused.closest(".dv-tab");
+  if (tab !== null && group.model.tabsListElement.contains(tab)) {
+    const panel = group.model.getPanelForTab(tab);
+    return panel === undefined ? null : instanceOf(panel.id);
   }
-  return null;
+  const inContent =
+    group.element.querySelector(".dv-content-container")?.contains(focused) === true ||
+    group.panels.some((panel) => contentHolds(panel, focused));
+  return inContent && group.activePanel !== undefined ? instanceOf(group.activePanel.id) : null;
 }
 
 /** What a move ends with, as it is said (Design note 12). */

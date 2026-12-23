@@ -7,6 +7,7 @@ import { dockFixture } from "../test/dockFixture";
 import { announcements } from "../test/liveRegions";
 import { movingDock, type MovingDock, tabOf } from "../test/movingDock";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
+import { renderOverlayOf } from "../test/renderOverlay";
 import { DockController } from "./dockController";
 import { addDockDocumentSetup, openDockDocument } from "./dockDocuments";
 import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
@@ -102,6 +103,19 @@ describe("the keyboard's resize keys (plan W07, W07.T6)", () => {
     await user.keyboard(CTRL_SHIFT_RIGHT);
 
     expect(panelOf(api, "test-pattern").group.api.width).toBe(640);
+  });
+
+  it("resizes from the content of a panel rendered always, beside the grid", async () => {
+    const user = userEvent.setup();
+    const api = await resizable();
+    const testPattern = panelOf(api, "test-pattern");
+    // As a GPU panel renders, its content in Dockview's overlay, which a click there focuses.
+    testPattern.api.setRenderer("always");
+    renderOverlayOf(testPattern).focus();
+
+    await user.keyboard(CTRL_SHIFT_RIGHT);
+
+    expect(testPattern.group.api.width).toBe(640);
   });
 
   it("leaves it in a text field alone", async () => {
@@ -219,6 +233,38 @@ describe("the keyboard's resize keys (plan W07, W07.T6)", () => {
 
     expect(listTest.group.api.width).toBe(before - 40);
   });
+
+  it("runs from a panel rendered always in a second window's document", async () => {
+    const { opened } = popoutWindows({ holdLoad: true });
+    const api = await resizable();
+    const listTest = panelOf(api, "list-test");
+    const done = popOut(api, listTest.group);
+    const popout = nthPopout(opened, 0);
+    popout.load();
+    if (!(await done)) {
+      throw new Error("LIST TEST's group pops out");
+    }
+    api.addPanel({
+      id: "test-pattern:2",
+      component: "test-pattern",
+      title: "TEST PATTERN 2",
+      position: { referenceGroup: listTest.group, direction: "right" },
+    });
+    onTestFinished(openDockDocument(popout.second.document));
+    popout.second.document.documentElement.style.fontSize = "20px";
+    const user = userEvent.setup({ document: popout.second.document });
+    const before = listTest.group.api.width;
+    listTest.api.setRenderer("always");
+    const overlay = renderOverlayOf(listTest);
+    overlay.focus();
+
+    await user.keyboard(CTRL_SHIFT_LEFT);
+
+    expect([overlay.ownerDocument === popout.second.document, listTest.group.api.width]).toEqual([
+      true,
+      before - 40,
+    ]);
+  });
 });
 
 /** A press of `key` with Ctrl and Shift held, and what else `rest` gives. */
@@ -296,6 +342,19 @@ describe("the move's chord (plan W07, W07.T5.b)", () => {
     await user.keyboard("{Control>}m{/Control}");
 
     expect(moving(move)).toBe("list-test");
+  });
+
+  it("starts it from the content of a panel rendered always, beside the grid", async () => {
+    const user = userEvent.setup();
+    const { api, move } = await movingDock();
+    const testPattern = panelOf(api, "test-pattern");
+    // As a GPU panel renders, its content in Dockview's overlay, which a click there focuses.
+    testPattern.api.setRenderer("always");
+    renderOverlayOf(testPattern).focus();
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect(moving(move)).toBe("test-pattern");
   });
 
   it("takes Ctrl+M where the layout types another script at KeyM", async () => {
@@ -492,5 +551,30 @@ describe("the move's chord (plan W07, W07.T5.b)", () => {
     await user.keyboard("{Control>}m{/Control}");
 
     expect(moving(move)).toBe("list-test");
+  });
+
+  it("runs from a panel rendered always in a second window's document", async () => {
+    const { opened } = popoutWindows({ holdLoad: true });
+    const { api, move, deps } = await movingDock();
+    const listTest = panelOf(api, "list-test");
+    // Held, so that jsdom's own late `load` lays nothing out again under the focus.
+    const done = popOut(api, listTest.group);
+    const popout = nthPopout(opened, 0);
+    popout.load();
+    if (!(await done)) {
+      throw new Error("LIST TEST's group pops out");
+    }
+    onTestFinished(watchLayoutKeys(deps)(popout.second.document));
+    const user = userEvent.setup({ document: popout.second.document });
+    listTest.api.setRenderer("always");
+    const overlay = renderOverlayOf(listTest);
+    overlay.focus();
+
+    await user.keyboard("{Control>}m{/Control}");
+
+    expect([overlay.ownerDocument === popout.second.document, moving(move)]).toEqual([
+      true,
+      "list-test",
+    ]);
   });
 });

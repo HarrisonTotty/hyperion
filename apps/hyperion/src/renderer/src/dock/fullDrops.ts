@@ -11,6 +11,7 @@
 import type { DockviewGroupDropLocation, DockviewGroupPanel, Position } from "dockview-react";
 
 import type { DockAnnouncer } from "./announcer";
+import { groupHolds } from "./groupFocus";
 import { isNode, type TabStrips } from "./tabStrip";
 
 /** The words a refused drop shows over the full group, and announces (Design note 8). */
@@ -178,9 +179,11 @@ export function refuseFullDrops(
       element.className = "dock-drop-refusal";
       element.append(refusalWords(document));
       document.body.append(element);
-      // The drag leaving the group, or its end, takes the words away, in whichever window.
+      // The drag leaving the group, or its end, takes the words away, in whichever window; a GPU
+      // panel's content stands beside the grid (`groupFocus.ts`), and Dockview's drop target hears
+      // a drag over it.
       const left = (event: DragEvent): void => {
-        if (!isNode(event.relatedTarget) || !group.element.contains(event.relatedTarget)) {
+        if (!isNode(event.relatedTarget) || !groupHolds(group, event.relatedTarget)) {
           leave();
         }
       };

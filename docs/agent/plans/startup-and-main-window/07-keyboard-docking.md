@@ -962,3 +962,8 @@ None: the plan is client-only and moves no generated output.
   - Not taken: `MOVE` held back with its reason where no group can take the panel, which is
     W07.T5.b's design (lane move). For the UX decision agent, from lane menus: whether the shown
     refusal also stands at a locked tab's menu, and what Delete does inside the open menu.
+- **The validation's fixes in W07.T5.b (val-stack-3, 2026-12-23).** `dock/groupFocus.ts` finds a
+  group by a node (`focusedGroupIn`, `groupHolds`, `contentHolds`), counting a panel rendered
+  `"always"`'s content, which Dockview keeps in a `div.dv-render-overlay` beside the grid, so a GPU
+  panel's included. The move's and the resize's chords, `dockKeys`' F6 and Ctrl+], and the full
+  strip's refusal use it; a later lookup by node should too, not `group.element.contains`.

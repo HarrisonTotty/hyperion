@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { renderOverlayOf } from "../test/renderOverlay";
 import { watchDockKeys } from "./dockKeys";
 
 /**
@@ -47,6 +48,24 @@ describe("watchDockKeys", () => {
     await user.keyboard("{F6}");
 
     expect(screen.getByRole("tab", { name: "Z" })).toHaveFocus();
+  });
+
+  it("steps from the content of a panel rendered always, not from the active group", async () => {
+    const user = userEvent.setup();
+    const api = fourGroups();
+    const c = api.getPanel("c");
+    if (c === undefined) {
+      throw new Error("the dock shows C");
+    }
+    // As a GPU panel renders, its content in Dockview's overlay, beside the grid.
+    c.api.setRenderer("always");
+    renderOverlayOf(c).focus();
+    api.getPanel("a")?.group.api.setActive();
+
+    await user.keyboard("{F6}");
+
+    // From C, wrapping, where the active group's step would give Z.
+    expect(screen.getByRole("tab", { name: "A" })).toHaveFocus();
   });
 
   it("steps past the place a popped-out group leaves in the main grid", async () => {

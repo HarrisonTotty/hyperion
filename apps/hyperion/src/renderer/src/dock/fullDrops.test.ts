@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { poppedOut, popoutWindows } from "../test/popoutWindows";
+import { renderOverlayOf } from "../test/renderOverlay";
 import {
   type DragTransfer,
   type DropEvent,
@@ -335,6 +336,22 @@ describe("a full group's drops (plan W07, W07.T2.b)", () => {
     end(dock);
 
     expect(refusalShown()).toBeNull();
+  });
+
+  it("keeps the reason as the drag goes into a panel rendered always, beside the grid", () => {
+    const dock = refusing();
+    const b = dock.api.getPanel("b");
+    if (b === undefined) {
+      throw new Error("the dock shows B");
+    }
+    // As a GPU panel renders, its content in Dockview's overlay, whose drags its group's target hears.
+    b.api.setRenderer("always");
+    dock.overlay(dropEvent("content", "center", groupOf(dock.api, "b"), dragOf(dock.api, "a")));
+    groupOf(dock.api, "b").element.dispatchEvent(
+      new MouseEvent("dragleave", { bubbles: true, relatedTarget: renderOverlayOf(b) }),
+    );
+
+    expect(screen.getByText("TAB STRIP FULL:").parentElement?.textContent).toBe(TAB_STRIP_FULL);
   });
 
   it("announces a refused drop once a drag", () => {

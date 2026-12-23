@@ -11,6 +11,7 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
 import { isTextEntry } from "../lib/textEntry";
+import { focusedGroupIn } from "./groupFocus";
 
 /**
  * The groups standing in `document`, the main window's grid's or a popout's (plan W03, W03.T3), in
@@ -29,14 +30,14 @@ function groupsIn(api: DockviewApi, document: Document): ReadonlyArray<DockviewG
 }
 
 /**
- * The group holding `document`'s focus, else the dock's active group where it stands in `document`:
- * a key pressed in one window never steps another's tabs.
+ * The group holding `document`'s focus, a GPU panel's content beside the grid included
+ * (`groupFocus.ts`), else the dock's active group where it stands in `document`: a key pressed in
+ * one window never steps another's tabs.
  */
 function focusedGroup(api: DockviewApi, document: Document): DockviewGroupPanel | undefined {
-  const focused = document.activeElement;
   const active = api.activeGroup;
   return (
-    api.groups.find((group) => group.element.contains(focused)) ??
+    focusedGroupIn(api, document) ??
     (active?.element.ownerDocument === document ? active : undefined)
   );
 }
