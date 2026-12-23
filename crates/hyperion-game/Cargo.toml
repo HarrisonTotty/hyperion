@@ -25,7 +25,7 @@ hyperion-sim.workspace = true
 criterion.workspace = true
 hyperion-testkit.workspace = true
 
-# The tick at both loads (plan G03, T12).
+# The tick at the three loads (plan G03, T12).
 [[bench]]
 name = "tick"
 harness = false

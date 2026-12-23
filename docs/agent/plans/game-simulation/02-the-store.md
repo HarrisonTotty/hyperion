@@ -1,14 +1,17 @@
 # Plan G02: The store, `hyperion-ecs`
 
+- **Status:** built, 2026-12-22: T1.a to T10, landed as one stack on G01's report (L10.1, L10.2,
+  L10.4), with M1's design review and its speed step. T11 is a later series' (Decision 11, L12.2).
 - **Milestones:** M1, G02.T1.a to G02.T7, after which the choice is not reopened (spec:354-355),
   with its ECS design review on T7's figures. M2, G02.T8 to G02.T10: joins, change detection and
   relations. Both land together on G01's report (L10.1, L10.4), before G03.T6. G02.T11, rows and
-  patches, is a later series' (Decision 11, L12.2), so the store that lands is the spike's
-  cut with the design review's twelve changes and the stack validation's fixes (Risks).
+  patches, is a later series' (Decision 11, L12.2), so the store built is the spike's cut with the
+  design review's twelve changes, the stack validation's fixes and the review's C1 (with the fixes
+  of L15.2 and L16.1) and C2 (Risks).
 - **Depends on:** [G01](01-the-spike.md)'s report (Decision 5), which has landed
   (`docs/measurements/ecs-spike/README.md`): C2 is not met, on the mean or the p99, so the choice
   stands. Nothing else in this set. T1.a to T10 were built, and T7's bench run untimed, on a held
-  branch before the report; they land as one stack (L1.1, L10.1, L10.2, L12.2).
+  branch before the report, and landed as one stack (L1.1, L10.1, L10.2, L12.2).
 - **Specification sections covered** (in
   [the specification](../../brainstorming/game-simulation-ecs.md), "spec" below): "The store" but
   its schedule (G03's); "Entities and the generator's IDs", its first two bullets; "Crates and

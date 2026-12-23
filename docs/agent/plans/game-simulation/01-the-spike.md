@@ -37,7 +37,7 @@ says so first, its figures go to the owner (Decision 5) and G02 waits.
 - Not here: anything that lands but T1 and the report. No `hyperion-ecs` or `hyperion-game` (G02,
   G03): the lane's crates are `spike-*`, archived with the branch. No gameplay: the kernels are
   stand-ins with fixed constants. No run on the owner's machines (R1.10): the 4 ms line on the
-  i7-8665U is G03's ask. Not settled: the bytemuck claim (spec:821-823).
+  i7-8665U is G03's ask. Not settled: the bytemuck claim (spec:869-871).
 
 ## Provides
 

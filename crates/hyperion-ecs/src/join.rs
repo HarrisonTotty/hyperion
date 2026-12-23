@@ -129,8 +129,9 @@ impl<'a, T> Required<'a> for &'a Column<T> {}
 
 /// A column written in a join: each row yields a [`Mut`], which stamps it on `deref_mut`.
 ///
-/// Its values and stamps advance with `nth`, O(1) on a slice iterator, so items borrow for the
-/// join's lifetime; taking it marks the column's summary (G02 Design notes 6 and 12).
+/// Its values and stamps advance by `next` to the next row, or by `nth` past rows skipped, both
+/// O(1) on a slice iterator, so items borrow for the join's lifetime; taking it marks the column's
+/// summary (G02 Design notes 6 and 12).
 #[derive(Debug)]
 pub struct Write<'a, T> {
     pub(crate) ids: &'a [EntityId],

@@ -9,10 +9,10 @@ materialisation) are later series': their plans stay as written, each marked so,
 until its series opens. This file is the index: the plans' scope, order, shared names and
 conventions. The brainstorm is the specification: a plan says how to build a part of it, never what
 to build, and where they disagree the brainstorm wins until it is revised. Its
-[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 11) and the rulings
-(`.git/hyperion-records/ecs-plans/rulings.md`, R1.1 to R7.4 and the owner's O1 and O2, cited by ID,
-and those made while building, L1.1 on) bind every plan; by Decisions 4 and 11, nothing in this
-series sets physics, gameplay, AI or LLM behaviour.
+[Decisions](../../brainstorming/game-simulation-ecs.md#decisions) (1 to 11) and the rulings (R1.1
+to R7.4 and the owner's O1 and O2, cited by ID, and those made while building, L1.1 on) bind every
+plan. The rulings are kept outside the repository, and each plan states what it takes from them. By
+Decisions 4 and 11, nothing in this series sets physics, gameplay, AI or LLM behaviour.
 
 ## Outcome
 
@@ -218,8 +218,7 @@ game; `subscriptions/session.rs`, `convert/session/{craft,rejection}.rs` and
 `session/seams/{clock,ship,craft,knowledge}.rs` in the server; `scene/craft.rs` in the protocol.
 This series builds `hyperion-ecs`'s names but those marked T11, `hyperion-game`'s that G03 owns, and
 the last table's of G02 and G03. A name that only G04 to G10 own or extend is a later series', and
-so is any extension of theirs: it stands as written until its series re-validates it. Names two
-plans still disagree on are listed in `.git/hyperion-records/ecs-plans/readme-conflicts.md`.
+so is any extension of theirs: it stands as written until its series re-validates it.
 
 ### `hyperion-ecs` (under `crates/hyperion-ecs/src/`; the layout behind the names is G02's)
 
@@ -233,7 +232,7 @@ plans still disagree on are listed in `.git/hyperion-records/ecs-plans/readme-co
 | `Scratch<T>` (`cleared()`), a group's temporary                                                                                                                                                                                         | `scratch.rs`                         | G02 (T4.c); G08, G10                                                                      |
 | `columns!` (columns, `=> keep`, `relations { }`, `out_of_rows { }`, `scratch { }`), `world!` (`World`, `Commands`, `WorldSnapshot`, `Row`, `RowPatch`; kind sets `sets { }`, a group line `for` a set or kinds), `Init<C>`, `Attach<K>` | `world.rs`, `world/attach.rs` (R7.3) | G02 (`Attach`, sets, T4.c); G03 declares `World`; each plan adds its group                |
 | `World::{begin_tick, sync, despawned, spawned, snapshot, restore, column_hashes, row, links_outside}`; `Commands::{spawn, despawn, apply_patch}`; `Row::patch_from`                                                                     | `world.rs`                           | G02 (`row`, `links_outside`, `apply_patch`, `patch_from`: T11, later); G03, G05, G09, G10 |
-| `join2` to `join4`, `Required`, `Term`, `Opt`, `Not`; no `Cursor`; `Column::position_from` if rule f takes it                                                                                                                           | `join.rs`, `column.rs`               | G02                                                                                       |
+| `join2` to `join4`, `Required`, `Term`, `Opt`, `Not`; no `Cursor`, and no `Column::position_from`, since rule f did not fire                                                                                                            | `join.rs`                            | G02                                                                                       |
 | `Relation`, `RelationColumn<R>`, `OnTargetDespawn { Cascade, Unlink, Forbid }`                                                                                                                                                          | `relation.rs`                        | G02; G03 (`TestPieceOf`), G10                                                             |
 | `EventQueue<K, E>`, `EventHandle<K>`, `EventSeq`, `DueEvent`, `EventQueueSnapshot<K, E>`                                                                                                                                                | `event.rs`, `event/serde.rs` (R5.2)  | G02; G03 keys it by `EventTime`                                                           |
 | `Canonical`, `Canonicaliser`, `StateHash`, `canonical!`                                                                                                                                                                                 | `canon.rs`, `canon/serde.rs` (R5.2)  | G02                                                                                       |
@@ -449,9 +448,9 @@ Each plan states its own in full under its Risks; they are collected here for on
   `Commands::spawn` over `Init` types and attached groups (R1.5, O1); model-based tests against
   `BTreeMap` references; one optional `serde` feature (R2.2).
 - **G03:** step 2's "one trivial craft on rails" is a plain test component (spec:791-797, Decision
-  11); systems take `&mut TickContext<'_>` (spec:454-455); streams are keyed by entity, moment
-  and purpose, never the tick (spec:427); `dt` is in each tick's record, compared whole, and the
-  hash covers state (spec:465-466); syncs at points of game time from step 1 on (spec:501, R2.8).
+  11); systems take `&mut TickContext<'_>` (spec:455-456); streams are keyed by entity, moment
+  and purpose, never the tick (spec:428); `dt` is in each tick's record, compared whole, and the
+  hash covers state (spec:465-466); syncs at points of game time from step 1 on (spec:502, R2.8).
 - **G04:** the origin is `Seat { seat, client }`, the holder checked at the tick, and seat and
   connection commands take `Server` (spec:559-560); the thread probes after the presentation step
   and after the post-tick call (spec:621-622); a session starts at its universe's first need.

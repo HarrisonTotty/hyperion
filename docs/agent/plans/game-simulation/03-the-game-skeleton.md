@@ -26,7 +26,7 @@ the stepped points of G through the schedule's two phases, with syncs at points 
 drop or the clock window's end cutting the tick, and a state hash every 64 ticks. A whole game
 snapshots in memory and restores to one that plays on alike. Session streams have a scope, key and
 open path in base. Scenarios run twice equal, replay from their log alone and match golden hashes on
-both targets; a tick bench records both loads for the owner's run; and `Simulation` is gone.
+both targets; a tick bench records three loads for the owner's run; and `Simulation` is gone.
 
 Everything is proven on plain test components: no motion, ship, seat, planet, save file or message
 exists. A later series adds its kinds, systems, commands and events by note 19's steps.
@@ -685,25 +685,26 @@ wasm32-wasip1 -p hyperion-game -E 'test(/load_identity/)'` pass; `just ci` passe
 - **T12 as built:** the bench's first two loads run at 1×: every 64th tick then ends at a point of G
   and is hashed, and `worst_tick` is the mean of those. On a pod (16 vCPU, AMD EPYC 7R13, load 0.9
   to 1.3), against 4 ms: `tick/design` 0.13 µs, `tick/churn` 43 µs, `worst_tick/design` 6.0 µs,
-  `worst_tick/churn` 145 µs. The churn load's mean tick is 92% `World::sync`, three quarters of that
-  closing the gaps the oldest rows leave in the columns and the relation's index. With the store's
-  C2, and C1 with its fix (G02 Risks, L15.2), `tick/churn` took 32.28 µs and `worst_tick/churn`
-  132.7, on a pod of 32 vCPU, AMD EPYC 7R13 Processor, load 0.9 to 4.8, and `tick/churn_1000x`
-  0.801 ms and `worst_tick/churn_1000x` 0.866 ms. Timed once in scratch at other rates, of which the
-  bench now holds churn at 1,000× (L15.3): at 1,000×, a Coarse craft's cap (G08 note 9), 0.05 ms at
-  design and 0.89 ms at churn; over the line, churn at 10,000× (8.4 ms) and 100,000× (85 ms) and
-  design at 100,000× (5.1 ms), where the spec's own case steps nothing (G08.T7).
-- **Brainstorm correction: "The store", The schedule** (spec:454-455). `fn(&mut World,
+  `worst_tick/churn` 145 µs. Before the store's C1, the churn load's mean tick was 92%
+  `World::sync`, three quarters of that closing the gaps the oldest rows leave in the columns and
+  the relation's index. With the store's C2, and C1 with its fix (G02 Risks, L15.2), `tick/churn`
+  took 32.28 µs and `worst_tick/churn` 132.7, on a pod of 32 vCPU, AMD EPYC 7R13 Processor, load 0.9
+  to 4.8, and `tick/churn_1000x` 0.801 ms and `worst_tick/churn_1000x` 0.866 ms. Timed once in
+  scratch at other rates, of which the bench now holds churn at 1,000× (L15.3): at 1,000×, a Coarse
+  craft's cap (G08 note 9), 0.05 ms at design and 0.89 ms at churn; over the line, churn at 10,000×
+  (8.4 ms) and 100,000× (85 ms) and design at 100,000× (5.1 ms), where the spec's own case steps
+  nothing (G08.T7).
+- **Brainstorm correction: "The store", The schedule** (spec:455-456). `fn(&mut World,
 &TickContext)` cannot schedule an event or drop the rate without interior mutability, which the
   store forbids. Fix: `fn(&mut World, &mut TickContext<'_>)`.
-- **Brainstorm correction: "Entities and the generator's IDs", Randomness** (spec:427). "Keyed by
+- **Brainstorm correction: "Entities and the generator's IDs", Randomness** (spec:428). "Keyed by
   entity, tick and purpose" makes a handler's or a stepped system's draws move with the rate. Fix:
   keyed by entity, moment and purpose, the moment a command's `seq`, an event's `seq` or a
   lattice index (note 11).
 - **Brainstorm correction: "The schedule and the tick", The tick** (spec:465-466). `dt` in "the
   log and the hash": the hash covers the state, and each `dt` is in its record, compared whole
   (note 10).
-- **Brainstorm correction: "One tick, in order", step 4** (spec:501; R2.8). Structural changes
+- **Brainstorm correction: "One tick, in order", step 4** (spec:502; R2.8). Structural changes
   apply at syncs from step 1 on, not as one batch in step 4 (note 3).
 - **T2.a as built** (L1.1): the auditor lists six `clippy.toml` files and
   `NO_TARGET_FEATURE_CRATES` four; G02.T1.a adds the store's. The game's `clippy.toml` also bans

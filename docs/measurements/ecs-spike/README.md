@@ -295,7 +295,16 @@ in each group; it had already read 16.71 µs before the path was built. The test
 zip out. Its outcome was kept (ruling L15.1), because a test changed after its figures are seen
 decides nothing, and because no system is known to gain from the path (finding 6 below). A later
 series can take it up for a system that joins two or more columns with equal IDs. Pod, 32 vCPU, AMD
-EPYC 7R13 Processor, load 0.7 to 4.9. Nothing else in this report was changed.
+EPYC 7R13 Processor, load 0.7 to 4.9.
+
+**Rule d and finding 3, since, on 2026-12-22.** The table's "Removals drained in place, as in the
+cut" and finding 3's "keep the drains" give G02 as it landed. M1's design review then replaced the
+drained runs (its C1, with ruling L15.2's fix): a sync's removals go in one pass, each kept row
+above the first moving once, and the rows removed leave by one `drain`, or, many and scattered, by
+one `extract_if` (L16.1), so one run of them still goes by a drain alone. Tombstones are still not
+built (S2). Since the report landed, only these dated paragraphs and a sentence each in the
+opening's bullet on rule c and under finding 3 were added. Nothing else, and no figure, was
+changed.
 
 The triggers, trigger by trigger:
 
@@ -368,7 +377,8 @@ In the order G02 meets them.
    about 26 µs by the battle case's three extra: each of its columns moves its tail, and so does
    `PartOf`'s index (`column.rs`, `relation.rs`). The split between the two was not measured.
    _Decide:_ keep the drains, as rule d says, and have T7's `store/sync/oldest` and T10's
-   `store/sync/refit` time the columns and the index apart.
+   `store/sync/refit` time the columns and the index apart. _Since (2026-12-22):_ the drains have
+   given way to one removal pass; see [What G02 takes](#what-g02-takes).
 4. **The margin at 1,000× is 0.95 ms (T7's review).** Ours' 3.05 ms is `hull` 1.34, `heat` 0.74, the
    syncs 0.55, `signature` 0.16, `guidance` 0.16 and `motion` 0.10. _Decide:_ judge M1 against it.
    All the systems still to be written share 61 µs a pass if they step at every second of game time,
