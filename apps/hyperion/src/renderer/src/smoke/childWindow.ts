@@ -1,20 +1,29 @@
 /**
  * R07.T21's scene: an instrument view in a same-origin child window, beside the main view in the
- * opener, both drawn by the opener's one engine from the opener's animation frames (R01.T13's
- * prototype, rebuilt; `src/smoke/childWindow.ts` places the child on the second display).
+ * opener, both drawn by the opener's one engine (R01.T13's prototype, rebuilt;
+ * `src/smoke/childWindow.ts` places the child on the second display), extended by plan W05's
+ * phases (Design note 10).
  *
  * @remarks
- * The opener draws its full-window `cockpit` canvas and the child's `child instrument` canvas
- * every animation frame, each with a marker in its top-left quadrant and a one-pass post-process,
- * as R01.T11's soak does. The child's own `requestAnimationFrame` is timed apart from the
- * opener's: on a second display Chromium should pace it from that display's vsync. Halfway a
- * shown child is resized (a hidden one never is); at the end the opener closes it under R01.T13's
- * rule as R07.T21 amended it ({@link holdChildView}, in `view/windowViews.ts` since W05.T1): its
- * view is dropped at the opener's `close()`, and its `pagehide`, which can come a frame later,
- * finds nothing left to drop (the record says how many of the opener's frames came between; the
- * main process counts any uncaptured GPU error against the run). The opener draws on for
- * {@link CLOSE_TAIL_MS}. Not part of `just test-render`: it needs a display and a real GPU, and its
- * figures are R07's record.
+ * The opener draws its full-window `cockpit` canvas in its own animation frames, and the child's
+ * `child instrument` canvas is drawn in the child's, as a dock popout's views are (W05): each with
+ * a marker in its top-left quadrant and a one-pass post-process, as R01.T11's soak does. On a
+ * second display Chromium should pace the child from that display's vsync. Halfway a shown child
+ * is resized (a hidden one never is).
+ *
+ * W05's phases: main minimizes the opener at 0.6 of a shown run and restores it at 0.7
+ * (`openerSpellOf` in `src/smoke/childWindow.ts`), and the page marks the spell by
+ * `visibilitychange`, counting both windows' frames in it ({@link spellReading}). At
+ * {@link MOVE_AT} the opener moves a third canvas, `moved instrument`, into the child. Its view is
+ * released by the move, found at the opener's next frame, and made again on a new canvas in the
+ * child, drawn in the child's frames (W05 Design note 3; {@link moveReading}).
+ *
+ * At the end the opener closes the child under R01.T13's rule as R07.T21 amended it
+ * ({@link holdChildView}, in `view/windowViews.ts` since W05.T1): its views are dropped at the
+ * opener's `close()`, and its `pagehide`, which can come a frame later, finds nothing left to drop
+ * (the record says how many of the opener's frames came between; the main process counts any
+ * uncaptured GPU error against the run). The opener draws on for {@link CLOSE_TAIL_MS}. Not part
+ * of `just test-render`: it needs a display and a real GPU, and its figures are R07's record.
  */
 
 import { PACING_TOLERANCE } from "../lib/vsyncPacing";
@@ -22,7 +31,13 @@ import { loadRenderEngine } from "../view/engine/loadEngine";
 import { requestAdapterOutcome } from "../view/engine/platform";
 import type { GraphicsStatusStore } from "../view/engine/status";
 import type { PassTimes, RenderEngine, RenderView, ViewSize } from "../view/engine/types";
-import { type ChildRelease, holdChildView } from "../view/windowViews";
+import {
+  type ChildRelease,
+  type HeldView,
+  holdChildView,
+  type ViewRelease,
+  windowViewsOf,
+} from "../view/windowViews";
 import { type Checks, drawOf, flatSpec, frameOf, fullScreenMesh, triangleMesh } from "./harness";
 import { ownBeside, percentile, recordPassTimes } from "./soak";
 
@@ -31,6 +46,12 @@ export const CLOSE_TAIL_MS = 2_000;
 
 /** The child's size after its halfway resize, CSS px. */
 export const CHILD_RESIZED = { width: 800, height: 600 } as const;
+
+/** The share of the run at which the opener moves `moved instrument` into the child (W05). */
+export const MOVE_AT = 0.8;
+
+/** The moved instrument's canvas, CSS px: a slot's, in the opener's top right, then the child's. */
+export const MOVED_SIZE = { width: 320, height: 240 } as const;
 
 /**
  * What the main process tells the page: the displays' rates, whether the child is offscreen, and
@@ -146,6 +167,92 @@ export function resizedFrom(sizes: ReadonlyArray<string>, before: number): boole
   return last !== undefined && sizes.slice(before).some((size) => size !== last);
 }
 
+/** Whether the opener moves `moved instrument` into the child on this frame: once, at {@link MOVE_AT}. */
+export function moveDue(moved: boolean, elapsedMs: number, seconds: number): boolean {
+  return !moved && elapsedMs >= Math.round(seconds * 1000 * MOVE_AT);
+}
+
+/**
+ * Whether the moved view was released by its move and drew in the child: what dropped the view
+ * made in the opener, and the frames in which the child drew the view made again there.
+ */
+export function moveReading(
+  releasedBy: ViewRelease | null,
+  framesInChild: number,
+): { readonly pass: boolean; readonly detail: string } {
+  let reading: { readonly pass: boolean; readonly detail: string };
+  switch (releasedBy) {
+    case null:
+      reading = { pass: false, detail: "never released: the move was not found" };
+      break;
+    case "move":
+      reading =
+        framesInChild > 0
+          ? {
+              pass: true,
+              detail: `released by the move, then drawn in ${String(framesInChild)} of the child's frames`,
+            }
+          : { pass: false, detail: "released by the move, but never drawn in the child" };
+      break;
+    case "close":
+    case "pagehide":
+    case "unmount":
+      reading = { pass: false, detail: `released by ${releasedBy}, not by the move` };
+      break;
+  }
+  return reading;
+}
+
+/**
+ * The opener's minimized spell as the page saw it by `visibilitychange`: never, or from its first
+ * `hidden`, with its length, ms, to its end or to the reading, and both windows' frames in it (the
+ * child's those in which it drew its view).
+ */
+export type OpenerSpell =
+  | { readonly kind: "unseen" }
+  | {
+      readonly kind: "seen";
+      /** Whether the opener was visible again before the reading. */
+      readonly ended: boolean;
+      readonly ms: number;
+      readonly openerFrames: number;
+      readonly childFrames: number;
+    };
+
+/**
+ * Whether the child drew on while the opener was minimized: frames of the child's in the spell,
+ * with the opener's beside them. A hidden run has no spell, and one the page never saw, where the
+ * window manager ignores the minimize (i3), passes as `not measured` with its reason (Design
+ * note 10): another machine's run owes the reading.
+ */
+export function spellReading(
+  spell: OpenerSpell,
+  hidden: boolean,
+): { readonly pass: boolean; readonly detail: string } {
+  if (hidden) {
+    return { pass: true, detail: "not measured: a hidden run never minimizes its opener" };
+  }
+  let reading: { readonly pass: boolean; readonly detail: string };
+  switch (spell.kind) {
+    case "unseen":
+      reading = {
+        pass: true,
+        detail:
+          "not measured: the opener's page never went hidden, as where the window manager ignores the minimize (i3); another machine's run owes the reading",
+      };
+      break;
+    case "seen": {
+      const figures = `${String(spell.childFrames)} of the child's frames and ${String(spell.openerFrames)} of the opener's in the opener's ${spell.ms.toFixed(0)} ms hidden${spell.ended ? "" : ", never seen visible again"}`;
+      reading =
+        spell.childFrames > 0
+          ? { pass: true, detail: figures }
+          : { pass: false, detail: `the child drew no frame: ${figures}` };
+      break;
+    }
+  }
+  return reading;
+}
+
 /**
  * The median and 95th percentile of a pass's spans, µs, its count, and its own time's median where
  * it differs ({@link ownBeside}).
@@ -163,6 +270,15 @@ function windowSize(target: Window): ViewSize {
   };
 }
 
+/** The moved instrument's canvas size in device pixels, in `target`. */
+function movedSize(target: Window): ViewSize {
+  const ratio = target.devicePixelRatio;
+  return {
+    widthPx: Math.max(1, Math.round(MOVED_SIZE.width * ratio)),
+    heightPx: Math.max(1, Math.round(MOVED_SIZE.height * ratio)),
+  };
+}
+
 /** A canvas filling `target`'s document. */
 function fillingCanvas(target: Window): HTMLCanvasElement {
   const doc = target.document;
@@ -170,6 +286,17 @@ function fillingCanvas(target: Window): HTMLCanvasElement {
   const canvas = doc.createElement("canvas");
   canvas.setAttribute("style", "position:fixed;inset:0;width:100vw;height:100vh;");
   doc.body.append(canvas);
+  return canvas;
+}
+
+/** The moved instrument's canvas in `target`'s document, in its top right, over the full one. */
+function slotCanvas(target: Window): HTMLCanvasElement {
+  const canvas = target.document.createElement("canvas");
+  canvas.setAttribute(
+    "style",
+    `position:fixed;top:0;right:0;width:${String(MOVED_SIZE.width)}px;height:${String(MOVED_SIZE.height)}px;`,
+  );
+  target.document.body.append(canvas);
   return canvas;
 }
 
@@ -191,18 +318,30 @@ struct Draw { exposure : f32 }
   });
 }
 
-/** Runs the scene for `seconds` and records its figures as checks. */
+/** W05's two checks, the move's and the minimized opener's. */
+const MOVE_CHECK = "W05 the moved view was released at the move and drew in the child";
+const SPELL_CHECK = "W05 the child drew on while the opener was minimized";
+
+/**
+ * Runs the scene for `seconds` and records its figures as checks.
+ *
+ * @returns `null`, or the setup error of a run with no adapter, whose W05 checks read
+ *   `not measured` with that reason.
+ */
 export async function runChildWindow(
   status: GraphicsStatusStore,
   checks: Checks,
   seconds: number,
   rates: ChildWindowRates,
-): Promise<void> {
-  document.body.setAttribute("style", "margin:0;background:#000;overflow:hidden;");
+): Promise<string | null> {
   const outcome = await requestAdapterOutcome(navigator.gpu);
   if (outcome.kind !== "adapter") {
-    throw new Error(`no adapter: ${outcome.kind}`);
+    const reason = `no adapter: ${outcome.kind}`;
+    checks.check(MOVE_CHECK, true, `not measured: ${reason}`);
+    checks.check(SPELL_CHECK, true, `not measured: ${reason}`);
+    return reason;
   }
+  document.body.setAttribute("style", "margin:0;background:#000;overflow:hidden;");
   const engine: RenderEngine = await loadRenderEngine(outcome, status);
   const times = new Map<string, number[]>();
   const ownTimes = new Map<string, number[]>();
@@ -255,6 +394,13 @@ export async function runChildWindow(
   };
 
   const cockpit = engine.createView(fillingCanvas(window), "cockpit");
+  // The third canvas, in the opener until its move, held under the release rule there.
+  const openerViews = windowViewsOf(window);
+  const movedCanvas = slotCanvas(window);
+  const movedHeld: HeldView = openerViews.hold(
+    engine.createView(movedCanvas, "moved instrument"),
+    movedCanvas,
+  );
   const child = window.open("", rates.frameName, `popup,width=640,height=480`);
   checks.check(
     "T21 the child window opened",
@@ -264,14 +410,18 @@ export async function runChildWindow(
       : `a same-origin child, ${child.innerWidth} × ${child.innerHeight} CSS px`,
   );
   if (child === null) {
+    openerViews.closing();
     cockpit.dispose();
     engine.dispose();
-    return;
+    return null;
   }
   const childView = holdChildView(
     child,
     engine.createView(fillingCanvas(child), "child instrument"),
   );
+  // The moved view, made again in the child once the move is found.
+  const childViews = windowViewsOf(child);
+  let movedInChild: HeldView | null = null;
   // The opener's frames counted, so that the pagehide is placed against the close.
   const frames: { drawn: number; atClose: number; atPagehide: number | null } = {
     drawn: 0,
@@ -280,26 +430,66 @@ export async function runChildWindow(
   };
   child.addEventListener("pagehide", () => {
     frames.atPagehide ??= frames.drawn;
+    // A canvas moved into the child but not yet found goes with it.
+    openerViews.releaseIn(child.document, "pagehide");
   });
 
+  // The opener's minimized spell, as its page sees it: from its first `hidden` to its `visible`.
+  const spell: {
+    startMs: number | null;
+    endMs: number | null;
+    openerFrames: number;
+    childFrames: number;
+  } = { startMs: null, endMs: null, openerFrames: 0, childFrames: 0 };
+  const inSpell = (): boolean => spell.startMs !== null && spell.endMs === null;
+  const onVisibility = (): void => {
+    if (document.visibilityState === "hidden" && spell.startMs === null) {
+      spell.startMs = performance.now();
+    } else if (document.visibilityState === "visible" && inSpell()) {
+      spell.endMs = performance.now();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+
+  // The child's own frames: its intervals timed, its views drawn in them, as a popout's are.
   const childIntervals: number[] = [];
+  const childSizes: string[] = [];
+  let movedFramesInChild = 0;
   let childLast: number | null = null;
   let childOpen = true;
   const childTick = (nowMs: number): void => {
+    if (!childOpen) {
+      return;
+    }
     if (childLast !== null) {
       childIntervals.push(nowMs - childLast);
     }
     childLast = nowMs;
-    if (childOpen) {
-      child.requestAnimationFrame(childTick);
+    const view = childView.view();
+    if (view !== null) {
+      const size = windowSize(child);
+      const text = `${String(size.widthPx)} × ${String(size.heightPx)}`;
+      if (childSizes.at(-1) !== text) {
+        childSizes.push(text);
+      }
+      draw(view, "child instrument", size, nowMs);
+      if (inSpell()) {
+        spell.childFrames += 1;
+      }
     }
+    const moved = movedInChild?.view() ?? null;
+    if (moved !== null) {
+      draw(moved, "moved instrument", movedSize(child), nowMs);
+      movedFramesInChild += 1;
+    }
+    child.requestAnimationFrame(childTick);
   };
   child.requestAnimationFrame(childTick);
 
   const openerIntervals: number[] = [];
-  const childSizes: string[] = [];
   let last: number | null = null;
   let resized = false;
+  let movedAt = false;
   /** The child's sizes, as drawn, before its resize was asked for. */
   let sizesBeforeResize = 0;
   let closedAtMs: number | null = null;
@@ -312,15 +502,22 @@ export async function runChildWindow(
       }
       last = nowMs;
       frames.drawn += 1;
+      if (inSpell()) {
+        spell.openerFrames += 1;
+      }
       draw(cockpit, "cockpit", windowSize(window), nowMs);
-      const view = childView.view();
-      if (view !== null) {
-        const size = windowSize(child);
-        const text = `${String(size.widthPx)} × ${String(size.heightPx)}`;
-        if (childSizes.at(-1) !== text) {
-          childSizes.push(text);
-        }
-        draw(view, "child instrument", size, nowMs);
+      // A moved canvas found by its document, as the dock's surface finds one (W05 Design note
+      // 3): its view released by the move, and made again on a new canvas in the child, which
+      // takes the old one's place as the surface's does.
+      if (movedHeld.releasedBy() === null && movedCanvas.ownerDocument !== document) {
+        movedHeld.release("move");
+        const canvas = slotCanvas(child);
+        movedCanvas.remove();
+        movedInChild = childViews.hold(engine.createView(canvas, "moved instrument"), canvas);
+      }
+      const moving = movedHeld.view();
+      if (moving !== null) {
+        draw(moving, "moved instrument", movedSize(window), nowMs);
       }
       const elapsedMs = nowMs - start;
       if (resizeDue(rates.hidden, resized, elapsedMs, seconds)) {
@@ -328,10 +525,19 @@ export async function runChildWindow(
         sizesBeforeResize = childSizes.length;
         child.resizeTo(CHILD_RESIZED.width, CHILD_RESIZED.height);
       }
+      if (closedAtMs === null && moveDue(movedAt, elapsedMs, seconds)) {
+        movedAt = true;
+        // Adopted with its context, as Dockview moves a panel's content; found at the next frame.
+        child.document.body.append(movedCanvas);
+      }
       if (closedAtMs === null && elapsedMs >= seconds * 1000) {
         closedAtMs = nowMs;
         childOpen = false;
         frames.atClose = frames.drawn;
+        // Every view in the child dropped before the close, its moved one with its own, and the
+        // moved canvas's first view where its move is not yet found.
+        openerViews.releaseIn(child.document, "close");
+        childViews.closing();
         childView.close();
       } else if (closedAtMs !== null) {
         framesAfterClose += 1;
@@ -345,6 +551,7 @@ export async function runChildWindow(
     requestAnimationFrame(tick);
   });
 
+  document.removeEventListener("visibilitychange", onVisibility);
   stopTimes();
   stopFaults();
   const snapshot = status.getSnapshot();
@@ -369,6 +576,25 @@ export async function runChildWindow(
     framesAfterClose > 0 && losses === 0,
     `${String(framesAfterClose)} frames in ${String(CLOSE_TAIL_MS)} ms after the close; device losses ${String(losses)}, fault ${JSON.stringify(snapshot.fault)}`,
   );
+  const move = moveReading(movedHeld.releasedBy(), movedFramesInChild);
+  checks.check(MOVE_CHECK, move.pass, move.detail);
+  const minimized = spellReading(
+    spell.startMs === null
+      ? { kind: "unseen" }
+      : {
+          kind: "seen",
+          ended: spell.endMs !== null,
+          ms: (spell.endMs ?? performance.now()) - spell.startMs,
+          openerFrames: spell.openerFrames,
+          childFrames: spell.childFrames,
+        },
+    rates.hidden,
+  );
+  checks.check(SPELL_CHECK, minimized.pass, minimized.detail);
+  openerViews.closing();
+  openerViews.dispose();
+  childViews.dispose();
   cockpit.dispose();
   engine.dispose();
+  return null;
 }

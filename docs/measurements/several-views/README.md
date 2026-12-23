@@ -62,13 +62,21 @@ just child-window-check --seconds 60
 
 It opens a window on the primary display and, a moment later, a child window on the second
 display; the child is resized after 30 s, closes at 60 s, and the main window draws on for 2 s.
-With one display it refuses (exit 2) and opens nothing. Checklist:
+Plan W05's phases come between (its Design note 10): the main window minimizes at 36 s and comes
+back at 42 s, and at 48 s a small third view, `moved instrument`, moves from the main window's top
+right into the child's. With one display it refuses (exit 2) and opens nothing. Checklist:
 
 - [ ] The child window stands on the second display and draws a green marker in its top left.
-- [ ] The main window draws throughout, before and after the child closes.
+- [ ] The main window draws throughout but while minimized, before and after the child closes.
 - [ ] The record's `T21 no GPU-process exit` line reads 0: the run is R07's on-screen check of a
       child window under the Vulkan surface (R07's Risks, "Hidden-window resizes restart the GPU
       process").
+- [ ] While the main window is minimized, the child draws on: its ground keeps breathing. The
+      record's `W05 the child drew on while the opener was minimized` line counts both windows'
+      frames in the spell, or reads `not measured` where the window manager ignores the minimize
+      (i3), which another machine's run then owes.
+- [ ] At 48 s the small view leaves the main window and draws in the child's top right; the
+      record's `W05 the moved view was released at the move and drew in the child` line passes.
 - [ ] The run ends with `child window check: exit 0`. Commit the record it names.
 
 `--hidden` puts an offscreen child on the one display instead, to prove the harness; it writes

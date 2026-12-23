@@ -39,7 +39,8 @@
  * own graphics switches, shown, the child on a second display, refused with a setup error (exit 2)
  * before any window opens when Electron sees one display; `--smoke-child-hidden=1` puts it
  * offscreen on the same display instead, to prove the harness. `--smoke-out=<dir>` writes the
- * run's record there.
+ * run's record there. In a shown run main minimizes the opener at 0.6 of the run from the child's
+ * opening and restores it at 0.7 (plan W05, Design note 10).
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -83,6 +84,7 @@ import {
   type DisplayInfo,
   displayLine,
   machineName,
+  openerSpellOf,
   recordName,
   refusalLine,
   withGpuExits,
@@ -361,7 +363,29 @@ void app
         lockDown(opened);
         const on = screen.getDisplayMatching(opened.getBounds());
         childLines.push(`T21 child opened on ${displayLine(displayInfo(on))}`);
+        // The opener's minimized spell, from the child's opening (W05); never in a hidden run.
+        const spell = openerSpellOf(childHidden, childSeconds);
+        const spellTimers =
+          spell === null
+            ? []
+            : [
+                setTimeout(() => {
+                  window.minimize();
+                  childLines.push(
+                    `W05 opener minimize asked at ${(spell.minimizeAtMs / 1000).toFixed(1)} s`,
+                  );
+                }, spell.minimizeAtMs),
+                setTimeout(() => {
+                  window.restore();
+                  childLines.push(
+                    `W05 opener restore asked at ${(spell.restoreAtMs / 1000).toFixed(1)} s`,
+                  );
+                }, spell.restoreAtMs),
+              ];
         opened.once("closed", () => {
+          for (const timer of spellTimers) {
+            clearTimeout(timer);
+          }
           childLines.push("T21 child window closed");
         });
       });

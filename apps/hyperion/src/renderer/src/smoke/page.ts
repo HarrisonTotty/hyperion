@@ -1587,7 +1587,7 @@ const childSeconds = Number(parameters.get("child") ?? "0");
 async function childWindow(): Promise<Report> {
   const checks = new Checks();
   const status = new GraphicsStatusStore(initialGraphicsStatus("vulkan", gpuTiming));
-  await runChildWindow(status, checks, childSeconds, {
+  const setupError = await runChildWindow(status, checks, childSeconds, {
     frameName: parameters.get("childFrame") ?? "",
     mainHz: Number(parameters.get("mainHz") ?? "0"),
     childHz: Number(parameters.get("childHz") ?? "0"),
@@ -1598,7 +1598,7 @@ async function childWindow(): Promise<Report> {
     adapter: null,
     capabilities: null,
     checks: checks.list,
-    setupError: null,
+    setupError,
   };
 }
 

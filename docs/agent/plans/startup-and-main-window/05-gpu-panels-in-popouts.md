@@ -401,6 +401,9 @@ src/renderer/src/dock/dockController.test.tsx`;
 
 ### W05.T7 The child-window check: own frames, a move and a minimized opener
 
+**Built** (2026-12-23): see "Deviations in W05.T7, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. Design note 10, in `src/smoke/childWindow.ts`, `src/smoke/main.ts` and
 `renderer/src/smoke/childWindow.ts`. The child's view draws in its own frames. From the child's
 opening, main minimizes the opener at 0.6 of a shown run and restores it at 0.7; the page marks
@@ -616,3 +619,14 @@ None: the plan is client-only and moves no generated output.
     `dock/panels/gpu/` alone; the panel's files, linted as copies elsewhere, give no finding.
   - Tests beyond the list: eight of the panel's, four of the keeper's, and one each of the pacing's,
     the scene's (no device) and the surface's ("names its canvas a picture, by its label").
+- **Deviations in W05.T7, as built (2026-12-23).**
+  - `runChildWindow` returns a setup error, `null` or `no adapter: <kind>`. With no adapter both W05
+    checks read `not measured` with that reason, as main's brief asked, and the run exits 2.
+  - The moved view is held in the opener's `windowViewsOf`, found moved at the opener's next frame,
+    and made again on a new canvas in the child, held in the child's. A canvas moved and not yet
+    found goes with the child (`releaseIn`, at the close and the `pagehide`).
+  - Main's spell is `openerSpellOf` in `src/smoke/childWindow.ts`. It logs
+    `W05 opener minimize asked at` and `W05 opener restore asked at`, and the record's by-eye list
+    gains two W05 items.
+  - Left undone: the RTX 3080's `just child-window-check --hidden --seconds 8`, the owner's. In the
+    pod the script refuses with no X server; its by-hand headless run is in the lane's outbox.
