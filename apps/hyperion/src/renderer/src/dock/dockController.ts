@@ -44,6 +44,7 @@ import {
 } from "./catalogue";
 import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
+import { addDockDocumentSetup } from "./dockDocuments";
 import { rootRemPx } from "../lib/useElementSize";
 import type { DockCommand, MovePanelCommand, MoveTarget, ResizeDirection } from "./dockCommands";
 import { focusTab } from "./dockKeys";
@@ -62,6 +63,7 @@ import {
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET, menuPresets } from "./presets";
 import { gridHolding, RESIZE_STEP_REM, resizeEdge } from "./resize";
+import { sashDragEnds } from "./sashDrags";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import type { TabStrips } from "./tabStrip";
 import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
@@ -263,6 +265,12 @@ export class DockController {
   readonly #pageHidden = (): void => {
     this.flush();
   };
+  // One setup for the controller's life: added again while it stands, it runs once.
+  readonly #sashDragEnds = sashDragEnds(() => {
+    if (!this.#disposed) {
+      this.#layoutChanged(new Set<LayoutChangeReason>(["geometry"]));
+    }
+  });
 
   constructor(api: DockviewApi, options: DockControllerOptions) {
     this.#api = api;
@@ -1178,6 +1186,20 @@ export class DockController {
       page.removeEventListener("pagehide", this.#pageHidden);
       this.#cancelSave();
     };
+  }
+
+  /**
+   * Takes each drag of a splitter by the pointer, in every dock document, as a change of geometry,
+   * until the release it gives is called (plan W03, W03.T6): the title's comparison, then the save
+   * once the layout rests.
+   *
+   * @remarks
+   * A popout's grid tells Dockview's API nothing of its splitters, so without it a drag there was
+   * saved only with the next change in the main grid. The main grid's drag is told by Dockview too,
+   * and both make one save.
+   */
+  watchSashes(): () => void {
+    return addDockDocumentSetup(this.#sashDragEnds);
   }
 
   /** Lets Dockview's events and a pending save go; the dock's disposal ends Dockview's. */

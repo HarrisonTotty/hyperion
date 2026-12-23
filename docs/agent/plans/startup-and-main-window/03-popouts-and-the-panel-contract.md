@@ -849,6 +849,11 @@ None: the plan is client-only and moves no generated output.
   - Checks by hand still to run, on the owner's Mac and the development machine (X11): two
     popouts across Quit and across closing the main window, each back where it was at its content
     size, its frame included in its minimum.
+  - The validation's fixes (the owner's checks, 2026-12-23): a popout's splitter dragged by the
+    pointer told Dockview's API nothing, so it was saved only with the next change in the main
+    grid. `DockController.watchSashes()` (`sashDrags.ts`, a dock document setup) takes each drag's
+    end as a change of geometry: the title's comparison (W06's note 8), then the save. Headless,
+    it was saved in a second and kept by a quit 400 ms after.
 - **Deviations in W03.T8, as built (2026-12-11).**
   - `PanelWindowPlace` is a union, its popout member `{ kind: "popout"; box: ScreenBox }`.
     `restoredBox` is on `hyperion:dock:restored-box`. `DockHandlerDeps` gains `restoredBox(box)`,

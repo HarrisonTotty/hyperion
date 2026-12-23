@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DockviewApi, IDockviewPanel, LiveRegionEvent } from "dockview-react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -18,6 +18,7 @@ import { fakeDock } from "../test/fakeDock";
 import { announcements } from "../test/liveRegions";
 import { nthPopout, type OpenedPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { helmPreset } from "../test/presetFixtures";
+import { draggedSplitter, splitterIn } from "../test/splitterDrag";
 import {
   type DockBridge,
   DockController,
@@ -32,6 +33,7 @@ import {
 } from "./announcer";
 import type { PanelInstanceId } from "./catalogue";
 import type { MoveTarget } from "./dockCommands";
+import { openDockDocument } from "./dockDocuments";
 import { createPanelHost, fixedValue } from "./panelHost";
 import { PanelStateKey, PanelStates } from "./panelState";
 import { dockBack, popoutWindowOf, watchPopouts } from "./popouts";
@@ -2693,6 +2695,121 @@ describe("the keyboard's resize (plan W07, W07.T6)", () => {
     });
 
     expect(lengthsOf(keptLayout(api.toJSON()).grid)).toEqual([600, 600]);
+  });
+});
+
+describe("a splitter dragged by the pointer (plan W03, W03.T6)", () => {
+  /**
+   * The default dock, saving to `main`, with LIST TEST's popout split, TEST PATTERN 2's group to
+   * its right: the popout's document a dock document, as the dock's watch of popouts makes it, the
+   * drags watched until the test ends, and every change saved; with a pointer in the popout.
+   */
+  async function splitPopout(main: ReturnType<typeof fakeDock>): Promise<{
+    readonly api: DockviewApi;
+    readonly controller: DockController;
+    readonly popout: OpenedPopout;
+    readonly stop: () => void;
+    readonly user: UserEvent;
+  }> {
+    const { opened } = popoutWindows();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "right",
+    });
+    await settled();
+    onTestFinished(openDockDocument(popout.second.document));
+    const stop = controller.watchSashes();
+    onTestFinished(stop);
+    controller.flush();
+    // No delay between its steps, so that it takes no fake timer of its own.
+    const user = userEvent.setup({ document: popout.second.document, delay: null });
+    return { api, controller, popout, stop, user };
+  }
+
+  // The tests' fake timers advance with the clock, so that the turn of the timers Testing Library
+  // waits for after each step of the pointer comes.
+
+  /** Narrows LIST TEST's group 40 px, as a drag of the popout's splitter does. */
+  function narrowed(api: DockviewApi): void {
+    const group = panelOf(api, "list-test").group;
+    group.api.setSize({ width: group.api.width - 40 });
+  }
+
+  it("saves the popout's grid as the drag ends", async () => {
+    const main = fakeDock();
+    const { api, popout, user } = await splitPopout(main);
+    const [left = 0, right = 0] = popoutLengths(keptLayout(api.toJSON()));
+    const before = main.saved.length;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await draggedSplitter(user, popout.second.document, () => {
+      narrowed(api);
+    });
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.slice(before).map((layout) => popoutLengths(layout.dockview))).toEqual([
+      [left - 40, right + 40],
+    ]);
+  });
+
+  it("turns the station title CUSTOM as the drag ends", async () => {
+    const { api, controller, popout, user } = await splitPopout(fakeDock());
+    controller.savedAs("SPLIT", controller.saved().dockview);
+    const before = controller.station.get();
+    await draggedSplitter(user, popout.second.document, () => {
+      narrowed(api);
+    });
+
+    expect([before, controller.station.get()]).toEqual(["SPLIT", "CUSTOM"]);
+  });
+
+  it("takes no drag once its watch ends", async () => {
+    const main = fakeDock();
+    const { api, popout, stop, user } = await splitPopout(main);
+    stop();
+    const before = main.saved.length;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await draggedSplitter(user, popout.second.document, () => {
+      narrowed(api);
+    });
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.length - before).toBe(0);
+  });
+
+  it("ends the drag at the pointer's cancel, as Dockview's does", async () => {
+    const main = fakeDock();
+    const { api, popout, user } = await splitPopout(main);
+    const [left = 0, right = 0] = popoutLengths(keptLayout(api.toJSON()));
+    const before = main.saved.length;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await user.pointer({ keys: "[MouseLeft>]", target: splitterIn(popout.second.document) });
+    narrowed(api);
+    // user-event has no cancel; the system sends one, as when a touch turns into a gesture.
+    popout.second.document.dispatchEvent(
+      new popout.second.window.PointerEvent("pointercancel", { bubbles: true }),
+    );
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.slice(before).map((layout) => popoutLengths(layout.dockview))).toEqual([
+      [left - 40, right + 40],
+    ]);
+  });
+
+  it("takes a press off the splitter as no drag", async () => {
+    const main = fakeDock();
+    const { api, user } = await splitPopout(main);
+    const before = main.saved.length;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await user.pointer({ keys: "[MouseLeft>]", target: panelOf(api, "list-test").group.element });
+    narrowed(api);
+    await user.pointer({ keys: "[/MouseLeft]" });
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.length - before).toBe(0);
   });
 });
 

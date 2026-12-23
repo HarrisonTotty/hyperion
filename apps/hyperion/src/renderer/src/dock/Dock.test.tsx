@@ -10,6 +10,7 @@ import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { helmPreset } from "../test/presetFixtures";
 import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { openerWindow, type TestWindow } from "../test/secondWindow";
+import { draggedSplitter } from "../test/splitterDrag";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { stylesheetRule } from "../test/stylesheet";
 import { Dock } from "./Dock";
@@ -244,6 +245,39 @@ describe("the dock's station title", () => {
     });
 
     expect(dock.controller.station.get()).toBe("DEFAULT");
+  });
+
+  it("titles it CUSTOM once a popout's splitter is dragged (plan W03, W03.T6)", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const { opened } = popoutWindows();
+    const dock = await strictDock();
+    let done: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      done = popOut(dock.api, panelOf(dock, "list-test").group);
+    });
+    const popout = nthPopout(opened, 0);
+    vi.spyOn(popout.second.window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("load"));
+      await done;
+    });
+    // LIST TEST's popout split, TEST PATTERN 2's group to its right, and saved as SPLIT.
+    act(() => {
+      dock.controller.newCopy("test-pattern");
+      panelOf(dock, "test-pattern:2").api.moveTo({
+        group: panelOf(dock, "list-test").group,
+        position: "right",
+      });
+      dock.controller.savedAs("SPLIT", dock.controller.saved().dockview);
+    });
+    const before = dock.controller.station.get();
+    const group = panelOf(dock, "list-test").group;
+    const user = userEvent.setup({ document: popout.second.document });
+    await draggedSplitter(user, popout.second.document, () => {
+      group.api.setSize({ width: group.api.width - 40 });
+    });
+
+    expect([before, dock.controller.station.get()]).toEqual(["SPLIT", "CUSTOM"]);
   });
 });
 

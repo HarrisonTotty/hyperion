@@ -194,6 +194,8 @@ export function Dock({
   );
   // The main window's pagehide saves the layout at once while the dock stands (Design note 10).
   useEffect(() => standing?.watchPage(window), [standing]);
+  // A splitter dragged in any dock document saves, a popout's among them (plan W03, W03.T6).
+  useEffect(() => standing?.watchSashes(), [standing]);
   // Every group's tab strip read in every window, the focused or shown tab kept in view (plan W07,
   // Design note 7): one watcher for the dock's life, which sets nothing on Dockview. The controller
   // reads it through the hand-off, a full strip refuses a drop into it (W07.T2.b), and the

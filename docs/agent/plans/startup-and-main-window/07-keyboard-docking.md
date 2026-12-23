@@ -641,8 +641,10 @@ None: the plan is client-only and moves no generated output.
 - **For W03's builder:** Design note 9 there says Shift+F10's menu items are "chosen by the arrows
   and Enter"; on Dockview's menu they are not. Build `POP OUT` and `DOCK BACK` in `tabMenuItems` as
   planned; W07.T4 makes the path true.
-- **For W03, a finding:** a pointer drag of a popout's splitter fires no `onDidLayoutChange`
-  either, so W02's save misses it until the next change in the main grid.
+- **For W03, a finding** (fixed 2026-12-23, W03.T6): a pointer drag of a popout's splitter fires
+  no `onDidLayoutChange` either, so W02's save missed it until the next change in the main grid.
+  `DockController.watchSashes()` now takes each drag's end, in every dock document, as a
+  `geometry` change.
 - **Ruled 2026-12-10 (val-w07-plan-d, the UX decision agent), on W07's lean: no group minimums
   from the tabs** (Design note 7). The 2026-12-09 ruling's "groups no narrower than their tabs"
   is not built; its other rules are, and its own fallback, the labelled control, takes the rest.
