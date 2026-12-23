@@ -11,6 +11,14 @@ const IMPLICIT_LIVE: Readonly<Record<string, string>> = {
 const DEFAULT_RELEVANT = "additions text";
 
 /**
+ * Whether `node` is an HTML element, read by its node type and its style, which hold in any
+ * window's realm: a popout's nodes are no `instanceof` the test's own `HTMLElement`.
+ */
+function isHtmlElement(node: Node): node is HTMLElement {
+  return node.nodeType === Node.ELEMENT_NODE && "style" in node;
+}
+
+/**
  * Whether `element` is out of the accessibility tree, and so announces nothing: it or an ancestor
  * is `hidden`, `aria-hidden`, inert, or not displayed, as `Activity` hides a display with an inline
  * `display: none`.
@@ -40,7 +48,7 @@ function outOfTree(element: HTMLElement): boolean {
  * overrides what a role implies.
  */
 export function announcingRegion(node: Node): HTMLElement | null {
-  const start = node instanceof HTMLElement ? node : node.parentElement;
+  const start = isHtmlElement(node) ? node : node.parentElement;
   if (start === null || !start.isConnected || outOfTree(start)) {
     return null;
   }
@@ -56,7 +64,7 @@ export function announcingRegion(node: Node): HTMLElement | null {
 
 /** Whether a node added to the page can be heard: text, or an element in the accessibility tree. */
 function audible(node: Node): boolean {
-  return node instanceof HTMLElement ? !outOfTree(node) : node.nodeType === Node.TEXT_NODE;
+  return isHtmlElement(node) ? !outOfTree(node) : node.nodeType === Node.TEXT_NODE;
 }
 
 /**
@@ -108,21 +116,34 @@ function regionsOf(records: ReadonlyArray<MutationRecord>): ReadonlyArray<HTMLEl
  * one, and a count of one is therefore a bound. Which regions a delivery announces from is decided
  * when it arrives, since a region hidden or removed later was heard all the same. Records still
  * waiting in the queue when `change` resolves are the last delivery.
+ *
+ * @param documents - The documents watched, each by its body: the test's own unless given, or a
+ *   dock's popout documents beside it (plan W07).
  */
 export async function announcements(
   change: () => Promise<void>,
+  documents: ReadonlyArray<Document> = [document],
 ): Promise<ReadonlyArray<HTMLElement>> {
   const announced: HTMLElement[] = [];
-  const observer = new MutationObserver((records) => {
-    announced.push(...regionsOf(records));
+  const observers = documents.map((each) => {
+    // Each document's own window's observer, which jsdom tells of that window's nodes.
+    const Observer = each.defaultView?.MutationObserver ?? MutationObserver;
+    const observer = new Observer((records) => {
+      announced.push(...regionsOf(records));
+    });
+    observer.observe(each.body, { subtree: true, childList: true, characterData: true });
+    return observer;
   });
-  observer.observe(document.body, { subtree: true, childList: true, characterData: true });
   try {
     await change();
-    announced.push(...regionsOf(observer.takeRecords()));
+    for (const observer of observers) {
+      announced.push(...regionsOf(observer.takeRecords()));
+    }
   } finally {
     // Also when the change throws: the suite shares its document across files (`isolate: false`).
-    observer.disconnect();
+    for (const observer of observers) {
+      observer.disconnect();
+    }
   }
   return announced;
 }

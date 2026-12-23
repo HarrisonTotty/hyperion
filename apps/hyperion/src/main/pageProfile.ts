@@ -5,14 +5,15 @@
  * it, outside the windows' traces as well as in them.
  *
  * @remarks
- * Chromium attributes no script to a long animation frame of the app's `file:` page
- * (`longTasks.ts`), and the windows' traces cover only their own frames, so a task between them
- * (a bake's upload, a sky's reply) is named here: its samples' functions by self time, and the
- * outermost named function of the app they ran under (`onMessage`, `tick`), its entry. The
- * profile samples every millisecond; a run of two hours holds some 6 million samples, some 60 MB
- * of JSON, read once at the end. Its clock is the trace's, set against the page's by
- * `performance.now()` read just before the profile stops, within the round trip of one evaluation.
- * A profile is read at a trust boundary: one not shaped as V8's is none.
+ * Chromium attributed no script to a long animation frame of the app's page under `file:`, an
+ * opaque origin, and `longTasks.ts` reads none under `app://hyperion/` either; the windows' traces
+ * cover only their own frames. So a task between them (a bake's upload, a sky's reply) is named
+ * here: its samples' functions by self time, and the outermost named function of the app they ran
+ * under (`onMessage`, `tick`), its entry. The profile samples every millisecond; a run of two
+ * hours holds some 6 million samples, some 60 MB of JSON, read once at the end. Its clock is the
+ * trace's, set against the page's by `performance.now()` read just before the profile stops,
+ * within the round trip of one evaluation. A profile is read at a trust boundary: one not shaped
+ * as V8's is none.
  */
 
 /** One function's sampled time, on a thread over a window or the page's thread over a task. */

@@ -33,6 +33,18 @@ describe("the IPC sender check", () => {
     expect(isOwnPage({ url: "http://localhost:5174/" }, "http://localhost:5173")).toBe(false);
   });
 
+  it("takes the scheme's page, its query aside, as the window's own", () => {
+    const page = "app://hyperion/index.html";
+    const main = { url: `${page}?run=smoke` };
+    expect([
+      isOwnPage(main, page, main),
+      isOwnPage({ url: `${page}#top` }, page),
+      isOwnPage({ url: "app://hyperion/smoke.html" }, page),
+      isOwnPage({ url: "app://other/index.html" }, page),
+      isOwnPage({ url: PAGE }, page),
+    ]).toEqual([true, true, false, false, false]);
+  });
+
   it("keeps a URL the parser refuses as written, cut at its query", () => {
     expect(pageOf("not a url?x")).toBe("not a url");
   });

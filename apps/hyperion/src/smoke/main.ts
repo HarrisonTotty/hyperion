@@ -39,7 +39,8 @@
  * own graphics switches, shown, the child on a second display, refused with a setup error (exit 2)
  * before any window opens when Electron sees one display; `--smoke-child-hidden=1` puts it
  * offscreen on the same display instead, to prove the harness. `--smoke-out=<dir>` writes the
- * run's record there.
+ * run's record there. In a shown run main minimizes the opener at 0.6 of the run from the child's
+ * opening and restores it at 0.7 (plan W05, Design note 10).
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -83,6 +84,7 @@ import {
   type DisplayInfo,
   displayLine,
   machineName,
+  openerSpellOf,
   recordName,
   refusalLine,
   withGpuExits,
@@ -361,7 +363,39 @@ void app
         lockDown(opened);
         const on = screen.getDisplayMatching(opened.getBounds());
         childLines.push(`T21 child opened on ${displayLine(displayInfo(on))}`);
+        // The opener's minimized spell, from the child's opening (W05); never in a hidden run.
+        const spell = openerSpellOf(childHidden, childSeconds);
+        // Between the minimize and the restore, so that a child closed in the spell restores it.
+        let inSpell = false;
+        const spellTimers =
+          spell === null
+            ? []
+            : [
+                setTimeout(() => {
+                  inSpell = true;
+                  window.minimize();
+                  childLines.push(
+                    `W05 opener minimize asked at ${(spell.minimizeAtMs / 1000).toFixed(1)} s`,
+                  );
+                }, spell.minimizeAtMs),
+                setTimeout(() => {
+                  // Read before the restore: whether the window manager minimized it at all.
+                  const minimized = window.isMinimized();
+                  inSpell = false;
+                  window.restore();
+                  childLines.push(
+                    `W05 opener restore asked at ${(spell.restoreAtMs / 1000).toFixed(1)} s; minimized until then: ${minimized ? "yes" : "no"}`,
+                  );
+                }, spell.restoreAtMs),
+              ];
         opened.once("closed", () => {
+          for (const timer of spellTimers) {
+            clearTimeout(timer);
+          }
+          if (inSpell) {
+            window.restore();
+            childLines.push("W05 opener restored: the child closed in the spell");
+          }
           childLines.push("T21 child window closed");
         });
       });
@@ -477,6 +511,8 @@ void app
               childHz: String(child.child.displayFrequency),
               mainHz: String(child.main.displayFrequency),
               childHidden: childHidden ? "1" : "0",
+              // When main minimizes the opener, for the page's spell; none in a hidden run.
+              childMinimizeMs: String(openerSpellOf(childHidden, childSeconds)?.minimizeAtMs ?? ""),
             }),
         captures: capturesDir === "" ? "0" : "1",
         // Throws, a setup error, for one that is not an override.

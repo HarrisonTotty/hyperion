@@ -4,3 +4,8 @@ packages:
 allowBuilds:
   electron: true
   esbuild: true
+# Dockview, pinned (plan W02, Design note 1): `dockview-react` takes these at `^8.11.1`, and every
+# fact the dock relies on was read at 8.11.1. An upgrade is a task of its own.
+overrides:
+  dockview: 8.11.1
+  dockview-core: 8.11.1

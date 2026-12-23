@@ -7,6 +7,8 @@ import {
   perfGpuTiming,
   perfSwitches,
   perfSwitchesInForce,
+  type DisplayedWindow,
+  PerfWindowDisplay,
   perfWindowSize,
 } from "./launch";
 
@@ -158,5 +160,71 @@ describe("the machine's slug", () => {
     expect(machineSlugOf({ vendorId: 0, deviceId: 0 }, "linux", "AMD EPYC 7571", true)).toBe(
       "swiftshader",
     );
+  });
+});
+
+/** A window's bounds, the display's ID its left edge, as `screen.getDisplayMatching` would say. */
+interface Box {
+  readonly x: number;
+}
+
+/** A perf run's window over a fake screen: moved by setting `x`, destroyed as a close would. */
+class FakeWindow implements DisplayedWindow<Box> {
+  x = 0;
+  destroyed = false;
+
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  getBounds(): Box {
+    if (this.destroyed) {
+      throw new TypeError("Object has been destroyed");
+    }
+    return { x: this.x };
+  }
+}
+
+/** The display a box stands on: the second from x 1920. */
+function matching(box: Box): string {
+  return box.x < 1920 ? "primary" : "second";
+}
+
+describe("a perf run's window's display", () => {
+  it("reads none before the window is made", () => {
+    expect(new PerfWindowDisplay(matching).read()).toBeNull();
+  });
+
+  it("follows the window while it stands", () => {
+    const display = new PerfWindowDisplay(matching);
+    const window = new FakeWindow();
+    display.attach(window);
+    const first = display.read();
+    window.x = 2000;
+
+    expect([first, display.read()]).toEqual(["primary", "second"]);
+  });
+
+  it("keeps the display read as the window was attached, when it is destroyed with no other read", () => {
+    const display = new PerfWindowDisplay(matching);
+    const window = new FakeWindow();
+    window.x = 2000;
+    display.attach(window);
+    // A page's window.close(): destroyed with no `close` event to read at.
+    window.destroyed = true;
+
+    expect(display.read()).toBe("second");
+  });
+
+  it("keeps the last display read once the window is destroyed, for the record written after", () => {
+    const display = new PerfWindowDisplay(matching);
+    const window = new FakeWindow();
+    display.attach(window);
+    window.x = 2000;
+    // The window's `close`, before its destruction.
+    display.read();
+    window.destroyed = true;
+
+    expect(display.read()).toBe("second");
   });
 });

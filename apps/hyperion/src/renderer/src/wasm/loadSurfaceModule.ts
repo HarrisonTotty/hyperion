@@ -4,11 +4,11 @@
  * @remarks
  * The render thread never compiles WebAssembly: the page's Content Security Policy refuses it
  * there, and R04.T10.a's ruling keeps it that way. The module is compiled in a same-origin module
- * worker, which has no policy of its own under `file://` or the dev server (R04 Design note 16).
- * This first module's one job is to report its generator version, which is compared with the
- * server's: a stale `just gen-surface` build would otherwise draw terrain the server does not
- * collide with, once there is terrain, so a mismatch is a fault of the client's module. R05's
- * height workers extend this loader.
+ * worker, which has no policy of its own under `app://hyperion/` (plan W01, W01.T2) or the dev
+ * server (R04 Design note 16). This first module's one job is to report its generator version,
+ * which is compared with the server's: a stale `just gen-surface` build would otherwise draw
+ * terrain the server does not collide with, once there is terrain, so a mismatch is a fault of the
+ * client's module. R05's height workers extend this loader.
  */
 
 import type { SurfaceLoadFailure, SurfaceReply, SurfaceRequest } from "./handleRequest";

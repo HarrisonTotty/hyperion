@@ -40,6 +40,22 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["worker"]["label_limits"], {"heavy": 1})
         self.assertNotIn("//", cfg)
 
+    def test_the_task_pattern_takes_a_w_id(self) -> None:
+        # The startup and main window plans' IDs (W01.T1), in the committed pattern and fakes' copy.
+        committed = gc.load_config(paths=[gc.REPO_CONFIG])
+        fake = fakes.make_config(Path("."))
+        self.assertEqual(fake["task_id_pattern"], committed["task_id_pattern"])
+        pattern = committed["task_id_pattern"]
+        for task, plan in (("W01.T1", "W01"), ("W02.T3.a", "W02"), ("R10.T13", "R10"), ("P14.T54.b", "P14")):
+            with self.subTest(task=task):
+                m = gc.re.fullmatch(pattern, task)
+                self.assertIsNotNone(m)
+                self.assertEqual(committed["plan_label"].format(plan=m.group("plan")), f"plan:{plan}")
+        self.assertIsNone(gc.re.fullmatch(pattern, "X01.T1"))
+        issue = gc.issue_from({"number": 5, "title": "W01.T4.a The switch", "body": "", "labels": [],
+                               "author": {"login": "owner"}, "state": "OPEN"})
+        self.assertEqual(gc.brief_meta(issue, fake)["task"], "W01.T4.a")
+
     def test_layers_merge_key_by_key(self) -> None:
         with fakes.Sandbox() as box:
             one, two = box.dir / "one.json", box.dir / "two.json"

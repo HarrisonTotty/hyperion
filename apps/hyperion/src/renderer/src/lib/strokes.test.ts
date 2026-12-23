@@ -2,6 +2,8 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import STYLES from "../styles.css?raw";
+import { cssRules } from "../test/cssCascade";
+import { secondWindow } from "../test/secondWindow";
 import { stylesheetRule } from "../test/stylesheet";
 import {
   lineScale,
@@ -201,6 +203,22 @@ describe("watchStrokeProperties (R07.T16.f)", () => {
     stop();
   });
 
+  it("sets a second window's ratio's strokes on that window's root", () => {
+    // The page's own window at the development machine's ratio, a popout's on a display of 2.
+    stubResolutionQueries();
+    vi.stubGlobal("devicePixelRatio", 0.78125);
+    const popout = secondWindow();
+    popout.setDevicePixelRatio(2);
+    const root = popout.document.documentElement;
+    const stop = watchStrokeProperties(root);
+    const atTwo = root.style.getPropertyValue("--mark-stroke");
+
+    popout.setDevicePixelRatio(1);
+
+    expect([atTwo, root.style.getPropertyValue("--mark-stroke")]).toEqual(["1.5px", "2px"]);
+    stop();
+  });
+
   it("stops when disposed, leaving no listener armed", () => {
     const display = stubResolutionQueries();
     vi.stubGlobal("devicePixelRatio", 0.78125);
@@ -287,11 +305,11 @@ describe("the stylesheet's SVG strokes (R07.T16.f; decision-thin-line-contrast, 
   });
 });
 
-/** The selectors of every rule that paints `--surface-2`, as the stylesheet writes them. */
+/** The selectors of every rule that paints `--surface-2`, a list's joined, a wrapped one's on one line. */
 function surface2Rules(): string[] {
-  return [...STYLES.matchAll(/(?:^|\n)([^\n{}]+) \{([^}]*)\}/gu)]
-    .filter(([, , body]) => body?.includes("background: var(--surface-2);") ?? false)
-    .map(([, selector]) => selector?.trim() ?? "");
+  return cssRules(STYLES)
+    .filter((rule) => rule.declarations.get("background")?.value === "var(--surface-2)")
+    .map((rule) => rule.selectors.join(", "));
 }
 
 describe("the strokes changed here and --surface-2 (decision-thin-line-contrast, item 2)", () => {
@@ -302,6 +320,12 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
   it("paints --surface-2 only on hovered or selected tabs, controls and rows, and inputs", () => {
     expect(surface2Rules()).toEqual([
       ".console__tab:hover",
+      // The dock's tabs under the pointer (plan W02, W02.T4.c): `--text-muted` (6.04:1) or `--text`
+      // text and `HIDE`'s `--accent` (8.68:1), with no stroke of these under them.
+      ".dock-theme .dv-groupview .dv-tabs-and-actions-container .dv-tabs-container .dv-tab:is(.dv-active-tab, .dv-inactive-tab):hover",
+      // The dock's own menu's items under the pointer (plan W07, W07.T3): `--accent` text (8.68:1)
+      // and an item's keys in `--text-muted` (6.04:1), with no stroke of these under them.
+      ".dock-menu__item:hover",
       ".control:hover",
       ".command:hover",
       ".form-field__input",
@@ -322,6 +346,10 @@ describe("the strokes changed here and --surface-2 (decision-thin-line-contrast,
       // `--text-muted` text, 6.04:1 on `--surface-2`, with no stroke of these under them (R10.T12.d).
       ".view-place__tab:hover",
       ".view-place__reason",
+      // LIST TEST's rows, a development panel's (plan W02, W02.T3): `--text` alone there, and the
+      // selected row's rule in `--accent` (8.68:1 on `--surface-2`), no stroke of these under them.
+      ".list-test__row:hover",
+      '.list-test__row[aria-selected="true"]',
     ]);
   });
 

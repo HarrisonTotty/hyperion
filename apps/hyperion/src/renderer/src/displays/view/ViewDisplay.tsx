@@ -63,9 +63,9 @@ import {
 } from "../../view/camera/state";
 import {
   type GpuTimer,
-  type GraphicsAnnunciation,
   graphicsAnnunciation,
   useGraphicsStatus,
+  VIEWS_NOT_MADE,
 } from "../../view/engine/status";
 import type { RenderView } from "../../view/engine/types";
 import { errorText } from "../../view/engine/webgpu/errorText";
@@ -424,12 +424,6 @@ const NO_SCENE_STATEMENTS: ReadonlyArray<LabelStatement> = [];
 const ACQUIRING: { readonly text: string; readonly standing: StatusStanding } = {
   text: "GRAPHICS ACQUIRING ADAPTER",
   standing: "waiting",
-};
-
-/** Where the view could not be made and the graphics status gives no cause of its own. */
-const NOT_MADE: GraphicsAnnunciation = {
-  text: "GRAPHICS NOT AVAILABLE: views could not be made, relaunch to retry",
-  standing: "fault",
 };
 
 /** Props of {@link ViewDisplay}. */
@@ -2196,13 +2190,13 @@ function ViewStage({
   const engineLine: { readonly text: string; readonly standing: StatusStanding } | null =
     engineState.kind === "ready"
       ? viewRefused
-        ? NOT_MADE
+        ? VIEWS_NOT_MADE
         : null
       : engineState.kind === "pending"
         ? ACQUIRING
         : // Still acquiring by the status means the view's own request found nothing.
           annunciation === null || graphics.condition.kind === "acquiring"
-          ? NOT_MADE
+          ? VIEWS_NOT_MADE
           : annunciation;
   // Room to open one more slot beside those that stand (a slot that is open stays open, held where
   // the stage cannot hold it).

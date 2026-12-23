@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { CommanderError } from "commander";
 import {
@@ -12,13 +11,17 @@ import {
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
+  type Rectangle,
+  Menu,
   screen,
   session,
   shell,
 } from "electron";
 
 import type {
+  DockReport,
   FramePacingName,
+  InterfaceScale,
   GeometryOverride,
   PerfLaunch,
   QualitySettingName,
@@ -26,25 +29,37 @@ import type {
   ViewsCheckLaunch,
 } from "../preload/api";
 import { type CompileBudgetLaunch, compileBudgetSwitch } from "../preload/compileBudgetLaunch";
-import { framePacingSwitch } from "../preload/framePacingLaunch";
 import { geometrySwitch, geometryText } from "../preload/geometryLaunch";
-import { type GraphicsLaunch, graphicsArguments } from "../preload/graphicsLaunch";
-import { performanceThreadsSwitch } from "../preload/machineLaunch";
-import { planetViewerSwitch } from "../preload/planetViewerLaunch";
-import { qualitySwitch } from "../preload/qualityLaunch";
-import { serverUrlSwitch } from "../preload/serverUrl";
+import type { GraphicsLaunch } from "../preload/graphicsLaunch";
 import { spikeSwitch } from "../preload/spikeLaunch";
 import { perfSwitch } from "../preload/perfLaunch";
 import { viewsCheckSwitch } from "../preload/viewsCheckLaunch";
+import { pageUrl, registerAppScheme, serveAppScheme } from "./appScheme";
+import { displayReadingOf, rectangleOf } from "./dock/displayAt";
+import { dispatchMenuCommand, LockCopy, registerDockHandlers } from "./dock/dockIpc";
+import {
+  exportLayoutFile,
+  importLayoutFile,
+  type LayoutFileIo,
+  NODE_LAYOUT_FILES,
+} from "./dock/layoutFiles";
+import { freezeAtQuit, layoutAnswerOf, LayoutStore } from "./dock/layoutStore";
+import { PresetStore } from "./dock/presets";
+import { type ApplicationMenu, installApplicationMenu, menuDispatch } from "./menu/electronMenu";
+import { type FocusedWindow, focusedWindowOf } from "./menu/focusedWindow";
+import { APP_NAME, type MenuAction } from "./menu/template";
 import { CdpTracing } from "./cdpTracing";
 import {
   type ClientArgs,
   DEFAULT_CHECK_FRAME_RATE_HZ,
+  isOrdinaryLaunch,
   parseClientArgs,
+  quitsWithLastWindow,
   serverUrlOf,
   userArgs,
   type ViewsCheckPixelRatio,
 } from "./cli";
+import { DevConsole, devConsoleOffer } from "./devConsole";
 import { parseNvidiaSmi, readDrmMemory, readNvidiaSmi } from "./fdinfo";
 import { GpuClockReader } from "./gpuClocks";
 import {
@@ -57,7 +72,19 @@ import {
 } from "./graphics/switches";
 import { reduceProfileFile } from "./inspectionTiming";
 import { isOwnPage, isWindowsOwnPage } from "./ipcSender";
+import {
+  type MainWindowLaunch,
+  mainWindowOptions,
+  openMainWindow,
+  windowPreferences,
+} from "./mainWindow";
 import { PageProfiler } from "./pageProfile";
+import { POPOUT_PAGE, type PopoutContext, PopoutWindows } from "./popouts";
+import { restoredBoxAnswer, tearOutAnswer } from "./tearOut";
+import { DEFAULT_PROFILE } from "./profile";
+import { applyProfile, type ProfileIo, raiseWindow, takeProfileLock } from "./profileLaunch";
+import { NODE_PROFILE_STORE_IO, openProfileStore } from "./profileStore";
+import { SettingsStore } from "./settings";
 import { reduceTraceFile } from "./reduceTrace";
 import {
   activeGpu,
@@ -67,6 +94,7 @@ import {
   runOptionsOf,
 } from "./results";
 import { LoadSampler } from "./sizesResults";
+import { type DisplayArea, openingBox } from "./windowBounds";
 import {
   launchSwitches,
   registerSpikeHandlers,
@@ -90,10 +118,19 @@ import { SOFTWARE_WAIT_FACTOR, softwareModeRefusal } from "./graphics/softwareMo
 import { registerPerfHandlers } from "./perf/handlers";
 import { isLoopback, PERF_RUN_ENV, preparePerfSession } from "./perf/session";
 import { x11RelaunchArgs } from "./graphics/x11Relaunch";
-import { isSafeExternalUrl, isSameDocument } from "./navigation";
+import { guardWindow } from "./navigation";
 import { machinePerformanceThreads } from "./performanceThreads";
-import { perfGpuTiming, perfSwitches, perfSwitchesInForce, perfWindowSize } from "./perf/launch";
+import {
+  perfGpuTiming,
+  perfSwitches,
+  perfSwitchesInForce,
+  PerfWindowDisplay,
+  perfWindowSize,
+} from "./perf/launch";
 import { denyPermissionRequests } from "./permissions";
+
+/** The preload script, beside this bundle in `out/`, which every client window takes. */
+const PRELOAD_PATH = join(__dirname, "../preload/index.js");
 
 function reportLoadFailure(error: unknown): void {
   console.error("failed to load the renderer:", error);
@@ -217,26 +254,27 @@ function createWindow(
     backgroundColor: "#05080d",
     autoHideMenuBar: true,
     webPreferences: {
-      preload: join(__dirname, "../preload/index.js"),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      // The sandboxed preload has no way to read the command line, so the URL, the graphics
-      // launch and the quality setting ride in its argv.
-      additionalArguments: [
-        serverUrlSwitch(serverUrl),
-        ...graphicsArguments(graphics.launchMode, graphics.gpuTiming),
-        qualitySwitch(setting),
-        framePacingSwitch(framePacing),
-        // Read at each window's making: once a launch, a few milliseconds on macOS, none elsewhere.
-        performanceThreadsSwitch(machinePerformanceThreads()),
-        planetViewerSwitch(planetViewer),
-        ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
-        ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
-        ...(perf === null ? [] : [perfSwitch(perf.launch)]),
-        ...(run?.geometry === undefined ? [] : [geometrySwitch(run.geometry)]),
-        ...(run?.compileBudget === undefined ? [] : [compileBudgetSwitch(run.compileBudget)]),
-      ],
+      // The development console's window, which the check launches open alone (Design note 10).
+      ...windowPreferences(
+        {
+          preloadPath: PRELOAD_PATH,
+          serverUrl,
+          graphics,
+          setting,
+          framePacing,
+          // Read at each window's making: a few milliseconds on macOS, none elsewhere.
+          performanceThreads: machinePerformanceThreads(),
+          planetViewer,
+        },
+        "dev-console",
+        [
+          ...(spike === null ? [] : [spikeSwitch(spike.launch)]),
+          ...(check === null ? [] : [viewsCheckSwitch(check.launch)]),
+          ...(perf === null ? [] : [perfSwitch(perf.launch)]),
+          ...(run?.geometry === undefined ? [] : [geometrySwitch(run.geometry)]),
+          ...(run?.compileBudget === undefined ? [] : [compileBudgetSwitch(run.compileBudget)]),
+        ],
+      ),
       // A hidden spike run renders offscreen, as the smoke harness's does: a hidden window on a
       // hardware adapter draws nothing otherwise, and headless Ozone's GPU process exits there.
       ...(run?.hidden === true ? { offscreen: true, backgroundThrottling: false } : {}),
@@ -259,34 +297,46 @@ function createWindow(
     });
   }
 
-  // Never open foreign pages inside the bridge; hand web links to the OS browser.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) {
-      shell.openExternal(url).catch((error: unknown) => {
-        console.error("failed to open external link:", error);
-      });
-    } else {
-      console.warn("blocked attempt to open unsafe url:", url);
-    }
-    return { action: "deny" };
-  });
-
-  // The bridge is a single page: anything but a reload would replace it with foreign content.
-  window.webContents.on("will-navigate", (event, url) => {
-    if (!isSameDocument(url, window.webContents.getURL())) {
-      event.preventDefault();
-      console.warn("blocked navigation to:", url);
-    }
-  });
-
-  // electron-vite serves the renderer over HTTP in dev and from disk in production.
-  const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
-  if (!app.isPackaged && devServerUrl !== undefined) {
-    window.loadURL(devServerUrl).catch(reportLoadFailure);
-  } else {
-    window.loadFile(join(__dirname, "../renderer/index.html")).catch(reportLoadFailure);
-  }
+  guardWindow(window.webContents, (url) => shell.openExternal(url));
+  loadPage(window);
   return window;
+}
+
+/** Loads the client's page into `window`, the main window's and the development console's alike. */
+function loadPage(window: BrowserWindow): void {
+  // electron-vite's dev server in development, the app://hyperion/ scheme in every other run.
+  window.loadURL(pageUrl("index")).catch(reportLoadFailure);
+}
+
+/**
+ * Sets HYPERION's application menu, and its about panel, on an ordinary launch (plan W01, T5;
+ * Design notes 11 and 12). The check launches keep Electron's default menu.
+ */
+function setApplicationMenu(
+  devConsoleOffered: boolean,
+  dispatch: (action: MenuAction) => void,
+  dock: () => DockReport | null,
+  focused: () => FocusedWindow,
+  locked: () => boolean,
+  interfaceScale: () => InterfaceScale,
+): ApplicationMenu {
+  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: __APP_VERSION__ });
+  return installApplicationMenu({
+    app,
+    windows: () => BrowserWindow.getAllWindows(),
+    focusedWindow: () => BrowserWindow.getFocusedWindow(),
+    platform: process.platform,
+    developmentBuild: !app.isPackaged,
+    devConsoleOffered,
+    dock,
+    focused,
+    locked,
+    interfaceScale,
+    setMenu: (template) => {
+      Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    },
+    dispatch,
+  });
 }
 
 /** A perf run's window (plan R12, R12.T4.b): its setting's size, shown unless hidden. */
@@ -320,20 +370,12 @@ function nvidiaBaseline(variable: string = SPIKE_NVIDIA_BASELINE_ENV): number | 
   }
 }
 
-/** The page the window loads, against which the spike's handlers check their sender. */
-function pageUrl(): string {
-  const devServerUrl = process.env["ELECTRON_RENDERER_URL"];
-  return !app.isPackaged && devServerUrl !== undefined
-    ? devServerUrl
-    : pathToFileURL(join(__dirname, "../renderer/index.html")).href;
-}
-
 /**
  * Registers the stills' handlers (plan R11, R11.T10.c), once a process, before any window: each
  * call is checked against the main frame of the window it came from, at the window's own page.
  */
 function registerStills(): void {
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerStillHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -463,7 +505,7 @@ function startSpikeSession(
     },
     log: logLine,
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerSpikeHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -515,7 +557,10 @@ async function startPerfRun(
     return;
   }
   const hidden = process.env[PERF_RUN_ENV.hidden] === "1";
-  let window: BrowserWindow | null = null;
+  // The runner reads it as it writes the record, which may be after the window has closed.
+  const windowDisplay = new PerfWindowDisplay((bounds: Rectangle) =>
+    screen.getDisplayMatching(bounds),
+  );
   const perfSession = await preparePerfSession({
     launch,
     graphics,
@@ -531,7 +576,7 @@ async function startPerfRun(
     appVersion: __APP_VERSION__,
     gpuInfo: (kind) => app.getGPUInfo(kind),
     appMetrics: () => app.getAppMetrics(),
-    display: () => (window === null ? null : screen.getDisplayMatching(window.getBounds())),
+    display: () => windowDisplay.read(),
     nvidiaBaselineBytes: nvidiaBaseline(PERF_RUN_ENV.nvidiaBaseline),
     log: logLine,
     exit: (code) => {
@@ -553,7 +598,11 @@ async function startPerfRun(
     false,
     { launch, hidden, geometry: undefined, compileBudget: undefined },
   );
-  window = opened;
+  windowDisplay.attach(opened);
+  // Before its destruction, so that a record written after an early close names its display.
+  opened.once("close", () => {
+    windowDisplay.read();
+  });
   perfSession.attachWindow(opened.webContents.debugger);
   // A perf run shows the renderer's console nowhere else: its warnings and errors go to the run's
   // log, so that a run that stalls is placed.
@@ -564,7 +613,7 @@ async function startPerfRun(
       }
     }
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerPerfHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -714,7 +763,7 @@ function startViewsCheckSession(
       process.stdout.write(`${line}\n`);
     },
   });
-  const page = pageUrl();
+  const page = pageUrl("index");
   registerViewsCheckHandlers<IpcMainInvokeEvent>({
     handle: (channel, listener) => {
       ipcMain.handle(channel, listener);
@@ -817,12 +866,39 @@ function prepareGraphics(
   return { graphics: { launchMode: mode, gpuTiming }, switches };
 }
 
+/** Where the launch's profile writes: its directory, and its lines to stderr. */
+const PROFILE_IO: ProfileIo = {
+  makeDirectory: (path) => {
+    mkdirSync(path, { recursive: true });
+  },
+  writeError: (line) => {
+    process.stderr.write(`${line}\n`);
+  },
+};
+
+/** The popout page and the desktop as they are at a popout's request (plan W03, Design note 4). */
+function popoutContext(): PopoutContext {
+  return {
+    popoutUrl: pageUrl(POPOUT_PAGE),
+    displays: screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+    primaryId: screen.getPrimaryDisplay().id,
+  };
+}
+
 async function main(): Promise<void> {
   // Before the app is ready, so that `--help` and a usage error answer without a window appearing.
   const args = resolveArgs();
   if (args === undefined) {
     return;
   }
+  // A launch quits once its windows have closed, on macOS too, except a perf run, whose runner ends
+  // it once its record is written (plan W01, Design note 9). The listener stands on every launch,
+  // since without one Electron quits at the last window itself.
+  app.on("window-all-closed", () => {
+    if (quitsWithLastWindow(args)) {
+      app.quit();
+    }
+  });
   // The check-only software mode is a views check's or a descent spike's alone, never a player's
   // (plan R01, R01.T16; main's ruling for the spike, 2026-11-01).
   const softwareRefusal = softwareModeRefusal({
@@ -846,10 +922,24 @@ async function main(): Promise<void> {
     app.exit(2);
     return;
   }
+  // A check launch keeps its script's fresh `--user-data-dir` and takes no lock, so that it runs
+  // beside a client (plan W01, Design note 5).
+  const ordinary = isOrdinaryLaunch(args);
+  const profile = ordinary ? applyProfile(app, args.profile, PROFILE_IO) : DEFAULT_PROFILE;
+  if (profile === undefined) {
+    return;
+  }
   const serverUrl = serverUrlOf(args);
+  // Before `ready`, on every launch: a built run's page loads from app://hyperion/ (plan W01, T2).
+  registerAppScheme();
   // Also before `ready`: Chromium reads its switches when the GPU process starts.
   const prepared = prepareGraphics(args.spike, args.viewsCheck !== undefined, args.perf);
   if (prepared === undefined) {
+    return;
+  }
+  // Electron holds the lock on `userData`, so it is taken after the profile's `setPath`, and after
+  // a relaunch through XWayland has exited.
+  if (ordinary && !takeProfileLock(app, profile, PROFILE_IO)) {
     return;
   }
   const { graphics, switches } = prepared;
@@ -869,6 +959,7 @@ async function main(): Promise<void> {
 
   await app.whenReady();
   denyPermissionRequests(session.defaultSession);
+  serveAppScheme(join(__dirname, "../renderer"));
   registerStills();
   if (args.perf !== undefined) {
     await startPerfRun(args, args.perf, graphics, switches);
@@ -942,20 +1033,260 @@ async function main(): Promise<void> {
   }
   // The PLANET VIEWER, a development tool (plan R15), on a development build or where asked for.
   const planetViewer = !app.isPackaged || args.planetViewer === true;
-  createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer);
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer);
+  const launch: MainWindowLaunch = {
+    preloadPath: PRELOAD_PATH,
+    serverUrl,
+    graphics,
+    setting: args.setting,
+    framePacing: args.framePacing,
+    // Read at each window's making: a few milliseconds on macOS, none elsewhere.
+    performanceThreads: machinePerformanceThreads(),
+    planetViewer,
+    // The dock's development panels, in a client that is not packaged (plan W02, W02.T1).
+    developmentBuild: !app.isPackaged,
+  };
+  // The profile's store, read at `ready` and flushed at `will-quit` (Design note 6).
+  // The build decides the panels the dock's saved layout may hold (plan W02, Design note 11).
+  const layoutContext = { developmentBuild: !app.isPackaged };
+  const store = openProfileStore(
+    app.getPath("userData"),
+    NODE_PROFILE_STORE_IO,
+    (line) => {
+      console.warn(line);
+    },
+    layoutContext,
+  );
+  app.once("will-quit", () => {
+    store.flushSync();
+  });
+  const saved = store.layout().mainWindow;
+  // The interface scale (plan W03, Design note 14): `settings.json`'s, read now, a fault giving
+  // 100% with a log line, and saved at each change, which also sets the main window's floor again.
+  const settings = new SettingsStore(store, (line) => {
+    console.warn(line);
+  });
+  // The displays' changes, which move a work area under the main window's floor.
+  const displayChanges = new Set<() => void>();
+  const displayChanged = (): void => {
+    for (const changed of displayChanges) {
+      changed();
+    }
+  };
+  screen.on("display-added", displayChanged);
+  screen.on("display-removed", displayChanged);
+  screen.on("display-metrics-changed", displayChanged);
+  const displays: ReadonlyArray<DisplayArea> = screen
+    .getAllDisplays()
+    .map(({ id, workArea }) => ({ id, workArea }));
+  const popouts = new PopoutWindows({
+    context: popoutContext,
+    openExternal: (url) => shell.openExternal(url),
+    platform: process.platform,
+  });
+  // A locked popout is made closable as the quit begins, which it would cancel on macOS and
+  // Windows (plan W04, Design note 10).
+  app.on("before-quit", () => {
+    popouts.unlockForQuit();
+  });
+  // Closing it quits, on every platform (Design note 9, Decision 5).
+  const mainWindow = openMainWindow({
+    options: mainWindowOptions(launch, openingBox(saved, displays, screen.getPrimaryDisplay().id)),
+    bounds: {
+      saved,
+      displayIdOf: (box) => screen.getDisplayMatching(box).id,
+      record: (bounds) => {
+        store.updateLayout({ mainWindow: bounds });
+      },
+    },
+    create: (options) => new BrowserWindow(options),
+    load: loadPage,
+    profile,
+    openExternal: (url) => shell.openExternal(url),
+    quit: () => {
+      app.quit();
+    },
+    popouts,
+    popoutContext,
+    floor: {
+      scale: () => settings.interfaceScale,
+      workAreaOf: (box) => screen.getDisplayMatching(box).workArea,
+      watch: (changed) => {
+        const stopScale = settings.watch(changed);
+        displayChanges.add(changed);
+        return () => {
+          stopScale();
+          displayChanges.delete(changed);
+        };
+      },
+    },
+  });
+  // The development console in a window of its own, beside it with `--dev-console` (Design note
+  // 10); closing it leaves the main window.
+  const devConsole = new DevConsole(
+    () =>
+      createWindow(serverUrl, graphics, args.setting, args.framePacing, null, null, planetViewer),
+    profile,
+  );
+  // Main's copy of Lock View (plan W04, Design notes 8 and 13), seeded from the layout the dock is
+  // answered, then each accepted report's: the menu draws Lock View from it.
+  const lock = new LockCopy(layoutAnswerOf(store.layout()));
+  // The popouts take it now, so that each one the dock reopens at launch comes up locked, before
+  // the first report (plan W04, Design note 8).
+  popouts.setLocked(lock.locked);
+  // The dock's last report, from which the menu draws Instrument Panels (plan W02, W02.T7.a).
+  let dockReport: DockReport | null = null;
+  // Which window has the focus, for File > Close Window (plan W03, Design note 18) and the parent of
+  // File's dialogs (plan W06, Design note 11).
+  const focusedNow = (): FocusedWindow =>
+    focusedWindowOf(BrowserWindow.getFocusedWindow(), {
+      main: mainWindow,
+      devConsole: devConsole.window,
+      popoutName: (window) => popouts.nameOf(window.id),
+    });
+  // HYPERION's application menu, its Developer ▸ offering the console as the launch does (T5).
+  const menu = setApplicationMenu(
+    devConsoleOffer(args, app.isPackaged).offered,
+    menuDispatch({
+      showDevConsole: () => {
+        devConsole.show();
+      },
+      // File > Close Window on the console (plan W03, Design note 18).
+      closeDevConsole: () => {
+        devConsole.close();
+      },
+      openExternal: (url) => shell.openExternal(url),
+      // A command for the dock goes to the main window, the menu drawn again after (W02.T7.b).
+      sendCommand: (command) => {
+        if (command.kind === "set-interface-scale") {
+          // Saved and the floor set before the dock sets it; the menu is drawn again after.
+          settings.setInterfaceScale(command.scale);
+        }
+        if (!mainWindow.isDestroyed()) {
+          dispatchMenuCommand(
+            mainWindow.webContents,
+            command,
+            () => {
+              menu.redraw();
+            },
+            () => {
+              raiseWindow(mainWindow);
+            },
+          );
+        }
+      },
+      logError: (message, detail) => {
+        console.error(message, detail);
+      },
+    }),
+    () => dockReport,
+    focusedNow,
+    () => lock.locked,
+    () => settings.interfaceScale,
+  );
+  // File's layout dialogs (plan W06, Design note 11): JSON files, and on Linux the save dialog's own
+  // check before a file is written over, which the other platforms make unasked.
+  const layoutFileFilters = [{ name: "Layout", extensions: ["json"] }];
+  const layoutFileIo: LayoutFileIo<BrowserWindow> = {
+    ...NODE_LAYOUT_FILES,
+    chooseFileToOpen: async (parent) => {
+      const chosen = await dialog.showOpenDialog(parent, {
+        title: "Import Layout",
+        filters: layoutFileFilters,
+        properties: ["openFile"],
+      });
+      return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+    },
+    chooseFileToSave: async (parent, defaultName) => {
+      const chosen = await dialog.showSaveDialog(parent, {
+        title: "Export Layout",
+        defaultPath: defaultName,
+        filters: layoutFileFilters,
+        properties: process.platform === "linux" ? ["showOverwriteConfirmation"] : [],
+      });
+      // Electron 45 gives an empty path where nothing was chosen.
+      return chosen.canceled || chosen.filePath === "" ? null : chosen.filePath;
+    },
+  };
+  // The dock's layout, written through the store beside the bounds (plan W02, W02.T8.a), and
+  // frozen as the quit begins or the main window closes (plan W03, Design note 11).
+  const layouts = new LayoutStore(store, layoutContext, (line) => {
+    console.warn(line);
+  });
+  freezeAtQuit(layouts, { app, mainWindow });
+  // The dock's channels take the main window's main frame alone (plan W02, Design note 13).
+  const page = pageUrl("index");
+  registerDockHandlers<IpcMainInvokeEvent>({
+    handle: (channel, listener) => {
+      ipcMain.handle(channel, listener);
+    },
+    isSender: (event) =>
+      !mainWindow.isDestroyed() &&
+      isOwnPage(event.senderFrame, page, mainWindow.webContents.mainFrame),
+    onReport: (report) => {
+      dockReport = report;
+      menu.redraw();
+      // Main's copy of the lock, which has taken the report's, before the minimums it holds back
+      // (plan W04, W04.T4); an unchanged lock is let be.
+      popouts.setLocked(lock.locked);
+      // Each popout's minimum, from its panels, which main can't know as it opens (plan W03).
+      popouts.setMinimumSizes(report.popouts);
+    },
+    lock,
+    layouts,
+    // The profile's presets, `presets.json`, read now and written at once (plan W06, W06.T2).
+    presets: new PresetStore(store, layoutContext, (line) => {
+      console.warn(line);
+    }),
+    popouts,
+    mainWindow,
+    // The tear-out (plan W03, Design note 12): the cursor now, against every HYPERION window.
+    tearOut: (request) => {
+      const cursor = screen.getCursorScreenPoint();
+      const { id, workArea } = screen.getDisplayNearestPoint(cursor);
+      return tearOutAnswer(cursor, BrowserWindow.getAllWindows(), { id, workArea }, request);
+    },
+    // A closed popout's box on the displays connected now (plan W03, Design note 13).
+    restoredBox: (box) =>
+      restoredBoxAnswer(
+        box,
+        screen.getAllDisplays().map(({ id, workArea }) => ({ id, workArea })),
+      ),
+    interfaceScale: () => settings.interfaceScale,
+    // A window's display, for a GPU panel's pacing (plan W05, Design note 6).
+    displayAt: (box) => displayReadingOf(screen.getDisplayMatching(rectangleOf(box))),
+    // File > Import Layout… and Export Layout… (plan W06, Design note 11): the OS's dialogs, each on
+    // the window its item was chosen from, and the file read or written by main itself.
+    layoutFiles: {
+      importFrom: (parent) =>
+        importLayoutFile(layoutFileIo, parent, layoutContext, (line) => {
+          console.warn(line);
+        }),
+      exportTo: (parent, layout) => exportLayoutFile(layoutFileIo, parent, layout),
+    },
+    dialogs: {
+      focused: focusedNow,
+      popout: (name) =>
+        BrowserWindow.getAllWindows().find(
+          (window) => !window.isDestroyed() && popouts.nameOf(window.id) === name,
+        ),
+      main: () => mainWindow,
+    },
+    layoutContext,
+    log: (line) => {
+      console.warn(line);
+    },
+  });
+  if (devConsoleOffer(args, app.isPackaged).openAtLaunch) {
+    devConsole.show();
+  }
+  // A second launch of this profile raises the main window, its own options ignored (Design note
+  // 5); once the main window has closed the app is quitting.
+  app.on("second-instance", () => {
+    if (!mainWindow.isDestroyed()) {
+      raiseWindow(mainWindow);
     }
   });
 }
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
 
 main().catch((error: unknown) => {
   console.error("failed to start:", error);

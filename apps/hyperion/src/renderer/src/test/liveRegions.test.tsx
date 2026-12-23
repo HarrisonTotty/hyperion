@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { announcements } from "./liveRegions";
+import { secondWindow, type TestWindow } from "./secondWindow";
 
 /** Replaces the text of the element showing `text`, as a reading's update does. */
 function retext(text: string, next: string): void {
@@ -16,6 +17,14 @@ function retext(text: string, next: string): void {
 /** Lets the observer take the changes made so far, as the end of a task does. */
 async function nextUpdate(): Promise<void> {
   await Promise.resolve();
+}
+
+/** A polite region in a second window's document, its text `text`. */
+function regionIn(second: TestWindow, text: string): HTMLElement {
+  const region = second.document.createElement("output");
+  region.textContent = text;
+  second.document.body.append(region);
+  return region;
 }
 
 describe("announcements", () => {
@@ -185,5 +194,45 @@ describe("announcements", () => {
     });
 
     expect(announced).toEqual([]);
+  });
+
+  describe("in a second window's document, as a popout's", () => {
+    it("counts a change of its text where that document is watched", async () => {
+      const second = secondWindow();
+      const region = regionIn(second, "LIST TEST SHOWN");
+
+      const announced = await announcements(async () => {
+        region.textContent = "LIST TEST HIDDEN";
+        await nextUpdate();
+      }, [document, second.document]);
+
+      expect(announced).toEqual([region]);
+    });
+
+    it("counts an element added to it where that document is watched", async () => {
+      const second = secondWindow();
+      const region = regionIn(second, "");
+
+      const announced = await announcements(async () => {
+        const line = second.document.createElement("span");
+        line.textContent = "LIST TEST HIDDEN";
+        region.append(line);
+        await nextUpdate();
+      }, [document, second.document]);
+
+      expect(announced).toEqual([region]);
+    });
+
+    it("counts nothing from it where only the main document is watched", async () => {
+      const second = secondWindow();
+      const region = regionIn(second, "LIST TEST SHOWN");
+
+      const announced = await announcements(async () => {
+        region.textContent = "LIST TEST HIDDEN";
+        await nextUpdate();
+      });
+
+      expect(announced).toEqual([]);
+    });
   });
 });

@@ -4,12 +4,12 @@
  * @remarks
  * A same-origin module worker, created by `loadSurfaceModule.ts` with
  * `new Worker(new URL("./surface.worker.ts", import.meta.url), { type: "module" })`. Served from
- * `file://` or the dev server it has no Content Security Policy of its own, so it compiles
- * WebAssembly under the page's policy unchanged, which the render thread cannot (R04 Design note 16
- * and T10.a's ruling). It is the one kind of renderer file that may import `generated/surface/`
- * (`surfaceImports.test.ts`). The module's file comes from a `?url` import, which Vite turns into
- * a hashed asset served as `application/wasm`, so the compile streams. Its logic is
- * `handleRequest`'s; R05's height workers extend it.
+ * `app://hyperion/` (plan W01, W01.T2) or the dev server it has no Content Security Policy of its
+ * own, so it compiles WebAssembly under the page's policy unchanged, which the render thread
+ * cannot (R04 Design note 16 and T10.a's ruling). It is the one kind of renderer file that may
+ * import `generated/surface/` (`surfaceImports.test.ts`). The module's file comes from a `?url`
+ * import, which Vite turns into a hashed asset served as `application/wasm`, so the compile
+ * streams. Its logic is `handleRequest`'s; R05's height workers extend it.
  *
  * It is typed with the worker's library, not the DOM's (`tsconfig.worker.json`), so
  * `addEventListener` and `postMessage` are the dedicated worker scope's.

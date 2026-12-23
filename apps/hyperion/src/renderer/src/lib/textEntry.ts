@@ -11,20 +11,32 @@ const NON_TEXT_INPUTS: ReadonlySet<string> = new Set([
   "submit",
 ]);
 
+/** Whether `target` is an element, read by its node type, which holds in any window's realm. */
+function isElement(target: EventTarget | null): target is Element {
+  return target !== null && "nodeType" in target && target.nodeType === 1;
+}
+
 /**
  * Whether a key press lands in a field that takes text, where a letter is typed, not a command.
  *
  * @remarks
  * A display's single-key bindings (plan 05, design note D3) are ignored there: a text input, a
- * `textarea`, a `select` or editable content.
+ * `textarea`, a `select` or editable content. An element is read by its `localName`, not by
+ * `instanceof`, since a popout's elements belong to that window's realm (plan W02, W02.T5).
  */
 export function isTextEntry(target: EventTarget | null): boolean {
-  return (
-    (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type)) ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  );
+  if (!isElement(target)) {
+    return false;
+  }
+  switch (target.localName) {
+    case "input":
+      return !NON_TEXT_INPUTS.has((target.getAttribute("type") ?? "text").toLowerCase());
+    case "textarea":
+    case "select":
+      return true;
+    default:
+      return "isContentEditable" in target && target.isContentEditable === true;
+  }
 }
 
 /**

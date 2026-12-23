@@ -64,12 +64,16 @@ export function stubHyperionApi(
 ): void {
   const api: HyperionApi = {
     platform: "linux",
+    // A window the main process names no surface for: the development console's, today's root.
+    surface: "dev-console",
     serverUrl,
     graphics,
     setting,
     framePacing: "display",
     performanceThreads: null,
     planetViewer: false,
+    // A window the main process sets no development-build switch for: a built run's.
+    developmentBuild: false,
     versions: { electron: "44.4.3", chrome: "142.0.0.0", node: "22.21.1" },
     ...(spike === undefined ? {} : { spike }),
     ...(viewsCheck === undefined ? {} : { viewsCheck }),

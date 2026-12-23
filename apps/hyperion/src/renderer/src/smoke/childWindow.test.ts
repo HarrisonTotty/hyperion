@@ -1,16 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { RenderView } from "../view/engine/types";
+import { GraphicsStatusStore, initialGraphicsStatus } from "../view/engine/status";
 import {
   childPacing,
-  type ClosingChild,
   closeRelease,
-  type HeldChildView,
-  holdChildView,
+  moveDue,
+  moveReading,
+  type OpenerSpell,
   resizeDue,
   resizedFrom,
+  runChildWindow,
+  spellCounts,
+  spellReading,
 } from "./childWindow";
-import { frameOf } from "./harness";
+import { Checks } from "./harness";
 
 const at = (ms: number, n = 100): number[] => Array.from({ length: n }, () => ms);
 
@@ -21,6 +24,7 @@ describe("the child's pacing", () => {
       mainHz: 60,
       childHz: 75,
       hidden: false,
+      minimizeAtMs: null,
     });
     expect(pacing.pass).toBe(true);
     expect(pacing.detail).toContain("the displays' rates differ");
@@ -33,6 +37,7 @@ describe("the child's pacing", () => {
         mainHz: 60,
         childHz: 75,
         hidden: false,
+        minimizeAtMs: null,
       }).pass,
     ).toBe(false);
   });
@@ -44,6 +49,7 @@ describe("the child's pacing", () => {
         mainHz: 60,
         childHz: 60,
         hidden: false,
+        minimizeAtMs: null,
       }).detail,
     ).toContain("cannot tell");
   });
@@ -55,6 +61,7 @@ describe("the child's pacing", () => {
         mainHz: 60,
         childHz: 61.5,
         hidden: false,
+        minimizeAtMs: null,
       }).detail,
     ).toContain("cannot tell");
   });
@@ -65,6 +72,7 @@ describe("the child's pacing", () => {
       mainHz: 60,
       childHz: 60,
       hidden: true,
+      minimizeAtMs: null,
     });
     expect(pacing.pass).toBe(true);
     expect(pacing.detail).toContain("offscreen pacing");
@@ -72,106 +80,14 @@ describe("the child's pacing", () => {
 
   it("fails a child that drew no frame", () => {
     expect(
-      childPacing([], at(16.7), { frameName: "child", mainHz: 60, childHz: 75, hidden: false })
-        .pass,
+      childPacing([], at(16.7), {
+        frameName: "child",
+        mainHz: 60,
+        childHz: 75,
+        hidden: false,
+        minimizeAtMs: null,
+      }).pass,
     ).toBe(false);
-  });
-});
-
-/** A child window whose `pagehide` comes only when the test fires it, as a late one does. */
-class FakeChildWindow implements ClosingChild {
-  closes = 0;
-  /** Runs inside `close()`, for a `pagehide` that comes at once. */
-  onClose: () => void = () => {};
-  readonly listeners = new Set<() => void>();
-
-  close(): void {
-    this.closes += 1;
-    this.onClose();
-  }
-  addEventListener(_type: "pagehide", listener: () => void): void {
-    this.listeners.add(listener);
-  }
-  removeEventListener(_type: "pagehide", listener: () => void): void {
-    this.listeners.delete(listener);
-  }
-  firePagehide(): void {
-    for (const listener of this.listeners) {
-      listener();
-    }
-  }
-}
-
-/** A view that counts its disposals and the frames it was given. */
-function countingView(): RenderView & { disposals: number; frames: number } {
-  return {
-    name: "child instrument",
-    disposals: 0,
-    frames: 0,
-    resize: () => {},
-    render() {
-      this.frames += 1;
-    },
-    readBack: () => Promise.resolve(new Uint8Array(0)),
-    dispose() {
-      this.disposals += 1;
-    },
-  };
-}
-
-/** One of the opener's frames: it draws the child's view while one is held. */
-function openerFrame(held: HeldChildView): void {
-  held.view()?.render(frameOf("child instrument", []));
-}
-
-describe("the child's view, dropped at the first of the opener's close and its pagehide", () => {
-  it("is dropped at the opener's close, before a pagehide that comes after the next frame", () => {
-    const child = new FakeChildWindow();
-    const view = countingView();
-    const held = holdChildView(child, view);
-    openerFrame(held);
-    held.close();
-    expect([view.disposals, held.view(), held.releasedBy(), child.closes]).toEqual([
-      1,
-      null,
-      "close",
-      1,
-    ]);
-    openerFrame(held);
-    child.firePagehide();
-    expect([view.frames, view.disposals, held.releasedBy()]).toEqual([1, 1, "close"]);
-  });
-
-  it("is dropped before the window closes, so a pagehide inside close() drops nothing", () => {
-    const child = new FakeChildWindow();
-    const view = countingView();
-    const held = holdChildView(child, view);
-    let disposalsAtClose: number | null = null;
-    child.onClose = () => {
-      disposalsAtClose = view.disposals;
-      child.firePagehide();
-    };
-    held.close();
-    expect([disposalsAtClose, view.disposals, held.releasedBy()]).toEqual([1, 1, "close"]);
-  });
-
-  it("is dropped on the pagehide of a close the opener did not make, and once only", () => {
-    const child = new FakeChildWindow();
-    const view = countingView();
-    const held = holdChildView(child, view);
-    child.firePagehide();
-    expect([view.disposals, held.view(), held.releasedBy()]).toEqual([1, null, "pagehide"]);
-    held.close();
-    child.firePagehide();
-    expect([view.disposals, held.releasedBy()]).toEqual([1, "pagehide"]);
-  });
-
-  it("stops listening for the pagehide once the view is dropped", () => {
-    const child = new FakeChildWindow();
-    const held = holdChildView(child, countingView());
-    expect(child.listeners.size).toBe(1);
-    held.close();
-    expect(child.listeners.size).toBe(0);
   });
 });
 
@@ -226,5 +142,130 @@ describe("the child's resize", () => {
 
   it("does not show before any size was drawn", () => {
     expect(resizedFrom(["800 × 600"], 0)).toBe(false);
+  });
+});
+
+describe("the moved instrument", () => {
+  it("moves once, at 0.8", () => {
+    expect([moveDue(false, 4_799, 6), moveDue(false, 4_800, 6), moveDue(true, 5_000, 6)]).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("passes a view released by the move, then drawn in the child's frames", () => {
+    expect(moveReading("move", 42)).toEqual({
+      pass: true,
+      detail: "released by the move, then drawn in 42 of the child's frames",
+    });
+  });
+
+  it("fails a view released by the move that the child never drew", () => {
+    expect(moveReading("move", 0).pass).toBe(false);
+  });
+
+  it("fails a view never released", () => {
+    expect(moveReading(null, 0)).toEqual({
+      pass: false,
+      detail: "never released: the move was not found",
+    });
+  });
+
+  it("fails a view released otherwise than by the move", () => {
+    expect([moveReading("close", 10), moveReading("unmount", 10)]).toEqual([
+      { pass: false, detail: "released by close, not by the move" },
+      { pass: false, detail: "released by unmount, not by the move" },
+    ]);
+  });
+});
+
+describe("the opener's minimized spell", () => {
+  /** The child at 60 Hz, its own rate: 360 frames in a 6 s spell. */
+  const childPeriodMs = 1000 / 60;
+  const spell: OpenerSpell = {
+    kind: "seen",
+    ended: true,
+    ms: 6_000,
+    openerFrames: 0,
+    childFrames: 355,
+  };
+
+  it("counts a hidden as the spell only from main's minimize, less its head start", () => {
+    // Main minimizes at 4_800 ms, 0.6 of an 8 s run.
+    expect([
+      spellCounts(4_299, 4_800),
+      spellCounts(4_300, 4_800),
+      spellCounts(6_000, 4_800),
+    ]).toEqual([false, true, true]);
+  });
+
+  it("counts no hidden as the spell in a hidden run, which never minimizes its opener", () => {
+    expect(spellCounts(6_000, null)).toBe(false);
+  });
+
+  it("passes where the child drew on at its own rate, with both windows' frames", () => {
+    expect(spellReading(spell, false, childPeriodMs)).toEqual({
+      pass: true,
+      detail:
+        "355 of the child's frames, of the 360 its own p50 of 16.67 ms gives, and 0 of the opener's in the opener's 6000 ms hidden",
+    });
+  });
+
+  it("fails where the child drew under half the frames its own rate gives in it", () => {
+    expect([
+      spellReading({ ...spell, childFrames: 179 }, false, childPeriodMs).pass,
+      spellReading({ ...spell, childFrames: 180 }, false, childPeriodMs).pass,
+    ]).toEqual([false, true]);
+  });
+
+  it("fails where the child drew no frame in it", () => {
+    expect(spellReading({ ...spell, childFrames: 0 }, false, childPeriodMs).pass).toBe(false);
+  });
+
+  it("fails where the child's own rate is unknown", () => {
+    expect(spellReading(spell, false, Number.NaN).pass).toBe(false);
+  });
+
+  it("passes a spell the page never saw as not measured, with its reason", () => {
+    const never = spellReading({ kind: "unseen" }, false, childPeriodMs);
+    expect([never.pass, never.detail]).toEqual([
+      true,
+      "not measured: the opener's page never went hidden, as where the window manager ignores the minimize (i3); another machine's run owes the reading",
+    ]);
+  });
+
+  it("reads a hidden run as not measured, since it never minimizes its opener", () => {
+    expect(spellReading({ kind: "unseen" }, true, childPeriodMs)).toEqual({
+      pass: true,
+      detail: "not measured: a hidden run never minimizes its opener",
+    });
+  });
+});
+
+describe("a run with no adapter", () => {
+  it("reads both W05 checks as not measured with its reason, and returns it as the setup error", async () => {
+    vi.stubGlobal("navigator", { gpu: { requestAdapter: () => Promise.resolve(null) } });
+    const checks = new Checks();
+    const status = new GraphicsStatusStore(initialGraphicsStatus("vulkan", false));
+    const rates = { frameName: "child", mainHz: 60, childHz: 60, hidden: true, minimizeAtMs: null };
+
+    const reason = await runChildWindow(status, checks, 8, rates);
+
+    expect([reason, checks.list]).toEqual([
+      "no adapter: no-adapter",
+      [
+        {
+          name: "W05 the moved view was released at the move and drew in the child",
+          pass: true,
+          detail: "not measured: no adapter: no-adapter",
+        },
+        {
+          name: "W05 the child drew on while the opener was minimized",
+          pass: true,
+          detail: "not measured: no adapter: no-adapter",
+        },
+      ],
+    ]);
   });
 });

@@ -24,7 +24,8 @@ git -C ${CLAUDE_PROJECT_DIR} diff --stat HEAD
 Arguments: `$ARGUMENTS`.
 
 - A token like `P02.T5.a` (a galaxy plan), `R04.T3.c` (a rendering plan), `G02.T4.c` (a game
-  simulation plan) or `P14.T54.b.l` (a sub-subtask) is the plan task under review, and
+  simulation plan), `W01.T4.a` (a startup and main window plan) or `P14.T54.b.l` (a sub-subtask) is
+  the plan task under review, and
   `--feature <plan-set>` names its plan set if the prefix alone does not. If there is no task ID,
   take the task from the conversation, or, when the scope is a commit, from that commit's subject.
   If there is still none, skip the plan-conformance reviewer.

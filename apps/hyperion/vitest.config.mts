@@ -16,8 +16,20 @@ import pkg from "./package.json" with { type: "json" };
 const DOM_TESTS = [
   "src/**/*.test.tsx",
   "src/renderer/src/displays/view/check/viewsProbe.test.ts",
+  "src/renderer/src/dock/fullDrops.test.ts",
+  "src/renderer/src/dock/gpu/dockViews.test.ts",
+  "src/renderer/src/dock/keyboardMove.test.ts",
+  "src/renderer/src/dock/lockedTabKeys.test.ts",
+  "src/renderer/src/dock/panels/gpu/maySubmit.test.ts",
+  "src/renderer/src/dock/popouts.test.ts",
+  "src/renderer/src/dock/savedDockview.test.ts",
+  "src/renderer/src/dock/tabStrip.test.ts",
+  "src/renderer/src/dock/tearOut.test.ts",
+  "src/renderer/src/dock/theme.test.ts",
+  "src/renderer/src/dock/wholesale.test.ts",
   "src/renderer/src/lib/connection.test.ts",
   "src/renderer/src/lib/strokes.test.ts",
+  "src/renderer/src/lib/textEntry.test.ts",
   "src/renderer/src/smoke/spatial.test.ts",
   "src/renderer/src/spatial/paint.test.ts",
   "src/renderer/src/spatial/useThrottledValue.test.ts",
@@ -29,6 +41,7 @@ const DOM_TESTS = [
   "src/renderer/src/view/terrain/session.test.ts",
   "src/renderer/src/view/terrain/sessionContacts.test.ts",
   "src/renderer/src/view/terrain/sessionPasses.test.ts",
+  "src/renderer/src/view/windowViews.test.ts",
   "src/renderer/src/wasm/useSurfaceModuleCheck.test.ts",
 ];
 

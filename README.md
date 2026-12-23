@@ -31,7 +31,7 @@ Why the Node floor is 26, the WebAssembly checks' tools, and what macOS and Wind
 ## Quick start
 
 ```sh
-just install      # pnpm install
+just install      # pnpm install, then Electron's binary
 just wasm-tools   # install the WebAssembly targets and tools (once per machine)
 just hooks        # install the git pre-commit and pre-push hooks (once per clone)
 just server       # run the game server on 127.0.0.1:7878 (`just server --help` for options)

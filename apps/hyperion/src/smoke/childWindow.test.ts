@@ -11,6 +11,7 @@ import {
   childOpenResponse,
   childWindowMarkdown,
   type DisplayInfo,
+  openerSpellOf,
   recordName,
   refusalLine,
   withGpuExits,
@@ -98,6 +99,16 @@ describe("the opener's handler", () => {
     const handle = childOpenHandler(SECOND, false);
     handle(request);
     expect(handle(request)).toEqual({ action: "deny" });
+  });
+});
+
+describe("the opener's minimized spell", () => {
+  it("minimizes at 0.6 and restores at 0.7 of a shown run, never a hidden one", () => {
+    expect([openerSpellOf(false, 60), openerSpellOf(false, 8), openerSpellOf(true, 60)]).toEqual([
+      { minimizeAtMs: 36_000, restoreAtMs: 42_000 },
+      { minimizeAtMs: 4_800, restoreAtMs: 5_600 },
+      null,
+    ]);
   });
 });
 

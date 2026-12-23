@@ -152,6 +152,624 @@ body {
   font-family: var(--font-mono);
 }
 
+/*
+ * The main window's frame (plan W01, Design note 14): the header strip over the work area, which
+ * W02's dock fills, and no navigation bar. It is `.console`'s grid less the navigation bar's row,
+ * with the layout bar's between the two (plan W06, W06.T5), empty while the bar is closed: a change
+ * to one frame's height or overflow is made to both.
+ */
+.main-window {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.main-window > .console__header {
+  grid-row: 1;
+}
+
+/* Clipped, so that its row never grows past the window. */
+.main-window__work {
+  grid-row: 3;
+  overflow: hidden;
+}
+
+/*
+ * The layout bar (plan W06, Design note 10; a draft for the UX review): under the header strip, in
+ * place of a dialog, on --surface-1 over a --line rule, its parts 1rem apart on one row where they
+ * fit. The dock gives up its height while it stands.
+ */
+.layout-bar__frame {
+  grid-row: 2;
+}
+
+.layout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+
+/* A panel's title (.panel__title), on the bar's line. */
+.layout-bar__title {
+  align-self: center;
+  margin: 0;
+}
+
+/* Wide enough for 24 characters of the widest letters. */
+.layout-bar__field {
+  width: 20rem;
+  margin-bottom: 0;
+}
+
+/* One line kept, empty or not, so that the bar keeps its height as a name is typed. */
+.layout-bar__note {
+  display: block;
+  min-height: 1.25rem;
+  margin: 0.25rem 0 0;
+  letter-spacing: 0.15em;
+}
+
+.layout-bar__consequence {
+  align-self: center;
+  margin: 0;
+}
+
+.layout-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+/*
+ * The dock's look (plan W02, Design note 14; W02.T9's draft): Dockview's variables mapped onto the
+ * tokens, every length in rem, so that the tabs scale with the panels (Decision 9). The dock's
+ * ground and its tab strips stand on --surface-0, its groups on --surface-1 between --line
+ * separators, square. A drop shows as a --accent outline with no fill and no status colour.
+ */
+.dock-theme {
+  color-scheme: dark;
+  background-color: var(--surface-0);
+  --dv-group-view-background-color: var(--surface-1);
+  --dv-tabs-and-actions-container-background-color: var(--surface-0);
+  --dv-tabs-and-actions-container-height: 2rem;
+  --dv-tabs-and-actions-container-font-size: 0.875rem;
+  --dv-tab-font-size: 0.875rem;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface-1);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface-1);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--surface-0);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface-0);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tab-divider-color: var(--line);
+  --dv-separator-border: var(--line);
+  --dv-paneview-header-border-color: var(--line);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tabs-container-scrollbar-color: var(--line-strong);
+  --dv-scrollbar-background-color: var(--line-strong);
+  --dv-drag-over-background-color: transparent;
+  --dv-drag-over-border-color: var(--accent);
+  --dv-drag-over-border: 0.125rem solid var(--accent);
+  --dv-edge-dock-indicator-color: var(--accent);
+  --dv-edge-drop-strip-size: 0.5rem;
+  --dv-border-radius: 0;
+  --dv-tab-border-radius: 0;
+  --dv-sash-border-radius: 0;
+  --dv-dropdown-border-radius: 0;
+  --dv-tab-margin: 0;
+  --dv-spacing-padding: 0;
+  --dv-tab-close-icon-size: 0.875rem;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--line-strong);
+  --dv-active-sash-transition-duration: 100ms;
+  --dv-active-sash-transition-delay: 0ms;
+  --dv-transition-duration: 100ms;
+  --dv-overlay-z-index: 999;
+  --dv-floating-border: none;
+  --dv-floating-group-border: none;
+  --dv-floating-group-dragging-opacity: 1;
+  --dv-floating-titlebar-height: 2rem;
+  --dv-floating-titlebar-background-color: var(--surface-1);
+  --dv-floating-titlebar-border-bottom: none;
+}
+
+/*
+ * The dock's ground, which Dockview's own shell paints in the groups' colour: the empty dock stands
+ * on --surface-0, as the application's background, not as one untitled panel.
+ */
+.dock-theme .dv-dockview {
+  background-color: var(--surface-0);
+}
+
+/*
+ * The drop's outline changes at the guide's 100 ms: Dockview times it itself, on its drop targets
+ * (70 ms and 300 ms), past the theme. The strip has no scrollbar of Dockview's to time (plan W07,
+ * W07.T3's `scrollbars: "native"`).
+ */
+.dock-theme .dv-drop-target,
+.dock-theme .dv-drop-target-container {
+  --dv-transition-duration: 100ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-theme {
+    --dv-transition-duration: 0ms;
+    --dv-active-sash-transition-duration: 0ms;
+  }
+
+  .dock-theme .dv-drop-target,
+  .dock-theme .dv-drop-target-container {
+    --dv-transition-duration: 0ms;
+  }
+}
+
+/*
+ * A splitter's sash is 4px wide; its hit area is the guide's least pointer target, 2rem across, as
+ * Dockview gives it under a coarse pointer alone, taken from the groups' content: a side-by-side
+ * splitter's 1rem each side, a stacked one's up into the group above, whose content ends there,
+ * since a tab strip always stands below. It overlaps a group's edge, where a panel's own scrollbar
+ * may stand. The tab strips stand over every sash, so that none takes any of a strip; a stacked
+ * sash stands 2px above the place Dockview centres it at, so that the strip below covers none of
+ * its 4px band, and its hit area is 2rem from the band's foot.
+ */
+.dock-theme .dv-split-view-container .dv-sash-container > .dv-sash:not(.dv-disabled)::before {
+  content: "";
+  position: absolute;
+  background: transparent;
+}
+
+.dock-theme
+  .dv-split-view-container.dv-horizontal
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled)::before {
+  top: 0;
+  bottom: 0;
+  left: calc(2px - 1rem);
+  right: calc(2px - 1rem);
+}
+
+.dock-theme
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash:not(.dv-disabled)::before {
+  left: 0;
+  right: 0;
+  top: calc(4px - 2rem);
+  bottom: 0;
+}
+
+.dock-theme .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash {
+  margin-top: -2px;
+}
+
+/*
+ * The tab strips over the splitters: Dockview's sashes stand at z-index 99 in the one stacking
+ * context the dock's groups share, however they nest, so a strip at 100 takes the pointer from any
+ * sash's hit area beside or below it, and the sash's band stops at it. The drop targets stand over
+ * it, from 999, and the dock's menu, `.dock-menu`, from 1000.
+ */
+.dock-theme .dv-groupview > .dv-tabs-and-actions-container {
+  position: relative;
+  z-index: 100;
+}
+
+/*
+ * The side-by-side separator along the tab strips (the UX ruling, val-w02-final): the strips stand
+ * over Dockview's 1px separator, a view's ::before, so the strip of every group in a split's later
+ * view draws it as its left border, inside the strip, which keeps the first tab's left pixel and
+ * its focus ring whole. Each such group's left edge is a separator, however the groups nest.
+ * Stacked, the lower strip's top is the groups' edge, and no line is drawn there.
+ */
+.dock-theme
+  .dv-split-view-container.dv-horizontal
+  > .dv-view-container
+  > .dv-view:not(:first-child)
+  .dv-groupview
+  > .dv-tabs-and-actions-container {
+  border-left: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+/*
+ * The splitter's states: a --line-strong band under the pointer (the theme's active sash colour),
+ * an --accent one while it is dragged, each eased out.
+ */
+.dock-theme .dv-split-view-container .dv-sash-container .dv-sash:not(.disabled):hover {
+  transition-timing-function: ease-out;
+}
+
+.dock-theme .dv-split-view-container .dv-sash-container .dv-sash:not(.disabled):active {
+  background-color: var(--accent);
+  transition-timing-function: ease-out;
+}
+
+/* The drop's outline fades and moves eased out, where Dockview eases its fade in. */
+.dock-theme .dv-drop-target-container .dv-drop-target-anchor {
+  transition-timing-function: ease-out;
+}
+
+/*
+ * A tab: 2rem high in B612 at 0.875rem, upper case with an annunciation's spacing. Each group's
+ * visible tab carries a 2px --accent top rule: with that tab's --surface-1 and --text, a shape as
+ * well as a colour. The active group is marked by nothing else. The rule is drawn over the tab, not
+ * as a border inside it, so that HIDE stands the tab's full height; it takes no pointer, and
+ * Dockview's focus ring draws on the same box.
+ */
+.dock-theme .dv-tab {
+  padding: 0 0.75rem;
+  font-family: var(--font-sans);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.dock-theme .dv-tab.dv-active-tab::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+/*
+ * A tab under the pointer, and pressed, as `.console__tab` is: more specific than Dockview's own
+ * colours for each tab's state, (0,6,0), which come later in the dev server's stylesheet order but
+ * earlier in the built bundle's, so that they override them in both.
+ */
+.dock-theme
+  .dv-groupview
+  .dv-tabs-and-actions-container
+  .dv-tabs-container
+  .dv-tab:is(.dv-active-tab, .dv-inactive-tab):hover {
+  background: var(--surface-2);
+}
+
+.dock-theme
+  .dv-groupview
+  .dv-tabs-and-actions-container
+  .dv-tabs-container
+  .dv-tab:is(.dv-active-tab, .dv-inactive-tab):active {
+  background: var(--surface-0);
+}
+
+/*
+ * The guide's focus ring, 2px --accent, in place of Dockview's 1px divider-coloured one, which it
+ * sets !important, so that only a more specific !important replaces it.
+ */
+.dock-theme .dv-tab:focus-visible::after,
+.dock-theme .dv-tab:has(:focus-visible)::after {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+}
+
+.dock-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 100%;
+  white-space: nowrap;
+}
+
+/*
+ * A tab's HIDE, a button labelled in text in a control's --accent, in the tab's own type: the
+ * tab's full 2rem height, under its top rule, which takes no pointer, and at least 2rem wide, the
+ * guide's least pointer target.
+ */
+.dock-tab__hide {
+  align-self: stretch;
+  min-width: 2rem;
+  margin-right: -0.75rem;
+  padding: 0 0.5rem;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+/* Under the pointer its text turns --text, a state its tab's own hover doesn't give it. */
+.dock-tab__hide:hover {
+  color: var(--text);
+}
+
+.dock-tab__hide:active {
+  background: var(--surface-0);
+}
+
+/*
+ * A full group's refusal of a drop (plan W07, W07.T2.b, Design note 8): where Dockview's overlay
+ * would stand, over the group's content, or over its tabs and its header's empty space from the
+ * row's top, growing down as its words wrap. Its words stand on a plate in --surface-0 under a 1px
+ * --line rule, a panel's, in --text, steady, as a status is set: no control's tokens, since it
+ * commands nothing, and no --accent, which would read as a drop's outline. It takes no pointer, so
+ * that the drag's events reach the group under it, and stands over Dockview's overlays. Its own
+ * classes, not under .dock-theme: it stands in a popout's body as in the main window's.
+ */
+.dock-drop-refusal {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* The refusal's words, and the keyboard move's preview's, on a panel's plate (W07.T5.b). */
+.dock-drop-refusal__words,
+.dock-move-preview__words {
+  max-width: 100%;
+  margin: 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--surface-0);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+/*
+ * The keyboard move's preview (plan W07, Design note 5): the drop overlay's look, a 0.125rem
+ * --accent outline with no fill, as a drag's (--dv-drag-over-border), over the target group, or the
+ * chosen half of it, in its own window, its words centred on a panel's plate, as the full group's
+ * refusal sets them over a group's content, clear of its tabs and a popout's status line. For POP
+ * OUT, which has no group, the words alone. It takes no pointer and stands over Dockview's
+ * overlays. Its own classes, not under .dock-theme: it stands in a popout's body as in the main
+ * window's.
+ */
+.dock-move-preview {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 0.125rem solid var(--accent);
+  pointer-events: none;
+}
+
+.dock-move-preview--words {
+  border-color: transparent;
+}
+
+/*
+ * The moving tab (Design note 5): a 0.125rem dashed --accent outline, unlike the focus ring's solid
+ * one, which takes no room, so that the tab's width, and its strip's full and overflowing, hold. It
+ * stands inside the ring and the shown tab's top rule, 2px each, so that the tab Ctrl+M leaves
+ * focused still shows it moving. Over Dockview's own `.dv-tab { outline: none }` by specificity,
+ * whatever the bundle's order.
+ */
+.dv-tab.dock-move-source {
+  outline: 0.125rem dashed var(--accent);
+  outline-offset: -0.3125rem;
+}
+
+/*
+ * A group's header actions (plan W03, Design note 9): POP OUT or DOCK BACK, a .control the
+ * strip's full height, so that its 2rem target never overflows the strip.
+ */
+.dock-actions {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+/*
+ * A control in a group's header never wraps, shrinks or is cut for the popout's status line, which
+ * gives way instead (the UX ruling, val-w03-t10).
+ */
+.dock-actions .control {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Inset, as the tab's is, since Dockview's group clips what stands outside its edge. */
+.dock-actions .control:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Pressed on --surface-1, since the strip it stands on is .control's own pressed --surface-0. */
+.dock-actions .control:active {
+  background: var(--surface-1);
+}
+
+/*
+ * A popout's status line (plan W03, Design note 17, a draft): the header strip's status area in
+ * the header of the popout group that holds the window's top-right corner, before its DOCK BACK,
+ * on the tab strip's --surface-0. Its parts stand 1rem apart, half the header strip's 2rem gap
+ * since a tab strip is narrower, centred on the tab strip's 2rem height, and never wrap: where the
+ * header is too narrow, parts give way whole (PopoutStatusLine).
+ */
+.popout-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 0.75rem;
+  white-space: nowrap;
+}
+
+/*
+ * Lock View's mark (plan W04, Design note 14, a draft): VIEW LOCKED in upper-case --text-muted with
+ * no rule, after the header strip's title and at the start of a popout's status line. Empty while
+ * unlocked, it stands out of the flow, so that it takes no gap, and stays a live region.
+ */
+.lock-mark {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lock-mark:empty {
+  position: absolute;
+}
+
+/* Every part given way: nothing to pad. */
+.popout-status--empty {
+  padding: 0;
+}
+
+/* Every form of the parts that give way, which the line measures them by: unseen and unread. */
+.popout-status__sizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/*
+ * A tab strip that clips (plan W07, Design note 9): it never scrolls by the operator's hand, so the
+ * browser's own scroll and scrollbar are off, in the main window and in every popout, whose
+ * container is named beside `.dock-theme` as the note has it, though each popout's body carries
+ * `dock-theme` too (W03.T2); the strip's watcher scrolls it to keep the focused tab, or else the
+ * shown one, in view.
+ */
+.dock-theme .dv-tabs-container {
+  overflow: hidden;
+}
+
+.dv-popout-window .dv-tabs-container {
+  overflow: hidden;
+}
+
+/*
+ * The dock's menu (plan W07, Design note 10, a draft): the tab's menu and the list `<n> TABS`
+ * opens, portalled into its anchor's document. It stands on --surface-1 within a 1px --line-strong
+ * edge, which sets it apart from the group under it. Its items are 2rem high in the tab's type and
+ * --accent, under the pointer on --surface-2 and pressed on --surface-0, as Dockview's tab menu was
+ * (it is given no items now, plan W07, W07.T4), the focus ring inside them; an item's keys stand at
+ * its right in --text-muted, in a control key's B612 Mono (.control__key), and a listed tab's mark
+ * at its left.
+ */
+.dock-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  max-width: 100vw;
+  max-height: 100vh;
+  padding: 0.25rem 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-1);
+  font-family: var(--font-sans);
+}
+
+/* The items, which scroll where they can't all stand in the menu's window. */
+.dock-menu__items {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dock-menu__position {
+  padding: 0 0.75rem;
+}
+
+.dock-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dock-menu__item:hover {
+  background: var(--surface-2);
+}
+
+.dock-menu__item:active {
+  background: var(--surface-0);
+}
+
+.dock-menu__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The mark's column, held empty for a tab not shown, so that every title starts in one line. */
+.dock-menu__mark {
+  min-width: 1em;
+}
+
+.dock-menu__label {
+  flex: 1;
+}
+
+.dock-menu__keys {
+  color: var(--text-muted);
+}
+
+/* Held back: kept in its place and focusable so that it can say why, muted, the pointer refused. */
+.dock-menu__item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.dock-menu__item[aria-disabled="true"]:hover,
+.dock-menu__item[aria-disabled="true"]:active {
+  background: none;
+}
+
+/*
+ * Why, in place of the keys: its sentence in its own case, as StatusText sets it, wrapping where
+ * the menu's window is too narrow for it, the item growing past its 2rem with room round its lines.
+ */
+.dock-menu__reason {
+  padding: 0.25rem 0;
+  text-transform: none;
+  white-space: normal;
+}
+
+/* `<n> TABS`' count, a number, in B612 Mono with tabular figures. */
+.dock-tabs__count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The empty dock's statement, at its ground's top left, as every empty panel's stands. */
+.dock-watermark {
+  height: 100%;
+  padding: 1rem;
+}
+
 /* A labelled value outside a readout list, such as the clock in the header strip. */
 .field {
   display: flex;
@@ -214,6 +832,26 @@ body {
 .annunciator {
   font-size: 0.875rem;
   letter-spacing: 0.15em;
+}
+
+/*
+ * The link status's slot, in the header strip and a popout's status line alike (the UX ruling,
+ * val-w03-t10): as wide as its widest label, the label at its start, so that nothing beside it
+ * moves as the label changes. Every label shares the slot's one cell, the others hidden.
+ */
+.link-slot,
+.link-slot__forms {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.link-slot > *,
+.link-slot__forms > * {
+  grid-area: 1 / 1;
+}
+
+.link-slot > .link-slot__forms {
+  visibility: hidden;
 }
 
 .annunciator--connected {
@@ -793,6 +1431,13 @@ body {
 
 /* The Command key's drawn sign, a cap-high mark on the baseline as a key cap prints it (T19.f). */
 .glyph--command {
+  width: 0.75em;
+  height: 0.75em;
+  vertical-align: baseline;
+}
+
+/* The Control key's sign, as the Command key's (plan W07, Design note 2). */
+.glyph--control {
   width: 0.75em;
   height: 0.75em;
   vertical-align: baseline;
@@ -6115,4 +6760,155 @@ select.form-field__input:not([aria-disabled="true"]):hover {
 /* A slot held whole, under the folded panel's disclosure row, as a folded panel's statuses stand. */
 .view-instruments-panel__standing {
   margin-top: 0.25rem;
+}
+
+/* A GPU panel's canvas (plan W05, W05.T3): it fills its panel; its view draws at the device px. */
+.gpu-surface {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/*
+ * The development panels, TEST PATTERN and LIST TEST (plan W02, W02.T3): each fills its dock
+ * panel, whose group gives the surface. TEST PATTERN's readings fit its minimum in the catalogue,
+ * eight keys on as many lines included, so it never scrolls; LIST TEST scrolls its rows alone.
+ */
+.test-pattern {
+  height: 100%;
+  overflow: hidden;
+  padding: 1rem 1.25rem;
+}
+
+/* The panel takes the focus itself, to echo the keys typed in it. */
+.test-pattern:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A number of `W × H px` in a field of the widest it reads, `10,000`, right-aligned. */
+.test-pattern__number {
+  display: inline-block;
+  min-width: 6ch;
+  text-align: right;
+}
+
+/*
+ * GPU TEST (plan W05, W05.T6): its scene's canvas fills the panel, so that the view draws the
+ * canvas's own device px; its readings and a statement of the graphics condition stand over it on
+ * --surface-0 plates of their own, as a view's label block does (the guide's "Outlines").
+ */
+.gpu-test {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.gpu-test > .gpu-surface {
+  position: absolute;
+  inset: 0;
+}
+
+/* What stands over the canvas: the statement at the top left, the readings at the top right. */
+.gpu-test__over {
+  position: absolute;
+  inset: 0.5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* The graphics condition, in the width the readings leave. */
+.gpu-test__statement {
+  flex: 0 1 auto;
+  min-width: 0;
+  background: var(--surface-0);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+/*
+ * The readings' plate: each value in a field of the widest it reads, `16,384 × 16,384 device px`
+ * and its stale `S`, 27 ch, so that no value moves another or the plate; a display's name wraps
+ * within it. Its rows stand 0.25rem apart, as the camera's setting's do, to spare the panel's
+ * minimum height.
+ */
+.gpu-test__readouts {
+  flex: none;
+  gap: 0.25rem 1.5rem;
+  margin-left: auto;
+  background: var(--surface-0);
+  padding: 0.5rem 0.75rem;
+}
+
+.gpu-test__readouts dd {
+  width: 27ch;
+  overflow-wrap: anywhere;
+}
+
+/* A number of a reading in a field of the widest it reads, `10,000.00`, right-aligned. */
+.gpu-test__figure {
+  display: inline-block;
+  min-width: 9ch;
+  text-align: right;
+}
+
+.list-test {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1rem 1.25rem;
+}
+
+.list-test__rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.list-test__rows:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 2rem, as `ListTestPanel`'s row height reads it, and the guide's least pointer target. */
+.list-test__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  font-size: 0.875rem;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+}
+
+.list-test__row:hover {
+  background: var(--surface-2);
+}
+
+/* The selected row carries a rule down its edge, a shape as well as its surface. */
+.list-test__row[aria-selected="true"] {
+  border-left: 2px solid var(--accent);
+  background: var(--surface-2);
+  padding-left: calc(0.5rem - 2px);
+}
+
+/*
+ * While the list has the focus its ring covers the rule, so the selected row is outlined inset,
+ * as `.body-list__row--active` is: a shape still, not its surface alone.
+ */
+.list-test__rows:focus-visible .list-test__row[aria-selected="true"] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* Right-aligned in a slot of the widest, 200, so that the rows' digits line up down the list. */
+.list-test__number {
+  display: inline-block;
+  min-width: 3ch;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-align: right;
 }

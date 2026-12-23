@@ -19,6 +19,50 @@ import type {
  */
 export type GraphicsLaunchMode = "default" | "vulkan" | "safe" | "software";
 
+/**
+ * The surface a window's page roots (plan W01, Design note 13): `main`, the main window's header
+ * strip and work area, or `dev-console`, the development console's displays, today's root, which a
+ * window reads unless the main process names `main`.
+ */
+export type Surface = "main" | "dev-console";
+
+/**
+ * A box on the desktop in DIP, as Dockview's `Box` (plan W03): the window frame's top left, and
+ * its content's width and height.
+ */
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * What the renderer tells main of a tab or group dragged to where nothing took it (plan W03, Design
+ * note 12): its size, and where in it the drag took hold, CSS px, which are DIP while the zoom is
+ * held.
+ */
+export interface TearOutRequest {
+  /** The dragged item's group's box: the size its popout opens at. */
+  readonly sizePx: { readonly width: number; readonly height: number };
+  /** The drag's start from that box's top left. */
+  readonly grabPx: { readonly x: number; readonly y: number };
+}
+
+/**
+ * Main's answer to a tear-out: the cursor stood in a HYPERION window, where the drop is cancelled,
+ * or outside every one, with the box its popout opens at on the cursor's display.
+ */
+export type TearOutAnswer =
+  { readonly kind: "inside" } | { readonly kind: "outside"; readonly box: ScreenBox };
+
+/**
+ * Main's answer for the box of a popout that has closed (plan W03, Design note 13): on a display
+ * still connected, the box clamped onto it, or on none, so that the panel stays in the main window.
+ */
+export type RestoredBox =
+  { readonly kind: "connected"; readonly box: ScreenBox } | { readonly kind: "gone" };
+
 /** A GPU-process crash, as the main process reports it to the renderer. */
 export interface GpuProcessGoneReport {
   /** Electron's reason for the exit, such as `crashed` or `killed`. */
@@ -393,6 +437,12 @@ export interface SpikeApi {
 export interface HyperionApi {
   readonly platform: string;
   /**
+   * The surface this window's page roots, from the main process's `--hyperion-surface` switch
+   * (plan W01, Design note 13): `dev-console` unless it named `main`. A perf run and a descent
+   * spike root their own apps before either.
+   */
+  readonly surface: Surface;
+  /**
    * WebSocket URL of the hyperion-server this client was launched to link to, from its
    * `--address` and `--port` options.
    */
@@ -421,6 +471,12 @@ export interface HyperionApi {
    * client that is not packaged, and on one launched with `--planet-viewer`.
    */
   readonly planetViewer: boolean;
+  /**
+   * Whether the client is a development build, one that is not packaged, from the main window's
+   * `--hyperion-development-build` switch (plan W02, W02.T1): it offers the development panels.
+   * A window without the switch reads `false`, a built run's.
+   */
+  readonly developmentBuild: boolean;
   readonly versions: {
     readonly electron: string;
     readonly chrome: string;
@@ -446,7 +502,439 @@ export interface HyperionApi {
   readonly viewsCheck?: ViewsCheckApi;
   /** The still images' store under `userData/stills/` (plan R11, R11.T10.c), on every launch. */
   readonly stills: StillsApi;
+  /** The dock's bridge to the main process (plan W02, W02.T7.a), on the `main` surface alone. */
+  readonly dock?: DockApi;
 }
+
+/**
+ * The dock's bridge to the main process (plan W02, Design notes 9 and 13): one function an
+ * operation, each on a fixed channel whose calls main checks against the main window's main frame.
+ */
+export interface DockApi {
+  /**
+   * Tells main the dock as it stands, after each structural change and each command, so that it
+   * draws View > Instrument Panels from it.
+   *
+   * @throws Error where main refuses the report, which the controller logs.
+   */
+  reportDock(report: DockReport): Promise<void>;
+  /**
+   * Hands `listener` each command main sends from the menu, of the closed set alone.
+   *
+   * @returns The call that stops it.
+   */
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  /** The layout main kept for the dock (plan W02, W02.T8.a), or word to open on the default. */
+  loadLayout(): Promise<LayoutAnswer>;
+  /**
+   * Hands main the layout as it stands, which it checks, keeps and writes to `layout.json`.
+   *
+   * @throws Error where main refuses it, which the controller logs.
+   */
+  saveLayout(layout: SavedLayout): Promise<void>;
+  /** The profile's own presets, as main read and checked them from `presets.json` (plan W06). */
+  loadPresets(): Promise<ReadonlyArray<SavedPreset>>;
+  /**
+   * Hands main the profile's presets, the whole list, which it checks and writes to
+   * `presets.json` at once (plan W06, Design note 1).
+   *
+   * @throws Error where main refuses the list as out of shape.
+   */
+  writePresets(presets: ReadonlyArray<SavedPreset>): Promise<PresetsWrite>;
+  /**
+   * File > Import Layout… (plan W06, Design note 11): main's open dialog, on the focused popout or
+   * else the main window, then the file chosen read as main's own parser reads a restored layout.
+   *
+   * @throws Error where main refuses the call: from another frame.
+   */
+  importLayout(): Promise<LayoutImport>;
+  /**
+   * File > Export Layout… (plan W06, Design note 11): main's save dialog, on the focused popout or
+   * else the main window, then `layout` written there.
+   *
+   * @throws Error where main refuses the call: from another frame, or a layout out of shape.
+   */
+  exportLayout(layout: SavedLayout): Promise<LayoutExport>;
+  /**
+   * Asks main to close the popout window under `name`, the `window.open` target Dockview gave it
+   * (plan W03, Design note 7): as Dockview lets one go, or Dock Back of all it holds.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  closePopout(name: string): Promise<void>;
+  /**
+   * Asks main to raise the popout window under `name`, restored and focused (Design note 7).
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  raisePopout(name: string): Promise<void>;
+  /**
+   * Asks main to raise the main window, restored and focused (plan W07, Design note 4): after the
+   * keyboard's move takes a panel into it out of a popout, whose window had the focus.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  raiseMainWindow(): Promise<void>;
+  /**
+   * Asks main where a drag that nothing took ended (plan W03, Design note 12): inside a HYPERION
+   * window, or outside every one at a box to pop the item out at.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  tearOut(request: TearOutRequest): Promise<TearOutAnswer>;
+  /**
+   * Asks main whether a closed popout's box still stands on a connected display (plan W03, Design
+   * note 13), for showing a panel hidden from it in a popout there again.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  restoredBox(box: ScreenBox): Promise<RestoredBox>;
+  /**
+   * The interface scale main read from `settings.json` (plan W03, Design note 14), which the main
+   * surface awaits before its first render; 100% where main's answer is out of shape.
+   *
+   * @throws Error where main refuses the call, which the page takes as 100%.
+   */
+  interfaceScale(): Promise<InterfaceScale>;
+  /**
+   * The display holding most of `box` (plan W05, Design note 6), a window's box in DIP as a CSS
+   * pixel is one: what a GPU panel's pacing reads; `null` where main's answer is out of shape.
+   *
+   * @throws Error where main refuses the call: from another frame, or a box out of shape.
+   */
+  displayAt(box: ScreenBox): Promise<DisplayReading | null>;
+}
+
+/** A display as main reads it for a GPU panel (plan W05, Design note 6). */
+export interface DisplayReading {
+  /** The OS's name for it (`Display.label`), empty where it gives none. */
+  readonly label: string;
+  /** Its refresh rate, Hz (`Display.displayFrequency`), or `null` where it reports 0 Hz. */
+  readonly refreshHz: number | null;
+  /** Device pixels to the DIP (`Display.scaleFactor`). */
+  readonly scaleFactor: number;
+}
+
+/**
+ * The interface scale (plan W03, Decision 9): the root font size of every dock document, 16 px at
+ * 1, in the guide's six steps from 80% to 150%.
+ */
+export type InterfaceScale = 0.8 | 0.9 | 1 | 1.1 | 1.25 | 1.5;
+
+/** One panel of the dock's report: an instance, whether it is shown, and whether it can be. */
+export interface DockReportPanel {
+  /** Its instance ID: a panel's ID for a first copy, `<panel id>:<n>` for a further one. */
+  readonly id: string;
+  /** Shown in a window of the dock, as its group's active tab or not. */
+  readonly shown: boolean;
+  /** Registered and offered in this build, so that it can be shown at all. */
+  readonly available: boolean;
+}
+
+/** The dock as the renderer reports it to main; W03, W04 and W06 add members. */
+export interface DockReport {
+  /** Every panel's first copy, in the catalogue's order, then each shown further copy. */
+  readonly panels: ReadonlyArray<DockReportPanel>;
+  /** Each popout window open, by its name, with its content's minimum (plan W03, W03.T6). */
+  readonly popouts: ReadonlyArray<PopoutReport>;
+  /** Lock View (plan W04, Design note 1): main's copy, for the menu and the popouts' windows. */
+  readonly locked: boolean;
+  /**
+   * The presets Station Layouts lists (plan W06, Design note 9): the built-ins in their order, then
+   * the profile's own by name.
+   */
+  readonly presets: ReadonlyArray<PresetEntry>;
+  /**
+   * The preset Station Layouts checks: the active preset where it is among `presets`, `null` while
+   * the station title reads `CUSTOM`.
+   */
+  readonly activePreset: string | null;
+  /** Whether a previous layout is kept, which Restore Previous Layout loads (plan W06). */
+  readonly hasPrevious: boolean;
+}
+
+/**
+ * One popout window of the dock's report (plan W03, Design note 10): its name, the `window.open`
+ * target Dockview gave it, read off the window, and the least content size its panels take.
+ */
+export interface PopoutReport {
+  readonly name: string;
+  /** Its content's minimum, CSS px: its panels' largest `minimum` at the current rem, each way. */
+  readonly minimumPx: { readonly width: number; readonly height: number };
+}
+
+/**
+ * The dock's layout as main keeps it (plan W02, Design notes 10 and 11): `layout.json`'s dock
+ * members, beside W01's `mainWindow` under one version.
+ */
+export interface SavedLayout {
+  readonly version: 1;
+  /** The part of Dockview's `toJSON()` that is kept. */
+  readonly dockview: DockviewLayoutJson;
+  /** Where each hidden first copy stood, by its panel's ID, for showing it there again. */
+  readonly hiddenPlaces: Readonly<Record<string, PanelPlace>>;
+  /** The preset last applied, `DEFAULT` in W02, or `null` while the station title reads `CUSTOM`. */
+  readonly activePreset: string | null;
+  /**
+   * Lock View (plan W04, Design note 12): HYPERION's part, a file without it reading unlocked. Only
+   * the main window's first read takes it; a layout the dock restores later leaves the lock as it is.
+   */
+  readonly locked: boolean;
+  /**
+   * The preset last applied or saved, or the one an imported file names (plan W06, Design note 8):
+   * the name Save Layout As… offers, which outlives `CUSTOM` and the preset's deletion.
+   */
+  readonly basePreset: string | null;
+  /**
+   * All of the layout the last wholesale change replaced, for Restore Previous Layout (plan W06,
+   * Design note 7), without its own `previous`, so one deep; `null` for none.
+   */
+  readonly previous: PreviousLayout | null;
+}
+
+/** A previous layout (plan W06, Design note 7): a saved layout without a previous one of its own. */
+export type PreviousLayout = Omit<SavedLayout, "previous">;
+
+/**
+ * A preset's arrangement (plan W06, Design note 2): Dockview's part, with each popout's box, and
+ * the hidden panels' places; no lock, scale, previous layout, active preset or main window bounds.
+ */
+export type PresetLayout = Pick<SavedLayout, "dockview" | "hiddenPlaces">;
+
+/** A preset of the profile's own, as `presets.json` keeps it (plan W06, Design note 1). */
+export interface SavedPreset {
+  /** Its name, the station title it becomes: `presetNames.ts`' rule, never `CUSTOM` or a built-in's. */
+  readonly name: string;
+  readonly layout: PresetLayout;
+}
+
+/** One preset as Station Layouts lists it: a built-in, or one of the profile's own. */
+export interface PresetEntry {
+  readonly name: string;
+  readonly builtIn: boolean;
+}
+
+/**
+ * What main answers a presets write (plan W06, Design note 1): written, or failed with a reason
+ * short enough for `LAYOUT NOT SAVED: <reason>`.
+ */
+export type PresetsWrite =
+  { readonly kind: "written" } | { readonly kind: "failed"; readonly reason: string };
+
+/**
+ * What main answers an import (plan W06, Design note 11): the layout read, titled `CUSTOM`, with the
+ * number of its panels this build can't hold, which it left out; a refusal, its reason following the
+ * file's name (`is not JSON`); or nothing chosen.
+ */
+export type LayoutImport =
+  | {
+      readonly kind: "imported";
+      readonly fileName: string;
+      readonly layout: SavedLayout;
+      readonly leftOut: number;
+    }
+  | { readonly kind: "refused"; readonly fileName: string; readonly reason: string }
+  | { readonly kind: "canceled" };
+
+/** What main answers an export: the file written, a failure with its reason, or nothing chosen. */
+export type LayoutExport =
+  | { readonly kind: "exported"; readonly fileName: string }
+  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "canceled" };
+
+/** What main answers `loadLayout`: the layout it kept, or word to open on the default. */
+export type LayoutAnswer =
+  { readonly kind: "saved"; readonly layout: SavedLayout } | { readonly kind: "default" };
+
+/**
+ * The part of Dockview's saved layout (8.11.1's `SerializedDockview`) the dock keeps: the grid of
+ * the main window, its panels, and the popout windows' groups (plan W03, W03.T6).
+ */
+export interface DockviewLayoutJson {
+  readonly grid: DockviewGridJson;
+  /** Each panel by its instance ID, in the main grid and the popouts alike. */
+  readonly panels: Readonly<Record<string, DockviewPanelJson>>;
+  /** The group that had the focus, where it is one of the grid's or a popout's that shows a panel. */
+  readonly activeGroup?: string;
+  /** Each popout window, where any stood, as Dockview leaves the member out where none does. */
+  readonly popoutGroups?: ReadonlyArray<DockviewPopoutJson>;
+}
+
+/**
+ * A popout window as Dockview saves it (plan W03, Design note 11): its one group, or its window's
+ * own grid where it holds several, in Dockview's two forms, told apart by their member as
+ * Dockview's own `fromJSON` tells them.
+ */
+export type DockviewPopoutJson = DockviewPopoutGroupJson | DockviewPopoutGridJson;
+
+/**
+ * What each popout's record holds besides its groups: where it came from and its box. Its page is
+ * never kept: the dock opens every popout on `POPOUT_URL`, whatever a layout says.
+ */
+export interface DockviewPopoutPlaceJson {
+  /**
+   * The main grid's group Dock Back returns it to: the group it came from, left empty and hidden
+   * where the whole group popped out.
+   */
+  readonly gridReferenceGroup?: string;
+  /** Its window's box when saved, as Dockview's `dimensions()` gives it, or `null` for none. */
+  readonly position: ScreenBox | null;
+}
+
+/** A popout of one group, Dockview's form for it. */
+export interface DockviewPopoutGroupJson extends DockviewPopoutPlaceJson {
+  readonly data: DockviewGroupJson;
+}
+
+/** A popout of several groups: its window's grid. */
+export interface DockviewPopoutGridJson extends DockviewPopoutPlaceJson {
+  readonly grid: DockviewGridJson;
+}
+
+/**
+ * The grid as Dockview saves it, which Dockview scales to the dock it loads in. Its members keep
+ * Dockview's own names, so that the kept form loads with `fromJSON` as it stands.
+ */
+export interface DockviewGridJson {
+  readonly root: DockviewBranchJson;
+  /** Its width when saved, px. */
+  readonly width: number;
+  /** Its height when saved, px. */
+  readonly height: number;
+  readonly orientation: "HORIZONTAL" | "VERTICAL";
+}
+
+/** A branch of the grid: its children side by side across its orientation. */
+export interface DockviewBranchJson {
+  readonly type: "branch";
+  readonly data: ReadonlyArray<DockviewNodeJson>;
+  /** Its share of its parent's length, px when saved. */
+  readonly size: number;
+  readonly visible?: boolean;
+}
+
+/** A leaf of the grid: one group of tabs. */
+export interface DockviewLeafJson {
+  readonly type: "leaf";
+  readonly data: DockviewGroupJson;
+  /** Its share of its parent's length, px when saved. */
+  readonly size: number;
+  readonly visible?: boolean;
+}
+
+/** A node of the grid. */
+export type DockviewNodeJson = DockviewBranchJson | DockviewLeafJson;
+
+/** A group of tabs: its ID, its panels in tab order, and the one shown. */
+export interface DockviewGroupJson {
+  readonly id: string;
+  readonly views: ReadonlyArray<string>;
+  readonly activeView?: string;
+}
+
+/** A panel as Dockview saves it: its instance ID, its component (its panel's ID) and its title. */
+export interface DockviewPanelJson {
+  readonly id: string;
+  readonly contentComponent: string;
+  readonly title: string;
+}
+
+/**
+ * Where a hidden panel stood (plan W02, Design note 6): its group and its index there, a neighbour
+ * to stand by where that group is gone, and its window.
+ */
+export interface PanelPlace {
+  /** Its group's ID: a UUID, never reused, so a group found is the one it left. */
+  readonly group: string;
+  /** Its tab's index in that group. */
+  readonly index: number;
+  /** A panel to stand by where its group is gone, or `null` where it stood alone in the grid. */
+  readonly neighbour: PanelNeighbour | null;
+  readonly window: PanelWindowPlace;
+}
+
+/**
+ * A hidden panel's neighbour: a tab of its group, the one before it or after it, or, where it stood
+ * alone, a sibling group's first panel. `side` is where it stood beside that panel: before or after
+ * its tab, or on that side of its group.
+ */
+export type PanelNeighbour =
+  | { readonly kind: "tab"; readonly panel: string; readonly side: "before" | "after" }
+  | {
+      readonly kind: "split";
+      readonly panel: string;
+      readonly side: "left" | "right" | "above" | "below";
+    };
+
+/**
+ * The window a hidden panel stood in: the main window's, or a popout's with its window's box as
+ * it was hidden (plan W03, Design note 13), Dockview's `dimensions()`.
+ */
+export type PanelWindowPlace =
+  { readonly kind: "main" } | { readonly kind: "popout"; readonly box: ScreenBox };
+
+/**
+ * A command main's menu sends the dock: the closed set the preload hands on.
+ *
+ * @remarks
+ * `focus-panel` has no binding yet: the real panels' keys bring one (W02's Risks).
+ */
+export type MenuCommand =
+  | {
+      readonly kind: "toggle-panel";
+      /** The instance to show or hide: a panel's ID, or `<panel id>:<n>` for a further copy. */
+      readonly panel: string;
+    }
+  | {
+      readonly kind: "new-copy";
+      /** The panel a further copy is opened of: a panel's ID. */
+      readonly panel: string;
+    }
+  | {
+      readonly kind: "focus-panel";
+      /** The instance whose tab is brought forward and focused. */
+      readonly panel: string;
+    }
+  | {
+      /** File > Close Window on a popout (plan W03, Design note 18): the whole popout docks back. */
+      readonly kind: "close-popout";
+      /** The popout's window name, by which main tracks it. */
+      readonly name: string;
+    }
+  | {
+      /** View > Lock View (plan W04, Design note 5): the lock set or cleared. */
+      readonly kind: "set-lock";
+      readonly locked: boolean;
+    }
+  | {
+      /** View's Actual Size, Zoom In or Zoom Out (plan W03, Design note 14), which main saved. */
+      readonly kind: "set-interface-scale";
+      readonly scale: InterfaceScale;
+    }
+  | {
+      /** A preset's radio item under View > Station Layouts (plan W06, Design note 9). */
+      readonly kind: "apply-preset";
+      /** The preset's name, within the name rule (`presetNames.ts`' `isPresetName`). */
+      readonly name: string;
+    }
+  | {
+      /** Station Layouts' Reset to Default, and its Restore Previous Layout (plan W06). */
+      readonly kind: "reset-layout" | "restore-previous";
+    }
+  | {
+      /**
+       * Station Layouts' Save Layout As… and Delete Layout… (plan W06, Design note 10), each of
+       * which opens the main window's layout bar; main raises that window first.
+       */
+      readonly kind: "save-preset" | "delete-preset";
+    }
+  | {
+      /**
+       * File > Import Layout… and Export Layout… (plan W06, Design note 11): main's dialog, on the
+       * window the item was chosen from, picks the file.
+       */
+      readonly kind: "import-layout" | "export-layout";
+    };
 
 /**
  * An instant on the universe clock as the wire gives it (`@hyperion/protocol`'s `UniverseTime`):

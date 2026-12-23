@@ -7,12 +7,16 @@
  * R01.T13's prototype was a scratch branch that no longer exists, so this harness rebuilds it in
  * the smoke harness, outside the client, whose every window stays denied: an opener whose full
  * window canvas stands for the main view, and a same-origin `window.open` child on another display
- * whose canvas is a view of the opener's engine, drawn from the opener's animation frames. The page
+ * whose canvas is a view of the opener's engine, drawn in the child's own animation frames. The page
  * keeps R01.T13's rule as R07.T21 amended it (it drops the child's view at the opener's `close()`
  * of it, or on the child's `pagehide` where the child closes otherwise) and records both windows'
  * frame intervals, each view's GPU time and what follows the child's closing. A hidden
  * variant (`--smoke-child-hidden=1`) puts an offscreen child on the same display, to prove the
  * harness on a machine with one display; its pacing is offscreen rendering's, not a display's.
+ *
+ * Plan W05's phases (Design note 10): the child's views draw in the child's own frames; main
+ * minimizes a shown opener at 0.6 of the run and restores it at 0.7 ({@link openerSpellOf}), the
+ * page marking the spell; and at 0.8 the page moves a third canvas into the child.
  */
 
 import { hostname } from "node:os";
@@ -147,6 +151,30 @@ export function childOpenHandler(
   };
 }
 
+/** The share of the run, from the child's opening, at which main minimizes a shown opener. */
+export const MINIMIZE_AT = 0.6;
+
+/** The share of the run at which main restores it. */
+export const RESTORE_AT = 0.7;
+
+/**
+ * When main minimizes the opener and restores it, ms from the child's opening: at
+ * {@link MINIMIZE_AT} and {@link RESTORE_AT} of a shown run's `seconds`, and never in a hidden
+ * run, whose offscreen opener has no window to minimize. The opener keeps the default throttling,
+ * so that the spell asks whether the child draws on in its own frames (Design note 10).
+ */
+export function openerSpellOf(
+  hidden: boolean,
+  seconds: number,
+): { readonly minimizeAtMs: number; readonly restoreAtMs: number } | null {
+  return hidden
+    ? null
+    : {
+        minimizeAtMs: Math.round(seconds * 1000 * MINIMIZE_AT),
+        restoreAtMs: Math.round(seconds * 1000 * RESTORE_AT),
+      };
+}
+
 /** The line a run's GPU-process exits give, and the exit code with them: one exit fails a pass. */
 export function withGpuExits(
   exitCode: number,
@@ -237,8 +265,10 @@ export function childWindowMarkdown(
     "## For the owner, by eye",
     "",
     "- [ ] The child window stood on the second display and drew (a green marker in its top left on a dark ground).",
-    "- [ ] The main window drew the whole time, before and after the child closed.",
+    "- [ ] The main window drew the whole time but while minimized, before and after the child closed.",
     "- [ ] No GPU-process exit (the run's `T21 no GPU-process exit` line): this shown run is R07's on-screen check of a child window under the Vulkan surface (R07's Risks, \"Hidden-window resizes restart the GPU process\").",
+    "- [ ] At 0.6 of the run the main window minimized, and at 0.7 it came back; the child drew on throughout, its ground still breathing (plan W05).",
+    "- [ ] At 0.8 the small `moved instrument` view left the main window's top right and drew in the child's (plan W05).",
     "",
   ].join("\n");
 }

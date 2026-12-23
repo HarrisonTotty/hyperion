@@ -5,7 +5,9 @@
 # and a same-origin child window on the second display whose canvas is a view of the opener's
 # engine. The child is resized halfway (a hidden one never is) and closed at the end, its view
 # dropped at the opener's `close()` of it (before its `pagehide`, which can come a frame later),
-# and the opener draws on for 2 s. The run writes its record (the displays and every check with
+# and the opener draws on for 2 s. Plan W05's phases come between: the child's views draw in its
+# own frames, main minimizes a shown opener at 0.6 of the run and restores it at 0.7, and at 0.8 a
+# third canvas moves into the child. The run writes its record (the displays and every check with
 # its figures) as `<date>-<machine>-child-window.md`.
 #
 #   childWindowCheck.sh [--seconds <n>] [--hidden] [--out <dir>]

@@ -45,6 +45,12 @@ export const VSYNC_PERCENTILE = 0.1;
 export const RATE_MARGIN = 1.05;
 
 /**
+ * How far a median frame interval may stand from a display's period and still be paced by it, as
+ * a share of that period: 3% (R07.T21's child-window check; plan W05's `GPU TEST`).
+ */
+export const PACING_TOLERANCE = 0.03;
+
+/**
  * The vsync period `intervalsMs` measure, ms: the {@link VSYNC_PERCENTILE} (nearest rank) of the
  * last {@link VSYNC_WINDOW_FRAMES} positive ones, or `null` with fewer than
  * {@link VSYNC_SEEN_FRAMES} of them.
