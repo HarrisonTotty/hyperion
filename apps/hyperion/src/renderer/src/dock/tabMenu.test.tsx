@@ -229,6 +229,10 @@ describe("a tab's MOVE (plan W07, W07.T5.b)", () => {
     ["darwin", "Control+M"],
   ])("shows MOVE's key as CTRL+M, and as ⌃M on macOS: %s", async (platform, key) => {
     const user = userEvent.setup();
+    // A dock document, whose listener opens a tab's menu (W07.T4's validation); its canvas warm-up
+    // gets no context, as jsdom draws none.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
     render(
       <Dock developmentBuild platform={platform} onReady={vi.fn<(dock: DockReady) => void>()} />,
     );
