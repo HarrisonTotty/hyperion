@@ -6,6 +6,7 @@
 
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 
+import { focusTab } from "./dockKeys";
 import type { DockMenuItem } from "./DockMenu";
 import type { HostValue } from "./panelHost";
 import { canPopOut, dockBack, inPopout, isPopoutOpening, popOut } from "./popouts";
@@ -22,7 +23,9 @@ export const HIDE_KEY = "DELETE";
 /**
  * The items of a tab's menu: `POP OUT` for a tab of the main grid, or one of several in a popout;
  * `DOCK BACK` for a tab in a popout; and `HIDE`, which hides its panel as Delete in its strip does,
- * and shows that key.
+ * and shows that key. Neither drops the focus: `HIDE` gives it to the next tab, else the one
+ * before, as Delete does, and `DOCK BACK` of one tab of several leaves it on its popout group's
+ * next tab, as Dockview moves it there.
  *
  * @remarks
  * While the view is locked (plan W04, Design note 4) it offers nothing, and the tab opens no menu.
@@ -63,6 +66,8 @@ export function tabMenuItems(
     items.push({
       label: "DOCK BACK",
       keys: null,
+      // One tab of several leaves its group in the popout, whose next tab Dockview focuses as the
+      // moved one goes.
       run: unlessLocked(() => {
         dockBack(api, panel);
       }),
@@ -72,7 +77,15 @@ export function tabMenuItems(
     label: "HIDE",
     keys: HIDE_KEY,
     run: unlessLocked(() => {
+      // As Delete in the strip has it (Dockview's `Tabs._closeTab`): the focus goes to the next
+      // tab, else the one before it.
+      const tabs = panel.group.panels;
+      const at = tabs.indexOf(panel);
+      const next = tabs[at + 1] ?? tabs[at - 1];
       panel.api.close();
+      if (next !== undefined) {
+        focusTab(next);
+      }
     }),
   });
   return items;

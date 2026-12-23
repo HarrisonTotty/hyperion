@@ -2,10 +2,13 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { nthPopout, popoutWindows } from "../test/popoutWindows";
+import { StatusAreaHarness } from "../test/StatusAreaHarness";
 import { DOCK_ANNOUNCEMENTS_LABEL, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
 import { openDockDocument } from "./dockDocuments";
+import { popOut } from "./popouts";
 import { keptLayout } from "./savedDockview";
 import { createViewLock, ViewLockContext } from "./viewLock";
 
@@ -114,12 +117,12 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     });
     const menu = screen.getByRole("menu", { name: "LIST TEST" });
 
-    expect([
+    expect(
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-      within(menu).getByRole("menuitem", { name: "POP OUT" }),
-    ]).toEqual([["POP OUT", "HIDEDELETE"], document.activeElement]);
+    ).toEqual(["POP OUT", "HIDEDELETE"]);
+    expect(within(menu).getByRole("menuitem", { name: "POP OUT" })).toHaveFocus();
   });
 
   it("opens it from a focused tab's Shift+F10", async () => {
@@ -164,10 +167,8 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
     });
     await user.keyboard("{Escape}");
 
-    expect([screen.queryByRole("menu"), screen.getByRole("tab", { name: "LIST TEST" })]).toEqual([
-      null,
-      document.activeElement,
-    ]);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
   });
 
   it("opens no menu while locked and announces the refusal", async () => {
@@ -188,5 +189,102 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
       screen.queryByRole("menu"),
       screen.getByRole("status", { name: DOCK_ANNOUNCEMENTS_LABEL }).textContent,
     ]).toEqual([null, VIEW_LOCKED_REFUSAL_SPOKEN]);
+  });
+
+  it("opens its menu again once its panel moves to another group", async () => {
+    const user = userEvent.setup();
+    const ready = await readyDock();
+    const listTest = ready.api.getPanel("list-test");
+    const testPattern = ready.api.getPanel("test-pattern");
+    if (listTest === undefined || testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN and LIST TEST");
+    }
+    // Dockview makes a new tab element for the panel in its new group.
+    act(() => {
+      listTest.api.moveTo({ group: testPattern.group });
+    });
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+
+    expect(screen.getByRole("menu", { name: "LIST TEST" })).toBeInTheDocument();
+  });
+
+  it("opens its menu in its popout once its group pops out", async () => {
+    const { opened } = popoutWindows();
+    const onReady = vi.fn<(dock: DockReady) => void>();
+    render(
+      <StatusAreaHarness>
+        <Dock developmentBuild onReady={onReady} />
+      </StatusAreaHarness>,
+    );
+    await act(async () => undefined);
+    const ready = onReady.mock.calls[0]?.[0];
+    const listTest = ready?.api.getPanel("list-test");
+    if (ready === undefined || listTest === undefined) {
+      throw new Error("the default layout shows LIST TEST");
+    }
+    let done: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      done = popOut(ready.api, listTest.group);
+    });
+    const popout = nthPopout(opened, 0);
+    await act(async () => {
+      popout.second.window.dispatchEvent(new Event("load"));
+      await done;
+    });
+    const tab = within(popout.second.document.body).getByRole("tab", { name: "LIST TEST" });
+    act(() => {
+      tab.dispatchEvent(
+        new popout.second.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(
+      within(popout.second.document.body).getByRole("menu", { name: "LIST TEST" }),
+    ).toBeInTheDocument();
+  });
+
+  it("closes its menu at a press on its tab", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    const tab = screen.getByRole("tab", { name: "LIST TEST" });
+    await user.pointer({ keys: "[MouseRight]", target: tab });
+    const opened = screen.queryByRole("menu") !== null;
+    await user.pointer({ keys: "[MouseLeft]", target: tab });
+
+    expect([opened, screen.queryByRole("menu")]).toEqual([true, null]);
+  });
+
+  it("opens it afresh at a second contextmenu, the focus on its first item", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    const tab = screen.getByRole("tab", { name: "LIST TEST" });
+    await user.pointer({ keys: "[MouseRight]", target: tab });
+    await user.keyboard("{ArrowDown}");
+    await user.pointer({ keys: "[MouseRight]", target: tab });
+
+    expect(screen.getByRole("menuitem", { name: "POP OUT" })).toHaveFocus();
+  });
+
+  it("keeps the focus in the strip after the menu's HIDE", async () => {
+    const user = userEvent.setup();
+    const ready = await readyDock();
+    const listTest = ready.api.getPanel("list-test");
+    const testPattern = ready.api.getPanel("test-pattern");
+    if (listTest === undefined || testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN and LIST TEST");
+    }
+    act(() => {
+      listTest.api.moveTo({ group: testPattern.group });
+    });
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    await user.click(screen.getByRole("menuitem", { name: "HIDE" }));
+
+    expect(screen.getByRole("tab", { name: "TEST PATTERN" })).toHaveFocus();
   });
 });

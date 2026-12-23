@@ -638,8 +638,9 @@ body {
  * opens, portalled into its anchor's document. It stands on --surface-1 within a 1px --line-strong
  * edge, which sets it apart from the group under it. Its items are 2rem high in the tab's type and
  * --accent, under the pointer on --surface-2 and pressed on --surface-0, as Dockview's tab menu was
- * (it is given no items now, plan W07, W07.T4), the focus ring inside them; an item's keys stand at its right in --text-muted, in a control
- * key's B612 Mono (.control__key), and a listed tab's mark at its left.
+ * (it is given no items now, plan W07, W07.T4), the focus ring inside them; an item's keys stand at
+ * its right in --text-muted, in a control key's B612 Mono (.control__key), and a listed tab's mark
+ * at its left.
  */
 .dock-menu {
   position: fixed;

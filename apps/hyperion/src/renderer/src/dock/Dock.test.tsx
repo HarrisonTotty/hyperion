@@ -340,7 +340,7 @@ describe("the dock under Lock View (plan W04)", () => {
     expect(screen.queryByRole("menuitem", { name: "HIDE" })).toBeNull();
   });
 
-  it("hides nothing from a tab's menu opened before the lock came", async () => {
+  it("closes a tab's menu as the lock comes, the focus back on its tab, and keeps it closed", async () => {
     const user = userEvent.setup();
     const lock = createViewLock(false);
     await dockUnder(lock);
@@ -359,12 +359,35 @@ describe("the dock under Lock View (plan W04)", () => {
       lock.set(false);
     });
 
-    expect([
-      opened,
-      underLock,
-      screen.queryByRole("menu"),
-      screen.getByRole("tab", { name: "LIST TEST" }).isConnected,
-    ]).toEqual([true, null, null, true]);
+    expect([opened, underLock, screen.queryByRole("menu")]).toEqual([true, null, null]);
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
+  });
+
+  it("gives the focus back to a tab not shown as the lock closes its menu", async () => {
+    const user = userEvent.setup();
+    const lock = createViewLock(false);
+    const { ready } = await dockUnder(lock);
+    const listTest = ready.api.getPanel("list-test");
+    const testPattern = ready.api.getPanel("test-pattern");
+    if (listTest === undefined || testPattern === undefined) {
+      throw new Error("the default layout shows TEST PATTERN and LIST TEST");
+    }
+    // LIST TEST behind TEST PATTERN in one group, its tab not shown, its menu open.
+    act(() => {
+      listTest.api.moveTo({ group: testPattern.group });
+      testPattern.api.setActive();
+    });
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST", selected: false }),
+    });
+    const inMenu = screen.getByRole("menu", { name: "LIST TEST" }).contains(document.activeElement);
+    act(() => {
+      lock.set(true);
+    });
+
+    expect(inMenu).toBe(true);
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
   });
 
   it("gives Dockview no tab menu", async () => {

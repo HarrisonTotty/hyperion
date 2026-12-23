@@ -60,7 +60,8 @@ export interface DockAnnouncer {
   readonly setup: (document: Document) => () => void; // for W03's addDockDocumentSetup
 }
 export function createDockAnnouncer(): DockAnnouncer;
-export const VIEW_LOCKED_REFUSAL: string; // Design note 12
+export const VIEW_LOCKED_REFUSAL: string; // Design note 12, shown (the UX ruling val-w07-t1)
+export const VIEW_LOCKED_REFUSAL_SPOKEN: string; // spoken: no ">" read aloud (val-w07-t1, W07.T4)
 
 // renderer/src/dock/tabStrip.ts (W07.T2.a); StripMeasure's members are the builder's
 export interface TabStrips {
@@ -844,6 +845,22 @@ None: the plan is client-only and moves no generated output.
   - **`DockFrameContext` gains `announcer`** (`Pick<DockAnnouncer, "announce">`), through which a
     locked tab's `contextmenu` speaks `VIEW_LOCKED_REFUSAL_SPOKEN`, added beside the shown
     `VIEW_LOCKED_REFUSAL` (the UX ruling val-w07-t1). The menu is named by its tab's title.
-  - **A menu open as the lock comes closes,** and stays closed after; each item still reads the lock
-    as it is chosen. Dockview's `.dock-theme .dv-context-menu*` rules and
-    `--dv-context-menu-background-color` are gone, with nothing left to style.
+  - **A menu open as the lock comes closes,** and stays closed after, the focus in it going back to
+    its tab, as Escape gives it back (main's finding); each item still reads the lock as it is
+    chosen. Dockview's
+    `.dock-theme .dv-context-menu*` rules and `--dv-context-menu-background-color` are gone; the
+    theme's and the strokes' tests read `.dock-menu`.
+  - **The items' order** is the guide's and the brainstorm's ("Pop Out, Dock Back and Hide"), not
+    Design note 10's list: in the check by hand Enter alone pops one tab of several out, and ↓ then
+    Enter chooses `HIDE` (`DOCK BACK` in a popout). W07.T5.b places `MOVE`, for its UX review.
+  - **The menu** is bound to the tab element of the panel's group of the moment, since Dockview makes
+    one for each group; a primary press on the tab closes it, a second `contextmenu` opens it afresh
+    on its first item, and its items are read as it opens. The menu's `HIDE` gives the focus to the
+    next tab, else the one before, as Delete does. Tests beyond the plan's are in `DockTab.test.tsx`
+    (the focus back on Escape, the move, the popout, the press, a second opening, `HIDE`'s focus)
+    and `tabMenu.test.tsx` (the focus after `DOCK BACK` of one tab of several).
+- **Ruled 2026-12-11 (val-w07-t1, the UX decision agent): the lock's refusal in two forms.** Shown
+  (`VIEW_LOCKED_REFUSAL`): `VIEW LOCKED: clear View > Lock View to change the layout`. Spoken
+  (`VIEW_LOCKED_REFUSAL_SPOKEN`): `VIEW LOCKED: clear Lock View in the View menu to change the layout`,
+  so that no `>` is read aloud. The announcer speaks the second: W07.T4's tab, W07.T5.b's Ctrl+M and
+  W07.T6's chord under the lock (Design note 11).

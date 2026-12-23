@@ -222,9 +222,7 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     await user.click(screen.getByRole("button", { name: "2 TABS" }));
     await user.click(screen.getByRole("menuitemradio", { name: "TEST PATTERN" }));
 
-    expect([popOut, screen.getByRole("tab", { name: "TEST PATTERN", selected: true })]).toEqual([
-      null,
-      document.activeElement,
-    ]);
+    expect(popOut).toBeNull();
+    expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
   });
 });

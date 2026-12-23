@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 
 import { VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { DockContext } from "./dockContext";
-import { DockMenu } from "./DockMenu";
+import { DockMenu, type DockMenuItem } from "./DockMenu";
 import { fixedValue } from "./panelHost";
 import { tabMenuItems } from "./tabMenu";
 import { useViewLocked, ViewLockContext } from "./viewLock";
@@ -52,17 +52,22 @@ function useTitle(api: IDockviewPanelHeaderProps["api"]): string {
  */
 export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const title = useTitle(api);
+  const group = useGroup(api);
   const locked = useViewLocked();
   const lock = useContext(ViewLockContext) ?? NO_LOCK;
   const announcer = useContext(DockContext)?.announcer ?? null;
   const rootRef = useRef<HTMLSpanElement>(null);
-  // The tab the menu stands under while it is open: Dockview's own tab element, which holds the
-  // focus and takes the `contextmenu`.
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // The menu while it is open: the tab it stands under, Dockview's own tab element, which holds the
+  // focus and takes the `contextmenu`; its items as they stood when it opened; and a count of its
+  // openings, so that a second opens it afresh, its focus on its first item again.
+  const [menu, setMenu] = useState<TabMenu | null>(null);
 
+  // On the tab element Dockview made for the panel's group of the moment: each group makes its own,
+  // and a move, a pop out or a dock back puts the tab in a new one, its menu closed.
   useEffect(() => {
     const tab = rootRef.current?.closest<HTMLElement>(".dv-tab") ?? null;
-    if (tab === null) {
+    const panel = containerApi.getPanel(api.id);
+    if (tab === null || panel === undefined || !group.element.contains(tab)) {
       return undefined;
     }
     const contextMenu = (event: MouseEvent): void => {
@@ -72,42 +77,86 @@ export function DockTab({ api, containerApi }: IDockviewPanelHeaderProps) {
         announcer?.announce(VIEW_LOCKED_REFUSAL_SPOKEN);
         return;
       }
-      setAnchor(tab);
+      const items = tabMenuItems({ api: containerApi, panel }, lock);
+      setMenu((open) => ({ anchor: tab, group, items, opening: (open?.opening ?? 0) + 1 }));
+    };
+    // A primary press on the tab shows it and closes its menu, which the menu leaves to its opener.
+    const pointerDown = (event: PointerEvent): void => {
+      if (event.button === 0) {
+        setMenu(null);
+      }
     };
     tab.addEventListener("contextmenu", contextMenu);
+    tab.addEventListener("pointerdown", pointerDown);
     return () => {
       tab.removeEventListener("contextmenu", contextMenu);
+      tab.removeEventListener("pointerdown", pointerDown);
     };
-  }, [lock, announcer]);
+  }, [api, containerApi, group, lock, announcer]);
 
-  // A menu open as the lock comes closes: nothing on it may change the layout then.
+  // A menu open as the lock comes closes, nothing on it may change the layout then; the focus in it
+  // goes back to its tab, as Escape gives it back.
   useEffect(
     () =>
       lock.watch(() => {
-        if (lock.get()) {
-          setAnchor(null);
+        if (!lock.get()) {
+          return;
         }
+        setMenu((open) => {
+          const focused = open?.anchor.ownerDocument.activeElement ?? null;
+          if (open !== null && (focused?.closest('[role="menu"]') ?? null) !== null) {
+            open.anchor.focus();
+          }
+          return null;
+        });
       }),
     [lock],
   );
 
-  const panel = containerApi.getPanel(api.id);
   return (
     <span ref={rootRef} className="dock-tab">
       <span className="dock-tab__title">{title}</span>
       {locked ? null : <HideButton api={api} />}
-      {anchor === null || locked || panel === undefined ? null : (
+      {/* A menu of the group the tab has left is gone with that group's tab element. */}
+      {menu === null || menu.group !== group || locked ? null : (
         <DockMenu
-          anchor={anchor}
+          key={menu.opening}
+          anchor={menu.anchor}
           label={title}
-          items={tabMenuItems({ api: containerApi, panel }, lock)}
+          items={menu.items}
           onClose={() => {
-            setAnchor(null);
+            setMenu(null);
           }}
         />
       )}
     </span>
   );
+}
+
+/** A tab's open menu: its anchor and the anchor's group, its items as it opened, and its opening. */
+interface TabMenu {
+  readonly anchor: HTMLElement;
+  readonly group: IDockviewPanelHeaderProps["api"]["group"];
+  readonly items: ReadonlyArray<DockMenuItem>;
+  readonly opening: number;
+}
+
+/** The panel's group, heard as the panel moves to another, as Dockview gives the tab a new one. */
+function useGroup(
+  api: IDockviewPanelHeaderProps["api"],
+): IDockviewPanelHeaderProps["api"]["group"] {
+  const subscribe = useCallback(
+    (onChange: () => void): (() => void) => {
+      const disposables = [api.onDidGroupChange(onChange), api.onDidLocationChange(onChange)];
+      return () => {
+        for (const disposable of disposables) {
+          disposable.dispose();
+        }
+      };
+    },
+    [api],
+  );
+  return useSyncExternalStore(subscribe, () => api.group);
 }
 
 interface HideButtonProps {

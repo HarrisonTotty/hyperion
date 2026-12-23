@@ -8,6 +8,7 @@ import { dockFixture } from "../test/dockFixture";
 import { nthPopout, poppedOut, popoutWindows } from "../test/popoutWindows";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
+import { focusTab } from "./dockKeys";
 import { fixedValue } from "./panelHost";
 import { popOut } from "./popouts";
 import { tabMenuItems } from "./tabMenu";
@@ -158,7 +159,7 @@ describe("a tab's menu", () => {
       const before = where();
       const panel = label === "DOCK BACK" ? popped : main;
       const lock = createViewLock(false);
-      // The menu as Dockview opens it, unlocked; the lock comes; then its item is chosen.
+      // The menu as it opens, unlocked; the lock comes; then its item is chosen.
       const item = tabMenuItems({ api, panel }, lock).find((each) => each.label === label);
       const action = item?.run;
       if (action === undefined) {
@@ -173,4 +174,33 @@ describe("a tab's menu", () => {
       expect([where(), opened.length]).toEqual([before, 1]);
     },
   );
+
+  it("keeps the focus in its popout after DOCK BACK of one tab of several", async () => {
+    const { opened } = popoutWindows();
+    const { api } = dockFixture();
+    const panel = api.addPanel({ id: "test-pattern", component: "test-pattern" });
+    api.addPanel({ id: "list-test", component: "list-test", position: { referencePanel: panel } });
+    const popout = await poppedOut(api, panel.group, opened);
+    const dockBackItem = tabMenuItems({ api, panel }, fixedValue(false)).find(
+      (item) => item.label === "DOCK BACK",
+    );
+    if (dockBackItem === undefined) {
+      throw new Error("a tab of a popout offers DOCK BACK");
+    }
+    // TEST PATTERN shown and its tab focused, so that the focus would go with the tab it docks back.
+    act(() => {
+      focusTab(panel);
+    });
+    const before = popout.second.document.activeElement?.textContent;
+    act(() => {
+      dockBackItem.run();
+    });
+
+    expect(before).toContain("test-pattern");
+    expect([
+      panel.group.api.location.type,
+      popout.second.document.activeElement?.getAttribute("aria-label") ??
+        popout.second.document.activeElement?.textContent,
+    ]).toEqual(["grid", expect.stringContaining("list-test")]);
+  });
 });

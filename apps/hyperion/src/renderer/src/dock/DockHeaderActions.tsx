@@ -120,9 +120,9 @@ function useFocusOutAsLocked(
  * a window of its own, and `DOCK BACK` on a popout's, which puts it back in the main window.
  *
  * @remarks
- * Each is a control, at least 2rem square: it changes only what the console shows. Dockview 8.11.1's
- * tab menu takes no key, so these are the keyboard's way to pop out and dock back, Tab reaching
- * them from the group's tab strip. While a popout from the group opens, its action reads
+ * Each is a control, at least 2rem square: it changes only what the console shows. These are the
+ * keyboard's way to pop out and dock back a whole group, Tab reaching them from the group's tab
+ * strip; the tab's own menu (plan W07, W07.T4) pops out or docks back one tab. While a popout from the group opens, its action reads
  * `PENDING`, held back: `POP OUT` on a group of the main grid, so that a second press, or the tab's
  * menu, opens no second window, and `DOCK BACK` on a popout's group while one of its tabs pops
  * out, so that nothing docks back meanwhile (the UX ruling val-w03-t2-second). `aria-disabled`

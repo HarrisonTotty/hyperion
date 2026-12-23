@@ -84,9 +84,10 @@ interface DockProps {
  * document ({@link watchDockKeys}, W02.T5; W03.T3). It reports to main and saves its layout through
  * `bridge` (W02.T7.b, T8.b), at once on the main window's `pagehide`. A group pops out and docks
  * back from {@link DockHeaderActions} and a tab from its menu, HYPERION's own, which `DockTab`
- * opens, Dockview given none (plan W03, W03.T2; plan W07, W07.T4), and main closes each popout window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and
- * their views' release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through
- * the dock's announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
+ * opens, Dockview given none (plan W03, W03.T2; plan W07, W07.T4), and main closes each popout
+ * window Dockview lets go ({@link watchPopouts}). Its GPU panels share one engine and their views'
+ * release, from {@link DockGpuProvider} (plan W05, W05.T2). Dockview speaks through the dock's
+ * announcer, in the ship's words, its output in every dock document (plan W07, W07.T1).
  * One {@link watchTabStrips} reads every group's tab strip while the dock stands (plan W07,
  * W07.T2.a), which the controller reads through {@link stripsHandOff}, and by which
  * {@link refuseFullDrops} keeps a full strip's drops out (W07.T2.b).
