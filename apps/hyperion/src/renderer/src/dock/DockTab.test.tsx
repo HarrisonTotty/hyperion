@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
+import { blurWindow } from "../test/windowBlur";
 import { DOCK_ANNOUNCEMENTS_LABEL, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { Dock } from "./Dock";
 import type { DockReady } from "./Dock";
@@ -361,5 +362,20 @@ describe("the tab's own menu (plan W07, W07.T4)", () => {
       screen.queryByRole("menu"),
       document.activeElement?.getAttribute("role"),
     ]).toEqual([true, null, "tab"]);
+  });
+
+  it("gives the focus back to its tab as its window blurs with its menu open", async () => {
+    const user = userEvent.setup();
+    await readyDock();
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("tab", { name: "LIST TEST" }),
+    });
+    const inMenu = screen.getByRole("menu", { name: "LIST TEST" }).contains(document.activeElement);
+    blurWindow(window);
+
+    expect(inMenu).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("tab", { name: "LIST TEST" })).toHaveFocus();
   });
 });

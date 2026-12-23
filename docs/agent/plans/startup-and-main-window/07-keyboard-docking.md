@@ -887,6 +887,11 @@ None: the plan is client-only and moves no generated output.
   - **`DockMenu` closes as the focus leaves it** by any way (F6, Shift+F6, Ctrl+], Ctrl+[, a press),
     and at its anchor's press unless `anchorToggles`, which `<n> TABS` sets (W07.T3's part).
     `<n> TABS` going with its list open gives the focus to its group's shown tab.
+  - **The second validation's fix (val-stack-3):** a `focusout` with no `relatedTarget` is left to
+    the window's `blur`, which Chromium sends after it and which gives the focus back to the anchor;
+    a press on what takes no focus has closed the menu at its `pointerdown`. `test/windowBlur.ts`
+    sends a window's blur in Chromium's order.
+
 - **Deviations in W07.T5.b, as built (2026-12-23).**
   - **`moveWords(state, panelTitle)`** gives `MoveWords` (`head`, `place`, `reason`), which
     `joinMoveWords` joins. `BELOW`'s reason reads `INTO NOT AVAILABLE: its tab strip is full`, or

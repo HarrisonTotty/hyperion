@@ -219,13 +219,16 @@ export function DockMenu({ anchor, label, items, onClose, anchorToggles = false 
 
   // The menu closes as the focus leaves it, wherever a key or the pointer takes it (F6, Ctrl+], a
   // tab's press): it is no menu the keyboard can reach once the focus has gone. The focus going to
-  // an anchor that toggles is that anchor's to handle.
+  // an anchor that toggles is that anchor's to handle. A focus going nowhere is the window's blur,
+  // which Chromium sends the focused item as a `focusout` before it sends the window its `blur`,
+  // and which gives the focus back to the anchor there; or a press on what takes no focus, which
+  // the press itself has closed the menu at.
   const focusOut = (event: FocusEvent<HTMLDivElement>): void => {
     const next = event.relatedTarget;
-    if (
-      isNode(next) &&
-      (event.currentTarget.contains(next) || (anchorToggles && anchor.contains(next)))
-    ) {
+    if (!isNode(next)) {
+      return;
+    }
+    if (event.currentTarget.contains(next) || (anchorToggles && anchor.contains(next))) {
       return;
     }
     closeRef.current();

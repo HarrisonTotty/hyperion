@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FakeResizeObserver } from "../test/FakeResizeObserver";
 import { secondWindow } from "../test/secondWindow";
+import { blurWindow } from "../test/windowBlur";
 import { DockMenu, type DockMenuItem } from "./DockMenu";
 
 /** An anchor for the menu in `document`'s body, removed as the test ends. */
@@ -314,5 +315,27 @@ describe("the dock's menu (plan W07, Design note 10)", () => {
 
     // A toggling anchor's press is its opener's: the menu stands until the opener closes it.
     expect([closed, screen.getByRole("menu").isConnected]).toEqual([null, true]);
+  });
+
+  it("gives the focus back to its anchor as its window blurs, in Chromium's order", () => {
+    const { anchor } = opened(["TEST PATTERN", "LIST TEST"]);
+    const inMenu = screen.getByRole("menu").contains(document.activeElement);
+    blurWindow(window);
+
+    expect(inMenu).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(anchor).toHaveFocus();
+  });
+
+  it("gives the focus back to its anchor as a second window blurs, in Chromium's order", () => {
+    const second = secondWindow();
+    const anchor = anchorIn(second.document);
+    render(<MenuHarness anchor={anchor} items={itemsOf(["TEST PATTERN"])} />);
+    blurWindow(second.window);
+
+    expect([
+      within(second.document.body).queryByRole("menu"),
+      second.document.activeElement === anchor,
+    ]).toEqual([null, true]);
   });
 });

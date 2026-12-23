@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { dockFixture } from "../test/dockFixture";
 import { StatusAreaHarness } from "../test/StatusAreaHarness";
+import { blurWindow } from "../test/windowBlur";
 import { TabStripsContext } from "./dockContext";
 import { DockHeaderActions } from "./DockHeaderActions";
 import { DockTabsControl } from "./DockTabsControl";
@@ -263,5 +264,18 @@ describe("<n> TABS (plan W07, Design note 9)", () => {
     });
 
     expect(screen.getByRole("tab", { name: "TEST PATTERN", selected: true })).toHaveFocus();
+  });
+
+  it("gives the focus back to the control as its window blurs with its list open", async () => {
+    const user = userEvent.setup();
+    const { panels } = oneGroup(["TEST PATTERN", "LIST TEST"]);
+    render(control(panels, fakeStrips(flag(true))));
+    await user.click(screen.getByRole("button", { name: "2 TABS" }));
+    const inList = screen.getByRole("menu", { name: "Tabs" }).contains(document.activeElement);
+    blurWindow(window);
+
+    expect(inList).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "2 TABS", expanded: false })).toHaveFocus();
   });
 });
