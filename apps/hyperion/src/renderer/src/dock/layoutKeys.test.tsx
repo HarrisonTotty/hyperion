@@ -8,7 +8,7 @@ import { announcements } from "../test/liveRegions";
 import { nthPopout, popoutWindows } from "../test/popoutWindows";
 import { DockController } from "./dockController";
 import { addDockDocumentSetup, openDockDocument } from "./dockDocuments";
-import { type DockAnnouncer, VIEW_LOCKED_REFUSAL } from "./announcer";
+import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import { resizeChord, watchLayoutKeys } from "./layoutKeys";
 import { PanelStates } from "./panelState";
 import { popOut } from "./popouts";
@@ -150,13 +150,14 @@ describe("the keyboard's resize keys (plan W07, W07.T6)", () => {
     expect((await spokenWhile((typed) => user.keyboard(typed), keys)).at(-1)).toBe(words);
   });
 
-  it("refuses the resize while locked and announces the refusal", async () => {
+  it("refuses the resize while locked and speaks the refusal, no > read aloud", async () => {
     const user = userEvent.setup();
     await resizable(true);
     screen.getByRole("tab", { name: "TEST PATTERN" }).focus();
 
+    // The spoken form (the UX ruling val-w07-t1), the output being heard alone.
     expect(await spokenWhile((typed) => user.keyboard(typed), CTRL_SHIFT_RIGHT)).toEqual([
-      VIEW_LOCKED_REFUSAL,
+      VIEW_LOCKED_REFUSAL_SPOKEN,
     ]);
   });
 

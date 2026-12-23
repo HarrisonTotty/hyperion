@@ -828,8 +828,8 @@ None: the plan is client-only and moves no generated output.
     alone, and the focused group's one call goes to the split's last views, so in a split of three
     or more that edge moves nothing (`edgeInReach`). In a split of two the one call stands. A split
     whose other children are all hidden is passed over for the one around it.
-  - **Under the lock** the chord takes the press and speaks `VIEW_LOCKED_REFUSAL`. **For W07.T4:**
-    the spoken form ruled (val-w07-t1) is the one the chord should speak. `run` drops it too.
+  - **Under the lock** the chord takes the press and speaks `VIEW_LOCKED_REFUSAL_SPOKEN`, W07.T4's
+    spoken form (val-w07-t1; on the stack, 2026-12-23). `run` drops the command too.
   - **`resize.ts`** also exports `axisOf`, `splitAcross`, `edgeInReach`, `gridHolding`, `shareOf`
     and `resizeWords`; `ResizeGroupCommand` is in `dockCommands.ts`. The step is the group's own
     document's rem, `rootRemPx(doc)` (`lib/useElementSize.ts`), and the cut Dockview's minimums.

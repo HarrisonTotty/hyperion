@@ -15,7 +15,7 @@
 import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 
 import { isTextEntry } from "../lib/textEntry";
-import { type DockAnnouncer, VIEW_LOCKED_REFUSAL } from "./announcer";
+import { type DockAnnouncer, VIEW_LOCKED_REFUSAL_SPOKEN } from "./announcer";
 import type { ResizeDirection } from "./dockCommands";
 import type { DockController } from "./dockController";
 import {
@@ -137,7 +137,7 @@ function watchResize(deps: LayoutKeysDeps, document: Document): LayoutChordWatch
         return false;
       }
       if (deps.lock.get()) {
-        say(VIEW_LOCKED_REFUSAL, event.repeat);
+        say(VIEW_LOCKED_REFUSAL_SPOKEN, event.repeat);
         return true;
       }
       const axis = axisOf(direction);
