@@ -2070,3 +2070,221 @@ describe("Save Layout As and Delete Layout (plan W06, W06.T5)", () => {
     expect([told, warn.mock.calls]).toEqual([["no layout is named GONE"], []]);
   });
 });
+
+/** Sets every dock document's rem, as the interface scale does, until the test ends. */
+function atRem(px: number, ...documents: ReadonlyArray<Document>): void {
+  for (const each of [document, ...documents]) {
+    each.documentElement.style.fontSize = `${String(px)}px`;
+  }
+  onTestFinished(() => {
+    for (const each of [document, ...documents]) {
+      each.documentElement.style.removeProperty("font-size");
+    }
+  });
+}
+
+/** The lengths of `grid`'s root's children, px: the main grid's columns, left to right. */
+function lengthsOf(grid: DockviewLayoutJson["grid"]): ReadonlyArray<number> {
+  return grid.root.data.map((node) => Math.round(node.size));
+}
+
+/** The lengths across the first popout's grid, px, or none where it holds one group. */
+function popoutLengths(layout: DockviewLayoutJson): ReadonlyArray<number> {
+  const popout = layout.popoutGroups?.[0];
+  return popout !== undefined && "grid" in popout ? lengthsOf(popout.grid) : [];
+}
+
+/** A group of `panel` alone, `size` px across its parent. */
+function leafOf(panel: PanelInstanceId, size: number): DockviewNodeJson {
+  return { type: "leaf", data: { id: `group-${panel}`, views: [panel], activeView: panel }, size };
+}
+
+/**
+ * A layout of `TEST PATTERN`, then a column of two rows of two copies of `LIST TEST` each, then
+ * `TEST PATTERN 2`: a split of three whose middle holds no group directly.
+ */
+function besideRows(): DockviewLayoutJson {
+  const ids: ReadonlyArray<PanelInstanceId> = [
+    "test-pattern",
+    "list-test",
+    "list-test:2",
+    "list-test:3",
+    "list-test:4",
+    "test-pattern:2",
+  ];
+  return {
+    grid: {
+      root: {
+        type: "branch",
+        data: [
+          leafOf("test-pattern", 400),
+          {
+            type: "branch",
+            data: [
+              {
+                type: "branch",
+                data: [leafOf("list-test", 200), leafOf("list-test:2", 200)],
+                size: 400,
+              },
+              {
+                type: "branch",
+                data: [leafOf("list-test:3", 200), leafOf("list-test:4", 200)],
+                size: 400,
+              },
+            ],
+            size: 400,
+          },
+          leafOf("test-pattern:2", 400),
+        ],
+        size: 800,
+      },
+      width: 1200,
+      height: 800,
+      orientation: "HORIZONTAL",
+    },
+    panels: Object.fromEntries(
+      ids.map((id) => [id, { id, contentComponent: id.split(":")[0] ?? id, title: id }]),
+    ),
+  };
+}
+
+/** A dock on the default layout with a copy of `TEST PATTERN` to the right of `LIST TEST`. */
+async function threeColumns(): Promise<ReturnType<typeof controlled>> {
+  const dock = await defaultDock();
+  dock.fixture.api.addPanel({
+    id: "test-pattern:2",
+    component: "test-pattern",
+    position: { referencePanel: "list-test", direction: "right" },
+  });
+  await settled();
+  return dock;
+}
+
+describe("the keyboard's resize (plan W07, W07.T6)", () => {
+  // At 20 px to the rem, the step is 40 px.
+  it("moves the edge between two groups by a step", async () => {
+    atRem(20);
+    const { controller, fixture } = await defaultDock();
+    const { api } = fixture;
+    const before = lengthsOf(keptLayout(api.toJSON()).grid);
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(api, "test-pattern").group.id,
+      direction: "right",
+    });
+
+    expect([before, lengthsOf(keptLayout(api.toJSON()).grid)]).toEqual([
+      [600, 600],
+      [640, 560],
+    ]);
+  });
+
+  it("leaves a third group as it was", async () => {
+    atRem(20);
+    const { controller, fixture } = await threeColumns();
+    const { api } = fixture;
+    const third = lengthsOf(keptLayout(api.toJSON()).grid)[2];
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(api, "test-pattern").group.id,
+      direction: "right",
+    });
+
+    expect(lengthsOf(keptLayout(api.toJSON()).grid)[2]).toBe(third);
+  });
+
+  it("moves it by one step where the giver is the split's last", async () => {
+    atRem(20);
+    const { controller, fixture } = await threeColumns();
+    const { api } = fixture;
+    const [first = 0, second = 0, last = 0] = lengthsOf(keptLayout(api.toJSON()).grid);
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(api, "test-pattern:2").group.id,
+      direction: "right",
+    });
+
+    expect(lengthsOf(keptLayout(api.toJSON()).grid)).toEqual([first, second + 40, last - 40]);
+  });
+
+  it("resizes a popout's group and saves", async () => {
+    const { opened } = popoutWindows();
+    const main = fakeDock();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    // LIST TEST's popout, split with TEST PATTERN 2's group to its right.
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "right",
+    });
+    await settled();
+    atRem(20, popout.second.document);
+    controller.flush();
+    const [left = 0, right = 0] = popoutLengths(keptLayout(api.toJSON()));
+    const before = main.saved.length;
+    vi.useFakeTimers();
+    // LIST TEST narrows: TEST PATTERN 2's group, at 512 px, has but 32 px above its minimum.
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(api, "list-test").group.id,
+      direction: "left",
+    });
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+
+    expect(main.saved.slice(before).map((layout) => popoutLengths(layout.dockview))).toEqual([
+      [left - 40, right + 40],
+    ]);
+  });
+
+  it("turns the station title CUSTOM", async () => {
+    atRem(20);
+    const { controller, fixture } = await defaultDock();
+    const before = controller.station.get();
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(fixture.api, "test-pattern").group.id,
+      direction: "right",
+    });
+
+    expect([before, controller.station.get()]).toEqual([DEFAULT_PRESET, "CUSTOM"]);
+  });
+
+  it("moves nothing where its neighbour holds no group directly, in a split of three", async () => {
+    atRem(10);
+    const fixture = dockFixture();
+    const controller = new DockController(fixture.api, {
+      developmentBuild: true,
+      remPx: () => 10,
+      newGroupId: () => crypto.randomUUID(),
+      states: new PanelStates(),
+      bridge: null,
+    });
+    onTestFinished(() => {
+      controller.dispose();
+    });
+    // TEST PATTERN, a column of two rows of LIST TEST's copies, then TEST PATTERN 2.
+    controller.restore(saved(besideRows()));
+    await settled();
+    const before = lengthsOf(keptLayout(fixture.api.toJSON()).grid);
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(fixture.api, "test-pattern").group.id,
+      direction: "right",
+    });
+
+    expect(lengthsOf(keptLayout(fixture.api.toJSON()).grid)).toEqual(before);
+  });
+
+  it("drops a resize-group while locked", async () => {
+    const { controller, api } = await lockedDock(createViewLock(true));
+    controller.run({
+      kind: "resize-group",
+      group: panelOf(api, "test-pattern").group.id,
+      direction: "right",
+    });
+
+    expect(lengthsOf(keptLayout(api.toJSON()).grid)).toEqual([600, 600]);
+  });
+});

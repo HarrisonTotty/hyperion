@@ -563,6 +563,9 @@ window (Design note 4).
 
 ### W07.T6 The keyboard's resize
 
+**Built** (2026-12-23): see "Deviations in W07.T6, as built" under
+[Risks](#risks-and-open-points).
+
 Size M. `dock/resize.ts`; `resizeChord` in `layoutKeys.ts`; `resize-group`, classed as refused;
 `run`'s two `setSize` calls, the title's comparison and the save (Design notes 6, 11 and 12).
 
@@ -806,3 +809,21 @@ None: the plan is client-only and moves no generated output.
   chord is a `LayoutChord`: given the deps and a document, it gives `pressed(event)`, whether it
   takes the press, and `stop()`. The chords hear a press in `CHORDS`' order until one takes it,
   which the setup then stops in the capture phase. The move's chord stands before the resize's.
+- **Deviations in W07.T6, as built (2026-12-23).**
+  - **The words** (lean, 2026-12-23), upper case in the move's ruled forms: `TEST PATTERN WIDTH 53 %`,
+    then `· AT LIMIT`, `· NO SPLIT` or `· OUT OF REACH` where nothing moved, each of three words or
+    fewer (the UX review), for Design note 12's ": at its limit". The group is named by its shown
+    tab. The chord speaks them through the announcer, and a held chord's repeat says nothing new.
+  - **Out of reach** (the review): no group's `setSize` reaches a neighbour that holds branches
+    alone, and the focused group's one call goes to the split's last views, so in a split of three
+    or more that edge moves nothing (`edgeInReach`). In a split of two the one call stands. A split
+    whose other children are all hidden is passed over for the one around it.
+  - **Under the lock** the chord takes the press and speaks `VIEW_LOCKED_REFUSAL`. **For W07.T4:**
+    the spoken form ruled (val-w07-t1) is the one the chord should speak. `run` drops it too.
+  - **`resize.ts`** also exports `axisOf`, `splitAcross`, `edgeInReach`, `gridHolding`, `shareOf`
+    and `resizeWords`; `ResizeGroupCommand` is in `dockCommands.ts`. The step is the group's own
+    document's rem, `rootRemPx(doc)` (`lib/useElementSize.ts`), and the cut Dockview's minimums.
+  - **For W07.T7** (the UX review): "The dock's look" says the live region speaks of nothing but
+    `HIDDEN` and `SHOWN`; the resize's outcome and the refusal now speak, and T7's drafts list them
+    with their reasons. `HEIGHT` is also the guide's word for a distance above the ground and for
+    `GALACTIC` +z (the `ELEVATION` row): T7 amends that row or names the panel's another way.

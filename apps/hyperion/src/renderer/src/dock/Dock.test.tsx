@@ -73,6 +73,27 @@ describe("the dock's keys", () => {
   });
 });
 
+describe("the dock's keyboard resize (plan W07, W07.T6)", () => {
+  it("resizes the focused group on Ctrl+Shift with an arrow, in a dock document", async () => {
+    const user = userEvent.setup();
+    // The main window's document, a dock document as `main.tsx` opens it; its canvas warm-up gets no
+    // context, as jsdom draws none.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    onTestFinished(openDockDocument(document));
+    const dock = await readyDock();
+    act(() => {
+      dock.api.layout(FIXTURE_SIZE_PX.width, FIXTURE_SIZE_PX.height);
+    });
+    const group = panelOf(dock, "test-pattern").group;
+    const before = group.api.width;
+    screen.getByRole("tab", { name: "TEST PATTERN" }).focus();
+
+    await user.keyboard("{Control>}{Shift>}{ArrowRight}{/Shift}{/Control}");
+
+    expect(group.api.width).toBeGreaterThan(before);
+  });
+});
+
 /**
  * What Dockview's two live regions hold, polite and assertive, which it writes nothing to once the
  * dock's announcer speaks for it (plan W07, W07.T1).

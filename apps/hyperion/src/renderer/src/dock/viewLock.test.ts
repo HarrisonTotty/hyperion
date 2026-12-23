@@ -58,6 +58,17 @@ describe("the lock's classes of command", () => {
 
     expect(moves.map(lockRefuses)).toEqual([true, true]);
   });
+
+  it("classes resize-group as refused", () => {
+    // The keyboard's resize (plan W07, Design note 11), each way.
+    const resizes = (["left", "right", "up", "down"] as const).map((direction): DockCommand => ({
+      kind: "resize-group",
+      group: "6f1c3e2a-5b7d-4e19-9a2c-1d8e4f6b7a01",
+      direction,
+    }));
+
+    expect(resizes.map(lockRefuses)).toEqual([true, true, true, true]);
+  });
 });
 
 describe("the view's lock", () => {

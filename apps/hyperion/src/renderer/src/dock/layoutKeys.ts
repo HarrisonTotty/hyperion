@@ -1,8 +1,7 @@
 /**
  * The dock's layout keys (plan W07, Design note 2), a dock document setup for W03's
  * `addDockDocumentSetup`: Ctrl+Shift with an arrow resizes the focused group (W07.T6, Design note
- * 6), and Ctrl+M moves a panel (W07.T5.b). This is the keys' shape, which both build on: the press,
- * the setup's deps, the resize's chord, and the chords' order.
+ * 6), and Ctrl+M moves a panel (W07.T5.b).
  *
  * @remarks
  * Every chord is heard in the capture phase, as W04's `guardLockedTabKeys` is, since Dockview
@@ -13,12 +12,23 @@
  * is the field's: Ctrl+Shift with an arrow selects a word there.
  */
 
-import type { DockviewApi } from "dockview-react";
+import type { DockviewApi, DockviewGroupPanel } from "dockview-react";
 
 import { isTextEntry } from "../lib/textEntry";
-import type { DockAnnouncer } from "./announcer";
+import { type DockAnnouncer, VIEW_LOCKED_REFUSAL } from "./announcer";
 import type { ResizeDirection } from "./dockCommands";
 import type { DockController } from "./dockController";
+import {
+  axisOf,
+  edgeInReach,
+  gridHolding,
+  type ResizeAxis,
+  type ResizeHeld,
+  resizeWords,
+  shareOf,
+  splitAcross,
+} from "./resize";
+import { keptLayout } from "./savedDockview";
 import type { TabStrips } from "./tabStrip";
 import type { ViewLock } from "./viewLock";
 
@@ -89,9 +99,72 @@ export function resizeChord(press: LayoutKeyPress): ResizeDirection | null {
   return RESIZE_ARROWS[press.key] ?? null;
 }
 
-/** The layout keys' chords, in the order they hear a press. */
-// W07.T6 adds the resize's chord here, and W07.T5.b the move's before it.
-const CHORDS: ReadonlyArray<LayoutChord> = [];
+/** The group holding `document`'s focus: its tab strip's or its content's. */
+function focusedGroup(api: DockviewApi, document: Document): DockviewGroupPanel | undefined {
+  const focused = document.activeElement;
+  return api.groups.find(
+    (group) => group.element.ownerDocument === document && group.element.contains(focused),
+  );
+}
+
+function lengthOf(group: DockviewGroupPanel, axis: ResizeAxis): number {
+  return axis === "width" ? group.api.width : group.api.height;
+}
+
+/**
+ * The resize's chord (Design note 6): Ctrl+Shift with an arrow on the focused group runs a
+ * `resize-group` and speaks its outcome, the shown panel's share of its window's dock and, where
+ * nothing moved, why (Design note 12); under the lock it runs nothing and speaks the refusal. A
+ * chord with no group focused is let be.
+ *
+ * @remarks
+ * A held chord's repeat that would say again what its last press said says nothing, so that a chord
+ * held at its limit doesn't restart the same words at the keyboard's repeat rate.
+ */
+function watchResize(deps: LayoutKeysDeps, document: Document): LayoutChordWatch {
+  let lastWords: string | null = null;
+  const say = (words: string, repeat: boolean): void => {
+    if (!repeat || words !== lastWords) {
+      deps.announcer.announce(words);
+    }
+    lastWords = words;
+  };
+  return {
+    pressed: (event) => {
+      const direction = resizeChord(event);
+      const group = direction === null ? undefined : focusedGroup(deps.api, document);
+      if (direction === null || group === undefined) {
+        return false;
+      }
+      if (deps.lock.get()) {
+        say(VIEW_LOCKED_REFUSAL, event.repeat);
+        return true;
+      }
+      const axis = axisOf(direction);
+      const before = lengthOf(group, axis);
+      deps.controller.run({ kind: "resize-group", group: group.id, direction });
+      const layout = keptLayout(deps.api.toJSON());
+      const grid = gridHolding(layout, group.id);
+      let held: ResizeHeld | null = null;
+      if (lengthOf(group, axis) === before) {
+        if (grid === null || !splitAcross(grid, group.id, axis)) {
+          held = "no-split";
+        } else {
+          held = edgeInReach(grid, group.id, direction) ? "limit" : "out-of-reach";
+        }
+      }
+      say(
+        resizeWords(group.activePanel?.title ?? "", axis, shareOf(layout, group.id, axis), held),
+        event.repeat,
+      );
+      return true;
+    },
+    stop: () => undefined,
+  };
+}
+
+/** The layout keys' chords, in the order they hear a press: W07.T5.b's move goes first. */
+const CHORDS: ReadonlyArray<LayoutChord> = [watchResize];
 
 /**
  * The dock document setup of the layout keys (Design note 2): each of {@link CHORDS} hears the

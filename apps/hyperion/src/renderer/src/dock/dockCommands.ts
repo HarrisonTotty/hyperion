@@ -1,5 +1,5 @@
 /**
- * The dock's own commands (plan W07, Design notes 3, 4 and 11): what the renderer itself asks of
+ * The dock's own commands (plan W07, Design notes 3, 4, 6 and 11): what the renderer itself asks of
  * the dock's layout, beside the commands main's menu sends, all run by `DockController.run`, so that
  * the lock is checked in one place.
  *
@@ -38,8 +38,16 @@ export interface MovePanelCommand {
 /** Which way the keyboard's resize moves an edge of a group (Design note 6): the chord's arrow. */
 export type ResizeDirection = "left" | "right" | "up" | "down";
 
-/** A command of the renderer's own on the dock's layout; W07.T6 adds the resize. */
-export type LayoutCommand = MovePanelCommand;
+/** The keyboard's resize (Design note 6): an edge of the group `group` moved one step `direction`. */
+export interface ResizeGroupCommand {
+  readonly kind: "resize-group";
+  /** The group's ID. */
+  readonly group: string;
+  readonly direction: ResizeDirection;
+}
+
+/** A command of the renderer's own on the dock's layout: the keyboard's move and resize. */
+export type LayoutCommand = MovePanelCommand | ResizeGroupCommand;
 
 /** Every command `DockController.run` takes: main's menu's, and the renderer's own. */
 export type DockCommand = MenuCommand | LayoutCommand;

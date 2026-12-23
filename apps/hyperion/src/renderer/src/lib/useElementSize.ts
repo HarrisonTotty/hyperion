@@ -15,9 +15,15 @@ export interface ElementSize {
 /** The browser's default root font size, used when none can be read. */
 const DEFAULT_REM_PX = 16;
 
-/** CSS pixels in one `rem`, the root's font size, or the browser's default where none can be read. */
-export function rootRemPx(): number {
-  const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+/**
+ * CSS pixels in one `rem`, the root's font size, or the browser's default where none can be read.
+ *
+ * @param doc - The document read, in its own window's styles: the main one unless given, or a
+ *   popout's (plan W07, Design note 6).
+ */
+export function rootRemPx(doc: Document = document): number {
+  const view = doc.defaultView ?? window;
+  const remPx = Number.parseFloat(view.getComputedStyle(doc.documentElement).fontSize);
   return Number.isFinite(remPx) && remPx > 0 ? remPx : DEFAULT_REM_PX;
 }
 

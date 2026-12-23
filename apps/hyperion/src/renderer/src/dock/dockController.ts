@@ -37,7 +37,8 @@ import {
 } from "./catalogue";
 import type { PanelId, PanelInstanceId } from "./catalogue";
 import { defaultLayout } from "./defaultLayout";
-import type { DockCommand, MoveTarget } from "./dockCommands";
+import { rootRemPx } from "../lib/useElementSize";
+import type { DockCommand, MoveTarget, ResizeDirection } from "./dockCommands";
 import { focusTab } from "./dockKeys";
 import { setInterfaceScale } from "./interfaceScale";
 import type { HostDisposable, HostValue } from "./panelHost";
@@ -53,6 +54,7 @@ import {
 } from "./placement";
 import { popOut, popoutNameOf, popoutReports, popoutWindowOf } from "./popouts";
 import { CUSTOM_TITLE, DEFAULT_PRESET, menuPresets } from "./presets";
+import { gridHolding, RESIZE_STEP_REM, resizeEdge } from "./resize";
 import { dockviewLayout, keptLayout } from "./savedDockview";
 import type { TabStrips } from "./tabStrip";
 import { createViewLock, lockRefuses, type ViewLock } from "./viewLock";
@@ -499,8 +501,8 @@ export class DockController {
   /**
    * Runs a command from main's menu (`onMenuCommand`) or the renderer's own (plan W07), its panel
    * read first: one this build or the instance grammar doesn't know does nothing; `close-popout`
-   * docks back the popout of its name (plan W03); `move-panel` is the keyboard's move. The report
-   * follows.
+   * docks back the popout of its name (plan W03); `move-panel` and `resize-group` are the keyboard's
+   * move and resize. The report follows.
    *
    * @remarks
    * While the view is locked a command the lock refuses is dropped, one sent before main drew the
@@ -538,6 +540,9 @@ export class DockController {
         break;
       case "move-panel":
         this.#movePanel(command.panel, command.target);
+        break;
+      case "resize-group":
+        this.#resizeGroup(command.group, command.direction);
         break;
       case "set-lock":
         this.#lock.set(command.locked);
@@ -740,6 +745,52 @@ export class DockController {
         break;
       }
     }
+  }
+
+  /**
+   * Moves an edge of the group `id` one step `direction` by the keyboard's resize (plan W07, Design
+   * note 6): {@link RESIZE_STEP_REM} at its document's rem, in its window's grid, cut to what the
+   * giver holds above its minimum. A group that no longer stands or is hidden moves nothing, nor
+   * does one with no split across the axis.
+   *
+   * @remarks
+   * Two calls, both lengths read before either: Dockview's split gives a view's change to its last
+   * views first (`Splitview.relayout`), not to the neighbour, so the giver is set, then the taker,
+   * and a third view takes the step and gives it back. Where the giver is the split's last, the
+   * second call changes nothing. Each is the group's `setSize`, which checks nothing, so the lock's
+   * refusal is {@link run}'s. A popout's grid tells no layout change for it, so the resize is a
+   * change of geometry here, in every window: the title's comparison, then the save.
+   */
+  #resizeGroup(id: string, direction: ResizeDirection): void {
+    const group = this.#api.groups.find((each) => each.id === id);
+    const grid = gridHolding(this.#kept(), id);
+    if (group === undefined || !group.api.isVisible || grid === null) {
+      return;
+    }
+    const edge = resizeEdge(
+      grid,
+      id,
+      direction,
+      RESIZE_STEP_REM * rootRemPx(group.element.ownerDocument),
+      (each, axis) => {
+        const found = this.#api.groups.find((other) => other.id === each);
+        if (found === undefined) {
+          return 0;
+        }
+        return axis === "width" ? found.minimumWidth : found.minimumHeight;
+      },
+    );
+    if (edge === null || edge.stepPx === 0) {
+      return;
+    }
+    for (const side of [edge.giver, edge.taker]) {
+      if (side !== null) {
+        this.#api.groups
+          .find((each) => each.id === side.group)
+          ?.api.setSize(edge.axis === "width" ? { width: side.sizePx } : { height: side.sizePx });
+      }
+    }
+    this.#layoutChanged(new Set<LayoutChangeReason>(["geometry"]));
   }
 
   /**
