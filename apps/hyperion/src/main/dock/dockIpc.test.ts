@@ -28,8 +28,9 @@ const TRACKED_POPOUTS: ReadonlySet<string> = new Set(["popout-g1"]);
 
 /**
  * The dock's handlers registered over a fake `ipcMain`, the main window's main frame `main`, over
- * `layouts` and `presets` or stores that keep nothing, `lock` or an unlocked copy of its own, and
- * `focused` as the window that has the focus, the main window unless given.
+ * `layouts` and `presets` or stores that keep nothing, `lock` or an unlocked copy of its own,
+ * `focused` as the window that has the focus, the main window unless given, and a main window
+ * minimized where `minimized` says so.
  */
 function registered(
   main: SenderFrame,
@@ -37,6 +38,7 @@ function registered(
   presets?: DockHandlerDeps<FakeEvent>["presets"],
   lock: LockCopy = new LockCopy({ kind: "default" }),
   focused: FocusedWindow = { kind: "main" },
+  minimized = false,
 ): {
   readonly call: (channel: string, event: FakeEvent, ...args: unknown[]) => unknown;
   readonly reports: DockReport[];
@@ -45,6 +47,8 @@ function registered(
   readonly logged: string[];
   /** Each popout the handlers closed or raised, as `close <name>` or `raise <name>`. */
   readonly popouts: string[];
+  /** Each call the handlers made on the main window, by its method's name (plan W07, W07.T5.c). */
+  readonly mainWindow: string[];
   /** Each tear-out request the handlers passed on, as main read it. */
   readonly tearOuts: TearOutRequest[];
   /** Each closed popout's box the handlers passed on, as main read it (plan W03, W03.T8). */
@@ -61,6 +65,7 @@ function registered(
   const locksAtReport: boolean[] = [];
   const logged: string[] = [];
   const popouts: string[] = [];
+  const mainWindow: string[] = [];
   const tearOuts: TearOutRequest[] = [];
   const restoredBoxes: ScreenBox[] = [];
   const displayBoxes: ScreenBox[] = [];
@@ -90,6 +95,18 @@ function registered(
       },
       raise: (name) => {
         popouts.push(`raise ${name}`);
+      },
+    },
+    mainWindow: {
+      isMinimized: () => minimized,
+      restore: () => {
+        mainWindow.push("restore");
+      },
+      show: () => {
+        mainWindow.push("show");
+      },
+      focus: () => {
+        mainWindow.push("focus");
       },
     },
     tearOut: (request) => {
@@ -138,6 +155,7 @@ function registered(
     locksAtReport,
     logged,
     popouts,
+    mainWindow,
     tearOuts,
     restoredBoxes,
     displayBoxes,
@@ -431,6 +449,32 @@ describe("the dock's channels in main", () => {
       ["accepted"],
       [`raise ${POPOUT}`],
     ]);
+  });
+
+  it("refuses a raise of the main window from any frame but its own", () => {
+    const main = { url: PAGE };
+    const dock = registered(main);
+
+    expect([
+      outcomes(dock, DOCK_CHANNELS.raiseMain, OTHER_FRAMES, undefined),
+      // The calls as the refusals left them, before the main frame's own.
+      [...dock.mainWindow],
+      outcomes(dock, DOCK_CHANNELS.raiseMain, [{ senderFrame: main }], undefined),
+      dock.mainWindow,
+    ]).toEqual([
+      Array.from({ length: 4 }, () => "DockCallRefused"),
+      [],
+      ["accepted"],
+      ["show", "focus"],
+    ]);
+  });
+
+  it("restores and focuses a minimized main window it raises", () => {
+    const main = { url: PAGE };
+    const dock = registered(main, undefined, undefined, undefined, undefined, true);
+    dock.call(DOCK_CHANNELS.raiseMain, { senderFrame: main });
+
+    expect(dock.mainWindow).toEqual(["restore", "show", "focus"]);
   });
 
   it("refuses a popout's name that is not a string, with a line in main's log", () => {

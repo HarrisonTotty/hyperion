@@ -1238,6 +1238,7 @@ async function main(): Promise<void> {
       console.warn(line);
     }),
     popouts,
+    mainWindow,
     // The tear-out (plan W03, Design note 12): the cursor now, against every HYPERION window.
     tearOut: (request) => {
       const cursor = screen.getCursorScreenPoint();

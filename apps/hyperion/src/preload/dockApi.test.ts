@@ -369,6 +369,13 @@ describe("the preload's dock functions", () => {
     expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.report, report]]);
   });
 
+  it("asks main to raise the main window on its channel", async () => {
+    const renderer = fakeRenderer();
+    await dockMember("main", renderer.deps).dock?.raiseMainWindow();
+
+    expect(renderer.invoked).toEqual([[DOCK_CHANNEL_NAMES.raiseMain]]);
+  });
+
   it("asks main to close and to raise a popout by its window's name", async () => {
     const renderer = fakeRenderer();
     const dock = dockMember("main", renderer.deps).dock;

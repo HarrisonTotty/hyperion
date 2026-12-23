@@ -555,6 +555,9 @@ it (Design notes 2, 3, 5 and 12).
 
 #### W07.T5.c Raising the main window after a move
 
+**Built** (2026-12-23): see "Deviations in W07.T5.c, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. `raiseMainWindow` in `api.ts`, `dockMember`, `DOCK_CHANNELS`, `DOCK_CHANNEL_NAMES` and its
 handler; `DockControllerOptions.raiseMainWindow`, called after a move from a popout into the main
 window (Design note 4).
@@ -909,3 +912,11 @@ None: the plan is client-only and moves no generated output.
     `dock/moveSession.test.tsx`; the acceptance also runs `components/ControlGlyph.test.tsx`.
   - **Not run yet:** the checks by hand on the development machine: X11, Orca, and
     `setxkbmap de`, `ru` and `fr` (`owner-checks.md`).
+- **Deviations in W07.T5.c, as built (2026-12-23).**
+  - **`raiseMainWindow` is the bridge's** (`DockBridge` gains it, beside `raisePopout`), not a
+    `DockControllerOptions` member: the controller calls it after a group move whose panel left a
+    popout for the main window. `fakeDock` counts it (`mainRaises`).
+  - **Main's handler** takes `DockHandlerDeps.mainWindow` (`RaisedWindow`) and raises it by
+    `raiseWindow`, as a second launch does, on `DOCK_CHANNELS.raiseMain`
+    (`hyperion:dock:raise-main`).
+  - **Not run yet:** the check by hand on the development machine (`owner-checks.md`).

@@ -29,6 +29,7 @@ import type {
 } from "../../preload/api";
 import type { FocusedWindow } from "../menu/focusedWindow";
 import { parseScreenBox } from "../popouts";
+import { type RaisedWindow, raiseWindow } from "../profileLaunch";
 import { parseTearOutRequest } from "../tearOut";
 import type { LayoutSaveAnswer } from "./layoutStore";
 import { parseDockReport } from "./parseDockReport";
@@ -45,6 +46,7 @@ export const DOCK_CHANNELS = {
   writePresets: "hyperion:dock:write-presets",
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
+  raiseMain: "hyperion:dock:raise-main",
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
@@ -125,6 +127,11 @@ export interface DockHandlerDeps<E, W = unknown> {
     close(name: string): void;
     raise(name: string): void;
   };
+  /**
+   * The main window, raised after the keyboard's move takes a panel into it out of a popout (plan
+   * W07, Design note 4), as a second launch raises it; a call that stands accepted comes from it.
+   */
+  readonly mainWindow: RaisedWindow;
   /**
    * Where a drag that nothing took ended, for a request main has read (`tearOut.ts`'s
    * `tearOutAnswer`, plan W03, Design note 12): the cursor's place as main reads it now.
@@ -209,6 +216,10 @@ export function registerDockHandlers<E, W = unknown>(deps: DockHandlerDeps<E, W>
       return undefined;
     });
   }
+  guarded(DOCK_CHANNELS.raiseMain, () => {
+    raiseWindow(deps.mainWindow);
+    return undefined;
+  });
   guarded(DOCK_CHANNELS.tearOut, ([request]) => {
     const read = parseTearOutRequest(request);
     if (read === null) {

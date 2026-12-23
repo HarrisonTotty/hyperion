@@ -37,6 +37,8 @@ export interface FakeDock {
   readonly closed: ReadonlyArray<string>;
   /** Every popout name the renderer asked main to raise, oldest first. */
   readonly raised: ReadonlyArray<string>;
+  /** How many times the renderer asked main to raise the main window (plan W07, W07.T5.c). */
+  readonly mainRaises: () => number;
   /** Every tear-out the renderer asked main about, oldest first (plan W03, W03.T7). */
   readonly tearOuts: ReadonlyArray<TearOutRequest>;
   /** Every closed popout's box the renderer asked main about, oldest first (plan W03, W03.T8). */
@@ -99,6 +101,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
   const exported: SavedLayout[] = [];
   const closed: string[] = [];
   const raised: string[] = [];
+  let mainRaises = 0;
   const tearOuts: TearOutRequest[] = [];
   const restoredBoxes: ScreenBox[] = [];
   const displayBoxes: ScreenBox[] = [];
@@ -146,6 +149,10 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
         raised.push(name);
         return Promise.resolve();
       },
+      raiseMainWindow: () => {
+        mainRaises += 1;
+        return Promise.resolve();
+      },
       tearOut: (request) => {
         tearOuts.push(request);
         return Promise.resolve(options.tearOut ?? { kind: "inside" });
@@ -173,6 +180,7 @@ export function fakeDock(options: FakeDockOptions = {}): FakeDock {
     exported,
     closed,
     raised,
+    mainRaises: () => mainRaises,
     tearOuts,
     restoredBoxes,
     displayBoxes,

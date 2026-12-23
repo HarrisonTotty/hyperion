@@ -95,14 +95,15 @@ function positionOf(position: ShowPosition): AddPanelPositionOptions {
 
 /**
  * The part of the dock's bridge to main the dock calls (`HyperionApi.dock`): the controller's
- * report, save and raise, the popouts' watch's close, and the tear-out's question (plan W03); and
- * the GPU panels' display (plan W05).
+ * report, save and raise, the popouts' watch's close, and the tear-out's question (plan W03); the
+ * GPU panels' display (plan W05); and the main window's raise after the keyboard's move (plan W07).
  */
 export type DockBridge = Pick<
   DockApi,
   | "reportDock"
   | "saveLayout"
   | "raisePopout"
+  | "raiseMainWindow"
   | "closePopout"
   | "tearOut"
   | "restoredBox"
@@ -869,6 +870,9 @@ export class DockController {
    * The move holds the announcer (W07.T1), the pop out until its window has opened, so that
    * Dockview's live region calls no lone group's change of window a dock back or a popout
    * (`_trackLocation`): the move's outcome is the dock's to speak (W07.T5.b).
+   *
+   * A move out of a popout into the main window has main raise it (W07.T5.c), as {@link focus}
+   * raises a popout, since the popout's window kept the focus and a page can't take it.
    */
   #movePanel(instance: PanelInstanceId, target: MoveTarget): Promise<boolean> {
     const panel = this.#api.getPanel(instance);
@@ -890,6 +894,7 @@ export class DockController {
         ) {
           return Promise.resolve(false);
         }
+        const fromPopout = popoutNameOf(panel.group);
         const release = this.#announcer.hold();
         try {
           panel.api.moveTo(
@@ -900,6 +905,11 @@ export class DockController {
           this.focus(instance);
         } finally {
           release();
+        }
+        if (fromPopout !== null && popoutNameOf(panel.group) === null) {
+          void this.#options.bridge?.raiseMainWindow().catch((error: unknown) => {
+            console.warn("dock: main could not raise the main window", error);
+          });
         }
         moved = Promise.resolve(true);
         break;

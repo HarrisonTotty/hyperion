@@ -1817,6 +1817,68 @@ describe("the keyboard's move (plan W07, W07.T5.a)", () => {
   });
 });
 
+describe("raising the main window after a move (plan W07, W07.T5.c)", () => {
+  it("raises the main window after a move out of a popout", async () => {
+    const { opened } = popoutWindows();
+    const main = fakeDock();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    // LIST TEST's popout holds TEST PATTERN 2 too, so that it stays open after the move.
+    await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "center",
+    });
+    await settled();
+    move(controller, "list-test", {
+      kind: "group",
+      group: panelOf(api, "test-pattern").group.id,
+      side: "right",
+    });
+    await settled();
+
+    expect([standing(api, "list-test"), api.getPopouts().length, main.mainRaises()]).toEqual([
+      "grid",
+      1,
+      1,
+    ]);
+  });
+
+  it("raises nothing after a move within one window", async () => {
+    const { opened } = popoutWindows();
+    const main = fakeDock();
+    const { controller, fixture } = await defaultDock(main.api);
+    const { api } = fixture;
+    move(controller, "test-pattern", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "center",
+    });
+    // LIST TEST's popout holds TEST PATTERN 2 too.
+    const popout = await poppedOut(api, panelOf(api, "list-test"), opened);
+    controller.newCopy("test-pattern");
+    panelOf(api, "test-pattern:2").api.moveTo({
+      group: panelOf(api, "list-test").group,
+      position: "center",
+    });
+    await settled();
+    move(controller, "test-pattern:2", {
+      kind: "group",
+      group: panelOf(api, "list-test").group.id,
+      side: "right",
+    });
+    await settled();
+
+    // Within the main window, then within the popout, which main raises as the focus stays there.
+    expect([standing(api, "test-pattern:2"), main.mainRaises(), main.raised]).toEqual([
+      "popout",
+      0,
+      [popout.name],
+    ]);
+  });
+});
+
 describe("the dock's announcer (plan W07, W07.T1)", () => {
   it("keeps quiet over a restore until its popouts have opened", async () => {
     const { opened } = popoutWindows();

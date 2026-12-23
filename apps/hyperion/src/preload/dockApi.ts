@@ -38,6 +38,7 @@ export const DOCK_CHANNEL_NAMES = {
   writePresets: "hyperion:dock:write-presets",
   closePopout: "hyperion:dock:close-popout",
   raisePopout: "hyperion:dock:raise-popout",
+  raiseMain: "hyperion:dock:raise-main",
   tearOut: "hyperion:dock:tear-out",
   restoredBox: "hyperion:dock:restored-box",
   interfaceScale: "hyperion:dock:interface-scale",
@@ -324,6 +325,9 @@ export function dockApi(deps: DockApiDeps): DockApi {
     },
     raisePopout: async (name) => {
       await deps.invoke(DOCK_CHANNEL_NAMES.raisePopout, name);
+    },
+    raiseMainWindow: async () => {
+      await deps.invoke(DOCK_CHANNEL_NAMES.raiseMain);
     },
     tearOut: async (request) =>
       readTearOutAnswer(await deps.invoke(DOCK_CHANNEL_NAMES.tearOut, request)),

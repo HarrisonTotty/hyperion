@@ -569,6 +569,13 @@ export interface DockApi {
    */
   raisePopout(name: string): Promise<void>;
   /**
+   * Asks main to raise the main window, restored and focused (plan W07, Design note 4): after the
+   * keyboard's move takes a panel into it out of a popout, whose window had the focus.
+   *
+   * @throws Error where main refuses the call, which the dock logs.
+   */
+  raiseMainWindow(): Promise<void>;
+  /**
    * Asks main where a drag that nothing took ended (plan W03, Design note 12): inside a HYPERION
    * window, or outside every one at a box to pop the item out at.
    *
