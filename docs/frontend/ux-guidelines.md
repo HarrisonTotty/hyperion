@@ -713,6 +713,42 @@ Four classes, shared by the whole ship:
 - Pointer targets are at least `2rem` square. Consoles may run on touch screens, so no
   action may depend on hover or on a right click alone.
 
+### The menu's keys (a draft)
+
+- **Labels** follow the operating system: title case, with `…` on an item that takes a further
+  step (`Save Layout As…`). Panel titles and station layouts' names keep their upper case. The
+  menu bar is the operating system's, drawn in its font and case: a recorded departure from
+  Principle 3 and Typography.
+- **Accelerators.** Every accelerator holds the primary modifier, `CmdOrCtrl` (⌘ on macOS, Ctrl
+  on Windows and Linux), or is the full-screen item's F11 on Windows and Linux. None is a bare
+  key, and none is F1 to F10, which the development console's displays (F1 to F5), the dock's
+  group focus (F6), Windows' help (F1) and the menu bar's own key on Windows and Linux (F10)
+  take. HYPERION's own items take `CmdOrCtrl+,` (Settings…), `CmdOrCtrl+W` (Close Window), and
+  `CmdOrCtrl+0`, `CmdOrCtrl+=` and `CmdOrCtrl+-` (Actual Size, Zoom In and Zoom Out); the
+  operating system's own items keep theirs. Lock View, the instrument panels, Station Layouts and
+  File's layout items take none: they are seldom used, each key would be a later clash with a
+  panel's, and the menu is reached from the keyboard on every platform. ⌘1 to ⌘9 (Ctrl+1 to
+  Ctrl+9) stay free for a panel's focus command.
+- **The page's keys never meet the menu's.** A panel's single keys take no modifier. The page's
+  chords take Ctrl on every platform, `CmdOrCtrl` on a focused canvas alone, or Shift with the
+  dock's F6, and match the key's character, never its place on the keyboard, so that Zoom In's
+  key, `+` on a German keyboard, where a US keyboard's `]` stands, never also switches a tab. No
+  accelerator binds one of the page's chords, which the table lists:
+
+| Key                             | Bound by                             | Meets                                | Rule                                       |
+| ------------------------------- | ------------------------------------ | ------------------------------------ | ------------------------------------------ |
+| F1 to F5                        | the development console's displays   | Windows' F1 for help                 | no menu item takes F1 to F10               |
+| F6, Shift+F6                    | the dock's group focus               | macOS's media keys: F6 needs Fn      | kept                                       |
+| Ctrl+], Ctrl+[                  | the dock's next and previous tab     | nothing: Ctrl, not ⌘, on macOS too   | the key's character with Ctrl alone        |
+| Ctrl with the `+` key (German)  | Zoom In (`CmdOrCtrl+=`)              | a US keyboard's `]` place            | Zoom In's alone: the dock reads characters |
+| `[` `]` typed with AltGr        | the dock's tabs; `VIEW`'s targets    | AltGr adds Alt (Ctrl+Alt on Windows) | dock: the tab strip's keys; `VIEW`: a gap  |
+| ⌘↑ ⌘↓, Ctrl+↑ Ctrl+↓            | `VIEW`'s rate, on its focused canvas | a text field's own, off the canvas   | the canvas alone                           |
+| `0` `=` `+` `-` `[` `]`, digits | `VIEW`'s single keys                 | the scale's three `CmdOrCtrl` items  | apart by the modifier                      |
+| ⌘1 to ⌘9, Ctrl+1 to Ctrl+9      | nothing yet                          | none                                 | left for a panel's focus command           |
+| Ctrl+Shift with the arrows      | nothing yet                          | a text field's word selection        | not bound                                  |
+| Alt (Windows, Linux)            | a popout's hidden menu bar           | no panel's key                       | panels bind no Alt chord                   |
+| ⌘M, window cycling              | macOS                                | no Window menu                       | the operating system's; no item binds ⌘M   |
+
 ## Graphs, schematics and spatial displays
 
 - A graph has a title above it, a label and unit on each axis, values at major ticks, and

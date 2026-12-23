@@ -495,6 +495,9 @@ each outcome in the layout bar; the guide's draft of the file dialogs' exception
 
 ### W06.T7 The guide's drafts: the menu's labels and accelerators, and the key conflicts
 
+**Built** (2026-12-23): see "Deviations in W06.T7, as built" under
+[Risks](#risks-and-open-points).
+
 Size S. The guide's draft entries under "Controls and commanding" for the labels, the
 accelerators and the conflict rules; W01's and W03's items checked against them; `PAGE_CHORDS`
 from the table (`CmdOrCtrl+Up`, `CmdOrCtrl+Down`, `Ctrl+]`, `Ctrl+[`, `F6`, `Shift+F6`) (Design
@@ -791,3 +794,13 @@ None: the plan is client-only and moves no generated output.
   - Leans (2026-12-23): `helm.json is not JSON`; a file over 1 MiB `is too large to be a layout
 file`, the guide listing no binary unit; `not in this build` also counts a further copy of a
     one-copy panel, which `dropped` names too. Run by hand in a pod: see the outbox.
+- **Deviations in W06.T7, as built (2026-12-23).**
+  - `accelerators.ts` also exports `chordOf` (`CmdOrCtrl` ⌘ on macOS, `Plus` as `=`),
+    `holdsCommandKey` and `menuAccelerators`, over Electron 45's role accelerators: Linux's read at
+    run time, macOS's and Windows' following the source, unrun there (the owner's check).
+  - For W07.T7: `PAGE_CHORDS` takes one chord a line; `Ctrl+M` stays apart from macOS's ⌘M. The
+    draft is "The menu's keys (a draft)" at the end of "Controls and commanding", a row a key.
+  - Ruled, 2026-12-23 (the UX review agent): accepted with changes, which it holds: Shift with F6
+    in the chord rule, the German `+` key, and the native menu bar a recorded departure.
+  - Ctrl+Shift with the arrows reads "nothing yet": the commercial Dockview is ruled out (README),
+    and W07.T7 binds them. ⌘M and window cycling with no Window menu wait on the owner's check.
