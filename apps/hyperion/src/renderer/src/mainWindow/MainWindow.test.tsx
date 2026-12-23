@@ -256,6 +256,28 @@ describe("MainWindow", () => {
     ]);
   });
 
+  it("saves no layout over the profile's where main could not read them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock();
+    vi.stubGlobal("hyperion", {
+      ...window.hyperion,
+      developmentBuild: true,
+      dock: { ...main.api, loadPresets: () => Promise.reject(new Error("refused")) },
+    });
+    const user = userEvent.setup();
+    render(<MainWindow />);
+    await dockTaken(main);
+    act(() => {
+      main.send({ kind: "save-preset" });
+    });
+    await user.type(screen.getByRole("textbox", { name: "NAME" }), "science{Enter}");
+
+    expect([
+      (await screen.findByText(/^LAYOUT NOT SAVED:/u)).closest("output")?.textContent,
+      main.presetWrites,
+    ]).toEqual(["LAYOUT NOT SAVED: the profile's layouts could not be read", []]);
+  });
+
   it("opens the layout bar under the header strip on the menu's Save Layout As", async () => {
     const main = fakeDock();
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });

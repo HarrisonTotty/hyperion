@@ -525,10 +525,10 @@ order.
     Z is refused rather than turned into others. `Enter` or `SAVE` enters the name; `Escape`, and
     `Enter` in the emptied field, enter nothing and close the bar. The name of one of the
     profile's station layouts states `REPLACES <NAME>` under the field, and the button reads
-    `REPLACE`. A name refused states `NAME REJECTED: <why, and what is valid>` under the field.
-    While the profile's file is written the button reads `PENDING`, held back. Then the bar closes
-    and the station title reads the name, or it states `LAYOUT NOT SAVED: <why>` in
-    `--status-caution`, a failed write being a failed system.
+    `REPLACE`. A name refused states `NAME REJECTED: <why, and what is valid>` under the field,
+    each spoken as it comes. While the profile's file is written the button reads `PENDING`, held
+    back. Then the bar closes and the station title reads the name, or it states
+    `LAYOUT NOT SAVED: <why>` in `--status-caution`, a failed write being a failed system.
   - `DELETE LAYOUT` states its consequence, `Deletes the layout from this profile; not undone`,
     and holds a `DELETE <NAME>` command for each of the profile's own station layouts, by name, and
     `CANCEL`. The one chosen reads `PENDING` while the file is written; then the bar closes, or it

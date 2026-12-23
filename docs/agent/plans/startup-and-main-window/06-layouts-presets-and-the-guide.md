@@ -779,6 +779,11 @@ None: the plan is client-only and moves no generated output.
     `savedOnceOpen()` (after `popoutRestorationPromise`), and Delete Layout… opens on `CANCEL`.
   - The second validation's fixes (val-stack-2): the store's failed write gives `causeOf`'s words
     in place of W06.T2's code (`layoutFiles.ts` exports it), and the save bar's note is an `output`.
+  - The validation's fixes (val-stack-3 and the owner's checks, 2026-12-23): where `loadPresets`
+    failed, `writePresets` writes nothing for the run and fails
+    `the profile's layouts could not be read`, so that no list built from none replaces the file;
+    the guide's save note adds `each spoken as it comes` (ruling 9); `MainWindow.test.tsx` waits
+    for the dock (`dockTaken`).
 - **Deviations in W06.T6, as built (2026-12-23).**
   - `layoutFiles.ts` also exports `importLayoutFile`/`exportLayoutFile` over `LayoutFileIo<W>`,
     `NODE_LAYOUT_FILES` (one non-blocking open, checked on its handle, read to 1 MiB + 1; a temp

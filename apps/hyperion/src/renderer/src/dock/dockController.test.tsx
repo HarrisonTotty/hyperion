@@ -22,6 +22,7 @@ import {
   type DockBridge,
   DockController,
   type DockOutcome,
+  type PresetsChange,
   SAVE_DEBOUNCE_MS,
 } from "./dockController";
 import {
@@ -2196,6 +2197,32 @@ describe("Station Layouts' commands (plan W06, W06.T4)", () => {
 });
 
 describe("Save Layout As and Delete Layout (plan W06, W06.T5)", () => {
+  it("writes nothing where main gave no presets, a save, a replace and a delete failing in words", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const main = fakeDock();
+    // No presets option, as `Dock` builds the dock where main could not read the profile's.
+    const { controller } = await defaultDock(main.api);
+    const helm = helmPreset();
+    const changes: ReadonlyArray<PresetsChange> = [
+      (presets) => ({ kind: "write", presets: [...presets, helm] }),
+      (presets) => ({
+        kind: "write",
+        presets: presets.map((each) => (each.name === helm.name ? helm : each)),
+      }),
+      (presets) => ({ kind: "write", presets: presets.filter((each) => each.name !== helm.name) }),
+    ];
+    const outcomes = await Promise.all(
+      changes.map((change) =>
+        controller.writePresets(change, (presets) => main.api.writePresets(presets)),
+      ),
+    );
+
+    expect([outcomes, main.presetWrites]).toEqual([
+      changes.map(() => ({ kind: "failed", reason: "the profile's layouts could not be read" })),
+      [],
+    ]);
+  });
+
   it("titles the layout with the name it is saved as, and keeps it while the arrangement holds", async () => {
     const main = fakeDock();
     const dock = await defaultDock(main.api);

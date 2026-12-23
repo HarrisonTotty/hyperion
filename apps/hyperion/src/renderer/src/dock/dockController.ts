@@ -190,6 +190,9 @@ export type PresetsChangeOutcome =
 /** Why a write failed where main refused the list rather than answering its outcome. */
 const PRESETS_REFUSED = "the profile's layouts were not written";
 
+/** Why a write is not made where main gave no presets: a list built from none would replace them. */
+const PRESETS_UNREAD = "the profile's layouts could not be read";
+
 /**
  * Main's reason for a failed write in the profile's words: its file's name, `presets.json`, is
  * the profile's layouts on screen, and stays in the log (the UX review of W06.T5).
@@ -692,7 +695,9 @@ export class DockController {
    *
    * @param write - The preload's `writePresets`. One that rejects, main refusing the list, fails
    *   with a warning.
-   * @returns The outcome; it rejects only where `change` throws, a broken invariant.
+   * @returns The outcome, `failed` with nothing written where main gave no presets, since a list
+   *   built from none would replace the profile's; it rejects only where `change` throws, a broken
+   *   invariant.
    */
   writePresets(
     change: PresetsChange,
@@ -708,6 +713,10 @@ export class DockController {
     change: PresetsChange,
     write: (presets: ReadonlyArray<SavedPreset>) => Promise<PresetsWrite>,
   ): Promise<PresetsChangeOutcome> {
+    if (!this.#presetsKnown) {
+      console.warn("dock: the presets are not written, since main gave none to build them from");
+      return { kind: "failed", reason: PRESETS_UNREAD };
+    }
     const made = change(this.#presets);
     if (made.kind === "refused") {
       return made;
