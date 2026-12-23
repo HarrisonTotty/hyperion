@@ -828,8 +828,9 @@ None: the plan is client-only and moves no generated output.
   which the setup then stops in the capture phase. The move's chord stands before the resize's.
 - **Deviations in W07.T6, as built (2026-12-23).**
   - **The words** (lean, 2026-12-23), upper case in the move's ruled forms: `TEST PATTERN WIDTH 53 %`,
-    then `· AT LIMIT`, `· NO SPLIT` or `· OUT OF REACH` where nothing moved, each of three words or
-    fewer (the UX review), for Design note 12's ": at its limit". The group is named by its shown
+    then `· AT LIMIT`, `· NO SPLIT` or `· DRAG TO RESIZE` where nothing moved, each of three words
+    or fewer (the UX review; `DRAG TO RESIZE` for `OUT OF REACH`, the validation val-w07-t6), for
+    Design note 12's ": at its limit". The group is named by its shown
     tab. The chord speaks them through the announcer, and a held chord's repeat says nothing new.
   - **Out of reach** (the review): no group's `setSize` reaches a neighbour that holds branches
     alone, and the focused group's one call goes to the split's last views, so in a split of three

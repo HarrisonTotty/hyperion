@@ -314,12 +314,13 @@ export type ResizeHeld = "limit" | "no-split" | "out-of-reach";
 
 /**
  * The reasons' words, each one annunciation of three words or fewer, in upper case (lean,
- * 2026-12-23): `AT LIMIT` names no group, since the giver may be the neighbour.
+ * 2026-12-23): `AT LIMIT` names no group, since the giver may be the neighbour; an edge out of the
+ * chord's reach says what does reach it, `DRAG TO RESIZE` (the validation, val-w07-t6).
  */
 const HELD_WORDS: Readonly<Record<ResizeHeld, string>> = {
   limit: "AT LIMIT",
   "no-split": "NO SPLIT",
-  "out-of-reach": "OUT OF REACH",
+  "out-of-reach": "DRAG TO RESIZE",
 };
 
 /**

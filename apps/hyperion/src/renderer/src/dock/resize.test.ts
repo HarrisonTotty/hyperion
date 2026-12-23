@@ -192,7 +192,12 @@ describe("a resize's outcome", () => {
     expect([
       resizeWords("TEST PATTERN", "width", 0.524, null),
       resizeWords("LIST TEST", "height", 1, "no-split"),
-    ]).toEqual(["TEST PATTERN WIDTH 52 %", "LIST TEST HEIGHT 100 % · NO SPLIT"]);
+      resizeWords("TEST PATTERN", "width", 0.333, "out-of-reach"),
+    ]).toEqual([
+      "TEST PATTERN WIDTH 52 %",
+      "LIST TEST HEIGHT 100 % · NO SPLIT",
+      "TEST PATTERN WIDTH 33 % · DRAG TO RESIZE",
+    ]);
   });
 
   it("tells a split across the axis from none, a hidden neighbour none", () => {
