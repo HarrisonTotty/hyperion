@@ -1,9 +1,9 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LayoutAnswer, SavedLayout } from "../../../preload/api";
-import { fakeDock } from "../test/fakeDock";
+import { fakeDock, type FakeDock } from "../test/fakeDock";
 import { helmPreset } from "../test/presetFixtures";
 import { FakeLinkWorker } from "../test/FakeLinkWorker";
 import { FakeWebSocket } from "../test/FakeWebSocket";
@@ -46,6 +46,17 @@ function headerStrip(): ReturnType<typeof within> {
   return within(screen.getByRole("banner"));
 }
 
+/**
+ * Waits for the main window to take the dock that `Dock`'s `onReady` gives it, a render after the
+ * dock's tabs stand: until then a menu command finds no listener, and the header strip holds the
+ * loading title.
+ */
+async function dockTaken(main: FakeDock): Promise<void> {
+  await waitFor(() => {
+    expect(main.listeners()).toBe(1);
+  });
+}
+
 describe("MainWindow", () => {
   beforeEach(() => {
     vi.stubGlobal("WebSocket", FakeWebSocket);
@@ -82,7 +93,8 @@ describe("MainWindow", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
     const work = within(screen.getByRole("main"));
-    await work.findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
+    work.getByRole("tab", { name: "LIST TEST" });
 
     act(() => {
       main.send({ kind: "toggle-panel", panel: "list-test" });
@@ -95,7 +107,7 @@ describe("MainWindow", () => {
     const main = fakeDock();
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     const { unmount } = render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     unmount();
 
     expect(main.listeners()).toBe(0);
@@ -136,7 +148,7 @@ describe("MainWindow", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
     const work = within(screen.getByRole("main"));
-    await work.findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
 
     act(() => {
       main.send({ kind: "set-lock", locked: true });
@@ -156,7 +168,7 @@ describe("MainWindow", () => {
     });
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
 
     expect([
       headerStrip().getByRole("heading", { level: 1 }).textContent,
@@ -175,7 +187,7 @@ describe("MainWindow", () => {
     });
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     const title = headerStrip().getByRole("heading", { level: 1 }).textContent;
     const activePresets = main.reports.map((report) => report.activePreset);
     // A change saves the layout, its base preset with it.
@@ -204,7 +216,7 @@ describe("MainWindow", () => {
     });
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     const title = headerStrip().getByRole("heading", { level: 1 }).textContent;
     // A change saves the layout, its base preset with it.
     act(() => {
@@ -231,7 +243,7 @@ describe("MainWindow", () => {
       dock: { ...main.api, loadPresets: () => Promise.reject(new Error("refused")) },
     });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
 
     expect([
       headerStrip().getByRole("heading", { level: 1 }).textContent,
@@ -248,7 +260,7 @@ describe("MainWindow", () => {
     const main = fakeDock();
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     act(() => {
       main.send({ kind: "save-preset" });
     });
@@ -272,7 +284,7 @@ describe("MainWindow", () => {
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     const user = userEvent.setup();
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     act(() => {
       main.send({ kind: "delete-preset" });
     });
@@ -303,7 +315,7 @@ describe("MainWindow", () => {
     });
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     act(() => {
       main.send({ kind: "import-layout" });
     });
@@ -317,7 +329,7 @@ describe("MainWindow", () => {
     const main = fakeDock();
     vi.stubGlobal("hyperion", { ...window.hyperion, developmentBuild: true, dock: main.api });
     render(<MainWindow />);
-    await within(screen.getByRole("main")).findByRole("tab", { name: "LIST TEST" });
+    await dockTaken(main);
     act(() => {
       main.send({ kind: "apply-preset", name: "GONE" });
     });
