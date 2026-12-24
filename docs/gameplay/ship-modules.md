@@ -15,19 +15,19 @@ Each kind of module has one definition. The simulation, the panels, damage, the
 ship designer and the generator all read it, and nothing about the module is
 written anywhere else. The player reads it too, as the module's data sheet.
 
-| Part                    | What it states                                                                                                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Body**                | Its slot type, volume, mass, shape, mounts and openings. The space it needs kept clear, for its exhaust, arc of fire or view. How many machines a group of them holds. |
-| **Connections**         | What it takes and gives on each network, the hottest coolant it accepts, and what it does when supplies run short.                                                     |
-| **States**              | Which of the [eight states](#states) it has, what moves it between them, and how long that takes.                                                                      |
-| **Controls**            | Each setting or command, its range, and whether it needs `ARM` and then `EXECUTE`, the two steps that guard anything that can't be taken back.                         |
-| **Readings and limits** | Each value it shows, with its unit, and where caution, warning and automatic trip lie.                                                                                 |
-| **Performance**         | How its output follows from its size, settings, supplies and condition.                                                                                                |
-| **Stores**              | What it holds or uses up: charge, fuel, rounds, heat, starts, working life.                                                                                            |
-| **Faults**              | Each way it can fail: the part, the cause, the effect, the first symptom, what the crew can do, and whether it can be put right in flight.                             |
-| **Procedures**          | How it is started, stopped and made safe. Each step is one command and one condition to wait for.                                                                      |
-| **Crew**                | How many people it needs in each state, whether a computer can stand in for them, and whether it can be worked by hand.                                                |
-| **Trade-offs**          | What this model gives up for what it gains, its [options](#options), its signature and its cost.                                                                       |
+| Part                    | What it states                                                                                                                                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Body**                | Its slot type, volume, mass, shape, mounts and openings. The space it needs kept clear, for its exhaust, arc of fire or view. How many machines a group of them holds.                              |
+| **Connections**         | What it takes and gives on each network, the hottest coolant it accepts, and what it does when supplies run short.                                                                                  |
+| **States**              | Which of the [eight states](#states) it has, what moves it between them, and how long that takes.                                                                                                   |
+| **Controls**            | Each setting or command, its range, and whether it needs `ARM` and then `EXECUTE`, the two steps that guard anything that can't be taken back.                                                      |
+| **Readings and limits** | Each value it shows, with its unit, and where caution, warning and automatic trip lie.                                                                                                              |
+| **Performance**         | How its output follows from its size, settings, supplies and condition.                                                                                                                             |
+| **Stores**              | What it holds or uses up: charge, fuel, rounds, heat, starts, working life.                                                                                                                         |
+| **Faults**              | Each way it can fail: the part, the cause, the effect, the first symptom, what the crew can do, and whether it can be put right in flight. If it can, how long that takes and which spares it uses. |
+| **Procedures**          | How it is started, stopped and made safe. Each step is one command and one result to wait for.                                                                                                      |
+| **Crew**                | How many people it needs in each state, whether a computer can stand in for them, and whether it can be worked by hand.                                                                             |
+| **Trade-offs**          | What this model gives up for what it gains, its [options](#options), its signature and its cost.                                                                                                    |
 
 A procedure is written once. The checklist a player follows is the same list
 that `AUTO` runs and the designer tests.
@@ -121,7 +121,8 @@ With a workshop, spares and time, a crew can change its own ship in small ways:
 
 - run a module below its limit;
 - move cargo and propellant to restore balance;
-- lay one temporary line, to replace one that was cut;
+- lay one temporary line to replace one that was cut, which carries half as much
+  (a design target);
 - replace armour plates;
 - move a small module to a slot of the same type.
 
@@ -146,6 +147,42 @@ edit them or add more:
 
 `AUTO` then keeps each module to its new state (provisional, see
 [Open Questions](ship-design.md#open-questions)).
+
+## Making Repairs
+
+A repair clears a fault. It doesn't restore a module's condition, which takes a
+shipyard. Every repair goes the same way:
+
+1. **Find the cause.** An alert gives the symptom. A player works out from the
+   readings, or by testing, which part is at fault. A party sent to the wrong
+   part finds nothing wrong, and the time is lost.
+2. **Send a party.** A ship has one repair party or more, up to about six,
+   depending on its crew (a design target). On a large ship a party is a whole
+   department. Each does one job at a time.
+3. **Make it safe.** The machine is stopped and its lines are shut off before
+   anyone touches it. Powering it up too soon injures the party.
+4. **Do the work.** The fault's definition says how long it takes and which
+   spares it uses.
+5. **Test it**, before relying on it again.
+
+Where the work is done changes how fast it goes. When two of these apply, only
+the slower one counts. The speeds are design targets:
+
+| Where                                | Speed                                 |
+| ------------------------------------ | ------------------------------------- |
+| With air and gravity                 | Full.                                 |
+| Without gravity                      | Three quarters.                       |
+| Without air, in suits                | Half.                                 |
+| In a fire, or in dangerous radiation | None, until the danger is dealt with. |
+
+Repair parties have suits, and so does the bridge. Nobody else does, so a
+section that loses its air loses its watch too, and its modules need a computer
+task to stay in `AUTO`.
+
+Left alone, repair parties fight fires, patch holes and clear any fault whose
+cause is known, in the order of the ship's priorities (provisional, see
+[Open Questions](ship-design.md#open-questions)). They never lay a temporary
+line or make other small changes without an order.
 
 ## The Ship's Systems
 
@@ -221,7 +258,8 @@ speed** from the thickness and layout of the armour there. Paper designs for
 crewed fusion ships reach hundreds of km/s. The boldest uncrewed ones reach
 about a tenth of lightspeed after years of thrust, and even there clocks barely
 differ. Going faster takes a [warp drive held below
-lightspeed](ship-design.md#engines-and-ftl-drives).
+lightspeed](ship-design.md#engines-and-ftl-drives) (provisional, see
+[Open Questions](ship-design.md#open-questions)).
 
 The designer shows delta-v with the tanks full, half full and with cargo aboard.
 It also shows what each fuel scoop gains with the engines fitted. Scooped gas
@@ -245,6 +283,14 @@ engine's exhaust, scooping loses more propellant than it gains.
 | Suits     | Short, round hulls.                                                    | Long, thin hulls.                                                |
 | Under way | Can't steer.                                                           | No time passes under way.                                        |
 | Arrival   | Releases a burst of particles ahead of the ship.                       | Keeps its old velocity. Radiators must be folded to go through.  |
+
+The warp drive's burst is a hazard and not a weapon. It fades within a few
+thousand km, which is less than the error in where a warp drive arrives, at any
+speed (both are design targets). So nobody can aim it, though it can still hurt
+whoever happens to be there. Raised shields absorb it as they would a particle
+beam. The drive can't arrive near a planet, so a station in orbit round one is
+out of its reach. A bubble that meets anything solid collapses first, so the
+drive can't ram either. A port treats an arrival pointed at it as an attack.
 
 A charged drive can be **held** ready, which lets a careful captain prepare to
 leave. It makes heat all the while. After some minutes (a design target, not yet
@@ -276,7 +322,7 @@ and momentum wheels for fine ones.
 A breached section loses air at a rate set by the size of the hole. In a large
 section, bulkheads close around the damage. A crew can also vent a section on
 purpose to put out a fire. That starves the fire, though the rushing air can fan
-it first, and it kills anyone still inside.
+it first, and it kills anyone still inside without a suit.
 
 - **Supplies**: oxygen, water, filters to clean the air, power, cooling.
 - **Controls**: for each section, seal it, vent it, refill it or move the crew
@@ -331,7 +377,8 @@ Each **payload** does its work in its own way:
 | Fragmentation   | A cloud of small fragments                | Strips radiators and sensors. Spaced armour stops it.                                                 |
 
 Missiles carry fragmentation, explosive or small penetrating warheads. Torpedoes
-carry very large explosive or penetrating ones.
+carry very large explosive or penetrating ones. None are nuclear (provisional,
+see [Open Questions](ship-design.md#open-questions)).
 
 A laser's range is set by the size of its mirror. A laser used as point defence
 has to hold its shield face open, while a cannon opens it only for an instant.
@@ -356,14 +403,26 @@ of time, and the flight computer flies it: _Steady_, _Evasive_ or _Hard_. For
 each level the panel shows the range beyond which guns can't hit the ship, and
 the delta-v it costs a minute.
 
-For example, with assumed numbers, a 75 m ship that can accelerate at 2.7 g
-evades with a tenth of its thrust. Slugs at 10 km/s can't hit it from beyond
-about 22 km. It spends about 160 m/s a minute, so ten minutes cost 1.6 km/s, or
-about half of the delta-v it might carry.
+For example, with assumed numbers, take a ship 75 m long and 12.5 m wide that
+can accelerate at 2.7 g. Side-on to the enemy, it dodges along its own length,
+so a shot aimed at its middle misses once it has moved half of that, about 38 m.
+With a tenth of its thrust, slugs at 10 km/s can't hit it from beyond about 53
+km. It spends about 160 m/s a minute, so ten minutes cost 1.6 km/s, or about
+half of the delta-v it might carry. At full thrust it could dodge from as close
+as 17 km, but its propellant would last only two minutes.
+
+Bow-on, the same ship is a narrower target and only has to move about 6 m, but
+only its thrusters can push it sideways. At an assumed 0.5 m/s², it is safe from
+beyond about 50 km, for only 30 m/s a minute, and it can't do any better. Its
+main engines can only push it towards the enemy, so it can't slow down or run
+without turning its stern to them.
+
+These ranges are for one shot, aimed at where a steady ship would be. A spread
+of shots, or a gunner who guesses well, can hit from farther away.
 
 Evading also smears the telescope and spoils the ship's own aim. It uses
-whichever engines can push the ship _across_ the line of fire, so a ship
-pointing its bow at the enemy has only its thrusters. Weapon ranges are given as
+whichever engines can push the ship _across_ the line of fire, and the panel's
+two numbers are for the way the ship is facing now. Weapon ranges are given as
 the time a shot takes to arrive, to set against the time the target needs to
 move.
 
@@ -377,7 +436,7 @@ crew can divide them as it likes:
 
 | Station        | In a fight                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------- |
-| Captain        | Range, target, the ship's condition, when to leave, and terms                                     |
+| Captain        | Range, target, which ship condition to set, when to leave, and terms                              |
 | Helm           | Evasion level, which side faces the enemy, lining up guns, spinal mounts and torpedoes            |
 | Weapons        | What to fire, what to load, and when to charge                                                    |
 | Engineering    | Combat endurance, which shield faces are up, and charging the FTL drive                           |
@@ -485,18 +544,18 @@ electricity.
 | Connections | Gives 5 MW of power. Takes 210 kW for its pumps and controls, from the essential bus until it can feed itself. Gives 15 MW of heat to the hot loop. Needs a data path for `AUTO`. |
 | Controls    | Output, from 20% to 100%. Start and stop. Each pump on or off. Allow overload (`ARM`, `EXECUTE`). Emergency stop (`ARM`, `EXECUTE`).                                              |
 | Readings    | Electrical output, output available now, core temperature, coolant temperature, coolant flow, core life left, radiation in the crew sections.                                     |
-| Limits      | Coolant leaving the core: caution at 1,030 K, warning at 1,050 K, trip at 1,075 K. Output changes by at most 5% of full power a minute.                                           |
+| Limits      | Coolant leaving the core: caution at 1,055 K, warning at 1,060 K, trip at 1,070 K. Output changes by at most 5% of full power a minute.                                           |
 | Stores      | Core life. The fuel lasts for years, so it is counted but not managed.                                                                                                            |
 | Crew        | Four to start it and two on watch. In `AUTO`, one computer task can stand in for the watch.                                                                                       |
 | Trade-offs  | 20% lighter than a heavier model, but shielded on one side only.                                                                                                                  |
 
-| Phase        | What happens                                                                                                                                                                                                                                                     | What the crew sees and decides                                                                                                                                        |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Starting** | 20 minutes from cold, or 3 if still hot. (1) Essential bus on. (2) Pumps on, flow above 90%. (3) Start, and wait for the core to warm. (4) First generator up to speed, so the reactor feeds itself. (5) Connect it to its bus. (6) Raise the load, 5% a minute. | With the crew and computers still running, a cold start takes about 100 of the battery's 150 kWh. The ship can't try twice.                                           |
-| **Running**  | Output follows demand. 15 MW leaves by the hot loop.                                                                                                                                                                                                             | It is quiet. What matters is output available against output wanted. A 3 MW step takes 12 minutes to meet, so large loads need warning, or stored energy.             |
-| **Overload** | Up to 120%. Radiators only shed more by running hotter, so the loop rises to 1,047 K, just under the warning. Each minute uses ten minutes of core life.                                                                                                         | "You can have one more megawatt for ten minutes. What for?" With a radiator lost, there is nothing left to offer.                                                     |
-| **Damaged**  | A quarter of the hot radiators is lost. At full power the loop would settle at 1,075 K and trip. Held to 1,050 K, it can run at 91%. With half of them lost, 61%.                                                                                                | `AUTO` cuts output to 91% and says why. In `MAN`, the engineer has to do it before the trip. Someone has to find 0.44 MW to switch off, or let the priorities decide. |
-| **Stopping** | A normal stop takes 10 minutes. An emergency stop takes a second, but the core goes on making heat: 720 kW after ten seconds, 180 kW after an hour, 64 kW after a day.                                                                                           | **The hot loop must keep running after the reactor stops.** With no flow, the core gains 300 K in about 11 minutes. That is the clock the engineer works to.          |
+| Phase        | What happens                                                                                                                                                                                                                                                                                                                           | What the crew sees and decides                                                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Starting** | 20 minutes from cold to the end of step 4, or 3 if still hot. (1) Essential bus on. (2) Pumps on, flow above 90%. (3) Start, and wait for the core to warm. (4) First generator up to speed, so the reactor feeds itself. (5) Connect it to its bus. (6) Raise the load, 5% a minute, which takes 16 more minutes to reach full power. | With the crew and computers still running, a cold start takes about 100 of the battery's 150 kWh. The ship can't try twice.                                           |
+| **Running**  | Output follows demand. 15 MW leaves by the hot loop.                                                                                                                                                                                                                                                                                   | It is quiet. What matters is output available against output wanted. A 3 MW step takes 12 minutes to meet, so large loads need warning, or stored energy.             |
+| **Overload** | Up to 120%. Radiators only shed more by running hotter, so the loop rises to 1,047 K, close to the caution. Each minute uses ten minutes of core life.                                                                                                                                                                                 | "You can have one more megawatt for ten minutes. What for?" With a quarter of the radiators lost, there is little left to offer.                                      |
+| **Damaged**  | A quarter of the hot radiators is lost. At full power the loop would head for 1,075 K, and trip on the way. Held to 1,050 K, safely under the caution, it can run at 91%. With half of them lost, 61%.                                                                                                                                 | `AUTO` cuts output to 91% and says why. In `MAN`, the engineer has to do it before the trip. Someone has to find 0.44 MW to switch off, or let the priorities decide. |
+| **Stopping** | A normal stop takes 10 minutes. An emergency stop takes a second, but the core goes on making heat: 720 kW after ten seconds, 180 kW after an hour, 64 kW after a day.                                                                                                                                                                 | **The hot loop must keep running after the reactor stops.** With no flow, the core gains 300 K in about 11 minutes. That is the clock the engineer works to.          |
 
 | Fault           | Effect                                             | First symptom                              | What the crew can do                                                    |
 | --------------- | -------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
@@ -581,21 +640,54 @@ section.
    line of bus A, and stops there.
 2. **Heat.** The hot loop isolates the radiator, which was a quarter of the
    total, so `AUTO` cuts the reactor to 91%.
-3. **Power.** Bus A is dead beyond the cut. The rail gun loses its supply with
-   60% of its charge aboard, as much as 45 kg of TNT. The gravity generator is
-   on bus A too, so the crew slows down and loose cargo moves.
+3. **Power.** Bus A is dead beyond the cut. The rail gun changes to bus B, its
+   second supply, but bus B can't carry it as well, and it has the lowest
+   priority. So it is switched off with 60% of its charge aboard, as much as 45
+   kg of TNT. The gravity generator is on bus A too, with no second supply, so
+   the crew slows down and loose cargo moves.
 4. **Alerts** name the system, the cause and the action:
    `EPS-1 BUS A LOST: close tie A-B or shed load`.
 5. **The crew.** Engineering can close the tie, but bus B can't carry
    everything. Weapons has to say whether to finish charging the gun or make it
    safe. The captain chooses.
-6. **If the reactor had tripped instead**, the battery would run the pumps, crew
-   and computers for 56 minutes. A hot start needs about 16 of its 150 kWh, so
-   the crew would have 50 minutes to find the fault and try. After that, the
-   ship is dead until someone brings it power.
+6. **If the reactor had tripped instead**, the battery would feed the crew, the
+   computers and the pumps, which can run slower for a stopped core. Together
+   they take 160 kW, so it would last 56 minutes. A hot start needs about 16 of
+   its 150 kWh, so the crew would have 50 minutes to find the fault and try.
+   After that, the ship is dead until someone brings it power.
 
 Nobody has to script any of this. It follows from connections, limits and stores
 that the three definitions already state.
+
+### Putting It Right
+
+This repair follows the same hit. The ship has a workshop, spares and two repair
+parties. The times are assumed.
+
+1. **Find the cause.** The alert says that bus A is dead, not where. With the
+   tie open, Engineering closes the bus's breakers one at a time, from the
+   reactor forward. Even the first module stays dead, so the break is in the
+   engineering section.
+2. **Choose the order.** There are three jobs: the bus, the radiator's pipe and
+   the hole in the hull. With two parties, one job has to wait. Until the pipe
+   is mended, the reactor stays at 91%.
+3. **Decide about the air.** The section's air has gone and its watch has left,
+   so a computer is running the reactor. Laying a new line takes 20 minutes at
+   full speed, 27 without gravity and 40 in suits. Patching the hole and
+   refilling the section takes 15 minutes first, uses stored oxygen, and feeds
+   any fire that is left. So bus A is back in 42 minutes that way, or 40 without
+   waiting. But with air in the section, every other job there goes faster too.
+4. **Make it safe.** Both ends of the line must be dead before anyone touches
+   it. Engineering opens the reactor's breaker to bus A. If the tie was closed
+   to feed the rest of the bus, it has to be opened again. Either way, gravity
+   is off until the job is done.
+5. **Mend and test.** The party lays a temporary line past the break and gets
+   clear. Engineering closes one breaker and watches the load before closing the
+   rest.
+6. **Live with it.** The temporary line carries half of what the old one did.
+   The gun has the lowest priority, so it gets what the rest of the bus leaves,
+   and charges more slowly. The line shows as a fault until a shipyard replaces
+   it.
 
 ## Sources
 

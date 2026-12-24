@@ -24,7 +24,8 @@ The rest of the system follows from a few principles:
   should feel a little intimidating at first, and rewarding to learn.
 - **Everything is visible, and little is required.** The designer shows the
   whole machine from the start. Whatever the game has decided is marked `AUTO`
-  and works. A crew takes over as much as it wants.
+  and works. A crew takes over as much as it wants (provisional, see
+  [Open Questions](#open-questions)).
 - **What you see is what it does.** Engines, radiators, weapons and sensors show
   on the hull, and where they sit matters. Decoration never affects performance.
 - **Strengths come from the design.** Ships don't receive flat bonuses. A ship
@@ -56,8 +57,9 @@ paid for, so it can't be sold or stripped, and abandoning it makes enemies.
 The ship is handed over ready to leave, on the dock's power, with every module
 running itself. A crew that wants to meet its machines first can take the
 **commissioning checklist**, in which each station starts its own from cold,
-safely at the dock. One command does it all instead. A single player holds every
-station and approves their own refits.
+safely at the dock. One command does it all instead (provisional, see
+[Open Questions](#open-questions)). A single player holds every station and
+approves their own refits.
 
 A faction has several **shipbuilders**, each with its own style and models of
 module, and a **shipyard** sells what they make. A crew has **access** to
@@ -81,7 +83,8 @@ A ship can carry one backup bridge, ideally far from the main one. A **conning
 station** can fly the ship, jump and call for help. A **battle bridge** can also
 fight, but needs more room, power and crew. Moving there takes about a minute if
 people are already on watch and three if not (design targets), while the ship
-holds its last orders. A carried craft's cockpit isn't a bridge.
+holds its last orders. A carried craft's cockpit doesn't count as a bridge of
+the ship that carries it.
 
 The rest of the interior matters too, because its layout decides what is damaged
 by a hit and where a fire spreads. The game generates decks, corridors and
@@ -97,7 +100,10 @@ one of 100,000.
 Crew can be injured, killed or recruited. They make repairs, fight fires and
 work modules by hand, one emergency at a time for each repair party, and modules
 without enough of them perform worse. A hit that breaches a section harms the
-people inside it and [lets the air out](ship-modules.md#life-support).
+people inside it and [lets the air out](ship-modules.md#life-support). Only the
+bridge and the repair parties have suits. Everyone else has to leave, and
+[repairs there](ship-modules.md#making-repairs) go at half speed (a design
+target).
 
 ### Who Runs the Machines
 
@@ -221,7 +227,7 @@ airlock's hatch or a bridge's windows.
 | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Core       | Internal | Reactors, auxiliary power units (small generators that can start a dead ship), energy storage, heat sinks, FTL drives, shield generators, gravity generators, momentum wheels (which turn the ship finely without propellant) | Power, Thermal, FTL Planner, Route Planner                                                                    |
 | Crew       | Internal | Quarters, life support, medical bays, stores of oxygen, water and food                                                                                                                                                        | Life Support, Endurance                                                                                       |
-| Cargo      | Internal | Holds, magazines, propellant tanks, reactor fuel, craft bays                                                                                                                                                                  | Ship Inventory, Mass & Balance, Endurance, Hangar, Drone Camera                                               |
+| Cargo      | Internal | Holds, magazines, propellant tanks, reactor fuel, spare parts, craft bays                                                                                                                                                     | Ship Inventory, Mass & Balance, Endurance, Hangar, Drone Camera                                               |
 | Systems    | Internal | Bridge, backup bridge, computers, laboratories, workshops, ore processors                                                                                                                                                     | Window, Avionics & Data, Maintenance & Repairs                                                                |
 | Flexible   | Internal | Any internal module                                                                                                                                                                                                           | As above                                                                                                      |
 | Engine     | External | Main engines, sets of thrusters                                                                                                                                                                                               | Propulsion, Manoeuvre Planner, Primary Flight Display                                                         |
@@ -293,8 +299,10 @@ A module works only while it is supplied, through five networks:
 **The player decides what is connected, and the game lays the lines.** For each
 bus, loop or feed, the player can choose what it serves, which modules have it
 as a second supply, what is switched off first, and which side of the ship it
-runs along: port, starboard or centre. By default the game connects everything
-and marks it `AUTO`. Whatever a player sets is marked `MAN`, and the game works
+runs along: port, starboard or centre. When a module's first supply fails, it
+changes to its second by itself. If that can't carry everything, whatever has
+the lowest priority is switched off. By default the game connects everything and
+marks it `AUTO`. Whatever a player sets is marked `MAN`, and the game works
 around it and never alters it. The **systems view** draws all of this as a
 schematic, and the crew flies with the same one.
 
@@ -442,7 +450,9 @@ and what would fix it. Nothing flashes or sounds.
 
 - **No-go items** stop a design from being built and a ship from leaving a
   shipyard. The ship is checked as it is, damage included. Elsewhere they are
-  only shown. A crew that can't pay gets the cheapest fix on credit.
+  only shown. If a ship is damaged and its crew can't pay, it gets the cheapest
+  fix on credit. The yard owns the part until it is paid for, so it can't be
+  sold, and the debt comes out of whatever the crew earns next.
 - **Waivable items** are allowed once the captain waives them, giving a reason.
 
 | About              | No-go items                                                                                                                                                                                                                                                                                                                                                                                                                    | Waivable items                                                                                                                                                                                                                                                                                                                         |
@@ -482,7 +492,7 @@ craft, passengers or science. All numbers are design targets:
 | Interceptor | Combat. Optimized for speed and stealth.               | Small                | At least 1.5 g. Weapons at least 10% of module mass. Can stay _Quiet_ for 10 minutes.                                                              | Paid for patrols and pursuits.                | Watched closely near stations.                 |
 | Corvette    | Versatile. Adaptive to multiple playstyles.            | Small, Medium        | Flexible slots at least 15% of internal slots. A weapon and a shield. No role over 40% of its module mass or volume.                               | Accepted for any kind of contract.            | First choice for none.                         |
 | Frigate     | Combat. Defensive.                                     | Small, Medium        | Armour, shields, point defence and countermeasures at least 30% of dry mass, and more than its other weapons. Point defence covers 90% of the sky. | Sought for escort contracts.                  | Expected to answer distress calls.             |
-| Destroyer   | Combat. Offensive, at medium and long range.           | Medium, Large        | Weapons and magazines at least 25% of module mass, half of it rated for 1,000 km or more.                                                          | War contracts and bounties.                   | Must announce itself to civilian ports.        |
+| Destroyer   | Combat. Offensive, at medium and long range.           | Medium, Large        | Weapons and magazines at least 25% of module mass, half of it able to damage a still target 1,000 km away within four minutes.                     | War contracts and bounties.                   | Must announce itself to civilian ports.        |
 | Battleship  | Combat. Balanced, at short and medium range.           | Medium, Large        | Weapons and magazines at least 20% of module mass. Armour averaging 100 mm, and 50 mm on its thinnest side.                                        | Allied ships follow its lead in battle.       | Turned away by neutral ports.                  |
 | Dreadnought | Combat. Massive.                                       | Gargantuan           | As Battleship, with armour averaging 350 mm, two reactors that share no bus or loop, and a backup bridge.                                          | Few dare attack it.                           | Every faction knows where it is.               |
 | Carrier     | Combat. Specializes in deploying fighters.             | Medium to Gargantuan | Craft bays at least 25% of enclosed volume. Can launch every craft in 15 minutes.                                                                  | Pilots seek it out.                           | The first target in any fight.                 |
@@ -584,20 +594,23 @@ up to six named **faults**, the particular ways it can go wrong.
 Damage appears in the same place on the hull, in the Structure panel and in the
 performance of the affected module. Modules also wear with use, faster in
 overload, but never fail from it without a warning sign the crew could have
-read. The rate is a session setting. Crews who find the cause can clear many
-faults in flight, but only a shipyard restores full condition.
+read. The rate is a session setting. Crews who find the cause can
+[clear many faults](ship-modules.md#making-repairs) in flight, but only a
+shipyard restores full condition.
+[Putting It Right](ship-modules.md#putting-it-right) follows one repair.
 
 ### Breaking Apart
 
 A section that is destroyed breaks away from the ship, taking with it anything
 attached only through it. Long, thin designs are therefore riskier.
 
-The players' ship is the part with the bridge they are using. It keeps the
-ship's name and registration, and can be rebuilt at a shipyard. While the parts
-are close, the captain can order the crew across to a working bridge. Engines on
-a part with no bridge in use shut down, and the part left behind is a wreck. A
-crew can also cut a section loose on purpose, to lose a burning magazine, or as
-a lifeboat with its own bridge, power and drive.
+The players' ship is the part with the bridge they are using, or are on their
+way to. It keeps the ship's name and registration, and can be rebuilt at a
+shipyard. Engines on any other part shut down. While the parts are within a few
+kilometres of each other (a design target), the captain can order the crew
+across to a working bridge. Once they are farther apart, the part left behind is
+a wreck. A crew can also cut a section loose on purpose, to lose a burning
+magazine, or as a lifeboat that holds the backup bridge, power and a drive.
 
 ### Shields and Armour
 
@@ -618,8 +631,11 @@ single weapon type nor a single defence is enough on its own.
   takes too much collapses, and the generator must cool before raising it again.
 - **Armour** needs no power, but adds mass and stays damaged until it is
   repaired. Crews can replace plates from spares, given time. Putting it all on
-  one side is a gamble: missiles can be sent round it, a second enemy can stand
-  elsewhere, and a ship held bow-on can't dodge with its main engines.
+  one side is a gamble. Missiles can be sent round it, and a second enemy can
+  stand elsewhere. A ship held bow-on is
+  [hard to hit with guns](ship-modules.md#dodging), but its main engines only
+  push it towards the enemy, so it can't slow down or run without showing its
+  bare stern.
 
 Small ships can't carry thick armour, so they rely on shields and on not being
 hit. Larger ships can depend on both. A ship under fire from a laser can also
@@ -646,6 +662,14 @@ story and not a surprise, so a bridge dies in stages: _working_, _damaged_
 - **An untenable bridge has a clock**, shown to the crew: minutes in a fire, up
   to hours in vacuum with suits, and at least two minutes unless it is hit again
   (design targets). The crew can save it, move to the backup or leave.
+- **Only the last bridge ends the game.** If the bridge in use is destroyed, or
+  its clock runs out, while another still works, the players take over at the
+  other one, aboard or in a part [close enough to cross to](#breaking-apart).
+  That takes as long as moving there, less any time already spent on the way.
+  Until then they can watch the ship but not command it, and it holds its last
+  orders with every module in `AUTO`. Simulated crew left at the old bridge are
+  lost with it. An untenable bridge can be repaired. A destroyed one has to be
+  replaced at a shipyard.
 - **When the last bridge's clock runs out, the ship is lost** (provisional, see
   [Open Questions](#open-questions)). A bridge with air but no power isn't lost,
   and its crew can wait, repair or abandon ship.
