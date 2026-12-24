@@ -77,8 +77,7 @@ the crew relies on the cameras and the Main Viewer. Every bridge is an armoured
 **capsule** with its own air, battery and suits, which gives a crew some warning
 before it [loses its ship](#losing-a-ship).
 
-A ship can carry one backup bridge (provisional, see
-[Open Questions](#open-questions)), ideally far from the main one. A **conning
+A ship can carry one backup bridge, ideally far from the main one. A **conning
 station** can fly the ship, jump and call for help. A **battle bridge** can also
 fight, but needs more room, power and crew. Moving there takes about a minute if
 people are already on watch and three if not (design targets), while the ship
@@ -350,7 +349,7 @@ both invented. A **warp drive** wraps the ship in a bubble, so its cost grows
 with length, and it suits short, round hulls. A **wormhole drive** opens a mouth
 to pass through, so its cost grows with mass, and it suits long, thin hulls.
 Near-lightspeed flight, where the ship's clock runs slow, is a warp drive held
-below lightspeed (provisional, see [Open Questions](#open-questions)).
+below lightspeed.
 
 ### Weapons
 
@@ -395,8 +394,7 @@ payloads, spinal mounts, other energy weapons, dodging, and
 
 #### Nuclear Torpedoes
 
-A torpedo can carry a nuclear warhead. No other weapon can (provisional, see
-[Open Questions](#open-questions)). What it does
+A torpedo can carry a nuclear warhead. No other weapon can. What it does
 [depends on distance](ship-modules.md#nuclear-torpedoes). Within about 1 km, it
 strips the side of a ship that faces it. Within about 10 km, it destroys
 missiles, torpedoes and drones in flight, its own side's included. Within about
@@ -404,16 +402,16 @@ missiles, torpedoes and drones in flight, its own side's included. Within about
 design targets).
 
 The answers are to shoot it down early, to burn away from its path, and to send
-everyone to a **radiation shelter**, which leaves the machines without a watch.
-The crew that fires one needs a raised shield or a shelter too, because a
-torpedo is only a little faster than its ship. It suits stations, fleets and
-large ships whose lasers are busy or broken. Other weapons do better against
-anything agile.
+everyone in danger to a **radiation shelter**, which leaves their machines
+without a watch. The crew that fires one may need a raised shield or a shelter
+too, because a torpedo is only a little faster than its ship. It suits stations,
+fleets and large ships whose lasers are busy or broken. Other weapons do better
+against anything agile.
 
-Only the captain can release one. They are rare, and come from salvage or from a
-faction that trusts the crew, never from a shipyard's stock. Civilian ports turn
-away a ship that carries any (provisional, see
-[Open Questions](#open-questions)).
+Only the captain can release one. About one in four of a faction's warships
+[has some](ship-modules.md#who-has-them), but few ever fire them. They cost a
+fortune, harm friends too, and invite the same in return. No shipyard sells
+them, and civilian ports turn away a ship that carries any.
 
 ### Gravity
 
@@ -578,10 +576,10 @@ The designer includes:
 - standard tests (cold start, full burn, long fight, a month alone) and a
   **survival report**, which removes each module, line and section in turn and
   lists what goes with it;
-- a **simulator** (provisional, see [Open Questions](#open-questions)), in which
-  the whole crew takes its stations and flies the draft before anything is paid
-  for. It is the game's own simulation, but it is clearly marked, never affects
-  the galaxy, and knows only what the crew knows.
+- a **simulator**, the last part to be built, in which the whole crew takes its
+  stations and flies the draft before anything is paid for. It is the game's own
+  simulation, but it is clearly marked, never affects the galaxy, and knows only
+  what the crew knows.
 
 Whoever edits a section or a system holds it until they let go, and everyone
 sees who that is. Any station can copy the draft to try an idea. The captain
@@ -679,12 +677,12 @@ and the players must register a new ship to continue. It should be the end of a
 story and not a surprise, so a bridge dies in stages: _working_, _damaged_
 (panels fail), _untenable_ (fire, smoke or no air), then _destroyed_.
 
-- **A bridge is never destroyed at once** (provisional, see
-  [Open Questions](#open-questions)). However hard it is hit, a bridge whose
-  capsule is intact only becomes untenable, and then lasts at least two minutes
-  (a design target). That covers explosions aboard and nuclear bursts, however
-  many there are. Once the two minutes are over, any hit that reaches the bridge
-  destroys it, and so does a beam held on it.
+- **A bridge is never destroyed at once.** However hard it is hit, a bridge
+  whose capsule is intact only becomes untenable, and then lasts at least two
+  minutes (a design target). That covers explosions aboard and nuclear bursts,
+  however many there are. Once the two minutes are over, any hit that reaches
+  the bridge destroys it, and so does a beam held on it. If the game ever has
+  superweapons, they may be an exception.
 - **An untenable bridge has a clock**, shown to the crew: minutes in a fire, up
   to hours in vacuum with suits, and never less than those two minutes (design
   targets). The crew can save it, move to the backup or leave.
@@ -698,13 +696,12 @@ story and not a surprise, so a bridge dies in stages: _working_, _damaged_
   replaced at a shipyard.
 - **When the last bridge's clock runs out, the ship is lost.** A bridge with air
   but no power isn't lost, and its crew can wait, repair or abandon ship.
-- **Radiation alone never ends the game** (provisional, see
-  [Open Questions](#open-questions)). A capsule shields the players from any
-  burst it survives, and while they move between bridges they count as being in
-  one. The rest of the crew can still die. Then computers run what they can, and
-  the players work the rest from their panels, one machine each at a time. They
-  can start any machine that way, however many people it normally needs. Nobody
-  makes repairs until they recruit a new crew.
+- **Radiation alone never ends the game.** A capsule shields the players from
+  any burst it survives, and while they move between bridges they count as being
+  in one. The rest of the crew can still die. Then computers run what they can,
+  and the players work the rest from their panels, one machine each at a time.
+  They can start any machine that way, however many people it normally needs.
+  Nobody makes repairs until they recruit a new crew.
 
 If a bridge's section is destroyed around it, the capsule drifts, untenable.
 Only a collision with a planet or a star destroys everything at once.
@@ -764,7 +761,8 @@ The generator builds ships the way a player would:
 3. Fit the modules every ship needs, then those its role needs. Ships with room
    for a backup bridge get one, and a crew too big for its bridge's capsule gets
    enough radiation shelters for everyone to reach one.
-4. Place mounts, and connect everything as `AUTO` would.
+4. Place mounts, connect everything as `AUTO` would, and load the magazines.
+   Some warships get [nuclear torpedoes](ship-modules.md#who-has-them).
 5. Swap modules one at a time to better suit the role.
 6. Run the same checks the designer uses, and fix or retry anything that fails.
 7. Apply a finish and generate the fine detail, finest close to the viewer.
@@ -780,19 +778,10 @@ internal modules and armour are known only to its crew until someone scans it.
 
 ## Open Questions
 
-Five questions are undecided. The text assumes an answer to each for now:
-
-| Question                                                                               | Assumed for now                                                                                                                                                                                                                                                                             |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What makes near-lightspeed flight possible?                                            | [The warp drive](#engines-and-ftl-drives), held below the speed of light.                                                                                                                                                                                                                   |
-| What can nuclear warheads do, what carries them, how common are they, and who objects? | [One size](ship-modules.md#nuclear-torpedoes), about a megaton, on torpedoes only. A distant burst can kill a crew that isn't sheltered and leave its ship whole. They are rare, come from salvage or a faction that trusts the crew, and civilian ports turn away a ship that carries any. |
-| May a ship carry more than one backup bridge?                                          | [No](#the-bridge-and-crew).                                                                                                                                                                                                                                                                 |
-| How suddenly can the players lose a bridge?                                            | [Never at once](#losing-a-ship). It becomes untenable first, and then lasts at least two minutes, even after direct hits by nuclear torpedoes. Radiation can't kill the players while the capsule holds.                                                                                    |
-| Should crews be able to practise in a simulator?                                       | [Yes](#the-ship-designer), in the designer.                                                                                                                                                                                                                                                 |
-
-Others belong to designs that don't exist yet: the range, pace and energy of FTL
-drives; whether ships can be boarded; what passengers do; how factions work, on
-which each class's privileges and burdens depend; and which panels combat needs.
+The questions left belong to designs that don't exist yet: the range, pace and
+energy of FTL drives; whether ships can be boarded; what passengers do; how
+factions work, on which each class's privileges and burdens depend, and so does
+the answer to a nuclear attack; and which panels combat needs.
 
 ## Sources
 

@@ -255,9 +255,8 @@ Gas and dust strike the front of a fast ship, so the designer works out a **safe
 speed** from the thickness and layout of the armour there. Paper designs for
 crewed fusion ships reach hundreds of km/s. The boldest uncrewed ones reach
 about a tenth of lightspeed after years of thrust, and even there clocks barely
-differ. Going faster takes a [warp drive held below
-lightspeed](ship-design.md#engines-and-ftl-drives) (provisional, see
-[Open Questions](ship-design.md#open-questions)).
+differ. Going faster takes a
+[warp drive held below lightspeed](ship-design.md#engines-and-ftl-drives).
 
 The designer shows delta-v with the tanks full, half full and with cargo aboard.
 It also shows what each fuel scoop gains with the engines fitted. Scooped gas
@@ -324,7 +323,8 @@ it first, and it kills anyone still inside without a suit.
 
 - **Supplies**: oxygen, water, filters to clean the air, power, cooling.
 - **Controls**: for each section, seal it, vent it, refill it or move the crew
-  out. For the whole ship, send everyone to the [shelters](#nuclear-torpedoes).
+  out. For the whole ship, send everyone in danger to the
+  [shelters](#nuclear-torpedoes).
 - **Limits**: oxygen, carbon dioxide, pressure, temperature, smoke, hours in
   reserve.
 - **Procedures**: seal a breach, starve a fire by venting, refill a section.
@@ -453,12 +453,11 @@ crew can divide them as it likes:
 
 #### Nuclear Torpedoes
 
-Only torpedoes carry nuclear warheads (provisional, see
-[Open Questions](ship-design.md#open-questions)). There is one size to start
-with, equal to about a million tonnes of TNT. From 1 km away, such a burst boils
-about 4 mm of steel off whatever faces it. Its effect falls with the square of
-the distance. The other figures here are worked out from that or chosen for
-play, and all are design targets.
+Only torpedoes carry nuclear warheads. There is one size to start with, equal to
+about a million tonnes of TNT. From 1 km away, such a burst boils about 4 mm of
+steel off whatever faces it. Its effect falls with the square of the distance.
+The other figures here are worked out from that or chosen for play, and all are
+design targets.
 
 There is no air to carry a blast. Most of the energy leaves as X-rays, which
 strike the whole side of a ship that faces the burst. The rest includes
@@ -482,13 +481,14 @@ distance**, which the designer shows: how far off a burst has to be for at least
 half of the people there to live. It depends on how much mass is around them. A
 raised shield face in the way halves it.
 
-| Where                                       | Typical safe distance          |
-| ------------------------------------------- | ------------------------------ |
-| A small craft, or just inside a hull        | 100 km                         |
-| A shelter in a Small ship                   | 10 km                          |
-| Deep inside a Large ship, outside a shelter | 10 km                          |
-| A shelter deep inside a Large ship          | 1 km                           |
-| A bridge's capsule                          | Any that the capsule survives. |
+| Where                                        | Typical safe distance          |
+| -------------------------------------------- | ------------------------------ |
+| A small craft, or just inside a hull         | 100 km                         |
+| Deep inside a Medium ship, outside a shelter | 30 km                          |
+| A shelter in a Small ship                    | 10 km                          |
+| Deep inside a Large ship, outside a shelter  | 10 km                          |
+| A shelter deep inside a Large ship           | 1 km                           |
+| A bridge's capsule                           | Any that the capsule survives. |
 
 Half of those who take a dose of 2.5 to 5 gray die, and nearly all of those who
 take more than 10. It isn't at once. They fall ill within hours and work at half
@@ -501,8 +501,46 @@ A **radiation shelter** is a Crew module with heavy walls. People reach it from
 its own section and the ones joined to it in about a minute, or half that in
 _Battle_. A bridge's capsule has room for about ten, so a very small crew needs
 no other. The same shelters serve in a stellar flare. While people are in them,
-nobody makes repairs, and a machine without a computer
+they make no repairs, and a machine without a computer
 [loses its watch](ship-design.md#who-runs-the-machines).
+
+##### Who Has Them
+
+About one in four of a faction's warships has some. A **warship** is a ship of a
+combat class in a navy's service. These are design targets for the generator,
+and a faction may keep to anything from half to twice these rates:
+
+| Ship                                            | How many have any                          | Torpedoes each |
+| ----------------------------------------------- | ------------------------------------------ | -------------- |
+| Small warship                                   | One in ten                                 | 1              |
+| Medium warship                                  | Two in five                                | 2 to 4         |
+| Large or Gargantuan warship                     | Three in four                              | 4 to 12        |
+| Frigate                                         | Half as many as other warships of its size | As its size    |
+| Fighter                                         | Only from a carrier that has some          | 1              |
+| Pirate or mercenary                             | One in fifty                               | 1              |
+| Civilian ship, or a patrol from a civilian port | None, unless it is smuggling them          |                |
+
+No warship carries more of them than one laser on a ship of its own size can
+stop. So between equals, they decide nothing until one side has lost its lasers.
+
+A crew can judge the odds before a fight. A ship's size, class and colours are
+plain to see, and a ship with no torpedo tubes can't fire one. Only a scan
+counts them, from within about 100 km and with no raised shield face in the way
+(a design target). A navy won't say, and a pirate may lie. A crew that knows
+there are none can keep everyone at work when a torpedo comes.
+
+##### Who Fires Them
+
+Having one is ordinary for a navy, and firing one isn't. One costs about as much
+as a new Tiny ship (a design target), so it is wasted on anything small. It can
+kill friends 100 km away, and it frees the other side to answer in kind. So
+captains threaten with one far more often than they fire it. The ones likeliest
+to fire are at war and face a larger ship, a fleet or a station, or are cornered
+with nothing else left. So leaving an enemy a way out is a real defence.
+
+Firing one near a port or an inhabited world, or at a ship that isn't a warship,
+is a crime to every faction. Those that hear of it hunt the ship that did it.
+That goes for the players too (assumed, until factions are designed).
 
 ##### Firing One
 
@@ -513,21 +551,28 @@ reach a shelter. It bursts at its closest approach to the target or at a set
 time, and makes itself safe after an hour.
 
 It leaves only about 1 km/s faster than its ship. When it arms it is only about
-60 km ahead, however fast the two ships are closing. So the crew that fires it
-needs a raised face between them and the burst, or has to shelter as well. A
-target that it reaches sooner is safe from it. A second one has to follow more
-than 10 km behind, or the first destroys it.
+60 km ahead, however fast the two ships are closing. So people just inside the
+firing ship's hull need a raised face between them and the burst, or have to
+shelter as well. A target that it reaches sooner is safe from it. A second one
+has to follow more than 10 km behind, or the first destroys it.
 
 ##### When One Is Coming
 
 It looks like any other torpedo until a ship scans it from close by, so the crew
-has to guess. A scan of the ship that fired it at least shows whether it carries
-any. One that will miss by 50 km can still kill people outside a shelter, so
-they take shelter from any that will pass within 100 km, or 50 km behind a
-raised face.
+has to guess, unless it knows that the other ship [has none](#who-has-them). One
+that will miss by 50 km can still kill people just inside the hull, so they take
+shelter from any that will pass within 100 km, or 50 km behind a raised face.
 
 A crew that is watching has at least a minute's warning. At 3 km/s, a torpedo
 covers 180 km in that minute, and takes over five minutes from 1,000 km.
+
+An ordinary torpedo can **bluff** a crew into its shelters. It has to come from
+as far away as a real one, because one that arrives within a minute of its
+launch hasn't armed yet. On a Medium or larger ship, people deep inside can stay
+at work, as long as a laser destroys each torpedo before it reaches their safe
+distance. A Small ship in _Battle_ loses its repair parties and part of its
+watch for about a minute and a half each time. The players and the computers
+keep its main machines running, or the captain can take the risk.
 
 | Station        | Before the burst                                                                               | Afterwards                                              |
 | -------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -550,18 +595,28 @@ their own bulk.
 
 ##### Carrying Them
 
-They use ordinary torpedo tubes and magazines. A hit on the magazine can't cause
-a nuclear burst. But the torpedo's ordinary explosive can go off, and scatter
-radioactive dust through the section. Nobody can stay there or make repairs in
-it until a shipyard has cleaned it, so its machines need computers. The crew can
-also cut it loose.
+A crew can get them in two ways. The navy of a faction that trusts it issues
+them, but only to a ship registered in a combat class, and wants every one
+accounted for. Or the crew takes them from a warship's wreck. Damage doesn't set
+them off, and about half survive with their magazine (a design target). Their
+navy comes looking, so an old wreck has usually been emptied. The navy pays to
+have its own back, and selling them to anyone else is a crime.
+
+Civilian ports scan for them, and turn away any ship that has some. A combat
+ship is expected to have them, and goes to a naval port instead. Any other ship
+is taken for a smuggler.
+
+Nuclear torpedoes use ordinary tubes and magazines. A hit on the magazine can't
+cause a nuclear burst. But the torpedo's ordinary explosive can go off, and
+scatter radioactive dust through the section. Nobody can stay there or make
+repairs in it until a shipyard has cleaned it, so its machines need computers.
+The crew can also cut it loose.
 
 They don't replace other weapons. An ordinary torpedo is cheap, and can be used
 close in or near friends. Missiles follow a target that dodges. And a crew that
 wants cargo or a ship to salvage will find little left after a close burst. A
 more distant one can leave the ship whole, but it kills only people who aren't
-sheltered, and leaves few prisoners (provisional, see
-[Open Questions](ship-design.md#open-questions)).
+sheltered, and leaves few prisoners.
 
 ##### Planets and Stations
 
