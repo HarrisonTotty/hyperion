@@ -4,7 +4,7 @@ This document describes the primary resources and variables the players must bal
 
 ## Health & Shields
 
-Each ship component has a separate health pool, with no global hit point value. It may also have a shield if a shield generator is present and enabled.
+Each ship component has its own condition, which falls with damage and wear, and can develop [named faults](ship-design.md#damage-and-repairs) such as a leak or a failed pump. There is no global hit point value. It may also have a shield if a shield generator is present and enabled.
 
 ## Credits
 
@@ -12,7 +12,7 @@ The game's primary currency system is in _credits_. It's used to purchase new pa
 
 ## Fuel
 
-The players' ship usually has a limited amount of fuel, depending on type of propulsion it is outfitted with. Some engines directly draw from the ship's power capacity as fuel, while others have dedicated fuel tanks.
+The players' ship usually has a limited amount of fuel, depending on type of propulsion it is outfitted with. Some engines run mainly on the ship's power and use only a little propellant, while others need large, dedicated tanks.
 
 ## Power
 
