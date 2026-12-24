@@ -24,8 +24,7 @@ The rest of the system follows from a few principles:
   should feel a little intimidating at first, and rewarding to learn.
 - **Everything is visible, and little is required.** The designer shows the
   whole machine from the start. Whatever the game has decided is marked `AUTO`
-  and works. A crew takes over as much as it wants (provisional, see
-  [Open Questions](#open-questions)).
+  and works. A crew takes over as much as it wants.
 - **What you see is what it does.** Engines, radiators, weapons and sensors show
   on the hull, and where they sit matters. Decoration never affects performance.
 - **Strengths come from the design.** Ships don't receive flat bonuses. A ship
@@ -47,19 +46,18 @@ procedurally-generated human factions, or none), a [class](#ship-classes),
 picked by the captain, one of **three ships** of that class, and a **name**.
 
 Outside creative play, the crew has a budget set by the faction that backs it,
-or a smaller one if it is unaffiliated (provisional, see
-[Open Questions](#open-questions)). A first ship is usually Tiny or Small. The
-crew can compare the shipyard's three offers side by side, ask for three more,
-choose another class or size, or open one in the
-[ship designer](#the-ship-designer). A faction's ship is on loan until it is
-paid for, so it can't be sold or stripped, and abandoning it makes enemies.
+or a smaller one if it is unaffiliated. A later version may make this a setting.
+A first ship is usually Tiny or Small. The crew can compare the shipyard's three
+offers side by side, ask for three more, choose another class or size, or open
+one in the [ship designer](#the-ship-designer). A faction's ship is on loan
+until it is paid for, so it can't be sold or stripped, and abandoning it makes
+enemies.
 
 The ship is handed over ready to leave, on the dock's power, with every module
 running itself. A crew that wants to meet its machines first can take the
 **commissioning checklist**, in which each station starts its own from cold,
-safely at the dock. One command does it all instead (provisional, see
-[Open Questions](#open-questions)). A single player holds every station and
-approves their own refits.
+safely at the dock. One command does it all instead. A single player holds every
+station and approves their own refits.
 
 A faction has several **shipbuilders**, each with its own style and models of
 module, and a **shipyard** sells what they make. A crew has **access** to
@@ -79,7 +77,8 @@ the crew relies on the cameras and the Main Viewer. Every bridge is an armoured
 **capsule** with its own air, battery and suits, which gives a crew some warning
 before it [loses its ship](#losing-a-ship).
 
-A ship can carry one backup bridge, ideally far from the main one. A **conning
+A ship can carry one backup bridge (provisional, see
+[Open Questions](#open-questions)), ideally far from the main one. A **conning
 station** can fly the ship, jump and call for help. A **battle bridge** can also
 fight, but needs more room, power and crew. Moving there takes about a minute if
 people are already on watch and three if not (design targets), while the ship
@@ -109,9 +108,9 @@ target).
 
 Nobody can run 50 modules by hand, so each can be left in `AUTO` (automatic) or
 taken in `MAN` (manual). In `AUTO` a module runs safely, if not cleverly, with
-no player needed (provisional, see [Open Questions](#open-questions)). A machine
-in **overload** gives more than its normal limit for a while, and wears faster.
-A machine that **trips** shuts itself down to prevent damage.
+no player needed. A machine in **overload** gives more than its normal limit for
+a while, and wears faster. A machine that **trips** shuts itself down to prevent
+damage.
 
 |                                        | `AUTO`                                                                                                                                               | `MAN`                                                           |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -226,7 +225,7 @@ airlock's hatch or a bridge's windows.
 | Slot       | Location | Example Modules                                                                                                                                                                                                               | Panels                                                                                                        |
 | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Core       | Internal | Reactors, auxiliary power units (small generators that can start a dead ship), energy storage, heat sinks, FTL drives, shield generators, gravity generators, momentum wheels (which turn the ship finely without propellant) | Power, Thermal, FTL Planner, Route Planner                                                                    |
-| Crew       | Internal | Quarters, life support, medical bays, stores of oxygen, water and food                                                                                                                                                        | Life Support, Endurance                                                                                       |
+| Crew       | Internal | Quarters, life support, medical bays, radiation shelters, stores of oxygen, water and food                                                                                                                                    | Life Support, Endurance                                                                                       |
 | Cargo      | Internal | Holds, magazines, propellant tanks, reactor fuel, spare parts, craft bays                                                                                                                                                     | Ship Inventory, Mass & Balance, Endurance, Hangar, Drone Camera                                               |
 | Systems    | Internal | Bridge, backup bridge, computers, laboratories, workshops, ore processors                                                                                                                                                     | Window, Avionics & Data, Maintenance & Repairs                                                                |
 | Flexible   | Internal | Any internal module                                                                                                                                                                                                           | As above                                                                                                      |
@@ -327,6 +326,7 @@ one with [much larger ones](ship-modules.md#heat).
 | Cameras and sensors          | The hull blocks part of their view. Infrared instruments must be kept away from radiators.                                                                                                                                                     |
 | Reactors                     | The farther they are from the crew, the less radiation shielding they need.                                                                                                                                                                    |
 | Tanks and holds              | Emptying one shifts the centre of mass, unless it is near the centre or balanced by another. Full tanks also shield the crew.                                                                                                                  |
+| Radiation shelters           | They work best deep in the ship, among full tanks and holds, and close to where people work.                                                                                                                                                   |
 | Magazines and charged stores | What stands next to them burns with them.                                                                                                                                                                                                      |
 | The bow                      | Gas and dust strike the front of a fast ship. The thicker its armour and the narrower its front, the faster the ship can safely go.                                                                                                            |
 | Doors and windows            | They need part of the hull to themselves, with a clear way out.                                                                                                                                                                                |
@@ -375,8 +375,7 @@ compatible ammunition in the ship's inventory:
 Ammunition takes up mass and volume like any other cargo, and has to be
 restocked. It can be stored in any hold, but only a magazine feeds the weapons
 by itself, and is built to send an explosion outwards. A hit can set off
-explosive ammunition, but not solid slugs. There are no nuclear warheads
-(provisional, see [Open Questions](#open-questions)).
+explosive ammunition, but not solid slugs or a nuclear warhead.
 
 [Ship Modules in Detail](ship-modules.md#weapons-and-ammunition) covers
 payloads, spinal mounts, other energy weapons, dodging, and
@@ -388,10 +387,30 @@ payloads, spinal mounts, other energy weapons, dodging, and
 | ------------ | --------------------------------------------------------------------- | ------------------------------------------------------ |
 | Speed        | Faster                                                                | Slower                                                 |
 | Guidance     | Guided. They follow the target, and can be told which side to attack. | Unguided. They coast on the path they are launched on. |
-| Payload      | Smaller                                                               | Much larger                                            |
+| Payload      | Smaller                                                               | Much larger, and can be [nuclear](#nuclear-torpedoes)  |
 | Best against | Small or agile ships, at long range                                   | Large, slow ships at close range, and stations         |
 | Countered by | Decoys, jamming and point defence                                     | Moving out of the way, and point defence               |
 | Relies on    | Sensors keeping track of the target                                   | The helm getting close and lining up the shot          |
+
+#### Nuclear Torpedoes
+
+A torpedo can carry a nuclear warhead. No other weapon can. What it does
+[depends on distance](ship-modules.md#nuclear-torpedoes). Within about 1 km, it
+strips the side of a ship that faces it. Within about 10 km, it destroys
+missiles, torpedoes and craft in flight, its own side's included. Within about
+100 km, its radiation kills people who have too little mass around them (all
+design targets).
+
+The answers are to shoot it down early, to burn away from its path, and to send
+everyone to a **radiation shelter**, which leaves the machines without a watch.
+The crew that fires one is in danger too, because a torpedo is only a little
+faster than its ship. So it suits stations, fleets and large ships, and other
+weapons do better against anything agile.
+
+Only the captain can release one. They are rare, and come from salvage or from a
+faction that trusts the crew, never from a shipyard's stock. Civilian ports turn
+away a ship that carries any (provisional, see
+[Open Questions](#open-questions)).
 
 ### Gravity
 
@@ -455,14 +474,14 @@ and what would fix it. Nothing flashes or sounds.
   sold, and the debt comes out of whatever the crew earns next.
 - **Waivable items** are allowed once the captain waives them, giving a reason.
 
-| About              | No-go items                                                                                                                                                                                                                                                                                                                                                                                                                    | Waivable items                                                                                                                                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Holding together   | It has no bridge. Sections overlap or aren't connected, a module doesn't fit its slot, or a door or window is blocked.                                                                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                        |
-| Surviving          | It has no lasting source of power for what it needs while idle, in _Docked_ condition (a battery doesn't count). A module that keeps the ship or crew alive has no power, cooling, propellant or data. There isn't enough life support. The crew would get a dangerous dose of radiation in normal running. It can't shed its idle heat with radiators out and shields down, at the distance from the star where it will work. | It can't restart its reactor without outside power. The reactor can't be cooled if main power fails. One hit could cut all power, cooling or data, or take the last bridge or all thrust. Two systems that back each other up share a supply. There is no backup bridge, or another essential system has no backup.                    |
-| Flying             | It has no main engine, no propellant for its engines, or no way to turn about all three axes. Its structure can't take its own thrust with tanks nearly empty, or its own thrusters turning it.                                                                                                                                                                                                                                | Thrust goes out of line as tanks empty. An engine or thruster fires across a radiator, sensor, dock or section. Delta-v or thrust is low for its class. The structure or gear can't take the gravity where it means to land.                                                                                                           |
-| Getting home       | It can't take on supplies by docking, by landing, or by carrying a craft that can.                                                                                                                                                                                                                                                                                                                                             | It has no FTL drive, or not enough power to use it. It hasn't the range to reach another port. Its supplies are shorter than its longest leg. It can't land, or refuel itself.                                                                                                                                                         |
-| Fighting           |                                                                                                                                                                                                                                                                                                                                                                                                                                | Not everything can be powered or cooled at once (combat endurance is given). A bridge, reactor or magazine is nearly bare from one direction. Weapons or sensors have blind spots. A weapon has no ammunition, or nothing to aim it. Its recoil turns the ship. Ammunition or charged stores sit beside something the ship can't lose. |
-| Seeing and talking |                                                                                                                                                                                                                                                                                                                                                                                                                                | It can't communicate, or fix its position.                                                                                                                                                                                                                                                                                             |
+| About              | No-go items                                                                                                                                                                                                                                                                                                                                                                                                                    | Waivable items                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Holding together   | It has no bridge. Sections overlap or aren't connected, a module doesn't fit its slot, or a door or window is blocked.                                                                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                                                                   |
+| Surviving          | It has no lasting source of power for what it needs while idle, in _Docked_ condition (a battery doesn't count). A module that keeps the ship or crew alive has no power, cooling, propellant or data. There isn't enough life support. The crew would get a dangerous dose of radiation in normal running. It can't shed its idle heat with radiators out and shields down, at the distance from the star where it will work. | It can't restart its reactor without outside power. The reactor can't be cooled if main power fails. One hit could cut all power, cooling or data, or take the last bridge or all thrust. Two systems that back each other up share a supply. There is no backup bridge, or another essential system has no backup. Some of the people aboard have no radiation shelter in reach. |
+| Flying             | It has no main engine, no propellant for its engines, or no way to turn about all three axes. Its structure can't take its own thrust with tanks nearly empty, or its own thrusters turning it.                                                                                                                                                                                                                                | Thrust goes out of line as tanks empty. An engine or thruster fires across a radiator, sensor, dock or section. Delta-v or thrust is low for its class. The structure or gear can't take the gravity where it means to land.                                                                                                                                                      |
+| Getting home       | It can't take on supplies by docking, by landing, or by carrying a craft that can.                                                                                                                                                                                                                                                                                                                                             | It has no FTL drive, or not enough power to use it. It hasn't the range to reach another port. Its supplies are shorter than its longest leg. It can't land, or refuel itself.                                                                                                                                                                                                    |
+| Fighting           |                                                                                                                                                                                                                                                                                                                                                                                                                                | Not everything can be powered or cooled at once (combat endurance is given). A bridge, reactor or magazine is nearly bare from one direction. Weapons or sensors have blind spots. A weapon has no ammunition, or nothing to aim it. Its recoil turns the ship. Ammunition or charged stores sit beside something the ship can't lose.                                            |
+| Seeing and talking |                                                                                                                                                                                                                                                                                                                                                                                                                                | It can't communicate, or fix its position.                                                                                                                                                                                                                                                                                                                                        |
 
 ## Ship Classes
 
@@ -556,9 +575,10 @@ The designer includes:
 - standard tests (cold start, full burn, long fight, a month alone) and a
   **survival report**, which removes each module, line and section in turn and
   lists what goes with it;
-- a **simulator**, in which the whole crew takes its stations and flies the
-  draft before anything is paid for. It is the game's own simulation, but it is
-  clearly marked, never affects the galaxy, and knows only what the crew knows.
+- a **simulator** (provisional, see [Open Questions](#open-questions)), in which
+  the whole crew takes its stations and flies the draft before anything is paid
+  for. It is the game's own simulation, but it is clearly marked, never affects
+  the galaxy, and knows only what the crew knows.
 
 Whoever edits a section or a system holds it until they let go, and everyone
 sees who that is. Any station can copy the draft to try an idea. The captain
@@ -617,12 +637,13 @@ magazine, or as a lifeboat that holds the backup bridge, power and a drive.
 Shields and armour each stop some weapons better than others, so neither a
 single weapon type nor a single defence is enough on its own.
 
-| Weapon    | Against shields                                | Against armour                                                    | Against exposed modules                              | Against missiles and torpedoes |
-| --------- | ---------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
-| Kinetic   | Heavy impacts strain them.                     | Stopped by thick armour, though armour-piercing rounds go deeper. | Wreck what they hit, but rarely hit what was chosen. | Good, close in.                |
-| Missiles  | One is absorbed. Many at once can strain them. | Damage thin armour, but do little to thick armour.                | Good. Fragments strip everything on that side.       | Poor.                          |
-| Torpedoes | Can overwhelm them in one hit.                 | Can break through even thick armour.                              | Wasted on them.                                      | None.                          |
-| Energy    | Absorbed well, but heat the generator.         | Burn through slowly, if held on the same spot.                    | Best. Can pick off one radiator, sensor or gun.      | Best, until it overheats.      |
+| Weapon            | Against shields                                            | Against armour                                                    | Against exposed modules                              | Against missiles and torpedoes   |
+| ----------------- | ---------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------- |
+| Kinetic           | Heavy impacts strain them.                                 | Stopped by thick armour, though armour-piercing rounds go deeper. | Wreck what they hit, but rarely hit what was chosen. | Good, close in.                  |
+| Missiles          | One is absorbed. Many at once can strain them.             | Damage thin armour, but do little to thick armour.                | Good. Fragments strip everything on that side.       | Poor.                            |
+| Torpedoes         | Can overwhelm them in one hit.                             | Can break through even thick armour.                              | Wasted on them.                                      | None.                            |
+| Nuclear torpedoes | One burst collapses a face, which saves what is behind it. | Burn through only from very close.                                | Wreck everything on that side.                       | Destroy them all, friend or foe. |
+| Energy            | Absorbed well, but heat the generator.                     | Burn through slowly, if held on the same spot.                    | Best. Can pick off one radiator, sensor or gun.      | Best, until it overheats.        |
 
 - **[Shields](ship-modules.md#shields)** need power, and turn what they stop
   into heat in their generator. They cover up to six **faces** of the ship, each
@@ -656,9 +677,10 @@ story and not a surprise, so a bridge dies in stages: _working_, _damaged_
 (panels fail), _untenable_ (fire, smoke or no air), then _destroyed_.
 
 - **One salvo can't destroy a bridge whose capsule is intact**, only make it
-  untenable. A **salvo** is everything that lands within about ten seconds (a
-  design target), and an explosion aboard counts as one. After that, any hit
-  that reaches the bridge destroys it, and so does a beam held on it.
+  untenable (provisional, see [Open Questions](#open-questions)). A **salvo** is
+  everything that lands within about ten seconds (a design target), explosions
+  aboard and nuclear bursts included. After that, any hit that reaches the
+  bridge destroys it, and so does a beam held on it.
 - **An untenable bridge has a clock**, shown to the crew: minutes in a fire, up
   to hours in vacuum with suits, and at least two minutes unless it is hit again
   (design targets). The crew can save it, move to the backup or leave.
@@ -670,9 +692,13 @@ story and not a surprise, so a bridge dies in stages: _working_, _damaged_
   orders with every module in `AUTO`. Simulated crew left at the old bridge are
   lost with it. An untenable bridge can be repaired. A destroyed one has to be
   replaced at a shipyard.
-- **When the last bridge's clock runs out, the ship is lost** (provisional, see
-  [Open Questions](#open-questions)). A bridge with air but no power isn't lost,
-  and its crew can wait, repair or abandon ship.
+- **When the last bridge's clock runs out, the ship is lost.** A bridge with air
+  but no power isn't lost, and its crew can wait, repair or abandon ship.
+- **Radiation alone never ends the game.** A capsule shields the players from
+  any burst it survives, and while they move between bridges they count as being
+  in one. The rest of the crew can still die. Then computers run what they can,
+  the players work the rest from their panels, and nobody makes repairs until
+  they recruit a new crew.
 
 If a bridge's section is destroyed around it, the capsule drifts, untenable. A
 collision with a planet or a star destroys everything at once.
@@ -693,8 +719,7 @@ may come looking along it, at a price. Otherwise, the crew is on its own.
 
 The new ship is a fresh start. Nothing carries over from the old one: not its
 credits, cargo, reputation or discoveries. Only saved designs survive, because
-they are the players' own drawings (provisional, see
-[Open Questions](#open-questions)).
+they are the players' own drawings.
 
 The galaxy carries on without them. As with a fallen fortress in Dwarf Fortress,
 a lost or abandoned ship becomes part of the world's lore:
@@ -705,17 +730,22 @@ a lost or abandoned ship becomes part of the world's lore:
 - Its name, crew, deeds and final moments become part of the galaxy's history,
   which others may know of and talk about. The game shows the crew this entry,
   and what killed the ship from the first hit to the last.
+- Each fact is stored with its place and time, and with who could know it:
+  whoever was there or survived, whoever received the last message or found the
+  log, the port that holds the filed route, the faction that backed the ship,
+  and anyone who has scanned the wreck. They can pass it on, no faster than a
+  signal or a ship can travel. When AI-driven characters are added, each will
+  recall only the facts that have reached it, and never has to invent one.
 
 The next crew starts in another part of the galaxy, some years later. If it
-hears of the old wreck it may salvage it, unless others got there first
-(provisional, see [Open Questions](#open-questions)).
+hears of the old wreck it may salvage it, though others may have stripped it
+first.
 
 Each ship has one save, written as it is played, so a crew can't reload after
-losing. A backup is used only after a crash, and creative play can switch this
-off (provisional, see [Open Questions](#open-questions)). A readable record of
-each lost ship, from its design to its last moments, is kept outside the saved
-universe, in case a new version of the game can't open it (provisional, see
-[Open Questions](#open-questions)).
+losing. A backup is used only after a crash. Creative play can switch this off,
+and a later version may make it a setting. A readable record of each lost ship,
+from its design to its last moments, is kept outside the saved universe, in case
+a new version of the game can't open it.
 
 ## Procedural Generation
 
@@ -725,7 +755,8 @@ The generator builds ships the way a player would:
    number that makes this ship different from the next.
 2. Arrange sections into a layout that suits the class and style.
 3. Fit the modules every ship needs, then those its role needs. Ships with room
-   for a backup bridge get one.
+   for a backup bridge get one, and a crew too big for its bridge's capsule gets
+   a radiation shelter.
 4. Place mounts, and connect everything as `AUTO` would.
 5. Swap modules one at a time to better suit the role.
 6. Run the same checks the designer uses, and fix or retry anything that fails.
@@ -742,18 +773,15 @@ internal modules and armour are known only to its crew until someone scans it.
 
 ## Open Questions
 
-Eight questions are undecided. The text assumes an answer to each for now:
+Five questions are undecided. The text assumes an answer to each for now:
 
-| Question                                                                                           | Assumed for now                                                                                                        |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| May the simulated crew run any machine competently without a player, or only keep machines steady? | [Any machine](#who-runs-the-machines), inside its normal limits. It never fires without an order and never improvises. |
-| Are nuclear warheads allowed?                                                                      | [No](#weapons).                                                                                                        |
-| What makes near-lightspeed flight possible?                                                        | [The warp drive](#engines-and-ftl-drives), held below the speed of light.                                              |
-| Is the first ship any class and size for free, or one of several offers within a budget?           | [Three offers within a budget](#registering-a-new-ship).                                                               |
-| What survives a lost ship besides the world's lore?                                                | [Saved designs](#what-is-left), and the right to salvage the old wreck, far away and years later.                      |
-| May a crew reload after losing its last bridge?                                                    | [No](#what-is-left). Each ship has one save.                                                                           |
-| What happens to the lore when a new version of the game ends a universe?                           | [A readable record](#what-is-left) of each lost ship is kept. It isn't promised that the ship can return as a wreck.   |
-| Does a bridge nobody can survive in count as destroyed?                                            | [Yes](#losing-a-ship), when its clock runs out.                                                                        |
+| Question                                                   | Assumed for now                                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| What makes near-lightspeed flight possible?                | [The warp drive](#engines-and-ftl-drives), held below the speed of light.                                                                   |
+| How common are nuclear torpedoes, and who objects to them? | [Rare](#nuclear-torpedoes). They come from salvage or a faction that trusts the crew, and civilian ports turn away a ship that carries any. |
+| May a ship carry more than one backup bridge?              | [No](#the-bridge-and-crew).                                                                                                                 |
+| Can one salvo destroy a bridge whose capsule is intact?    | [No](#losing-a-ship), not even a direct hit by a nuclear torpedo.                                                                           |
+| Should crews be able to practise in a simulator?           | [Yes](#the-ship-designer), in the designer.                                                                                                 |
 
 Others belong to designs that don't exist yet: the range, pace and energy of FTL
 drives; whether ships can be boarded; what passengers do; how factions work, on

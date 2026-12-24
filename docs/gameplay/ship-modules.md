@@ -63,17 +63,17 @@ The number of switches isn't the measure. So a detail is only modelled if:
 
 Anything else is folded into a larger figure or left out:
 
-| System       | Modelled                                                   | Folded into one figure                                         | Left out                                           |
-| ------------ | ---------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------- |
-| Power        | Buses, the ties that join them, breakers, priorities       | Cables and converters, as a bus's capacity                     | Voltage, frequency, lighting and sockets           |
-| Heat         | Each loop's temperature, flow and leaks                    | All the coolant in a loop                                      | Pressure along pipes, the temperature of each room |
-| Reactor      | Output, temperatures, heat after it stops, core life       | Control of the reaction, as a limit on how fast output changes | Control rods and the physics of the core           |
-| Propulsion   | Feeds, chilling, chamber temperature, swivel, starts, life | Turbopumps, as one condition                                   | Mixture, valve timing, slosh                       |
-| Weapons      | Charge, heat, ready rounds, wear, feed                     | Hoists and loaders, as a rate                                  | The handling of each shell                         |
-| Life support | Air, pressure, temperature, smoke and people, by section   | Food and water, as days left                                   | Plumbing, single rooms, one person's needs         |
-| Computers    | Tasks, capacity and data paths                             | Software, as running or not                                    | Files, processors, the network inside a computer   |
-| Crew         | Named officers, and the number of people in each section   | Watches, as people available                                   | Where each person is walking                       |
-| Structure    | Load and breaches, by section                              | Stiffness, as a limit on acceleration                          | Bending and vibration                              |
+| System       | Modelled                                                                                             | Folded into one figure                                         | Left out                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------- |
+| Power        | Buses, the ties that join them, breakers, priorities                                                 | Cables and converters, as a bus's capacity                     | Voltage, frequency, lighting and sockets           |
+| Heat         | Each loop's temperature, flow and leaks                                                              | All the coolant in a loop                                      | Pressure along pipes, the temperature of each room |
+| Reactor      | Output, temperatures, heat after it stops, core life                                                 | Control of the reaction, as a limit on how fast output changes | Control rods and the physics of the core           |
+| Propulsion   | Feeds, chilling, chamber temperature, swivel, starts, life                                           | Turbopumps, as one condition                                   | Mixture, valve timing, slosh                       |
+| Weapons      | Charge, heat, ready rounds, wear, feed                                                               | Hoists and loaders, as a rate                                  | The handling of each shell                         |
+| Life support | Air, pressure, temperature, smoke and people, by section                                             | Food and water, as days left                                   | Plumbing, single rooms, one person's needs         |
+| Computers    | Tasks, capacity and data paths                                                                       | Software, as running or not                                    | Files, processors, the network inside a computer   |
+| Crew         | Named officers, and for each section, the number of people and the dose of radiation they have taken | Watches, as people available                                   | Where each person is walking                       |
+| Structure    | Load and breaches, by section                                                                        | Stiffness, as a limit on acceleration                          | Bending and vibration                              |
 
 There is also a ceiling on each module: **6 controls, 8 readings, 6 faults and 6
 steps in a procedure**. A pair of opposites, such as start and stop, counts as
@@ -145,8 +145,7 @@ edit them or add more:
 - _Battle_ puts people on watch at the backup bridge, raises shields towards any
   known threat, and asks a player whether point defence may fire freely.
 
-`AUTO` then keeps each module to its new state (provisional, see
-[Open Questions](ship-design.md#open-questions)).
+`AUTO` then keeps each module to its new state.
 
 ## Making Repairs
 
@@ -180,9 +179,8 @@ section that loses its air loses its watch too, and its modules need a computer
 task to stay in `AUTO`.
 
 Left alone, repair parties fight fires, patch holes and clear any fault whose
-cause is known, in the order of the ship's priorities (provisional, see
-[Open Questions](ship-design.md#open-questions)). They never lay a temporary
-line or make other small changes without an order.
+cause is known, in the order of the ship's priorities. They never lay a
+temporary line or make other small changes without an order.
 
 ## The Ship's Systems
 
@@ -326,7 +324,7 @@ it first, and it kills anyone still inside without a suit.
 
 - **Supplies**: oxygen, water, filters to clean the air, power, cooling.
 - **Controls**: for each section, seal it, vent it, refill it or move the crew
-  out.
+  out. For the whole ship, send everyone to the [shelters](#nuclear-torpedoes).
 - **Limits**: oxygen, carbon dioxide, pressure, temperature, smoke, hours in
   reserve.
 - **Procedures**: seal a breach, starve a fire by venting, refill a section.
@@ -348,7 +346,8 @@ are mounts on the hull, and each covers one **face** of the ship, up to six.
   again. A lost emitter leaves a gap until it is repaired.
 
 As a design target, full shields hold against one opponent of the ship's own
-size for longer than the fastest FTL drive that fits the ship takes to spin up.
+size, nuclear torpedoes aside, for longer than the fastest FTL drive that fits
+the ship takes to spin up.
 
 - **Supplies**: power, cooling.
 - **Controls**: standby, and each face raised or lowered.
@@ -374,11 +373,11 @@ Each **payload** does its work in its own way:
 | Slug            | Speed and mass                            | Can't explode in storage. Its damage grows with the square of the speed at which it meets the target. |
 | Armour-piercing | A dense, long core                        | Goes deeper than its weight suggests, and does little on the way through thin parts.                  |
 | High-explosive  | Contact, or fragments from a burst nearby | There is no blast wave in space.                                                                      |
+| Nuclear         | X-rays and other radiation                | [Torpedoes only](#nuclear-torpedoes). It doesn't have to hit, and it harms friends too.               |
 | Fragmentation   | A cloud of small fragments                | Strips radiators and sensors. Spaced armour stops it.                                                 |
 
 Missiles carry fragmentation, explosive or small penetrating warheads. Torpedoes
-carry very large explosive or penetrating ones. None are nuclear (provisional,
-see [Open Questions](ship-design.md#open-questions)).
+carry very large explosive or penetrating ones, or a nuclear one.
 
 A laser's range is set by the size of its mirror. A laser used as point defence
 has to hold its shield face open, while a cannon opens it only for an instant.
@@ -443,6 +442,109 @@ crew can divide them as it likes:
 | Sensors        | Holding tracks for missiles and lasers, and reading what the enemy carries from its hull and heat |
 | Communications | Decoys, jamming, talking to the enemy, and calling for help                                       |
 | Damage control | Sealing sections before a hit, and repair parties after it                                        |
+
+#### Nuclear Torpedoes
+
+Only torpedoes carry nuclear warheads. There is one size to start with, equal to
+about a million tonnes of TNT. From 1 km away, such a burst boils 4 to 5 mm of
+steel off whatever faces it. Its effect falls with the square of the distance.
+The other figures here are worked out from that or chosen for play, and all are
+design targets.
+
+There is no air to carry a blast. Most of the energy leaves as X-rays, which
+strike the whole side of a ship that faces the burst. The rest includes
+radiation that goes through hulls and harms people.
+
+| Burst         | What it does to things                                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Direct hit    | Destroys the section it hits and every section joined to it.                                                                                                                  |
+| Within 300 m  | Burns through 50 mm of armour, shield or no shield. From 200 m it burns through 100 mm, and from 100 m, 350 mm.                                                               |
+| Within 1 km   | Ruins every radiator, sensor, antenna and light turret on that side, folded or not, and opens a thin hull. A raised shield face saves what is behind it once, then collapses. |
+| Within 10 km  | Damages radiators, sensors and antennas on that side, unless they are folded, covered or behind a raised face. Destroys missiles, torpedoes and craft in flight.              |
+| Within 100 km | Blinds sensors that are looking at it, and restarts every computer. Both take about a minute to come back.                                                                    |
+
+A second burst reaches an [untenable bridge](ship-design.md#losing-a-ship) only
+if it is close enough to burn through the armour left around it.
+
+**People** are in danger from much farther away. Each place aboard has a **safe
+distance**, which the designer shows: how far off a burst has to be for most of
+the people there to live. It depends on how much mass is around them. A raised
+shield face in the way halves it.
+
+| Where                                | Typical safe distance          |
+| ------------------------------------ | ------------------------------ |
+| A small craft, or just inside a hull | 100 km                         |
+| A shelter in a Small ship            | 10 km                          |
+| A shelter deep inside a Large ship   | 1 km                           |
+| A bridge's capsule                   | Any that the capsule survives. |
+
+Half of those who take a dose of 2.5 to 5 gray die, and nearly all of those who
+take more than 10. It isn't at once. They fall ill within hours and work at half
+speed, and the deaths come over days or weeks. Within about 30 km, anyone
+outside a shelter collapses in the first hour. A medical bay saves about half of
+those who would have died.
+
+A **radiation shelter** is a Crew module with heavy walls. People reach it from
+its own section and the ones joined to it in about a minute, or half that in
+_Battle_. A bridge's capsule has room for about ten, so a very small crew needs
+no other. The same shelters serve in a stellar flare. While people are in them,
+nobody makes repairs, and a machine without a computer
+[loses its watch](ship-design.md#who-runs-the-machines).
+
+##### Firing One
+
+The captain releases it and Weapons fires it, each with `ARM` and then
+`EXECUTE`. `AUTO` never does either, and no standing order allows it. The
+warhead arms itself 10 km from the ship. It bursts at its closest approach to
+the target or at a set time, and makes itself safe after an hour.
+
+It leaves only about 1 km/s faster than its ship. Ten seconds later it is 10 km
+ahead, however fast the two ships are closing. So the crew that fires it
+shelters as well, or fires from far enough away to have a minute or two to turn
+aside. That gives the target the same time. A second one has to follow more than
+10 km behind, or the first destroys it.
+
+##### When One Is Coming
+
+It looks like any other torpedo until a ship scans it from close by, so the crew
+has to guess. The warning is its time of flight. At 3 km/s, that is half a
+minute from 100 km, and over five minutes from 1,000 km.
+
+| Station        | Before the burst                                                                    | Afterwards                                              |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Sensors        | Says when and how close it will pass. Then turns the telescopes away.               | Finds the enemy again, and any second torpedo.          |
+| Captain        | Decides when to send people to the shelters, and whether to leave.                  | Decides whether to fight on, run or ask for terms.      |
+| Helm           | Burns across its path, then turns the side with the most mass or shield towards it. | Regains control once the flight computer has restarted. |
+| Weapons        | Frees point defence. Lasers can reach it far enough out, and cannons seldom can.    | Finds out which turrets still turn.                     |
+| Engineering    | Raises the face on that side, and folds the radiators.                              | Resets the generator, and unfolds what is left.         |
+| Communications | Calls back the ship's own craft, and talks to the enemy.                            | Calls for help, and for a port with a hospital.         |
+| Damage control | Moves people to the shelters, and seals the sections they leave.                    | Reads each section's dose, then sends out the parties.  |
+
+Shooting it down doesn't set it off. Getting clear is possible for a ship that
+starts in time. At full thrust, the 75 m ship [above](#dodging) moves 1 km in 9
+seconds and 10 km in 27. An 800 m ship at an assumed 0.25 g takes 29 and 90. So
+small ships run from it, and large ones rely on lasers, armour and their own
+bulk.
+
+##### Carrying Them
+
+They use ordinary torpedo tubes and magazines. A hit on the magazine can't cause
+a nuclear burst. But the torpedo's ordinary explosive can go off, and scatter
+radioactive dust through the section. Nobody can stay there or make repairs in
+it until a shipyard has cleaned it, so its machines need computers. The crew can
+also cut it loose.
+
+They don't replace other weapons. An ordinary torpedo is cheap, and can be used
+close in or near friends. Missiles follow a target that dodges. And a crew that
+wants cargo, prisoners or a ship to salvage will find little left after a burst.
+
+##### Planets and Stations
+
+Thick air protects the people under it from a burst in space, though electronics
+over a wide area may be upset (assumed). Torpedoes have no heat shielding and
+break up in thick air, so they can't be used on the ground below. On a world
+without air, they can. A station can't dodge, so it relies on lasers, patrols,
+shields and shelters of its own.
 
 ### Sensors
 
@@ -694,7 +796,13 @@ parties. The times are assumed.
 - Nuclear thermal engines: <https://ntrs.nasa.gov/citations/20120003776>
 - Crewed fusion ships: <https://ntrs.nasa.gov/citations/20050160960>
 - Uncrewed fusion ships: <https://arxiv.org/abs/1005.3833>
-- No blast wave in space:
+- X-rays from a nuclear burst:
+  <https://www.atomicarchive.com/resources/documents/effects/glasstone-dolan/chapter1.html>
+- Energy to boil steel, worked out for iron:
+  <https://webbook.nist.gov/cgi/cbook.cgi?ID=C7439896&Mask=2>
+- Doses of radiation:
+  <https://www.cdc.gov/radiation-emergencies/hcp/clinical-guidance/ars.html>
+- No blast wave in space, and radiation that kills from far away:
   <https://www.nasa.gov/wp-content/uploads/static/history/conghand/nuclear.htm>
 - Spaced armour: <https://ntrs.nasa.gov/citations/20030068423>
 - Energy of TNT:
