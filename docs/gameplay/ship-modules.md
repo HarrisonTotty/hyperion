@@ -382,6 +382,14 @@ carry very large explosive or penetrating ones, or a nuclear one.
 A laser's range is set by the size of its mirror. A laser used as point defence
 has to hold its shield face open, while a cannon opens it only for an instant.
 
+As a design target, one point-defence laser can destroy a missile or torpedo
+about 50 km from a Small ship, 100 km from a Medium one and 200 km from a Large
+one, and farther from a station. It deals with one at a time, and needs about
+five seconds for each, including the time to swing round. So three torpedoes
+that arrive together at 3 km/s are one more than a Small ship's laser can stop
+before they are within 10 km. A Medium ship's laser stops six, and a Large
+ship's twelve.
+
 A longer rail gun fires faster rounds, so the most powerful ones are too long
 for a turret. One weapon on each ship may be a **spinal mount**. It uses one
 Weapon slot, but runs in a straight line through several sections, takes its
@@ -445,44 +453,49 @@ crew can divide them as it likes:
 
 #### Nuclear Torpedoes
 
-Only torpedoes carry nuclear warheads. There is one size to start with, equal to
-about a million tonnes of TNT. From 1 km away, such a burst boils 4 to 5 mm of
-steel off whatever faces it. Its effect falls with the square of the distance.
-The other figures here are worked out from that or chosen for play, and all are
-design targets.
+Only torpedoes carry nuclear warheads (provisional, see
+[Open Questions](ship-design.md#open-questions)). There is one size to start
+with, equal to about a million tonnes of TNT. From 1 km away, such a burst boils
+about 4 mm of steel off whatever faces it. Its effect falls with the square of
+the distance. The other figures here are worked out from that or chosen for
+play, and all are design targets.
 
 There is no air to carry a blast. Most of the energy leaves as X-rays, which
 strike the whole side of a ship that faces the burst. The rest includes
 radiation that goes through hulls and harms people.
 
-| Burst         | What it does to things                                                                                                                                                        |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Direct hit    | Destroys the section it hits and every section joined to it.                                                                                                                  |
-| Within 300 m  | Burns through 50 mm of armour, shield or no shield. From 200 m it burns through 100 mm, and from 100 m, 350 mm.                                                               |
-| Within 1 km   | Ruins every radiator, sensor, antenna and light turret on that side, folded or not, and opens a thin hull. A raised shield face saves what is behind it once, then collapses. |
-| Within 10 km  | Damages radiators, sensors and antennas on that side, unless they are folded, covered or behind a raised face. Destroys missiles, torpedoes and craft in flight.              |
-| Within 100 km | Blinds sensors that are looking at it, and restarts every computer. Both take about a minute to come back.                                                                    |
+| Burst         | What it does to things                                                                                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Direct hit    | Destroys the section it hits, and any other that lies wholly within 100 m of the burst. What is left may [break apart](ship-design.md#breaking-apart).                                                                        |
+| Within 300 m  | Burns through 50 mm of armour, shield or no shield. From 200 m it burns through 100 mm, and from 100 m, 350 mm.                                                                                                               |
+| Within 1 km   | Ruins every radiator, sensor, antenna and light turret on that side, folded or not, and opens a thin hull. A raised shield face saves what is behind it once, then collapses.                                                 |
+| Within 10 km  | Damages radiators, sensors and antennas on that side, unless they are folded or covered. Restarts every computer, which takes about a minute. A raised face prevents both. Destroys missiles, torpedoes and drones in flight. |
+| Within 100 km | Blinds telescopes and cameras that are looking at it, for about a minute. Radar can still see.                                                                                                                                |
 
-A second burst reaches an [untenable bridge](ship-design.md#losing-a-ship) only
-if it is close enough to burn through the armour left around it.
+A burst makes a bridge [untenable](ship-design.md#losing-a-ship) if it destroys
+the section around it, or burns through both the section's armour and the
+capsule's own. Once the bridge's two minutes are over, a later burst can destroy
+it, but only from close enough to burn through the armour that is left.
 
 **People** are in danger from much farther away. Each place aboard has a **safe
-distance**, which the designer shows: how far off a burst has to be for most of
-the people there to live. It depends on how much mass is around them. A raised
-shield face in the way halves it.
+distance**, which the designer shows: how far off a burst has to be for at least
+half of the people there to live. It depends on how much mass is around them. A
+raised shield face in the way halves it.
 
-| Where                                | Typical safe distance          |
-| ------------------------------------ | ------------------------------ |
-| A small craft, or just inside a hull | 100 km                         |
-| A shelter in a Small ship            | 10 km                          |
-| A shelter deep inside a Large ship   | 1 km                           |
-| A bridge's capsule                   | Any that the capsule survives. |
+| Where                                       | Typical safe distance          |
+| ------------------------------------------- | ------------------------------ |
+| A small craft, or just inside a hull        | 100 km                         |
+| A shelter in a Small ship                   | 10 km                          |
+| Deep inside a Large ship, outside a shelter | 10 km                          |
+| A shelter deep inside a Large ship          | 1 km                           |
+| A bridge's capsule                          | Any that the capsule survives. |
 
 Half of those who take a dose of 2.5 to 5 gray die, and nearly all of those who
 take more than 10. It isn't at once. They fall ill within hours and work at half
-speed, and the deaths come over days or weeks. Within about 30 km, anyone
-outside a shelter collapses in the first hour. A medical bay saves about half of
-those who would have died.
+speed, and the deaths come over days or weeks. At the safe distance the dose is
+about 2.5 gray, and halving the distance multiplies it by four. Anyone within a
+third of their safe distance collapses in the first hour. A medical bay saves
+about half of those who would have died.
 
 A **radiation shelter** is a Crew module with heavy walls. People reach it from
 its own section and the ones joined to it in about a minute, or half that in
@@ -495,36 +508,45 @@ nobody makes repairs, and a machine without a computer
 
 The captain releases it and Weapons fires it, each with `ARM` and then
 `EXECUTE`. `AUTO` never does either, and no standing order allows it. The
-warhead arms itself 10 km from the ship. It bursts at its closest approach to
-the target or at a set time, and makes itself safe after an hour.
+warhead arms itself a minute after launch, which is as long as people need to
+reach a shelter. It bursts at its closest approach to the target or at a set
+time, and makes itself safe after an hour.
 
-It leaves only about 1 km/s faster than its ship. Ten seconds later it is 10 km
-ahead, however fast the two ships are closing. So the crew that fires it
-shelters as well, or fires from far enough away to have a minute or two to turn
-aside. That gives the target the same time. A second one has to follow more than
-10 km behind, or the first destroys it.
+It leaves only about 1 km/s faster than its ship. When it arms it is only about
+60 km ahead, however fast the two ships are closing. So the crew that fires it
+needs a raised face between them and the burst, or has to shelter as well. A
+target that it reaches sooner is safe from it. A second one has to follow more
+than 10 km behind, or the first destroys it.
 
 ##### When One Is Coming
 
 It looks like any other torpedo until a ship scans it from close by, so the crew
-has to guess. The warning is its time of flight. At 3 km/s, that is half a
-minute from 100 km, and over five minutes from 1,000 km.
+has to guess. A scan of the ship that fired it at least shows whether it carries
+any. One that will miss by 50 km can still kill people outside a shelter, so
+they take shelter from any that will pass within 100 km, or 50 km behind a
+raised face.
 
-| Station        | Before the burst                                                                    | Afterwards                                              |
-| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Sensors        | Says when and how close it will pass. Then turns the telescopes away.               | Finds the enemy again, and any second torpedo.          |
-| Captain        | Decides when to send people to the shelters, and whether to leave.                  | Decides whether to fight on, run or ask for terms.      |
-| Helm           | Burns across its path, then turns the side with the most mass or shield towards it. | Regains control once the flight computer has restarted. |
-| Weapons        | Frees point defence. Lasers can reach it far enough out, and cannons seldom can.    | Finds out which turrets still turn.                     |
-| Engineering    | Raises the face on that side, and folds the radiators.                              | Resets the generator, and unfolds what is left.         |
-| Communications | Calls back the ship's own craft, and talks to the enemy.                            | Calls for help, and for a port with a hospital.         |
-| Damage control | Moves people to the shelters, and seals the sections they leave.                    | Reads each section's dose, then sends out the parties.  |
+A crew that is watching has at least a minute's warning. At 3 km/s, a torpedo
+covers 180 km in that minute, and takes over five minutes from 1,000 km.
 
-Shooting it down doesn't set it off. Getting clear is possible for a ship that
-starts in time. At full thrust, the 75 m ship [above](#dodging) moves 1 km in 9
-seconds and 10 km in 27. An 800 m ship at an assumed 0.25 g takes 29 and 90. So
-small ships run from it, and large ones rely on lasers, armour and their own
-bulk.
+| Station        | Before the burst                                                                               | Afterwards                                              |
+| -------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Sensors        | Says when and how close it will pass. Then turns the telescopes away, and follows it by radar. | Finds the enemy again, and any second torpedo.          |
+| Captain        | Decides when to send people to the shelters, and whether to leave.                             | Decides whether to fight on, run or ask for terms.      |
+| Helm           | Burns across its path, then turns the side with the most mass or shield towards it.            | Regains control, if the flight computer had to restart. |
+| Weapons        | Frees point defence. Lasers can reach it far enough out, and cannons seldom can.               | Finds out which turrets still turn.                     |
+| Engineering    | Raises the face on that side, unless a laser has to fire through it. Folds the radiators.      | Resets the generator, and unfolds what is left.         |
+| Communications | Calls back the ship's own craft, and talks to the enemy.                                       | Calls for help, and for a port with a hospital.         |
+| Damage control | Moves people to the shelters, and seals the sections they leave.                               | Reads each section's dose, then sends out the parties.  |
+
+Shooting it down doesn't set it off. Getting clear takes engines that are ready.
+At full thrust, the 75 m ship [above](#dodging) gets its hull 1 km clear of the
+path in 9 seconds, and 10 km clear in 28. The longer burn costs 730 m/s, nearly
+a quarter of its delta-v. An 800 m ship at an assumed 0.25 g takes 34 and 92.
+Turning across the path comes on top, and so does starting the engines, which
+takes 80 seconds for a cold [nuclear thermal one](#a-main-engine). So small
+ships that are ready run from it, and large ones rely on lasers, armour and
+their own bulk.
 
 ##### Carrying Them
 
@@ -536,7 +558,10 @@ also cut it loose.
 
 They don't replace other weapons. An ordinary torpedo is cheap, and can be used
 close in or near friends. Missiles follow a target that dodges. And a crew that
-wants cargo, prisoners or a ship to salvage will find little left after a burst.
+wants cargo or a ship to salvage will find little left after a close burst. A
+more distant one can leave the ship whole, but it kills only people who aren't
+sheltered, and leaves few prisoners (provisional, see
+[Open Questions](ship-design.md#open-questions)).
 
 ##### Planets and Stations
 
